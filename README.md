@@ -102,6 +102,9 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 
 - Requests go straight from your device to the catalog, subtitle, Trakt and addon
   addresses you set up. Nothing passes through a server of ours.
+- A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
+  release exists and, if so, offers a link to it. Nothing is downloaded or installed
+  on its own. Turn it off in **Settings → Updates**.
 - BitTorrent shows your IP address to the other peers in a swarm. Use a VPN if
   that matters to you.
 - Trakt and OpenSubtitles.com logins are kept in Windows Credential Manager, the

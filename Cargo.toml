@@ -18,6 +18,7 @@ phoenix-store = { path = "crates/phoenix-store" }
 phoenix-secrets = { path = "crates/phoenix-secrets" }
 phoenix-subtitles = { path = "crates/phoenix-subtitles" }
 phoenix-trakt = { path = "crates/phoenix-trakt" }
+phoenix-update = { path = "crates/phoenix-update" }
 phoenix-recommend = { path = "crates/phoenix-recommend" }
 phoenix-torrent = { path = "crates/phoenix-torrent" }
 

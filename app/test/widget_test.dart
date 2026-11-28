@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:phoenix/app/app.dart';
@@ -22,10 +23,14 @@ import 'package:phoenix/features/player/application/subtitle_selection.dart';
 import 'package:phoenix/features/player/application/track_labels.dart';
 import 'package:phoenix/features/player/presentation/player_screen.dart';
 import 'package:phoenix/features/sources/presentation/sources_section.dart';
+import 'package:phoenix/features/update/application/update_providers.dart';
+import 'package:phoenix/features/update/presentation/update_notice_host.dart';
+import 'package:phoenix/features/update/presentation/update_status_row.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/src/rust/api/update.dart' show UpdateCheckItem;
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_downloads_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
@@ -2117,4 +2122,138 @@ void main() {
       expect(find.text('Strg'), findsWidgets);
     });
   });
+  group('Update check', () {
+    const newer = UpdateCheckItem(
+      updateAvailable: true,
+      latestVersion: '0.2.0',
+      releaseUrl: 'https://github.com/example/app/releases/tag/v0.2.0',
+    );
+    const current = UpdateCheckItem(updateAvailable: false, latestVersion: '0.1.0');
+
+    Widget host({required UpdateChecker checker, required Widget child, List<String>? calls}) {
+      return ProviderScope(
+        overrides: [
+          appVersionProvider.overrideWith((ref) async => '0.1.0'),
+          updateCheckerProvider.overrideWithValue((version) async {
+            calls?.add(version);
+            return checker(version);
+          }),
+        ],
+        child: child,
+      );
+    }
+
+    Widget settingsRow(UpdateChecker checker, {List<String>? calls}) => host(
+          checker: checker,
+          calls: calls,
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: UpdateStatusRow()),
+          ),
+        );
+
+    testWidgets('Settings row checks on demand and offers the download', (tester) async {
+      final calls = <String>[];
+      await tester.pumpWidget(settingsRow((_) async => newer, calls: calls));
+      await tester.pumpAndSettle();
+      expect(find.text('Version 0.1.0'), findsOneWidget);
+      expect(find.text('Not checked yet'), findsOneWidget);
+      expect(calls, isEmpty, reason: 'no request until asked');
+
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(calls, ['0.1.0']);
+      expect(find.text('Version 0.2.0 is available.'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Check now'), findsNothing);
+    });
+
+    testWidgets('Settings row reports up to date and failures', (tester) async {
+      await tester.pumpWidget(settingsRow((_) async => current));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(find.text('You have the latest version.'), findsOneWidget);
+
+      await tester.pumpWidget(settingsRow((_) async => throw Exception('HTTP 403')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't check for updates."), findsOneWidget);
+      expect(find.text('Check now'), findsOneWidget, reason: 'can retry');
+    });
+
+    Future<List<String>> pumpNoticeHost(
+      WidgetTester tester, {
+      required UpdateChecker checker,
+      required bool enabled,
+    }) async {
+      final calls = <String>[];
+      final messengerKey = GlobalKey<ScaffoldMessengerState>();
+      final router = GoRouter(
+        routes: [GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home')))],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(() => _FixedSettings(AppSettings(checkForUpdates: enabled))),
+            appVersionProvider.overrideWith((ref) async => '0.1.0'),
+            updateCheckerProvider.overrideWithValue((version) async {
+              calls.add(version);
+              return checker(version);
+            }),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            routerConfig: router,
+            scaffoldMessengerKey: messengerKey,
+            builder: (_, child) => UpdateNoticeHost(
+              messengerKey: messengerKey,
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(calls, isEmpty, reason: 'waits before checking');
+      await tester.pump(kStartupUpdateCheckDelay);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      return calls;
+    }
+
+    testWidgets('startup notice appears when a newer release exists', (tester) async {
+      final calls = await pumpNoticeHost(tester, checker: (_) async => newer, enabled: true);
+      expect(calls, ['0.1.0']);
+      expect(find.text('Phoenix Player 0.2.0 is available.'), findsOneWidget);
+      expect(find.widgetWithText(SnackBarAction, 'Download'), findsOneWidget);
+    });
+
+    testWidgets('no startup notice when up to date or switched off', (tester) async {
+      var calls = await pumpNoticeHost(tester, checker: (_) async => current, enabled: true);
+      expect(calls, ['0.1.0']);
+      expect(find.byType(SnackBar), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      calls = await pumpNoticeHost(tester, checker: (_) async => newer, enabled: false);
+      expect(calls, isEmpty, reason: 'the setting turns the request off');
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+}
+
+/// Settings with fixed values, without touching the Rust store.
+class _FixedSettings extends SettingsNotifier {
+  _FixedSettings(this.initial);
+
+  final AppSettings initial;
+
+  @override
+  AppSettings build() => initial;
 }

@@ -2035,4 +2035,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castLabel => 'Cast';
+
+  @override
+  String get settingsUpdates => 'Updates';
+
+  @override
+  String get checkForUpdates => 'Check for updates';
+
+  @override
+  String get checkForUpdatesSubtitle =>
+      'Asks GitHub for the latest release when the app starts.';
+
+  @override
+  String appVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get updateNotChecked => 'Not checked yet';
+
+  @override
+  String get checkingForUpdates => 'Checking…';
+
+  @override
+  String get upToDate => 'You have the latest version.';
+
+  @override
+  String updateAvailable(String version) {
+    return 'Version $version is available.';
+  }
+
+  @override
+  String get updateCheckFailed => 'Couldn\'t check for updates.';
+
+  @override
+  String get checkNow => 'Check now';
+
+  @override
+  String get downloadUpdate => 'Download';
+
+  @override
+  String updateAvailableSnack(String version) {
+    return 'Phoenix Player $version is available.';
+  }
 }

@@ -11,3 +11,4 @@ pub mod store;
 pub mod stream;
 pub mod subtitles;
 pub mod types;
+pub mod update;

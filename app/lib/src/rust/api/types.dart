@@ -685,6 +685,9 @@ class StoredSettingsItem {
   /// App interface language code (`None` = follow the OS locale).
   final String? uiLanguage;
 
+  /// Check GitHub Releases for a newer version on start.
+  final bool checkForUpdates;
+
   const StoredSettingsItem({
     required this.defaultQualityHeight,
     required this.startFullscreen,
@@ -711,6 +714,7 @@ class StoredSettingsItem {
     this.customCatalogAddon,
     this.killSwitchInterface,
     this.uiLanguage,
+    required this.checkForUpdates,
   });
 
   @override
@@ -739,7 +743,8 @@ class StoredSettingsItem {
       subtitleAddons.hashCode ^
       customCatalogAddon.hashCode ^
       killSwitchInterface.hashCode ^
-      uiLanguage.hashCode;
+      uiLanguage.hashCode ^
+      checkForUpdates.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -770,7 +775,8 @@ class StoredSettingsItem {
           subtitleAddons == other.subtitleAddons &&
           customCatalogAddon == other.customCatalogAddon &&
           killSwitchInterface == other.killSwitchInterface &&
-          uiLanguage == other.uiLanguage;
+          uiLanguage == other.uiLanguage &&
+          checkForUpdates == other.checkForUpdates;
 }
 
 /// A started stream.

@@ -91,6 +91,8 @@ pub struct StoredSettings {
     pub kill_switch_interface: Option<String>,
     /// App interface language code (`"en"`, `"de"`, …); `None` follows the OS locale.
     pub ui_language: Option<String>,
+    /// Ask GitHub Releases for a newer version when the app starts.
+    pub check_for_updates: bool,
 }
 
 impl Default for StoredSettings {
@@ -121,6 +123,7 @@ impl Default for StoredSettings {
             custom_catalog_addon: None,
             kill_switch_interface: None,
             ui_language: None,
+            check_for_updates: true,
         }
     }
 }
@@ -1065,6 +1068,7 @@ mod tests {
                 custom_catalog_addon: Some("https://catalog.example.test".into()),
                 kill_switch_interface: Some("wg0".into()),
                 ui_language: Some("de".into()),
+                check_for_updates: false,
             };
             store.save_settings(s.clone()).unwrap();
             assert!(store.toggle_favorite(sample_movie("tt0468569")).unwrap());
@@ -1086,6 +1090,7 @@ mod tests {
         );
         assert_eq!(loaded.kill_switch_interface.as_deref(), Some("wg0"));
         assert_eq!(loaded.ui_language.as_deref(), Some("de"));
+        assert!(!loaded.check_for_updates);
         assert_eq!(loaded.subtitle_color, "#F5D76E");
         assert_eq!(loaded.subtitle_background, "box");
         assert!(loaded.audio_passthrough);
@@ -1322,6 +1327,10 @@ mod tests {
         assert!(parsed.custom_catalog_addon.is_none());
         assert!(parsed.kill_switch_interface.is_none());
         assert!(parsed.ui_language.is_none());
+        assert!(
+            parsed.check_for_updates,
+            "update check is on for existing users"
+        );
 
         // State files from older versions carried source kinds that were removed;
         // they must still load (the extra keys are ignored and dropped on save).

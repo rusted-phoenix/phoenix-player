@@ -566,5 +566,17 @@
   "markAsNotWatched": "Marquer comme non vu",
   "markAsWatched": "Marquer comme vu",
   "removeFromFavorites": "Retirer des Favoris",
-  "castLabel": "Distribution"
+  "castLabel": "Distribution",
+  "settingsUpdates": "Mises à jour",
+  "checkForUpdates": "Rechercher des mises à jour",
+  "checkForUpdatesSubtitle": "Au démarrage, demande à GitHub la dernière version.",
+  "appVersion": "Version {version}",
+  "updateNotChecked": "Pas encore vérifié",
+  "checkingForUpdates": "Vérification…",
+  "upToDate": "Vous avez la dernière version.",
+  "updateAvailable": "La version {version} est disponible.",
+  "updateCheckFailed": "Impossible de rechercher des mises à jour.",
+  "checkNow": "Vérifier maintenant",
+  "downloadUpdate": "Télécharger",
+  "updateAvailableSnack": "Phoenix Player {version} est disponible."
 }

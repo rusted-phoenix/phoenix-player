@@ -21,6 +21,7 @@ phoenix-secrets.workspace = true
 phoenix-subtitles.workspace = true
 phoenix-torrent.workspace = true
 phoenix-trakt.workspace = true
+phoenix-update.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

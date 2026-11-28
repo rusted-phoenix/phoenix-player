@@ -2242,6 +2242,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-update"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "phoenix_bridge"
 version = "0.1.0"
 dependencies = [
@@ -2257,6 +2271,7 @@ dependencies = [
  "phoenix-subtitles",
  "phoenix-torrent",
  "phoenix-trakt",
+ "phoenix-update",
  "serde",
  "serde_json",
  "tokio",

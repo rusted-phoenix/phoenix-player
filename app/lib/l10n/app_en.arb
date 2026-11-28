@@ -1652,5 +1652,38 @@
   "castLabel": "Cast",
   "@castLabel": {
     "description": "Label before the list of actors"
+  },
+  "settingsUpdates": "Updates",
+  "checkForUpdates": "Check for updates",
+  "checkForUpdatesSubtitle": "Asks GitHub for the latest release when the app starts.",
+  "appVersion": "Version {version}",
+  "@appVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNotChecked": "Not checked yet",
+  "checkingForUpdates": "Checking…",
+  "upToDate": "You have the latest version.",
+  "updateAvailable": "Version {version} is available.",
+  "@updateAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckFailed": "Couldn't check for updates.",
+  "checkNow": "Check now",
+  "downloadUpdate": "Download",
+  "updateAvailableSnack": "Phoenix Player {version} is available.",
+  "@updateAvailableSnack": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   }
 }

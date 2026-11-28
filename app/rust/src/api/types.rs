@@ -287,6 +287,8 @@ pub struct StoredSettingsItem {
     pub kill_switch_interface: Option<String>,
     /// App interface language code (`None` = follow the OS locale).
     pub ui_language: Option<String>,
+    /// Check GitHub Releases for a newer version on start.
+    pub check_for_updates: bool,
 }
 
 /// A network interface the VPN kill switch can watch.
@@ -362,6 +364,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             custom_catalog_addon: s.custom_catalog_addon,
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
+            check_for_updates: s.check_for_updates,
         }
     }
 }
@@ -394,6 +397,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             custom_catalog_addon: s.custom_catalog_addon,
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
+            check_for_updates: s.check_for_updates,
         }
     }
 }

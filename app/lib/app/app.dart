@@ -8,6 +8,7 @@ import '../features/browse/application/browse_providers.dart';
 import '../features/browse/application/library_providers.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
+import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
 import '../src/rust/api/types.dart';
@@ -280,6 +281,9 @@ final _routerProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
+/// The app-wide [ScaffoldMessenger] (snack bars that are not tied to one screen).
+final GlobalKey<ScaffoldMessengerState> appMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 /// Root widget.
 class PhoenixApp extends ConsumerWidget {
   const PhoenixApp({super.key});
@@ -303,9 +307,14 @@ class PhoenixApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: phoenixLocalizationsDelegates,
       routerConfig: router,
-      builder: (_, child) => DesktopDropHost(
+      scaffoldMessengerKey: appMessengerKey,
+      builder: (_, child) => UpdateNoticeHost(
+        messengerKey: appMessengerKey,
         router: router,
-        child: child ?? const SizedBox.shrink(),
+        child: DesktopDropHost(
+          router: router,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }

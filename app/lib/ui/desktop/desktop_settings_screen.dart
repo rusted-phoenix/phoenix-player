@@ -9,6 +9,7 @@ import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/sources/presentation/sources_section.dart';
+import '../../features/update/presentation/update_status_row.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
@@ -553,6 +554,20 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 ],
                               ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 28),
+                        _GroupHeader(title: l.settingsUpdates),
+                        _SettingsContainer(
+                          children: [
+                            _SettingToggleRow(
+                              label: l.checkForUpdates,
+                              subtitle: l.checkForUpdatesSubtitle,
+                              value: settings.checkForUpdates,
+                              onChanged: notifier.setCheckForUpdates,
+                            ),
+                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                            const UpdateStatusRow(),
                           ],
                         ),
                         const SizedBox(height: 28),

@@ -659,6 +659,7 @@ class AppSettings {
     this.customCatalogAddon,
     this.killSwitchInterface,
     this.uiLanguage,
+    this.checkForUpdates = true,
   });
 
   final int defaultQualityHeight;
@@ -711,6 +712,9 @@ class AppSettings {
   /// App interface language code (`'en'`, `'de'`, …; `null` = follow the OS).
   final String? uiLanguage;
 
+  /// Ask GitHub Releases for a newer version when the app starts.
+  final bool checkForUpdates;
+
   /// Whether at least one stream addon is configured.
   bool get hasConfiguredStreamSources => streamAddons.isNotEmpty;
 
@@ -740,6 +744,7 @@ class AppSettings {
     String? Function()? customCatalogAddon,
     String? Function()? killSwitchInterface,
     String? Function()? uiLanguage,
+    bool? checkForUpdates,
   }) {
     return AppSettings(
       defaultQualityHeight: defaultQualityHeight ?? this.defaultQualityHeight,
@@ -771,6 +776,7 @@ class AppSettings {
       killSwitchInterface:
           killSwitchInterface != null ? killSwitchInterface() : this.killSwitchInterface,
       uiLanguage: uiLanguage != null ? uiLanguage() : this.uiLanguage,
+      checkForUpdates: checkForUpdates ?? this.checkForUpdates,
     );
   }
 
@@ -800,6 +806,7 @@ class AppSettings {
         customCatalogAddon: customCatalogAddon,
         killSwitchInterface: killSwitchInterface,
         uiLanguage: uiLanguage,
+        checkForUpdates: checkForUpdates,
       );
 
   static AppSettings fromStored(StoredSettingsItem s) => AppSettings(
@@ -828,6 +835,7 @@ class AppSettings {
         customCatalogAddon: s.customCatalogAddon,
         killSwitchInterface: s.killSwitchInterface,
         uiLanguage: s.uiLanguage,
+        checkForUpdates: s.checkForUpdates,
       );
 }
 
@@ -891,6 +899,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setSubtitleColor(String hex) => _update(state.copyWith(subtitleColor: hex));
   void setSubtitleBackground(String style) => _update(state.copyWith(subtitleBackground: style));
   void setAudioPassthrough(bool v) => _update(state.copyWith(audioPassthrough: v));
+  void setCheckForUpdates(bool v) => _update(state.copyWith(checkForUpdates: v));
 
   /// Sets the VPN kill switch interface (`null` or empty = off). Applied live.
   void setKillSwitchInterface(String? name) {

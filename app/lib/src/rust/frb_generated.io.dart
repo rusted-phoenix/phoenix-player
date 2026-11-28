@@ -13,6 +13,7 @@ import 'api/store.dart';
 import 'api/stream.dart';
 import 'api/subtitles.dart';
 import 'api/types.dart';
+import 'api/update.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -278,6 +279,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  UpdateCheckItem dco_decode_update_check_item(dynamic raw);
 
   @protected
   WatchProgressItem dco_decode_watch_progress_item(dynamic raw);
@@ -584,6 +588,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  UpdateCheckItem sse_decode_update_check_item(SseDeserializer deserializer);
 
   @protected
   WatchProgressItem sse_decode_watch_progress_item(
@@ -985,6 +992,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_update_check_item(
+    UpdateCheckItem self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_watch_progress_item(
