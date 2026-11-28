@@ -60,17 +60,30 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Release version
+        shell: bash
+        run: bash tools/release-version.sh
       - working-directory: app
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
           flutter pub get
-          flutter build windows --release
-          Compress-Archive -Force -Path build/windows/x64/runner/Release/* -DestinationPath ../Phoenix-windows-x64.zip
+          flutter build windows --release --build-name $env:BUILD_NAME --build-number $env:BUILD_NUMBER
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Package (installer + portable zip)
+        shell: pwsh
+        run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: Phoenix-windows-x64.zip
+          path: |
+            dist/Phoenix-windows-x64-setup.exe
+            dist/Phoenix-windows-x64.zip
 
   build-macos:
     name: Build macOS (universal)
@@ -86,17 +99,27 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Release version
+        run: bash tools/release-version.sh
       - working-directory: app
         run: |
           flutter config --enable-macos-desktop
           flutter pub get
-          flutter build macos --release
-          cd build/macos/Build/Products/Release
-          zip -ry ../../../../../../Phoenix-macos-universal.zip phoenix.app
+          flutter build macos --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+      # Drag-to-Applications disk image. Not notarized (no paid Apple account):
+      # the app is ad-hoc signed by the build, users allow it once in
+      # Privacy & Security or clear the quarantine flag.
+      - name: Package .dmg
+        run: |
+          stage="$RUNNER_TEMP/dmg"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cp -R app/build/macos/Build/Products/Release/phoenix.app "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: Phoenix-macos-universal.zip
+          path: Phoenix-macos-universal.dmg
 
   build-android:
     name: Build Android (split APKs)
@@ -137,6 +160,10 @@ jobs:
             exit 1
           fi
           test -f "$SDK/ndk/$NDK_VERSION/package.xml"
+      - name: Release version
+        run: bash tools/release-version.sh
+      # A tagged release must use the stable release key (tools/new-android-keystore.ps1):
+      # a debug-signed APK could never be updated by a properly signed one.
       - name: Decode Android release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -144,8 +171,11 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/phoenix-release.jks"
             echo "PHOENIX_KEYSTORE_PATH=$RUNNER_TEMP/phoenix-release.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set; tagged releases need the release key."
+            exit 1
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret: APKs are signed with a debug key."
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: APKs are signed with a debug key (test build only)."
           fi
       - working-directory: app
         env:
@@ -154,7 +184,7 @@ jobs:
           PHOENIX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi
+          flutter build apk --release --split-per-abi --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           mkdir -p ../release-android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../release-android/Phoenix-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
@@ -178,10 +208,12 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Release version
+        run: bash tools/release-version.sh
       - working-directory: app
         run: |
           flutter pub get
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           rm -rf build/ios/ipa
           mkdir -p build/ios/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/

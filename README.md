@@ -79,12 +79,24 @@ There are no releases yet. When there are, they'll be on the
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows 10/11 (x64) | `Phoenix-windows-x64.zip` | Unzip and run `phoenix.exe`. The build is unsigned, so SmartScreen will warn you the first time: **More info → Run anyway**. |
-| Android | `Phoenix-android-arm64-v8a.apk` | `arm64-v8a` fits most phones. `armeabi-v7a` and `x86_64` builds are there too. |
+| Windows 10/11 (x64) | `Phoenix-windows-x64-setup.exe` | Installs for your user only (no admin rights), adds a Start menu entry and, if you leave the box ticked, adds Phoenix to "Open with" for `.torrent` files. New versions install over the old one and keep your settings. Prefer no installer? `Phoenix-windows-x64.zip` is the same app: unzip it and run `phoenix.exe`. |
+| Android | `Phoenix-android-arm64-v8a.apk` | `arm64-v8a` fits most phones. `armeabi-v7a` and `x86_64` builds are there too. New versions install over the old one. |
 | iOS 15+ | `Phoenix-ios-unsigned.ipa` | Sideload it with AltStore, SideStore or Sideloadly. |
-| macOS 12+ | `Phoenix-macos-universal.zip` | Built by CI but not yet run on a real Mac. Move `phoenix.app` to Applications, then run `xattr -dr com.apple.quarantine /Applications/phoenix.app` once. |
+| macOS 12+ | `Phoenix-macos-universal.dmg` | Open it and drag `phoenix.app` to Applications. |
 
 Windows gets the most testing. Android and iOS have been tried on real phones.
+
+The desktop builds aren't signed with a paid certificate, so the first launch shows a
+warning:
+
+- **Windows:** SmartScreen says "Windows protected your PC". Click **More info → Run
+  anyway**.
+- **macOS:** the app is blocked the first time. Go to **System Settings → Privacy &
+  Security** and click **Open Anyway**, or run
+  `xattr -dr com.apple.quarantine /Applications/phoenix.app` once.
+
+Uninstalling (Windows: Settings → Apps) keeps your settings and history. To remove
+those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 
 ## Privacy
 
@@ -116,7 +128,15 @@ flutter run -d windows
 ```
 
 A release build is `flutter build windows --release`; the output lands in
-`app\build\windows\x64\runner\Release`.
+`app\build\windows\x64\runner\Release`. To package it as the installer and the
+portable zip (in `dist\`), install Inno Setup 6 (`winget install JRSoftware.InnoSetup`)
+and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1 -Version 0.1.0
+```
+
+Pushing a `v0.1.0`-style tag builds every platform and creates a draft release.
 
 There is also a small command-line tool for poking at the catalog or streaming a
 torrent without the UI: `cargo run -p phoenix-cli -- --help`.

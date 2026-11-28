@@ -111,10 +111,14 @@ app/lib/
 
 | Platform | Rust build | libmpv | Notes |
 |---|---|---|---|
-| Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform |
-| macOS | cargokit, universal | `media_kit_libs_macos_video` | Needs a Mac/CI to build |
-| Android | cargokit + NDK (arm64, armv7, x86_64) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi` |
+| Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform. Inno Setup installer + portable zip via `tools/package-windows.ps1` (bundles the VC++ runtime); unsigned |
+| macOS | cargokit, universal | `media_kit_libs_macos_video` | Needs a Mac/CI to build. `.dmg` from CI, ad-hoc signed, not notarized |
+| Android | cargokit + NDK (arm64, armv7, x86_64) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi`, signed with one stable release key (repo secrets) |
 | iOS | cargokit (aarch64-apple-ios) | `media_kit_libs_ios_video` | Unsigned IPA from CI; sideload (AltStore/Sideloadly re-sign) |
+
+Release versions come from the `vMAJOR.MINOR.PATCH` tag (`tools/release-version.sh`):
+build number `MAJOR*10000 + MINOR*100 + PATCH`, so the Android versionCode always grows.
+Other builds use the version in `app/pubspec.yaml`.
 
 Mobile specifics to handle later: storage location (app cache dir, from
 `path_provider`), background/foreground (pause torrent when backgrounded on

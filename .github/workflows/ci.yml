@@ -59,17 +59,30 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Release version
+        shell: bash
+        run: bash tools/release-version.sh
       - working-directory: app
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
           flutter pub get
-          flutter build windows --release
-          Compress-Archive -Force -Path build/windows/x64/runner/Release/* -DestinationPath ../Phoenix-windows-x64.zip
+          flutter build windows --release --build-name $env:BUILD_NAME --build-number $env:BUILD_NUMBER
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Package (installer + portable zip)
+        shell: pwsh
+        run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@v4
         with:
           name: phoenix-windows-x64
-          path: Phoenix-windows-x64.zip
+          path: |
+            dist/Phoenix-windows-x64-setup.exe
+            dist/Phoenix-windows-x64.zip
 
   build-android:
     name: Build Android (split APKs)

@@ -38,3 +38,6 @@ secrets.*.json
 *.jks
 *.mobileprovision
 key.properties
+
+# Release packages (tools/package-windows.ps1)
+/dist/
