@@ -113,8 +113,8 @@ app/lib/
 | Platform | Rust build | libmpv | Notes |
 |---|---|---|---|
 | Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform. Inno Setup installer + portable zip via `tools/package-windows.ps1` (bundles the VC++ runtime); unsigned |
-| macOS | cargokit, universal | `media_kit_libs_macos_video` | Needs a Mac/CI to build. `.dmg` from CI, ad-hoc signed, not notarized |
-| Android | cargokit + NDK (arm64, armv7, x86_64) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi`, signed with one stable release key (repo secrets) |
+| macOS | cargokit, Apple Silicon only (arm64) | `media_kit_libs_macos_video` | Needs a Mac/CI to build. `.dmg` from CI, ad-hoc signed, not notarized |
+| Android | cargokit + NDK 30, compile/target SDK 37 (arm64, armv7) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi`, signed with one stable release key (repo secrets) |
 | iOS | cargokit (aarch64-apple-ios) | `media_kit_libs_ios_video` | Unsigned IPA from CI; sideload (AltStore/Sideloadly re-sign) |
 
 Release versions come from the `vMAJOR.MINOR.PATCH` tag (`tools/release-version.sh`):

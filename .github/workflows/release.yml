@@ -1,5 +1,13 @@
 name: Release
 
+# Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand
+# from the Actions tab (builds everything, uploads the files to the run, no release).
+#
+# Speed: the platform builds start right away, in parallel with the checks; only the
+# release itself waits for all of them. Cargokit's Rust build folders are cached per
+# job. A tag run can only restore caches saved on main, so the hand-started run on
+# main before tagging fills them (save-if below).
+
 on:
   push:
     tags:
@@ -12,6 +20,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
 
 jobs:
   rust:
@@ -46,9 +58,10 @@ jobs:
           flutter analyze
           flutter test
 
+  # Windows Server 2025 + Visual Studio 2026 + Windows SDK 10.0.26100. Not VS 2027 yet:
+  # Flutter stable only knows CMake generators up to "Visual Studio 18 2026".
   build-windows:
     name: Build Windows (x64)
-    needs: [rust, flutter-test]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +69,10 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          cache-directories: app/build/windows/x64/plugins/phoenix_bridge/cargokit_build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -85,16 +102,24 @@ jobs:
             dist/Phoenix-windows-x64-setup.exe
             dist/Phoenix-windows-x64.zip
 
+  # Apple Silicon only (M1 and later): one Rust target instead of two.
   build-macos:
-    name: Build macOS (universal)
-    needs: [rust, flutter-test]
-    runs-on: macos-latest
+    name: Build macOS (Apple Silicon)
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          cache-directories: app/build/macos/Build/Intermediates.noindex/Pods.build/Release/phoenix_bridge.build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -103,7 +128,9 @@ jobs:
         run: bash tools/release-version.sh
       - working-directory: app
         run: |
+          xcodebuild -version
           flutter config --enable-macos-desktop
+          flutter config --enable-macos-arm64-only
           flutter pub get
           flutter build macos --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
       # Drag-to-Applications disk image. Not notarized (no paid Apple account):
@@ -115,48 +142,64 @@ jobs:
           rm -rf "$stage" && mkdir -p "$stage"
           cp -R app/build/macos/Build/Products/Release/phoenix.app "$stage/"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-universal.dmg
+          hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: Phoenix-macos-universal.dmg
+          path: Phoenix-macos-arm64.dmg
 
+  # arm64-v8a (almost every phone) and armeabi-v7a (old phones); no x86_64.
   build-android:
     name: Build Android (split APKs)
-    needs: [rust, flutter-test]
     runs-on: ubuntu-latest
     steps:
+      # The Linux runner has ~14 GB free; release Rust builds + Gradle + the SDK need
+      # more. Drop preinstalled toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/local/share/boost \
+            /usr/local/share/powershell /usr/share/swift /opt/hostedtoolcache/CodeQL \
+            /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /usr/local/julia* || true
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          df -h /
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
+          cache: gradle
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          cache-directories: app/build/phoenix_bridge/build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+      # The NDK version pinned in app/android/app/build.gradle.kts.
       - name: Ensure Android NDK is installed
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          FLUTTER_DIR="${FLUTTER_ROOT:-$(dirname "$(dirname "$(command -v flutter)")")}"
-          NDK_VERSION=$(grep -oE 'val ndkVersion: String = "[0-9.]+"' "$FLUTTER_DIR/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt" 2>/dev/null | grep -oE '[0-9.]+' || true)
-          NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
+          NDK_VERSION=$(grep -oE 'ndkVersion = "[0-9.]+"' app/android/app/build.gradle.kts | grep -oE '[0-9.]+')
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::No ndkVersion in app/android/app/build.gradle.kts" >&2
+            exit 1
+          fi
           if [ -f "$SDK/ndk/$NDK_VERSION/package.xml" ]; then
             echo "Android NDK $NDK_VERSION already installed"
             exit 0
           fi
-          if [ -x "$SDK/cmdline-tools/latest/bin/android" ]; then
-            (yes || true) | "$SDK/cmdline-tools/latest/bin/android" --sdk="$SDK" sdk install "ndk/$NDK_VERSION"
-          elif [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+          if [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
             (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "ndk;$NDK_VERSION"
           elif command -v sdkmanager >/dev/null 2>&1; then
             (yes || true) | sdkmanager --sdk_root="$SDK" "ndk;$NDK_VERSION"
           else
-            echo "::error::Neither android CLI nor sdkmanager found under $SDK" >&2
+            echo "::error::sdkmanager not found under $SDK" >&2
             exit 1
           fi
           test -f "$SDK/ndk/$NDK_VERSION/package.xml"
@@ -184,11 +227,12 @@ jobs:
           PHOENIX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
+            --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           mkdir -p ../release-android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../release-android/Phoenix-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../release-android/Phoenix-android-x86_64.apk
+          df -h /
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
@@ -196,14 +240,24 @@ jobs:
 
   build-ios:
     name: Build iOS (unsigned IPA)
-    needs: [rust, flutter-test]
-    runs-on: macos-latest
+    runs-on: xcode-27
+    # Fixed intermediates folder, so cargokit's Rust build can be cached.
+    env:
+      FLUTTER_XCODE_OBJROOT: ${{ github.workspace }}/app/build/ios-obj
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          cache-directories: app/build/ios-obj/Pods.build/Release-iphoneos/phoenix_bridge.build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -212,6 +266,7 @@ jobs:
         run: bash tools/release-version.sh
       - working-directory: app
         run: |
+          xcodebuild -version
           flutter pub get
           flutter build ios --release --no-codesign --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           rm -rf build/ios/ipa
@@ -226,7 +281,7 @@ jobs:
 
   publish:
     name: Publish Draft Release
-    needs: [build-windows, build-macos, build-android, build-ios]
+    needs: [rust, flutter-test, build-windows, build-macos, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

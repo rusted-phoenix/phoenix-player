@@ -19,8 +19,10 @@ fun releaseSigning(property: String, env: String): String? =
 
 android {
     namespace = "app.phoenix.player"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Newest stable Android SDK and NDK (Flutter's defaults lag behind: 36 / NDK 28).
+    // The release workflow installs the NDK version named here.
+    compileSdk = 37
+    ndkVersion = "30.0.16248370"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,7 +32,7 @@ android {
     defaultConfig {
         applicationId = "app.phoenix.player"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 37
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
