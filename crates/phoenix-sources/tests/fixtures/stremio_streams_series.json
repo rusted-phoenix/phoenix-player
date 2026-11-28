@@ -1,0 +1,28 @@
+{
+  "streams": [
+    {
+      "name": "ExampleAddon\n4k",
+      "title": "Open.Horizons.S01.2025.2160p.OpenSeries.H265.AC3.5.1\nOpen.Horizons.S01E01.Pilot.mkv\n👥 84 📦 2.53 GB 🔍 Archive",
+      "infoHash": "b111111111111111111111111111111111111111",
+      "fileIdx": 0,
+      "behaviorHints": {
+        "bingeGroup": "example-addon|b111111111111111111111111111111111111111",
+        "filename": "Open.Horizons.S01E01.Pilot.mkv"
+      }
+    },
+    {
+      "name": "ExampleAddon\n1080p",
+      "title": "Open Horizons S01 Complete 1080p HEVC 10bit\nOpen.Horizons.S01.1080p/Open.Horizons.S01E01.Pilot.1080p.mkv\n👥 62 📦 4.42 GB 🔍 Archive\n🇬🇧 / 🇫🇷",
+      "infoHash": "b222222222222222222222222222222222222222",
+      "fileIdx": 12,
+      "behaviorHints": {
+        "bingeGroup": "example-addon|b222222222222222222222222222222222222222",
+        "filename": "Open.Horizons.S01E01.Pilot.1080p.mkv"
+      },
+      "sources": [
+        "tracker:udp://tracker.example.test:1337/announce",
+        "dht:b222222222222222222222222222222222222222"
+      ]
+    }
+  ]
+}

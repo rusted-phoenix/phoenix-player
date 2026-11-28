@@ -1,0 +1,6 @@
+# Repo-wide Cargo settings.
+
+[env]
+# librqbit hashes pieces with aws-lc-rs. On Windows its build wants NASM;
+# use the prebuilt assembly objects shipped in aws-lc-sys instead.
+AWS_LC_SYS_PREBUILT_NASM = "1"

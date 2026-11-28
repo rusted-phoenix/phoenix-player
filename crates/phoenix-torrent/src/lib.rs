@@ -1,0 +1,21 @@
+//! Torrent streaming for Phoenix Player.
+//!
+//! The app only sees the [`TorrentEngine`] trait: give it a magnet or `.torrent`
+//! bytes and a [`FileHint`](phoenix_core::FileHint), get back a local
+//! `http://127.0.0.1` URL the player (libmpv) can open and seek in — plus LAN
+//! URL rewriting and WebVTT subtitle hosting for DLNA/Chromecast casting.
+//!
+//! [`RqbitEngine`] implements it on top of `librqbit`. To swap engines
+//! (e.g. libtorrent), implement the trait; nothing else changes.
+
+mod engine;
+mod range;
+mod rqbit;
+mod server;
+
+pub use engine::{
+    ManagedTorrentSummary, StreamHandle, StreamState, StreamStats, TorrentEngine, TorrentError,
+    TorrentInput, TorrentListing,
+};
+pub use range::{ByteRange, parse_range};
+pub use rqbit::{EngineConfig, RqbitEngine, local_lan_ipv4, rewrite_url_for_lan};

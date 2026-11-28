@@ -1,0 +1,322 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/phoenix_theme.dart';
+
+/// Editorial Cinema Noir poster card (Apple TV+ / Infuse / Criterion aesthetic):
+/// razor-crisp 2:3 poster frame with subtle specular 3D micro-tilt, translucent
+/// hover quick-actions tucked cleanly inside the frame, and borderless
+/// typography underneath (zero heavy boxed footer chrome).
+class DesktopMediaCard extends StatefulWidget {
+  const DesktopMediaCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.poster,
+    required this.rating,
+    required this.isFavorite,
+    required this.isWatched,
+    required this.onTap,
+    required this.onToggleFavorite,
+    required this.onToggleWatched,
+    this.posterOnly = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? poster;
+  final double? rating;
+  final bool isFavorite;
+  final bool isWatched;
+  final VoidCallback onTap;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback onToggleWatched;
+  final bool posterOnly;
+
+  @override
+  State<DesktopMediaCard> createState() => _DesktopMediaCardState();
+}
+
+class _DesktopMediaCardState extends State<DesktopMediaCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = _hovered
+        ? const Color(0x52FFFFFF)
+        : widget.isWatched
+            ? PhoenixColors.borderAccent
+            : PhoenixColors.borderSubtle;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: TiltCard3D(
+            onTap: widget.onTap,
+            borderRadius: 9,
+            maxTilt: 0.045,
+            hoverScale: 1.024,
+            hoverLiftY: -4,
+            onHoverChanged: (v) => setState(() => _hovered = v),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: borderColor, width: 1),
+                color: PhoenixColors.bgElevated,
+                boxShadow: _hovered
+                    ? const [
+                        BoxShadow(
+                          color: Color(0x99000000),
+                          blurRadius: 24,
+                          offset: Offset(0, 12),
+                        ),
+                      ]
+                    : const [
+                        BoxShadow(
+                          color: Color(0x45000000),
+                          blurRadius: 12,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _PosterImage(url: widget.poster, dimmed: widget.isWatched && !_hovered),
+                    // Subtle hover scrim
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 140),
+                      opacity: _hovered ? 1 : 0,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.0, 0.55, 1.0],
+                            colors: [Color(0x28000000), Color(0x00000000), Color(0xBA050608)],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Minimal center frosted play disc on hover
+                    Center(
+                      child: AnimatedScale(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        scale: _hovered ? 1.0 : 0.84,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 140),
+                          opacity: _hovered ? 1 : 0,
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xCC0A0B0F),
+                              border: Border.all(color: const Color(0x52FFFFFF)),
+                            ),
+                            child: const Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Subtle watched indicator dot top-left
+                    if (widget.isWatched)
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC070709),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(color: PhoenixColors.borderAccent),
+                          ),
+                          child: const Icon(
+                            Icons.check_rounded,
+                            size: 11,
+                            color: PhoenixColors.accent,
+                          ),
+                        ),
+                      ),
+                    if (widget.rating != null)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: RatingPill(rating: widget.rating!),
+                      ),
+                    // Quick actions appear cleanly on hover (or if favorited/watched)
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 140),
+                        opacity: _hovered || widget.isFavorite || widget.isWatched ? 1 : 0,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _MicroOverlayAction(
+                              icon: widget.isWatched
+                                  ? Icons.visibility_rounded
+                                  : Icons.visibility_outlined,
+                              active: widget.isWatched,
+                              activeColor: PhoenixColors.accent,
+                              tooltip: widget.isWatched ? 'Mark unwatched' : 'Mark watched',
+                              onTap: widget.onToggleWatched,
+                            ),
+                            const SizedBox(width: 5),
+                            _MicroOverlayAction(
+                              icon: widget.isFavorite
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              active: widget.isFavorite,
+                              activeColor: PhoenixColors.favorite,
+                              tooltip: widget.isFavorite ? 'Remove favorite' : 'Add to favorites',
+                              onTap: widget.onToggleFavorite,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!widget.posterOnly) ...[
+          const SizedBox(height: 9),
+          Text(
+            widget.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _hovered ? Colors.white : PhoenixColors.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              letterSpacing: -0.1,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 2.5),
+          Text(
+            widget.subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: PhoenixColors.textMuted,
+              fontSize: 11.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+              height: 1.15,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PosterImage extends StatelessWidget {
+  const _PosterImage({required this.url, required this.dimmed});
+
+  final String? url;
+  final bool dimmed;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = url == null
+        ? const _PosterPlaceholder()
+        : CachedNetworkImage(
+            imageUrl: url!,
+            fit: BoxFit.cover,
+            memCacheWidth: 360,
+            errorWidget: (_, _, _) => const _PosterPlaceholder(),
+          );
+    if (!dimmed) return child;
+    return ColorFiltered(
+      colorFilter: const ColorFilter.mode(Color(0x55000000), BlendMode.darken),
+      child: child,
+    );
+  }
+}
+
+class _PosterPlaceholder extends StatelessWidget {
+  const _PosterPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(
+      color: Color(0xFF121318),
+      child: Center(child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28)),
+    );
+  }
+}
+
+class _MicroOverlayAction extends StatefulWidget {
+  const _MicroOverlayAction({
+    required this.icon,
+    required this.active,
+    required this.activeColor,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool active;
+  final Color activeColor;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  State<_MicroOverlayAction> createState() => _MicroOverlayActionState();
+}
+
+class _MicroOverlayActionState extends State<_MicroOverlayAction> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: _hovered ? const Color(0xE614161D) : const Color(0xC2070709),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(
+                color: widget.active
+                    ? widget.activeColor.withValues(alpha: 0.65)
+                    : const Color(0x2AFFFFFF),
+              ),
+            ),
+            child: Icon(
+              widget.icon,
+              size: 13,
+              color: widget.active
+                  ? widget.activeColor
+                  : _hovered
+                      ? Colors.white
+                      : const Color(0xCCFFFFFF),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,300 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../features/browse/application/browse_providers.dart';
+import '../features/browse/application/library_providers.dart';
+import '../features/downloads/application/drop_providers.dart';
+import '../features/player/presentation/player_screen.dart';
+import '../src/rust/api/catalog.dart' as catalog;
+import '../src/rust/api/types.dart';
+import '../ui/desktop/desktop_browse_screen.dart';
+import '../ui/desktop/desktop_downloads_screen.dart';
+import '../ui/desktop/desktop_drop_host.dart';
+import '../ui/desktop/desktop_home_screen.dart';
+import '../ui/desktop/desktop_movie_details.dart';
+import '../ui/desktop/desktop_settings_screen.dart';
+import '../ui/desktop/desktop_shell.dart';
+import '../ui/desktop/desktop_show_details.dart';
+import '../ui/mobile/mobile_browse_screen.dart';
+import '../ui/mobile/mobile_details_screens.dart';
+import '../ui/mobile/mobile_home_screen.dart';
+import '../ui/mobile/mobile_shell.dart';
+import '../ui/theme/phoenix_theme.dart';
+
+export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
+
+/// Builds a router bound to the active platform UI surface ([UiMode.desktop] vs
+/// [UiMode.mobile]). Uses [StatefulShellRoute.indexedStack] so switching tabs
+/// keeps every view, scroll position, and GPU poster cache alive for instant
+/// zero-lag tab transitions.
+GoRouter createPhoenixRouter(UiMode mode) {
+  final isDesktop = mode == UiMode.desktop;
+  return GoRouter(
+    initialLocation: '/home',
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) => isDesktop
+            ? DesktopShell(
+                location: state.uri.path,
+                onSelectBranch: (i) => navigationShell.goBranch(i),
+                child: navigationShell,
+              )
+            : MobileLiquidGlassShell(
+                location: state.uri.path,
+                child: navigationShell,
+              ),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/home',
+                pageBuilder: (_, state) => NoTransitionPage(
+                  key: state.pageKey,
+                  child: isDesktop ? const DesktopHomeScreen() : const MobileHomeScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/movies',
+                pageBuilder: (_, state) => NoTransitionPage(
+                  key: state.pageKey,
+                  child: isDesktop
+                      ? const DesktopBrowseScreen(
+                          key: ValueKey('desktop-movies'),
+                          kind: BrowseKind.movies,
+                        )
+                      : const MobileBrowseScreen(
+                          key: ValueKey('mobile-movies'),
+                          kind: BrowseKind.movies,
+                        ),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/shows',
+                pageBuilder: (_, state) => NoTransitionPage(
+                  key: state.pageKey,
+                  child: isDesktop
+                      ? const DesktopBrowseScreen(
+                          key: ValueKey('desktop-shows'),
+                          kind: BrowseKind.shows,
+                        )
+                      : const MobileBrowseScreen(
+                          key: ValueKey('mobile-shows'),
+                          kind: BrowseKind.shows,
+                        ),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/favorites',
+                pageBuilder: (_, state) => NoTransitionPage(
+                  key: state.pageKey,
+                  child: isDesktop
+                      ? const DesktopLibraryScreen(watched: false)
+                      : const MobileLibraryScreen(initialWatched: false),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/watched',
+                pageBuilder: (_, state) => NoTransitionPage(
+                  key: state.pageKey,
+                  child: isDesktop
+                      ? const DesktopLibraryScreen(watched: true)
+                      : const MobileLibraryScreen(initialWatched: true),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/movie',
+        pageBuilder: (_, state) {
+          final movie = state.extra! as MovieItem;
+          return _cinemaTransition(
+            state.pageKey,
+            isDesktop
+                ? DesktopMovieDetailsScreen(movie: movie)
+                : MobileMovieDetailsScreen(movie: movie),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/show',
+        pageBuilder: (_, state) {
+          final show = state.extra! as ShowItem;
+          return _cinemaTransition(
+            state.pageKey,
+            isDesktop
+                ? DesktopShowDetailsScreen(show: show)
+                : MobileShowDetailsScreen(show: show),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/downloads',
+        pageBuilder: (_, state) =>
+            _cinemaTransition(state.pageKey, const DesktopDownloadsScreen()),
+      ),
+      GoRoute(
+        path: '/settings',
+        pageBuilder: (_, state) =>
+            _cinemaTransition(state.pageKey, const DesktopSettingsScreen()),
+      ),
+      GoRoute(
+        path: '/player',
+        pageBuilder: (_, state) => _cinemaTransition(
+          state.pageKey,
+          PlayerScreen(request: state.extra! as PlayRequest),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Crisp, restrained fade + subtle 14px glide (no heavy full-screen scale).
+CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child) {
+  return CustomTransitionPage<void>(
+    key: key,
+    transitionDuration: const Duration(milliseconds: 220),
+    reverseTransitionDuration: const Duration(milliseconds: 160),
+    child: child,
+    transitionsBuilder: (_, animation, _, child) {
+      final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      final slide = Tween<Offset>(
+        begin: const Offset(0, 0.016),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutQuart));
+      return FadeTransition(
+        opacity: fade,
+        child: SlideTransition(position: slide, child: child),
+      );
+    },
+  );
+}
+
+/// Playback requested on the command line
+/// (`--play <magnet> [--title <name>] [--imdb <ttID>]`; `--imdb` enables
+/// OpenSubtitles and progress saving like a catalog Watch Now),
+/// consumed once after the first frame. Lets testers open the real
+/// [PlayerScreen] route (pushed over `/home`, like a normal Watch Now) without
+/// clicking through the UI.
+PlayRequest? launchPlayRequest;
+
+/// Movie details requested on the command line (`--open-movie <imdbId>`),
+/// opened once after the first frame (same test hook idea as `--play`).
+String? launchMovieImdbId;
+
+/// Show details requested on the command line (`--open-show <imdbId>`).
+String? launchShowImdbId;
+
+/// Parses `--open-movie <imdbId>` (or another [flag] such as `--open-show`);
+/// null when absent or not an IMDb id.
+String? parseLaunchMovieId(List<String> args, {String flag = '--open-movie'}) {
+  final i = args.indexOf(flag);
+  if (i < 0 || i + 1 >= args.length) return null;
+  final id = args[i + 1].trim();
+  return RegExp(r'^tt\d+$').hasMatch(id) ? id : null;
+}
+
+/// Parses `--play <magnet>` / `--title <name>` from the process arguments.
+/// Returns null when `--play` is absent or not followed by a value.
+PlayRequest? parseLaunchPlayRequest(List<String> args) {
+  String? valueOf(String flag) {
+    final i = args.indexOf(flag);
+    if (i < 0 || i + 1 >= args.length) return null;
+    final v = args[i + 1].trim();
+    return v.isEmpty ? null : v;
+  }
+
+  final magnet = valueOf('--play');
+  if (magnet == null) return null;
+  return PlayRequest(
+    title: valueOf('--title') ?? 'Command-line stream',
+    source: SourceItem(magnet: magnet, quality: 'auto', height: 0, seeds: 0, peers: 0),
+    imdbId: parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']),
+  );
+}
+
+final _routerProvider = Provider<GoRouter>((ref) {
+  final mode = ref.watch(uiModeProvider);
+  final router = createPhoenixRouter(mode);
+  ref.onDispose(router.dispose);
+  final launch = launchPlayRequest;
+  if (launch != null) {
+    launchPlayRequest = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(router.push('/player', extra: launch));
+    });
+  }
+  final movieId = launchMovieImdbId;
+  if (movieId != null) {
+    launchMovieImdbId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final movie = await catalog.movieDetail(imdbId: movieId);
+        unawaited(router.push('/movie', extra: movie));
+      } catch (e) {
+        debugPrint('--open-movie $movieId failed: $e');
+      }
+    });
+  }
+  final showId = launchShowImdbId;
+  if (showId != null) {
+    launchShowImdbId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final detail = await catalog.showDetail(imdbId: showId);
+        unawaited(router.push('/show', extra: detail.show_));
+      } catch (e) {
+        debugPrint('--open-show $showId failed: $e');
+      }
+    });
+  }
+  final torrentPath = launchTorrentPath;
+  if (torrentPath != null) {
+    launchTorrentPath = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(droppedTorrentProvider.notifier).submit(torrentPath);
+      unawaited(router.push('/downloads'));
+    });
+  }
+  return router;
+});
+
+/// Root widget.
+class PhoenixApp extends ConsumerWidget {
+  const PhoenixApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(_routerProvider);
+    return MaterialApp.router(
+      title: 'Phoenix Player',
+      debugShowCheckedModeBanner: false,
+      theme: phoenixTheme(),
+      routerConfig: router,
+      builder: (_, child) => DesktopDropHost(
+        router: router,
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+  }
+}

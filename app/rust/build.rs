@@ -1,0 +1,30 @@
+//! Embeds account API keys at compile time so they never live in the repo.
+//!
+//! Order: environment variables (CI) → `<repo>/secrets.json` (git-ignored,
+//! copy of `secrets.example.json`) → empty (feature shows "not configured").
+
+use std::path::PathBuf;
+
+const KEYS: [(&str, &str); 2] = [
+    ("PHOENIX_TRAKT_CLIENT_ID", "trakt_client_id"),
+    ("PHOENIX_OPENSUBTITLES_API_KEY", "opensubtitles_api_key"),
+];
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let secrets_path = manifest.join("..").join("..").join("secrets.json");
+    println!("cargo:rerun-if-changed={}", secrets_path.display());
+    let file: serde_json::Value = std::fs::read_to_string(&secrets_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(serde_json::Value::Null);
+    for (env, field) in KEYS {
+        println!("cargo:rerun-if-env-changed={env}");
+        let value = std::env::var(env)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| file[field].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        println!("cargo:rustc-env={env}={}", value.trim());
+    }
+}

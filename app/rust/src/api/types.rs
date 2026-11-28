@@ -1,0 +1,622 @@
+//! Bridge-friendly copies of the core types (plain fields, `i64` sizes so
+//! Dart gets `int`, not `BigInt`).
+
+use phoenix_core as core;
+
+/// Sort order for lists.
+#[derive(Debug, Clone, Copy)]
+pub enum SortBy {
+    Trending,
+    Popularity,
+    LastAdded,
+    Year,
+    Title,
+    Rating,
+}
+
+/// A catalog genre and how many titles it contains.
+#[derive(Debug, Clone)]
+pub struct GenreItem {
+    pub key: String,
+    pub title: String,
+    pub count: i64,
+}
+
+impl From<phoenix_catalog::Genre> for GenreItem {
+    fn from(g: phoenix_catalog::Genre) -> Self {
+        Self {
+            key: g.key,
+            title: g.title,
+            count: i64::try_from(g.count).unwrap_or(i64::MAX),
+        }
+    }
+}
+
+impl From<SortBy> for phoenix_catalog::Sort {
+    fn from(s: SortBy) -> Self {
+        use phoenix_catalog::Sort;
+        match s {
+            SortBy::Trending => Sort::Trending,
+            SortBy::Popularity => Sort::Popularity,
+            SortBy::LastAdded => Sort::LastAdded,
+            SortBy::Year => Sort::Year,
+            SortBy::Title => Sort::Title,
+            SortBy::Rating => Sort::Rating,
+        }
+    }
+}
+
+/// One torrent for a movie/episode.
+#[derive(Debug, Clone)]
+pub struct SourceItem {
+    pub magnet: String,
+    pub quality: String,
+    pub height: u32,
+    pub language: Option<String>,
+    pub seeds: u32,
+    pub peers: u32,
+    pub size_bytes: Option<i64>,
+    pub title: Option<String>,
+    pub provider: Option<String>,
+    pub file_hint: Option<String>,
+    pub file_index: Option<u32>,
+}
+
+impl From<&core::TorrentSource> for SourceItem {
+    fn from(t: &core::TorrentSource) -> Self {
+        Self {
+            magnet: t.magnet.clone(),
+            quality: t.quality.label.clone(),
+            height: t.quality.height,
+            language: t.language.clone(),
+            seeds: t.seeds,
+            peers: t.peers,
+            size_bytes: t.size_bytes.and_then(|b| i64::try_from(b).ok()),
+            title: t.title.clone(),
+            provider: t.provider.clone(),
+            file_hint: t.file_hint.clone(),
+            file_index: t.file_index.and_then(|i| u32::try_from(i).ok()),
+        }
+    }
+}
+
+impl SourceItem {
+    pub(crate) fn to_core(&self) -> core::TorrentSource {
+        core::TorrentSource {
+            magnet: self.magnet.clone(),
+            quality: core::Quality {
+                height: self.height,
+                label: self.quality.clone(),
+            },
+            language: self.language.clone(),
+            seeds: self.seeds,
+            peers: self.peers,
+            size_bytes: self.size_bytes.and_then(|b| u64::try_from(b).ok()),
+            title: self.title.clone(),
+            provider: self.provider.clone(),
+            file_hint: self.file_hint.clone(),
+            file_index: self.file_index.map(|i| i as usize),
+        }
+    }
+}
+
+/// A movie.
+#[derive(Debug, Clone)]
+pub struct MovieItem {
+    pub imdb_id: String,
+    pub title: String,
+    pub year: Option<u16>,
+    pub synopsis: String,
+    pub runtime_minutes: Option<u32>,
+    pub genres: Vec<String>,
+    pub rating: Option<f32>,
+    pub certification: Option<String>,
+    pub trailer: Option<String>,
+    pub directors: Vec<String>,
+    pub cast: Vec<String>,
+    pub poster: Option<String>,
+    pub fanart: Option<String>,
+    pub sources: Vec<SourceItem>,
+}
+
+impl From<core::Movie> for MovieItem {
+    fn from(m: core::Movie) -> Self {
+        Self {
+            sources: m.torrents.iter().map(SourceItem::from).collect(),
+            imdb_id: m.imdb_id,
+            title: m.title,
+            year: m.year,
+            synopsis: m.synopsis,
+            runtime_minutes: m.runtime_minutes,
+            genres: m.genres,
+            rating: m.rating,
+            certification: m.certification,
+            trailer: m.trailer,
+            directors: m.directors,
+            cast: m.cast,
+            poster: m.images.poster,
+            fanart: m.images.fanart,
+        }
+    }
+}
+
+/// A show in a list.
+#[derive(Debug, Clone)]
+pub struct ShowItem {
+    pub imdb_id: String,
+    pub title: String,
+    pub year: Option<u16>,
+    pub num_seasons: u32,
+    pub rating: Option<f32>,
+    pub poster: Option<String>,
+    pub fanart: Option<String>,
+}
+
+impl From<core::ShowSummary> for ShowItem {
+    fn from(s: core::ShowSummary) -> Self {
+        Self {
+            imdb_id: s.imdb_id,
+            title: s.title,
+            year: s.year,
+            num_seasons: s.num_seasons,
+            rating: s.rating,
+            poster: s.images.poster,
+            fanart: s.images.fanart,
+        }
+    }
+}
+
+/// One episode.
+#[derive(Debug, Clone)]
+pub struct EpisodeItem {
+    pub season: u32,
+    pub episode: u32,
+    pub title: String,
+    pub overview: String,
+    pub first_aired: Option<i64>,
+    pub sources: Vec<SourceItem>,
+}
+
+/// A show with episodes.
+#[derive(Debug, Clone)]
+pub struct ShowDetail {
+    pub show: ShowItem,
+    pub synopsis: String,
+    pub genres: Vec<String>,
+    pub status: Option<String>,
+    pub network: Option<String>,
+    pub creators: Vec<String>,
+    pub cast: Vec<String>,
+    pub episodes: Vec<EpisodeItem>,
+}
+
+impl From<core::Show> for ShowDetail {
+    fn from(s: core::Show) -> Self {
+        Self {
+            show: s.summary.into(),
+            synopsis: s.synopsis,
+            genres: s.genres,
+            status: s.status,
+            network: s.network,
+            creators: s.creators,
+            cast: s.cast,
+            episodes: s
+                .episodes
+                .into_iter()
+                .map(|e| EpisodeItem {
+                    sources: e.torrents.iter().map(SourceItem::from).collect(),
+                    season: e.season,
+                    episode: e.episode,
+                    title: e.title,
+                    overview: e.overview,
+                    first_aired: e.first_aired,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A started stream.
+#[derive(Debug, Clone)]
+pub struct StreamInfo {
+    /// Pass to `stream_progress` / `stop_stream`.
+    pub id: String,
+    /// Local http URL for the player.
+    pub url: String,
+    pub file_name: String,
+    pub file_size: i64,
+    pub torrent_name: Option<String>,
+}
+
+/// Torrent progress for the player overlay.
+#[derive(Debug, Clone)]
+pub struct StreamProgress {
+    /// "initializing" | "live" | "paused" | "error"
+    pub state: String,
+    pub downloaded: i64,
+    pub size: i64,
+    pub download_bps: f64,
+    pub upload_bps: f64,
+    pub peers_live: u32,
+    pub peers_seen: u32,
+    pub error: Option<String>,
+}
+
+/// Persisted user settings.
+#[derive(Debug, Clone)]
+pub struct StoredSettingsItem {
+    pub default_quality_height: u32,
+    pub start_fullscreen: bool,
+    pub auto_play_next_episode: bool,
+    pub keep_cache_after_playback: bool,
+    pub language: String,
+    pub download_limit_kbps: u32,
+    pub upload_limit_kbps: u32,
+    pub seeding_enabled: bool,
+    pub custom_cache_dir: Option<String>,
+    /// Compatibility video mode (S/W rendering) instead of the GPU texture.
+    pub software_video_rendering: bool,
+    /// Preferred subtitle language code (`None` = off).
+    pub default_subtitle_language: Option<String>,
+    /// Subtitle scale percentage (`75`, `100`, `125`, `150`).
+    pub subtitle_scale_pct: u32,
+    /// Subtitle color hex (`#FFFFFF`, `#F5D76E`, …).
+    pub subtitle_color: String,
+    /// Subtitle background style (`"outline"`, `"box"`, `"none"`).
+    pub subtitle_background: String,
+    /// HDMI/optical surround passthrough (`audio-spdif`).
+    pub audio_passthrough: bool,
+    /// Last desktop window X position.
+    pub window_x: Option<i32>,
+    /// Last desktop window Y position.
+    pub window_y: Option<i32>,
+    /// Last desktop window width.
+    pub window_width: Option<u32>,
+    /// Last desktop window height.
+    pub window_height: Option<u32>,
+    /// Whether the desktop window was maximized.
+    pub window_maximized: bool,
+    /// User-configured Stremio stream addon base URLs.
+    pub stream_addons: Vec<String>,
+    /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
+    pub subtitle_addons: Vec<String>,
+    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
+    pub custom_catalog_addon: Option<String>,
+}
+
+/// Metadata parsed from a Stremio addon `/manifest.json`.
+#[derive(Debug, Clone)]
+pub struct StremioAddonInfoItem {
+    pub name: String,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub base_url: String,
+    pub has_stream: bool,
+    pub has_subtitles: bool,
+    pub has_catalog: bool,
+}
+
+/// Summary returned after importing a JSON sources bundle (raw JSON or URL).
+#[derive(Debug, Clone)]
+pub struct SourcesImportSummary {
+    pub stream_addons_added: u32,
+    pub subtitle_addons_added: u32,
+    pub catalog_updated: bool,
+    pub message: String,
+}
+
+/// Live status of configured stream providers for Details UI hints.
+#[derive(Debug, Clone)]
+pub struct SourceProviderStatusItem {
+    pub has_configured_providers: bool,
+    pub cooling_down_hosts: Vec<String>,
+}
+
+impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
+    fn from(s: phoenix_store::StoredSettings) -> Self {
+        Self {
+            default_quality_height: s.default_quality_height,
+            start_fullscreen: s.start_fullscreen,
+            auto_play_next_episode: s.auto_play_next_episode,
+            keep_cache_after_playback: s.keep_cache_after_playback,
+            language: s.language,
+            download_limit_kbps: s.download_limit_kbps,
+            upload_limit_kbps: s.upload_limit_kbps,
+            seeding_enabled: s.seeding_enabled,
+            custom_cache_dir: s.custom_cache_dir,
+            software_video_rendering: s.software_video_rendering,
+            default_subtitle_language: s.default_subtitle_language,
+            subtitle_scale_pct: s.subtitle_scale_pct,
+            subtitle_color: s.subtitle_color,
+            subtitle_background: s.subtitle_background,
+            audio_passthrough: s.audio_passthrough,
+            window_x: s.window_x,
+            window_y: s.window_y,
+            window_width: s.window_width,
+            window_height: s.window_height,
+            window_maximized: s.window_maximized,
+            stream_addons: s.stream_addons,
+            subtitle_addons: s.subtitle_addons,
+            custom_catalog_addon: s.custom_catalog_addon,
+        }
+    }
+}
+
+impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
+    fn from(s: StoredSettingsItem) -> Self {
+        Self {
+            default_quality_height: s.default_quality_height,
+            start_fullscreen: s.start_fullscreen,
+            auto_play_next_episode: s.auto_play_next_episode,
+            keep_cache_after_playback: s.keep_cache_after_playback,
+            language: s.language,
+            download_limit_kbps: s.download_limit_kbps,
+            upload_limit_kbps: s.upload_limit_kbps,
+            seeding_enabled: s.seeding_enabled,
+            custom_cache_dir: s.custom_cache_dir,
+            software_video_rendering: s.software_video_rendering,
+            default_subtitle_language: s.default_subtitle_language,
+            subtitle_scale_pct: s.subtitle_scale_pct,
+            subtitle_color: s.subtitle_color,
+            subtitle_background: s.subtitle_background,
+            audio_passthrough: s.audio_passthrough,
+            window_x: s.window_x,
+            window_y: s.window_y,
+            window_width: s.window_width,
+            window_height: s.window_height,
+            window_maximized: s.window_maximized,
+            stream_addons: s.stream_addons,
+            subtitle_addons: s.subtitle_addons,
+            custom_catalog_addon: s.custom_catalog_addon,
+        }
+    }
+}
+
+/// Persisted movie or show snapshot (Favorites / Watched / Continue Watching).
+#[derive(Debug, Clone)]
+pub struct StoredMediaItem {
+    pub imdb_id: String,
+    /// `true` for movie, `false` for show.
+    pub is_movie: bool,
+    pub title: String,
+    pub year: Option<u16>,
+    pub num_seasons: u32,
+    pub rating: Option<f32>,
+    pub poster: Option<String>,
+    pub fanart: Option<String>,
+    pub added_at: i64,
+}
+
+impl From<phoenix_store::StoredMedia> for StoredMediaItem {
+    fn from(m: phoenix_store::StoredMedia) -> Self {
+        Self {
+            imdb_id: m.imdb_id,
+            is_movie: m.kind == phoenix_store::MediaKind::Movie,
+            title: m.title,
+            year: m.year,
+            num_seasons: m.num_seasons,
+            rating: m.rating,
+            poster: m.poster,
+            fanart: m.fanart,
+            added_at: m.added_at,
+        }
+    }
+}
+
+impl From<StoredMediaItem> for phoenix_store::StoredMedia {
+    fn from(m: StoredMediaItem) -> Self {
+        Self {
+            imdb_id: m.imdb_id,
+            kind: if m.is_movie {
+                phoenix_store::MediaKind::Movie
+            } else {
+                phoenix_store::MediaKind::Show
+            },
+            title: m.title,
+            year: m.year,
+            num_seasons: m.num_seasons,
+            rating: m.rating,
+            poster: m.poster,
+            fanart: m.fanart,
+            added_at: m.added_at,
+        }
+    }
+}
+
+/// Saved playback resume progress for a specific torrent of a movie or episode.
+#[derive(Debug, Clone)]
+pub struct WatchProgressItem {
+    pub key: String,
+    pub media: StoredMediaItem,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub info_hash: Option<String>,
+    pub magnet: Option<String>,
+    pub file_index: Option<u32>,
+    pub source_label: Option<String>,
+    pub position_secs: i64,
+    pub duration_secs: i64,
+    pub updated_at: i64,
+}
+
+impl From<phoenix_store::WatchProgress> for WatchProgressItem {
+    fn from(p: phoenix_store::WatchProgress) -> Self {
+        Self {
+            key: p.key,
+            media: p.media.into(),
+            season: p.season,
+            episode: p.episode,
+            info_hash: p.info_hash,
+            magnet: p.magnet,
+            file_index: p.file_index,
+            source_label: p.source_label,
+            position_secs: i64::try_from(p.position_secs).unwrap_or(i64::MAX),
+            duration_secs: i64::try_from(p.duration_secs).unwrap_or(i64::MAX),
+            updated_at: p.updated_at,
+        }
+    }
+}
+
+impl From<WatchProgressItem> for phoenix_store::WatchProgress {
+    fn from(p: WatchProgressItem) -> Self {
+        Self {
+            key: p.key,
+            media: p.media.into(),
+            season: p.season,
+            episode: p.episode,
+            info_hash: p.info_hash,
+            magnet: p.magnet,
+            file_index: p.file_index,
+            source_label: p.source_label,
+            position_secs: u64::try_from(p.position_secs).unwrap_or(0),
+            duration_secs: u64::try_from(p.duration_secs).unwrap_or(0),
+            updated_at: p.updated_at,
+        }
+    }
+}
+
+/// Torrent cache disk usage statistics.
+#[derive(Debug, Clone)]
+pub struct CacheStatsItem {
+    pub path: String,
+    pub size_bytes: i64,
+}
+
+/// One downloadable external subtitle track (from OpenSubtitles).
+#[derive(Debug, Clone)]
+pub struct SubtitleItem {
+    pub id: String,
+    pub lang_code: String,
+    pub language_name: String,
+    pub url: String,
+    pub filename: Option<String>,
+    pub release_name: Option<String>,
+    /// `"opensubtitles-v3"` (keyless default) or `"opensubtitles-com"` (signed-in).
+    pub source: String,
+}
+
+impl From<phoenix_subtitles::SubtitleTrack> for SubtitleItem {
+    fn from(t: phoenix_subtitles::SubtitleTrack) -> Self {
+        Self {
+            id: t.id,
+            lang_code: t.lang_code,
+            language_name: t.language_name,
+            url: t.url,
+            filename: t.filename,
+            release_name: t.release_name,
+            source: t.source,
+        }
+    }
+}
+
+/// One file inside a torrent (for multi-file picker & Downloads view).
+#[derive(Debug, Clone)]
+pub struct TorrentFileItem {
+    pub index: u32,
+    pub path: String,
+    pub size: i64,
+}
+
+impl From<core::FileEntry> for TorrentFileItem {
+    fn from(f: core::FileEntry) -> Self {
+        Self {
+            index: u32::try_from(f.index).unwrap_or(u32::MAX),
+            path: f.path,
+            size: i64::try_from(f.size).unwrap_or(i64::MAX),
+        }
+    }
+}
+
+/// Metadata preview of a magnet link or `.torrent` file.
+#[derive(Debug, Clone)]
+pub struct TorrentListingItem {
+    pub name: Option<String>,
+    pub files: Vec<TorrentFileItem>,
+}
+
+/// Summary of an active/paused torrent in Downloads.
+#[derive(Debug, Clone)]
+pub struct ManagedTorrentItem {
+    pub torrent_id: u32,
+    pub info_hash: String,
+    pub name: String,
+    pub state: String,
+    pub downloaded_bytes: i64,
+    pub total_bytes: i64,
+    pub download_bps: f64,
+    pub upload_bps: f64,
+    pub peers_live: u32,
+    pub peers_seen: u32,
+    pub error: Option<String>,
+    pub files: Vec<TorrentFileItem>,
+}
+
+/// A discovered cast device (DLNA TV, Chromecast, or local VLC/mpv player).
+#[derive(Debug, Clone)]
+pub struct CastDeviceItem {
+    pub id: String,
+    pub name: String,
+    /// `"dlna"` | `"chromecast"` | `"external"`
+    pub kind: String,
+    pub address: String,
+    pub model: Option<String>,
+}
+
+impl From<phoenix_cast::CastDevice> for CastDeviceItem {
+    fn from(d: phoenix_cast::CastDevice) -> Self {
+        Self {
+            id: d.id,
+            name: d.name,
+            kind: match d.kind {
+                phoenix_cast::CastDeviceKind::Dlna => "dlna",
+                phoenix_cast::CastDeviceKind::Chromecast => "chromecast",
+                phoenix_cast::CastDeviceKind::ExternalPlayer => "external",
+            }
+            .into(),
+            address: d.address,
+            model: d.model,
+        }
+    }
+}
+
+impl From<CastDeviceItem> for phoenix_cast::CastDevice {
+    fn from(d: CastDeviceItem) -> Self {
+        Self {
+            id: d.id,
+            name: d.name,
+            kind: match d.kind.as_str() {
+                "dlna" => phoenix_cast::CastDeviceKind::Dlna,
+                "chromecast" => phoenix_cast::CastDeviceKind::Chromecast,
+                _ => phoenix_cast::CastDeviceKind::ExternalPlayer,
+            },
+            address: d.address,
+            model: d.model,
+        }
+    }
+}
+
+/// Active casting session snapshot.
+#[derive(Debug, Clone)]
+pub struct CastSessionItem {
+    pub device: CastDeviceItem,
+    pub media_url: String,
+    pub title: String,
+    pub playing: bool,
+    /// Best-known playback position in seconds (tracked live for external players).
+    pub position_secs: Option<i64>,
+    /// Best-known total media duration in seconds (tracked live for external players).
+    pub duration_secs: Option<i64>,
+}
+
+impl From<phoenix_cast::CastSessionInfo> for CastSessionItem {
+    fn from(s: phoenix_cast::CastSessionInfo) -> Self {
+        Self {
+            device: s.device.into(),
+            media_url: s.media_url,
+            title: s.title,
+            playing: s.playing,
+            position_secs: s.position_secs.and_then(|v| i64::try_from(v).ok()),
+            duration_secs: s.duration_secs.and_then(|v| i64::try_from(v).ok()),
+        }
+    }
+}

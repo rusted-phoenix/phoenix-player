@@ -1,0 +1,617 @@
+//! Content-based "More Like This" ranking for movies and shows.
+//!
+//! There is no keyless collaborative ("people who watched X also watched Y")
+//! source, so recommendations are built from metadata the catalog already has.
+//! The orchestration in `cinemeta.rs` gathers a candidate pool from several
+//! independent sources (every genre of the seed, the director/creator's and lead
+//! actors' filmographies, and same-franchise titles); this module scores and
+//! orders that pool. It is pure (no I/O) so the algorithm is unit-tested.
+//!
+//! Score of a candidate (higher is better):
+//!
+//! | Signal | Weight |
+//! |---|---|
+//! | Weighted genre overlap (rare genres such as War or Western count more than Drama) | 0–4.0 |
+//! | Same director (movies) / creator (shows; Cinemeta lists them as writers) | +2.4 |
+//! | Shared writer | +1.0 |
+//! | Shared top-billed cast (per actor, max 3) | +0.9 each |
+//! | Same franchise (title stem, e.g. "The Dark Knight" → "The Dark Knight Rises") | +1.6 |
+//! | Release-year proximity (Gaussian, σ ≈ 12 years) | 0–1.0 |
+//! | IMDb rating (5.5 → 0, 8.5+ → full); unrated −0.7, below 5 −2.5 and more (knock-offs) | −5.0–1.4 |
+//! | Catalog popularity (log-normalised within the pool) | 0–0.8 |
+//! | Shared production country | +0.3 |
+//! | Found by more than one source | +0.35 per extra source |
+//!
+//! Then two guards: a format mismatch (animated ↔ live action, documentary ↔
+//! fiction) multiplies the score down hard, and a candidate with no genre in
+//! common *and* no person or franchise link is dropped. Finally a greedy
+//! re-rank lowers titles from a director/franchise already picked, so a single
+//! filmography or franchise can't fill the whole rail.
+
+use std::collections::HashSet;
+
+/// Bit flag: candidate came from a genre catalog of the seed.
+pub(crate) const FROM_GENRE: u8 = 1;
+/// Bit flag: candidate came from a director/creator/actor search.
+pub(crate) const FROM_PERSON: u8 = 1 << 1;
+/// Bit flag: candidate came from a franchise/title search.
+pub(crate) const FROM_TITLE: u8 = 1 << 2;
+
+/// The metadata the ranking looks at, for the seed and every candidate.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TitleProfile {
+    /// IMDb id ("tt…").
+    pub imdb_id: String,
+    /// Display title.
+    pub title: String,
+    /// Release / first-air year.
+    pub year: Option<u16>,
+    /// Genre names (any casing; compared case-insensitively).
+    pub genres: Vec<String>,
+    /// IMDb rating on a 0–10 scale.
+    pub rating: Option<f32>,
+    /// Catalog popularity score (unbounded, larger = more popular).
+    pub popularity: Option<f64>,
+    /// Directors.
+    pub directors: Vec<String>,
+    /// Writers (shows: creators usually live here).
+    pub writers: Vec<String>,
+    /// Top-billed cast.
+    pub cast: Vec<String>,
+    /// Production countries.
+    pub countries: Vec<String>,
+}
+
+/// A candidate title with the sources that found it and the payload to return.
+#[derive(Debug, Clone)]
+pub(crate) struct Candidate<T> {
+    /// Metadata used for scoring.
+    pub profile: TitleProfile,
+    /// `FROM_*` bit set.
+    pub sources: u8,
+    /// What the caller gets back (a `Movie`, a `ShowSummary`, …).
+    pub item: T,
+}
+
+/// Relative weight of a genre in the overlap score: broad genres that half
+/// the catalog shares say little, niche ones say a lot.
+fn genre_weight(genre: &str) -> f32 {
+    match genre {
+        "drama" => 0.55,
+        "action" | "comedy" | "thriller" => 0.8,
+        "adventure" => 0.9,
+        "crime" | "romance" => 1.0,
+        "mystery" => 1.1,
+        "sci-fi" | "science fiction" | "fantasy" | "family" | "reality-tv" | "talk-show" => 1.2,
+        "horror" | "biography" | "music" | "musical" => 1.3,
+        "history" | "game-show" | "news" => 1.4,
+        "war" | "sport" | "animation" => 1.5,
+        "western" | "documentary" => 1.6,
+        _ => 1.0,
+    }
+}
+
+fn lower_set(items: &[String]) -> HashSet<String> {
+    items
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Weighted Jaccard similarity over pre-lowercased genre sets (0.0–1.0).
+pub fn genre_similarity_sets(a: &HashSet<String>, b: &HashSet<String>) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let inter: f32 = a.intersection(b).map(|g| genre_weight(g)).sum();
+    let union: f32 = a.union(b).map(|g| genre_weight(g)).sum();
+    if union <= 0.0 { 0.0 } else { inter / union }
+}
+
+/// Weighted Jaccard similarity of two genre sets (0.0–1.0); rare genres
+/// (War, Western, Animation…) weigh more than broad ones (Drama, Action).
+pub fn genre_similarity(a: &[String], b: &[String]) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let a = lower_set(a);
+    let b = lower_set(b);
+    genre_similarity_sets(&a, &b)
+}
+
+fn has_genre(genres: &HashSet<String>, g: &str) -> bool {
+    genres.contains(g)
+}
+
+/// Multiplier for a format mismatch (animated vs live action, documentary vs fiction).
+fn format_factor(seed: &HashSet<String>, cand: &HashSet<String>) -> f32 {
+    let mut f = 1.0;
+    if has_genre(seed, "animation") != has_genre(cand, "animation") {
+        f *= 0.3;
+    }
+    if has_genre(seed, "documentary") != has_genre(cand, "documentary") {
+        f *= 0.2;
+    }
+    f
+}
+
+fn count_shared(a: &HashSet<String>, b: &[String]) -> usize {
+    b.iter()
+        .filter(|n| a.contains(&n.trim().to_lowercase()))
+        .count()
+}
+
+/// Franchise stem of a title: lowercase, subtitle after `:` / ` - ` cut off,
+/// leading article and trailing sequel markers ("2", "III", "Part 1") removed.
+///
+/// `"Batman: Knightfall - Part 1"` → `"batman"`, `"The Dark Knight Rises"` →
+/// `"dark knight rises"`, `"Toy Story 3"` → `"toy story"`.
+pub(crate) fn franchise_stem(title: &str) -> String {
+    let lower = title.to_lowercase();
+    let mut head = lower.as_str();
+    for sep in [":", " - ", " – ", " — "] {
+        if let Some(i) = head.find(sep)
+            && i > 0
+        {
+            head = &head[..i];
+        }
+    }
+    let cleaned: String = head
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
+    if words.len() > 1 && matches!(words[0], "the" | "a" | "an") {
+        words.remove(0);
+    }
+    const ROMAN: &[&str] = &["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    while words.len() > 1 {
+        let Some(&last) = words.last() else { break };
+        let is_marker = last.chars().all(|c| c.is_ascii_digit())
+            || ROMAN.contains(&last)
+            || matches!(last, "part" | "chapter" | "vol" | "volume" | "episode");
+        if is_marker {
+            words.pop();
+        } else {
+            break;
+        }
+    }
+    words.join(" ")
+}
+
+/// Whether two franchise stems belong to the same series of films: equal, or
+/// one is a whole-word prefix of the other ("dark knight" / "dark knight rises").
+fn same_franchise(a: &str, b: &str) -> bool {
+    if a.chars().count() < 4 || b.chars().count() < 4 {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    long.strip_prefix(short)
+        .is_some_and(|rest| rest.starts_with(' '))
+}
+
+/// The people a title is "by": its directors, or for shows (where Cinemeta
+/// leaves `director` empty and lists creators under `writer`) its writers.
+fn makers(p: &TitleProfile) -> &[String] {
+    if p.directors.is_empty() {
+        &p.writers
+    } else {
+        &p.directors
+    }
+}
+
+/// All seed people (directors, writers, cast), lowercased once before loops.
+pub(crate) fn seed_people_lower(seed: &TitleProfile) -> Vec<String> {
+    seed.directors
+        .iter()
+        .chain(&seed.writers)
+        .chain(&seed.cast)
+        .map(|n| n.trim().to_lowercase())
+        .filter(|n| n.contains(' '))
+        .collect()
+}
+
+/// True for titles *about* one of the seed's people (tributes, "making of",
+/// talk-show clips) that people searches return: "Matt Damon: Reel Life".
+pub(crate) fn is_about_people(people_lower: &[String], title: &str) -> bool {
+    if people_lower.is_empty() {
+        return false;
+    }
+    let t = title.to_lowercase();
+    people_lower.iter().any(|p| t.contains(p.as_str()))
+}
+
+struct Scored<T> {
+    score: f32,
+    penalty: f32,
+    directors: HashSet<String>,
+    stem: String,
+    item: T,
+}
+
+/// Scores, filters and orders `candidates` for `seed`, returning at most `limit` items.
+pub(crate) fn rank_similar<T>(
+    seed: &TitleProfile,
+    candidates: Vec<Candidate<T>>,
+    limit: usize,
+) -> Vec<T> {
+    let seed_genres = lower_set(&seed.genres);
+    let seed_dirs = lower_set(makers(seed));
+    let seed_writers = lower_set(&seed.writers);
+    let seed_cast = lower_set(&seed.cast);
+    let seed_countries = lower_set(&seed.countries);
+    let seed_stem = franchise_stem(&seed.title);
+    let seed_people = seed_people_lower(seed);
+
+    let max_pop = candidates
+        .iter()
+        .filter_map(|c| c.profile.popularity)
+        .filter(|p| p.is_finite() && *p > 0.0)
+        .fold(0.0_f64, f64::max);
+    let log_max_pop = (1.0 + max_pop).ln();
+
+    let mut seen = HashSet::with_capacity(candidates.len());
+    let mut scored: Vec<Scored<T>> = Vec::with_capacity(candidates.len());
+    for cand in candidates {
+        let p = &cand.profile;
+        if p.imdb_id == seed.imdb_id || !seen.insert(p.imdb_id.clone()) {
+            continue;
+        }
+        if p.genres.is_empty() || is_about_people(&seed_people, &p.title) {
+            continue;
+        }
+
+        let cand_genres = lower_set(&p.genres);
+        let genre_sim = genre_similarity_sets(&seed_genres, &cand_genres);
+        let shared_dir = count_shared(&seed_dirs, makers(p)) > 0;
+        let shared_writer = count_shared(&seed_writers, &p.writers) > 0;
+        let shared_cast = count_shared(&seed_cast, &p.cast).min(3);
+        let stem = franchise_stem(&p.title);
+        let franchise = same_franchise(&seed_stem, &stem) && genre_sim > 0.0;
+        let linked = shared_dir || shared_writer || shared_cast > 0 || franchise;
+
+        // Relevance gate: no common genre and nothing else in common → noise.
+        if genre_sim <= 0.0 && !linked {
+            continue;
+        }
+        if genre_sim < 0.15 && !linked {
+            continue;
+        }
+
+        let mut s = 4.0 * genre_sim;
+        if shared_dir {
+            s += 2.4;
+        }
+        if shared_writer {
+            s += 1.0;
+        }
+        #[allow(clippy::cast_precision_loss)] // shared_cast <= 3
+        {
+            s += 0.9 * shared_cast as f32;
+        }
+        if franchise {
+            s += 1.6;
+        }
+        s += match (seed.year, p.year) {
+            (Some(a), Some(b)) => {
+                let dy = (f32::from(a) - f32::from(b)) / 12.0;
+                (-(dy * dy)).exp()
+            }
+            _ => 0.3,
+        };
+        s += match p.rating {
+            Some(r) => {
+                let q = ((r - 5.5) / 3.0).clamp(0.0, 1.0) * 1.4;
+                // Knock-offs and same-title mockbusters sit far below 5.
+                if r < 5.0 {
+                    q - 2.5 - (5.0 - r) * 0.5
+                } else {
+                    q
+                }
+            }
+            None => -0.7,
+        };
+        if let Some(pop) = p.popularity
+            && pop.is_finite()
+            && pop > 0.0
+            && max_pop > 0.0
+        {
+            #[allow(clippy::cast_possible_truncation)] // ratio in 0..=1
+            let norm = ((1.0 + pop).ln() / log_max_pop) as f32;
+            s += 0.8 * norm.clamp(0.0, 1.0);
+        }
+        if count_shared(&seed_countries, &p.countries) > 0 {
+            s += 0.3;
+        }
+        #[allow(clippy::cast_precision_loss)] // at most 3 bits
+        {
+            s += 0.35 * cand.sources.count_ones().saturating_sub(1) as f32;
+        }
+        let factor = format_factor(&seed_genres, &cand_genres);
+        if s > 0.0 {
+            s *= factor;
+        }
+
+        scored.push(Scored {
+            score: s,
+            penalty: 0.0,
+            directors: lower_set(makers(p)),
+            stem,
+            item: cand.item,
+        });
+    }
+
+    // Incremental greedy diversity re-rank (`O(limit * N)` instead of `O(limit^2 * N)`):
+    // each newly picked title adds its director/franchise penalty directly to remaining items.
+    let mut picked: Vec<T> = Vec::with_capacity(limit.min(scored.len()));
+    while picked.len() < limit && !scored.is_empty() {
+        let mut best_idx = 0;
+        let mut best_val = f32::MIN;
+        for (i, c) in scored.iter().enumerate() {
+            let val = c.score - c.penalty;
+            if val > best_val {
+                best_val = val;
+                best_idx = i;
+            }
+        }
+        let chosen = scored.swap_remove(best_idx);
+        if picked.len() + 1 < limit {
+            for c in &mut scored {
+                if !chosen.directors.is_disjoint(&c.directors) {
+                    c.penalty += 0.6;
+                }
+                if same_franchise(&chosen.stem, &c.stem) {
+                    c.penalty += 1.0;
+                }
+            }
+        }
+        picked.push(chosen.item);
+    }
+    picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn profile(id: &str, title: &str, genres: &[&str]) -> TitleProfile {
+        TitleProfile {
+            imdb_id: id.into(),
+            title: title.into(),
+            year: Some(2020),
+            genres: strs(genres),
+            rating: Some(7.0),
+            popularity: Some(1.0),
+            ..TitleProfile::default()
+        }
+    }
+
+    fn cand(p: TitleProfile, sources: u8) -> Candidate<String> {
+        let item = p.imdb_id.clone();
+        Candidate {
+            profile: p,
+            sources,
+            item,
+        }
+    }
+
+    fn odyssey() -> TitleProfile {
+        TitleProfile {
+            imdb_id: "tt0".into(),
+            title: "The Odyssey".into(),
+            year: Some(2026),
+            genres: strs(&["Action", "Adventure", "Drama"]),
+            rating: Some(8.4),
+            popularity: Some(5.0),
+            directors: strs(&["Christopher Nolan"]),
+            writers: strs(&["Christopher Nolan"]),
+            cast: strs(&["Matt Damon", "Tom Holland", "Anne Hathaway"]),
+            countries: strs(&["United Kingdom", "United States"]),
+        }
+    }
+
+    #[test]
+    fn genre_similarity_uses_all_genres_and_weights_rare_ones() {
+        let seed = strs(&["Action", "Adventure", "Drama"]);
+        let all_three = genre_similarity(&seed, &strs(&["Drama", "Adventure", "Action"]));
+        let two = genre_similarity(&seed, &strs(&["Action", "Adventure"]));
+        let one = genre_similarity(&seed, &strs(&["Action"]));
+        assert!((all_three - 1.0).abs() < 1e-6);
+        assert!(all_three > two && two > one && one > 0.0);
+        // Sharing the niche genre beats sharing the broad one.
+        let war_seed = strs(&["Drama", "War"]);
+        assert!(
+            genre_similarity(&war_seed, &strs(&["War", "Action"]))
+                > genre_similarity(&war_seed, &strs(&["Drama", "Romance"]))
+        );
+        assert!(genre_similarity(&seed, &[]).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn franchise_stem_strips_subtitles_articles_and_sequel_numbers() {
+        assert_eq!(
+            franchise_stem("Batman: Knightfall - Part 1: Knightfall"),
+            "batman"
+        );
+        assert_eq!(franchise_stem("The Dark Knight Rises"), "dark knight rises");
+        assert_eq!(franchise_stem("Toy Story 3"), "toy story");
+        assert_eq!(franchise_stem("Rocky IV"), "rocky");
+        assert_eq!(franchise_stem("Dune: Part Two"), "dune");
+        assert!(same_franchise("dark knight", "dark knight rises"));
+        assert!(!same_franchise("dark knight", "dark knights"));
+        assert!(!same_franchise("it", "it"));
+    }
+
+    #[test]
+    fn multi_genre_match_beats_single_primary_genre_match() {
+        let seed = odyssey();
+        let ranked = rank_similar(
+            &seed,
+            vec![
+                cand(
+                    profile("action-only", "Generic Action", &["Action", "Crime"]),
+                    FROM_GENRE,
+                ),
+                cand(
+                    profile("full", "Epic Voyage", &["Action", "Adventure", "Drama"]),
+                    FROM_GENRE,
+                ),
+            ],
+            10,
+        );
+        assert_eq!(ranked, ["full", "action-only"]);
+    }
+
+    #[test]
+    fn same_director_and_cast_are_strong_signals() {
+        let seed = odyssey();
+        let mut nolan = profile("nolan", "Interstellar", &["Adventure", "Drama", "Sci-Fi"]);
+        nolan.directors = strs(&["Christopher Nolan"]);
+        nolan.year = Some(2014);
+        let mut damon = profile("damon", "The Martian", &["Adventure", "Drama", "Sci-Fi"]);
+        damon.cast = strs(&["Matt Damon", "Jessica Chastain"]);
+        damon.year = Some(2015);
+        let stranger = profile("plain", "Space Trip", &["Adventure", "Drama", "Sci-Fi"]);
+        let ranked = rank_similar(
+            &seed,
+            vec![
+                cand(stranger, FROM_GENRE),
+                cand(damon, FROM_PERSON),
+                cand(nolan, FROM_PERSON),
+            ],
+            10,
+        );
+        assert_eq!(ranked, ["nolan", "damon", "plain"]);
+    }
+
+    #[test]
+    fn animated_titles_sink_below_live_action_for_a_live_action_seed() {
+        // Regression: the old genre-only rail put an animated Batman next to
+        // The Odyssey because both are "Action".
+        let seed = odyssey();
+        let mut animated = profile(
+            "anim",
+            "Batman: Knightfall - Part 1",
+            &["Animation", "Action", "Adventure"],
+        );
+        animated.rating = Some(7.8);
+        animated.popularity = Some(5.0);
+        let mut live = profile("live", "Gladiator Road", &["Action", "Drama"]);
+        live.rating = Some(6.6);
+        let ranked = rank_similar(
+            &seed,
+            vec![cand(animated, FROM_GENRE), cand(live, FROM_GENRE)],
+            10,
+        );
+        assert_eq!(ranked, ["live", "anim"]);
+    }
+
+    #[test]
+    fn unrelated_and_person_named_titles_are_dropped() {
+        let seed = odyssey();
+        let ranked = rank_similar(
+            &seed,
+            vec![
+                cand(profile("rom", "Love Story", &["Romance"]), FROM_GENRE),
+                cand(
+                    profile("tribute", "Matt Damon: Reel Life", &["Documentary"]),
+                    FROM_PERSON,
+                ),
+                cand(profile("thin", "No Metadata", &[]), FROM_PERSON),
+                cand(odyssey(), FROM_TITLE),
+            ],
+            10,
+        );
+        assert!(ranked.is_empty(), "got {ranked:?}");
+    }
+
+    #[test]
+    fn show_creators_listed_as_writers_count_as_same_maker() {
+        // Regression: Breaking Bad → Better Call Saul only got the small writer bonus.
+        let mut seed = profile("bb", "Breaking Bad", &["Crime", "Drama", "Thriller"]);
+        seed.writers = strs(&["Vince Gilligan"]);
+        let mut saul = profile("saul", "Better Call Saul", &["Crime", "Drama"]);
+        saul.writers = strs(&["Vince Gilligan", "Peter Gould"]);
+        let mut wire = profile("wire", "The Wire", &["Crime", "Drama", "Thriller"]);
+        wire.writers = strs(&["David Simon"]);
+        wire.rating = Some(9.3);
+        let ranked = rank_similar(
+            &seed,
+            vec![cand(wire, FROM_GENRE), cand(saul, FROM_PERSON)],
+            10,
+        );
+        assert_eq!(ranked, ["saul", "wire"]);
+    }
+
+    #[test]
+    fn same_title_knock_off_with_terrible_rating_sinks() {
+        // Regression: a 1.8-rated "The Odyssey" ranked 6th for Nolan's The Odyssey.
+        let seed = odyssey();
+        let mut knock_off = odyssey();
+        knock_off.imdb_id = "tt-knockoff".into();
+        knock_off.directors.clear();
+        knock_off.writers.clear();
+        knock_off.cast.clear();
+        knock_off.rating = Some(1.8);
+        let ranked = rank_similar(
+            &seed,
+            vec![
+                cand(knock_off, FROM_TITLE | FROM_GENRE),
+                cand(
+                    profile("a", "Epic A", &["Action", "Adventure", "Drama"]),
+                    FROM_GENRE,
+                ),
+                cand(profile("b", "Epic B", &["Action", "Adventure"]), FROM_GENRE),
+            ],
+            10,
+        );
+        assert_eq!(ranked.last().map(String::as_str), Some("tt-knockoff"));
+    }
+
+    #[test]
+    fn unrated_titles_rank_below_rated_ones() {
+        let seed = odyssey();
+        let mut unrated = profile("unrated", "Unknown Epic", &["Action", "Adventure", "Drama"]);
+        unrated.rating = None;
+        let rated = profile("rated", "Known Epic", &["Action", "Adventure", "Drama"]);
+        let ranked = rank_similar(
+            &seed,
+            vec![cand(unrated, FROM_GENRE), cand(rated, FROM_GENRE)],
+            10,
+        );
+        assert_eq!(ranked, ["rated", "unrated"]);
+    }
+
+    #[test]
+    fn diversity_rerank_keeps_one_franchise_from_filling_the_rail() {
+        let mut seed = profile("seed", "Dark Knight", &["Action", "Crime", "Drama"]);
+        seed.directors = strs(&["Christopher Nolan"]);
+        let mut cands = Vec::new();
+        for i in 0..6 {
+            let mut p = profile(
+                &format!("dk{i}"),
+                &format!("Dark Knight {}", i + 2),
+                &["Action", "Crime", "Drama"],
+            );
+            p.directors = strs(&["Christopher Nolan"]);
+            cands.push(cand(p, FROM_TITLE | FROM_GENRE));
+        }
+        cands.push(cand(
+            profile("other", "Heat Wave", &["Action", "Crime", "Drama"]),
+            FROM_GENRE,
+        ));
+        let ranked = rank_similar(&seed, cands, 5);
+        assert_eq!(ranked.len(), 5);
+        // The franchise still leads (it *is* the best match)...
+        assert!(ranked[0].starts_with("dk") && ranked[1].starts_with("dk"));
+        assert!(ranked.contains(&"other".to_owned()), "got {ranked:?}");
+    }
+}

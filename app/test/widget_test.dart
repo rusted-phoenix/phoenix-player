@@ -1,0 +1,1778 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' show SubtitleTrack;
+import 'package:phoenix/app/app.dart';
+import 'package:phoenix/features/accounts/application/accounts_providers.dart';
+import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
+import 'package:phoenix/features/browse/application/browse_providers.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/details/presentation/source_picker.dart';
+import 'package:phoenix/features/details/presentation/show_details_screen.dart' show showDetailProvider;
+import 'package:phoenix/features/downloads/application/drop_providers.dart';
+import 'package:phoenix/features/player/application/stream_ids.dart';
+import 'package:phoenix/features/player/application/subtitle_selection.dart';
+import 'package:phoenix/features/player/application/track_labels.dart';
+import 'package:phoenix/features/player/presentation/player_screen.dart';
+import 'package:phoenix/features/sources/presentation/sources_section.dart';
+import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/src/rust/api/discover.dart';
+import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_downloads_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_movie_details.dart';
+import 'package:phoenix/ui/desktop/desktop_settings_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_shell.dart';
+import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
+import 'package:phoenix/ui/desktop/desktop_show_details.dart';
+import 'package:phoenix/ui/desktop/details_common.dart';
+import 'package:phoenix/ui/desktop/window_chrome.dart';
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
+import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
+import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
+import 'package:phoenix/ui/mobile/mobile_shell.dart';
+
+class _FakeBrowseNotifier extends BrowseNotifier {
+  _FakeBrowseNotifier(super.query, this._result);
+
+  final Future<BrowsePage> Function(BrowseQuery query) _result;
+
+  @override
+  Future<BrowsePage> build() => _result(query);
+}
+
+class _FixedContinueWatching extends ContinueWatchingNotifier {
+  _FixedContinueWatching(this._initial);
+
+  final List<WatchProgressItem> _initial;
+
+  @override
+  List<WatchProgressItem> build() => _initial;
+}
+
+const _hash720 = '1111111111111111111111111111111111111111';
+const _hash1080 = '2222222222222222222222222222222222222222';
+
+const _sampleSource720 = SourceItem(
+  magnet: 'magnet:?xt=urn:btih:$_hash720',
+  quality: '720p',
+  height: 720,
+  language: 'en',
+  seeds: 42,
+  peers: 10,
+  title: 'Sintel.2010.720p.OpenMovie',
+);
+
+const _sampleSource1080 = SourceItem(
+  magnet: 'magnet:?xt=urn:btih:$_hash1080',
+  quality: '1080p',
+  height: 1080,
+  language: 'en',
+  seeds: 5452,
+  peers: 800,
+  title: 'Sintel.2010.1080p.OpenMovie',
+);
+
+const _sampleMovie = MovieItem(
+  imdbId: 'tt1727587',
+  title: 'Sintel',
+  year: 2010,
+  synopsis: 'A young woman searches for her lost dragon friend across a dangerous world.',
+  runtimeMinutes: 15,
+  genres: ['Animation', 'Fantasy'],
+  rating: 7.5,
+  certification: 'PG',
+  trailer: 'https://www.youtube.com/watch?v=eRsGyueVLvQ',
+  directors: ['Colin Levy'],
+  cast: ['Halina Reijn', 'Thom Hoffman'],
+  sources: [_sampleSource720, _sampleSource1080],
+);
+
+const _sampleShow = ShowItem(
+  imdbId: 'tt0000001',
+  title: 'Mini Series',
+  year: null,
+  numSeasons: 1,
+  rating: 8.1,
+);
+
+void main() {
+  group('formatBytes & playback helpers', () {
+    test('formats units cleanly', () {
+      expect(formatBytes(0), '0 B');
+      expect(formatBytes(512), '512 B');
+      expect(formatBytes(1024), '1.0 KB');
+      expect(formatBytes(1536 * 1024), '1.5 MB');
+      expect(formatBytes(2.4 * 1024 * 1024 * 1024), '2.4 GB');
+    });
+
+    test('stream ids of one season pack share a torrent', () {
+      expect(torrentOfStream('3/7'), '3');
+      expect(torrentOfStream('12'), '12');
+      // Episode 2 of the pack preloaded while episode 1 plays: same torrent, keep it.
+      expect(sharesTorrentWith('3/0', ['3/1']), isTrue);
+      expect(sharesTorrentWith('3/0', [null, '4/0']), isFalse);
+      expect(sharesTorrentWith('31/0', ['3/0']), isFalse);
+    });
+
+    test('formatTimestamp and PlayRequest.progressKey scope movie & episode keys per torrent', () {
+      expect(formatTimestamp(65), '1:05');
+      expect(formatTimestamp(3661), '1:01:01');
+      expect(extractInfoHash(_sampleSource1080.magnet), _hash1080);
+      const movieReq = PlayRequest(
+        title: 'Sintel',
+        source: _sampleSource1080,
+        imdbId: 'tt1727587',
+      );
+      expect(movieReq.progressKey, 'tt1727587#$_hash1080');
+      const epReq = PlayRequest(
+        title: 'Show · S02E05',
+        source: _sampleSource720,
+        imdbId: 'tt9999999',
+        season: 2,
+        episode: 5,
+      );
+      expect(epReq.progressKey, 'tt9999999:S02E05#$_hash720');
+    });
+
+    // Regression: the player body was a loose Stack inside Scaffold (loose
+    // constraints). With the buffering slot collapsed to SizedBox.shrink() the
+    // Stack sized itself to 0x0, so Positioned.fill(Video) got 0x0 → black
+    // screen with audio (only visible while the centered OSD pill expanded it).
+    testWidgets('PlayerStage keeps the video slot full-size when overlays collapse', (
+      tester,
+    ) async {
+      const videoKey = Key('video-slot');
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PlayerStage(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(key: videoKey, color: Colors.white),
+                ),
+                SizedBox.shrink(), // hidden buffering spinner
+              ],
+            ),
+          ),
+        ),
+      );
+      final screen = tester.getSize(find.byType(Scaffold));
+      expect(screen.width, greaterThan(0));
+      expect(tester.getSize(find.byKey(videoKey)), screen);
+    });
+
+    test('Compatibility video mode, subtitle style, and window bounds survive store round-trip', () {
+      expect(const AppSettings().softwareVideoRendering, isFalse);
+      final on = const AppSettings().copyWith(
+        softwareVideoRendering: true,
+        defaultSubtitleLanguage: () => 'en',
+        subtitleScalePct: 125,
+        subtitleColor: '#F5D76E',
+        subtitleBackground: 'box',
+        audioPassthrough: true,
+        windowX: () => 120,
+        windowY: () => 80,
+        windowWidth: () => 1440,
+        windowHeight: () => 900,
+        windowMaximized: true,
+        streamAddons: const ['https://stream.example.test'],
+        subtitleAddons: const ['https://subs.example.test'],
+        customCatalogAddon: () => 'https://catalog.example.test',
+      );
+      final back = AppSettings.fromStored(on.toStored());
+      expect(back.softwareVideoRendering, isTrue);
+      expect(back.defaultSubtitleLanguage, 'en');
+      expect(back.subtitleScalePct, 125);
+      expect(back.subtitleColor, '#F5D76E');
+      expect(back.subtitleBackground, 'box');
+      expect(back.audioPassthrough, isTrue);
+      expect(back.windowWidth, 1440);
+      expect(back.windowMaximized, isTrue);
+      expect(back.streamAddons, const ['https://stream.example.test']);
+      expect(back.subtitleAddons, const ['https://subs.example.test']);
+      expect(back.customCatalogAddon, 'https://catalog.example.test');
+      expect(back.hasConfiguredStreamSources, isTrue);
+      expect(const AppSettings().hasConfiguredStreamSources, isFalse);
+      expect(const AppSettings().subtitleAddons, const [kDefaultSubtitleAddon]);
+      expect(back.copyWith(language: 'Spanish').softwareVideoRendering, isTrue);
+    });
+
+    test('pinResumableSources pins resumable torrents (newest first), keeps peer order', () {
+      final a = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:${'a' * 40}',
+        quality: '1080p',
+        height: 1080,
+        seeds: 900,
+        peers: 9,
+      );
+      final b = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:${'b' * 40}',
+        quality: '720p',
+        height: 720,
+        seeds: 50,
+        peers: 5,
+      );
+      final c = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:${'c' * 40}',
+        quality: '2160p',
+        height: 2160,
+        seeds: 20,
+        peers: 2,
+      );
+      final d = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:${'d' * 40}',
+        quality: '480p',
+        height: 480,
+        seeds: 10,
+        peers: 1,
+      );
+      WatchProgressItem prog(String h, int pos, int at) => WatchProgressItem(
+        key: 'tt1#$h',
+        media: LibraryEntry.movie(_sampleMovie).stored,
+        infoHash: h,
+        positionSecs: pos,
+        durationSecs: 6000,
+        updatedAt: at,
+      );
+      final byHash = {
+        'c' * 40: prog('c' * 40, 300, 10),
+        'b' * 40: prog('b' * 40, 120, 20), // most recent
+        'd' * 40: prog('d' * 40, 1, 30), // < kMinResumeSecs: not resumable, not pinned
+      };
+      expect(pinResumableSources([a, b, c, d], byHash), [b, c, a, d]);
+      expect(pinResumableSources([a, d], const {}), [a, d]);
+    });
+
+    test('defaultQualityFilter picks preferred height, else closest lower, else All', () {
+      const hd = SourceItem(magnet: 'm1', quality: '1080p', height: 1080, seeds: 1, peers: 0);
+      const sd = SourceItem(magnet: 'm2', quality: '720p', height: 720, seeds: 1, peers: 0);
+      const uhd = SourceItem(magnet: 'm3', quality: '2160p', height: 2160, seeds: 1, peers: 0);
+      expect(defaultQualityFilter([sd, hd, uhd], 1080), '1080p');
+      expect(defaultQualityFilter([sd, uhd], 1080), '720p');
+      expect(defaultQualityFilter([uhd], 1080), isNull);
+      expect(defaultQualityFilter([sd, hd, uhd], 2160), '2160p');
+      expect(defaultQualityFilter(const [], 1080), isNull);
+    });
+
+    // Real mpv track data: untagged 1080p audio, and a tagged 2160p MKV.
+    test('describeTrack gives readable audio/subtitle labels', () {
+      expect(
+        describeTrack(number: 1, codec: 'aac', channels: '5.1', channelCount: 6),
+        'Track 1 · AAC · 5.1',
+      );
+      expect(
+        describeTrack(number: 1, language: 'eng', codec: 'aac', channels: 'unknown6', channelCount: 6),
+        'English · AAC · 5.1',
+      );
+      expect(
+        describeTrack(number: 3, language: 'fre', title: 'Canadian', codec: 'subrip', isAudio: false),
+        'French · Canadian · SRT',
+      );
+      expect(
+        describeTrack(number: 1, language: 'eng', title: 'English', codec: 'eac3', channelCount: 8),
+        'English · Dolby Digital Plus · 7.1',
+      );
+      expect(describeTrack(number: 2, language: 'und', isAudio: false), 'Track 2');
+      expect(languageName('kat'), 'Georgian');
+      expect(languageName('xyz'), 'XYZ');
+      expect(subtitleLangMatches('eng', 'en'), isTrue);
+      expect(subtitleLangMatches('kat', 'ka'), isTrue);
+      expect(subtitleLangMatches('pt-br', 'pob'), isTrue);
+      expect(subtitleLangMatches('fre', 'en'), isFalse);
+      expect(subtitleLangMatches('und', 'en'), isFalse);
+    });
+
+    test('friendlyAccountError strips backtraces and explains bad Trakt keys', () {
+      expect(
+        friendlyAccountError(
+          'Trakt returned HTTP 401: {"error":"invalid_client"}\n\nStack backtrace:\n 0: <unknown>',
+        ),
+        contains('Settings → Accounts'),
+      );
+      expect(
+        friendlyAccountError('OpenSubtitles.com HTTP 403 Forbidden'),
+        contains('HTTP 403'),
+      );
+      expect(friendlyAccountError('offline\nStack backtrace:\n 0: x'), 'offline');
+    });
+
+    test('drop helpers classify .torrent & subtitle files and parse CLI torrent paths', () {
+      expect(classifyDroppedPath(r'C:\Downloads\Movie.TORRENT'), DroppedFileKind.torrent);
+      expect(classifyDroppedPath('/tmp/subs.srt'), DroppedFileKind.subtitle);
+      expect(classifyDroppedPath('/tmp/subs.vtt'), DroppedFileKind.subtitle);
+      expect(classifyDroppedPath('/tmp/notes.txt'), DroppedFileKind.unsupported);
+
+      final picked = pickDroppedFile([r'C:\a.srt', r'C:\b.torrent']);
+      expect(picked, isNotNull);
+      expect(picked!.kind, DroppedFileKind.torrent);
+      expect(picked.path, r'C:\b.torrent');
+
+      expect(parseLaunchTorrentPath(const [r'C:\Downloads\test.torrent']), r'C:\Downloads\test.torrent');
+      expect(parseLaunchTorrentPath(const ['--open-torrent', r'C:\a.torrent']), r'C:\a.torrent');
+      expect(parseLaunchTorrentPath(const ['--play', 'magnet:?xt=urn:btih:abc']), isNull);
+    });
+
+    test('sanitizeWindowBounds keeps valid multi-monitor bounds and rejects minimized sentinels', () {
+      final normal = sanitizeWindowBounds(x: -1200, y: 80, width: 1440, height: 900);
+      expect(normal, isNotNull);
+      expect(normal!.x, -1200);
+      expect(normal.width, 1440);
+      expect(normal.maximized, isFalse);
+
+      // Windows minimized sentinel (-32000) drops position safely while keeping size.
+      final minimizedPos = sanitizeWindowBounds(x: -32000, y: -32000, width: 1400, height: 860);
+      expect(minimizedPos, isNotNull);
+      expect(minimizedPos!.x, isNull);
+      expect(minimizedPos.width, 1400);
+
+      // Undersized non-maximized bounds are ignored; maximized flag alone still restores.
+      expect(sanitizeWindowBounds(width: 400, height: 300), isNull);
+      expect(sanitizeWindowBounds(maximized: true)?.maximized, isTrue);
+    });
+
+    test('pickInitialEpisode jumps to next unwatched episode and honors active resume', () {
+      const eps = [
+        EpisodeItem(season: 1, episode: 1, title: 'E1', overview: '', sources: []),
+        EpisodeItem(season: 1, episode: 2, title: 'E2', overview: '', sources: []),
+        EpisodeItem(season: 2, episode: 1, title: 'E3', overview: '', sources: []),
+      ];
+      // Nothing watched yet -> latest season (existing default)
+      expect(
+        pickInitialEpisode(
+          allEpisodes: eps,
+          lastProgress: null,
+          watchedEpisodes: const {},
+          showImdbId: 'tt1',
+        ),
+        (season: 2, episode: null),
+      );
+      // Watched S01E01 -> jumps straight to S01E02
+      expect(
+        pickInitialEpisode(
+          allEpisodes: eps,
+          lastProgress: null,
+          watchedEpisodes: {episodeWatchedKey('tt1', 1, 1)},
+          showImdbId: 'tt1',
+        ),
+        (season: 1, episode: 2),
+      );
+      // Watched all of S01 -> jumps to S02E01
+      expect(
+        pickInitialEpisode(
+          allEpisodes: eps,
+          lastProgress: null,
+          watchedEpisodes: {episodeWatchedKey('tt1', 1, 1), episodeWatchedKey('tt1', 1, 2)},
+          showImdbId: 'tt1',
+        ),
+        (season: 2, episode: 1),
+      );
+    });
+
+    test('parseLaunchMovieId accepts only IMDb ids', () {
+      expect(parseLaunchMovieId(const ['--open-movie', 'tt33764258']), 'tt33764258');
+      expect(parseLaunchMovieId(const ['--open-movie', 'oops']), isNull);
+      expect(parseLaunchMovieId(const ['--open-movie']), isNull);
+      expect(parseLaunchMovieId(const []), isNull);
+    });
+
+    test('parseLaunchPlayRequest reads --play / --title', () {
+      expect(parseLaunchPlayRequest(const []), isNull);
+      expect(parseLaunchPlayRequest(const ['--play']), isNull);
+      final req = parseLaunchPlayRequest([
+        '--play',
+        _sampleSource1080.magnet,
+        '--title',
+        'Sintel',
+      ]);
+      expect(req, isNotNull);
+      expect(req!.title, 'Sintel');
+      expect(req.source.magnet, _sampleSource1080.magnet);
+      expect(req.infoHash, _hash1080);
+      expect(req.imdbId, isNull);
+      expect(parseLaunchPlayRequest(['--play', 'magnet:?x', '--imdb', 'tt42'])!.imdbId, 'tt42');
+    });
+  });
+
+  group('Desktop UI (Cinema Noir)', () {
+    testWidgets('DesktopShell renders top nav bar without NavigationRail', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            genresProvider.overrideWith(
+              (ref, kind) async => const [
+                GenreItem(key: 'action', title: 'Action', count: 120),
+                GenreItem(key: 'drama', title: 'Drama', count: 0),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const DesktopShell(location: '/movies', child: Text('Grid')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Phoenix'), findsOneWidget);
+      expect(find.text('Player'), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Movies'), findsOneWidget);
+      expect(find.text('Series'), findsOneWidget);
+      expect(find.text('Favorites'), findsOneWidget);
+      expect(find.text('Watched'), findsOneWidget);
+      expect(find.text('Genre: '), findsOneWidget);
+      expect(find.text('Sort: '), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
+
+      // Genre dropdown hides bogus 0 counters (Cinemeta doesn't expose genre totals)
+      // while still showing positive counts when available.
+      await tester.tap(find.text('Genre: '));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.text('Action'), findsOneWidget);
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('Drama'), findsOneWidget);
+      expect(find.text('0'), findsNothing);
+    });
+
+    testWidgets('DesktopHomeScreen renders Spotlight and Top 10 sections', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedProvider.overrideWith(
+              (ref) async => const HomeFeed(
+                spotlight: [_sampleMovie],
+                topTenMovies: [_sampleMovie],
+                trendingShows: [_sampleShow],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Spotlight'), findsOneWidget);
+      expect(find.text('#1 TRENDING'), findsOneWidget);
+      expect(find.text('Top 10 Right Now'), findsOneWidget);
+      expect(find.text('Sintel'), findsWidgets);
+      // Ranked Top 10: the rank numeral sits behind each poster.
+      expect(find.byKey(const ValueKey('top10-rank-1')), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const ValueKey('top10-rank-1')), matching: find.text('1')),
+        findsNWidgets(2), // dark fill + lit outline layers
+      );
+    });
+
+    testWidgets('DesktopHomeScreen shows personal picks with reasons, New Releases and Top Rated', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 4200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      const picked = MovieItem(
+        imdbId: 'tt9000001',
+        title: 'Picked Movie',
+        year: 2014,
+        synopsis: '',
+        genres: ['Sci-Fi'],
+        directors: [],
+        cast: [],
+        sources: [],
+      );
+      const fresh = MovieItem(
+        imdbId: 'tt9000002',
+        title: 'Fresh Release',
+        year: 2026,
+        synopsis: '',
+        genres: ['Action'],
+        directors: [],
+        cast: [],
+        sources: [],
+      );
+      const classic = MovieItem(
+        imdbId: 'tt9000003',
+        title: 'All-Time Classic',
+        year: 1994,
+        synopsis: '',
+        genres: ['Drama'],
+        rating: 9.3,
+        directors: [],
+        cast: [],
+        sources: [],
+      );
+      const pickedShow = ShowItem(
+        imdbId: 'tt9000004',
+        title: 'Picked Series',
+        year: 2016,
+        numSeasons: 4,
+        rating: 8.4,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedProvider.overrideWith(
+              (ref) async => const HomeFeed(
+                spotlight: [_sampleMovie],
+                topTenMovies: [_sampleMovie],
+                trendingShows: [_sampleShow],
+              ),
+            ),
+            hasTasteHistoryProvider.overrideWithValue(true),
+            recommendedMoviesProvider.overrideWith(
+              (ref) async => const [
+                RecommendedMovie(movie: picked, reason: 'Because you watched Dune'),
+              ],
+            ),
+            recommendedShowsProvider.overrideWith(
+              (ref) async => const [
+                RecommendedShow(show_: pickedShow, reason: 'From Denis Villeneuve'),
+              ],
+            ),
+            becauseYouWatchedProvider.overrideWith(
+              (ref) async => const BecauseYouWatchedRail(
+                anchorTitle: 'Arrival',
+                anchorImdbId: 'tt2543164',
+                movies: [classic],
+                shows: [],
+              ),
+            ),
+            newReleasesProvider.overrideWith((ref) async => const [fresh]),
+            topRatedMoviesProvider.overrideWith((ref) async => const [classic]),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Top Picks for You'), findsOneWidget);
+      expect(find.text('Picked Movie'), findsOneWidget);
+      expect(find.text('Because you watched Dune'), findsOneWidget); // per-card reason
+      expect(find.text('New Releases'), findsOneWidget);
+      expect(find.text('Fresh Release'), findsOneWidget);
+      expect(find.text('Because you watched Arrival'), findsOneWidget); // rail header
+      expect(find.text('Series Picked for You'), findsOneWidget);
+      expect(find.text('From Denis Villeneuve'), findsOneWidget);
+      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+      expect(find.text('All-Time Classic'), findsNWidgets(2)); // Because-rail + Top Rated
+      expect(find.text('Best Trending Movies'), findsNothing);
+    });
+
+    testWidgets('DesktopHomeScreen hides personal rails until there is history', (tester) async {
+      tester.view.physicalSize = const Size(1440, 4200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedProvider.overrideWith(
+              (ref) async => const HomeFeed(
+                spotlight: [_sampleMovie],
+                topTenMovies: [_sampleMovie],
+                trendingShows: [_sampleShow],
+              ),
+            ),
+            hasTasteHistoryProvider.overrideWithValue(false),
+            newReleasesProvider.overrideWith((ref) async => const [_sampleMovie]),
+            topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Top Picks for You'), findsNothing);
+      expect(find.text('Series Picked for You'), findsNothing);
+      expect(find.textContaining('Because you watched'), findsNothing);
+      expect(find.text('New Releases'), findsOneWidget);
+      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+    });
+
+    testWidgets('DesktopBrowseScreen renders cards and toggles favorites', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            browseProvider.overrideWith2(
+              (q) => _FakeBrowseNotifier(
+                q,
+                (_) async => const BrowsePage(items: [_sampleShow], page: 1, hasMore: false),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopBrowseScreen(kind: BrowseKind.shows)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mini Series'), findsOneWidget);
+      expect(find.text('1 season'), findsOneWidget);
+      await tester.tap(find.byTooltip('Add to favorites'));
+      await tester.pump();
+      expect(find.byTooltip('Remove favorite'), findsOneWidget);
+    });
+
+    testWidgets('DesktopMovieDetailsScreen shows inline torrent table and Watch Now', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            similarMoviesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => const []),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const DesktopMovieDetailsScreen(movie: _sampleMovie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Back'), findsOneWidget);
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Cast'), findsOneWidget);
+      expect(find.text('Trailer'), findsOneWidget);
+      expect(find.text('IMDb'), findsOneWidget);
+      expect(find.textContaining('Colin Levy'), findsOneWidget);
+      expect(find.textContaining('Halina Reijn'), findsOneWidget);
+      expect(find.byTooltip('Copy magnet link'), findsOneWidget);
+      expect(find.text('Selected'), findsOneWidget);
+      // Opens filtered to Settings → Preferred quality (default 1080p).
+      expect(find.text('Sintel.2010.1080p.OpenMovie'), findsOneWidget);
+      expect(find.text('Sintel.2010.720p.OpenMovie'), findsNothing);
+
+      await tester.tap(find.text('All'));
+      await tester.pump();
+      expect(find.text('Sintel.2010.720p.OpenMovie'), findsOneWidget);
+      await tester.tap(find.text('Sintel.2010.720p.OpenMovie'));
+      await tester.pump();
+      expect(find.text('42 / 10'), findsOneWidget);
+    });
+
+    testWidgets('DesktopMovieDetailsScreen scopes Resume & Start over to the specific torrent', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final savedOn720 = WatchProgressItem(
+        key: 'tt1727587#$_hash720',
+        media: LibraryEntry.movie(_sampleMovie).stored,
+        infoHash: _hash720,
+        magnet: _sampleSource720.magnet,
+        sourceLabel: '720p',
+        positionSecs: 862, // 14:22
+        durationSecs: 6480,
+        updatedAt: 1000,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            similarMoviesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => const []),
+            cachedTorrentHashesProvider.overrideWith((ref) async => const {_hash720}),
+            continueWatchingProvider.overrideWith(() => _FixedContinueWatching([savedOn720])),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const DesktopMovieDetailsScreen(movie: _sampleMovie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Auto-preselects the torrent that has saved resume progress (720p)
+      expect(find.text('Resume (14:22)'), findsOneWidget);
+      expect(find.text('Start over'), findsOneWidget);
+      expect(find.text('14:22'), findsOneWidget);
+      expect(find.text('Cached'), findsOneWidget);
+
+      // Opens on the resumed torrent's quality (720p) even though 1080p is preferred.
+      expect(find.text('Sintel.2010.1080p.OpenMovie'), findsNothing);
+
+      // With All, the resumable 720p torrent is pinned above the far healthier 1080p.
+      await tester.tap(find.text('All'));
+      await tester.pump();
+      expect(
+        tester.getTopLeft(find.text('Sintel.2010.720p.OpenMovie')).dy,
+        lessThan(tester.getTopLeft(find.text('Sintel.2010.1080p.OpenMovie')).dy),
+      );
+
+      // Switching to Torrent #2 (1080p, no progress) resets CTA to Watch Now
+      await tester.tap(find.text('Sintel.2010.1080p.OpenMovie'));
+      await tester.pump();
+      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Start over'), findsNothing);
+      expect(find.text('Resume (14:22)'), findsNothing);
+    });
+
+    testWidgets('DesktopShowDetailsScreen uses the shared hero, episodes and sources sections', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      const ep1 = EpisodeItem(
+        season: 2,
+        episode: 1,
+        title: 'Pilot Two',
+        overview: 'The second season begins.',
+        firstAired: 1725148800, // 2024-09-01
+        sources: [_sampleSource720, _sampleSource1080],
+      );
+      const ep2 = EpisodeItem(season: 2, episode: 2, title: 'Fallout', overview: '', sources: []);
+      const s1 = EpisodeItem(season: 1, episode: 1, title: 'Origins', overview: '', sources: []);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            showDetailProvider.overrideWith(
+              (ref, id) async => const ShowDetail(
+                show_: _sampleShow,
+                synopsis: 'A compact test series.',
+                genres: ['Drama'],
+                status: 'Continuing',
+                network: 'Test TV',
+                creators: ['Jane Doe'],
+                cast: ['Lead Actor'],
+                episodes: [s1, ep1, ep2],
+              ),
+            ),
+            episodeSourcesProvider.overrideWith((ref, q) async => const []),
+            similarShowsProvider.overrideWith(
+              (ref, id) async => const [
+                ShowItem(
+                  imdbId: 'tt0000002',
+                  title: 'Sister Series',
+                  year: 2021,
+                  numSeasons: 2,
+                  rating: 7.9,
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const DesktopShowDetailsScreen(show: _sampleShow),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Shared hero: title, gold genre eyebrow, meta, episode-aware CTA.
+      expect(find.text('Mini Series'), findsOneWidget);
+      expect(find.text('DRAMA'), findsOneWidget);
+      expect(find.text('Continuing'), findsOneWidget);
+      expect(find.text('IMDb'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.textContaining('Jane Doe'), findsOneWidget);
+      expect(find.textContaining('Lead Actor'), findsOneWidget);
+      expect(find.text('Play S02E01'), findsOneWidget);
+      // Opens on the latest season with season chips, episode list and synopsis.
+      expect(find.text('Season 2'), findsNWidgets(2)); // section title + chip
+      expect(find.text('Season 1'), findsOneWidget);
+      expect(find.text('Pilot Two'), findsNWidgets(2)); // row + synopsis title
+      expect(find.text('S02E01  ·  AIRED SEP 1, 2024'), findsOneWidget);
+      // Shared sources section opens on the preferred quality (1080p).
+      expect(find.text('Available Sources (1)'), findsOneWidget);
+      expect(find.text('Sintel.2010.1080p.OpenMovie'), findsOneWidget);
+
+      await tester.tap(find.text('Fallout'));
+      await tester.pumpAndSettle();
+      expect(find.text('Play S02E02'), findsOneWidget);
+      // With no stream providers configured by default, Details guides
+      // the user straight to Settings → Sources & Addons.
+      expect(find.text('No stream sources configured yet'), findsOneWidget);
+      expect(find.text('Configure Sources'), findsOneWidget);
+
+      // Per-episode watched toggle and season watched pill work cleanly.
+      await tester.tap(find.text('Mark season watched'));
+      await tester.pump();
+      expect(find.text('Season watched ✓'), findsOneWidget);
+      expect(find.text('EPISODES · 2  ·  2 WATCHED'), findsOneWidget);
+      // Both watched episode rows plus the episode synopsis panel display Watched pills
+      // and the season progress bar appears.
+      expect(find.text('Watched'), findsNWidgets(3));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Shows now get the same ranked "More Like This" rail as movies.
+      await tester.scrollUntilVisible(
+        find.text('Sister Series'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('More Like This'), findsOneWidget);
+      expect(find.text('SIMILAR TITLES'), findsOneWidget);
+    });
+
+    testWidgets('DesktopLibraryScreen filters Favorites by Movies and Series', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(libraryProvider.notifier)
+        ..toggleFavorite(LibraryEntry.movie(_sampleMovie))
+        ..toggleFavorite(LibraryEntry.show(_sampleShow));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopLibraryScreen(watched: false)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Favorites (2)'), findsOneWidget);
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('Mini Series'), findsOneWidget);
+
+      await tester.tap(find.text('Movies (1)'));
+      await tester.pump();
+      expect(find.text('Favorites (1)'), findsOneWidget);
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('Mini Series'), findsNothing);
+
+      await tester.tap(find.text('Series (1)'));
+      await tester.pump();
+      expect(find.text('Mini Series'), findsOneWidget);
+      expect(find.text('Sintel'), findsNothing);
+    });
+
+    testWidgets('DesktopDownloadsScreen renders native .torrent picker, Inspect Files, and active downloads', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: DesktopDownloadsScreen(
+              pickTorrentFile: () async => r'C:\Downloads\sample.torrent',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Downloads & Custom Torrents'), findsOneWidget);
+      expect(find.text('Browse .torrent'), findsOneWidget);
+      expect(find.text('Inspect Files'), findsOneWidget);
+      expect(find.text('Stream Now'), findsOneWidget);
+      expect(find.text('Open Cache Folder'), findsOneWidget);
+      expect(find.text('No active torrents in the session'), findsOneWidget);
+
+      // Every control in the custom magnet toolbar must share the exact 36px height.
+      final inputRect = tester.getRect(find.byType(PhoenixTextField));
+      final inputH = inputRect.height;
+      final inputEditRect = tester.getRect(
+        find.descendant(of: find.byType(PhoenixTextField), matching: find.byType(EditableText)),
+      );
+      expect((inputEditRect.center.dy - inputRect.center.dy).abs(), lessThanOrEqualTo(0.5));
+      final browseH = tester
+          .getSize(find.ancestor(of: find.text('Browse .torrent'), matching: find.byType(OutlinedButton)))
+          .height;
+      final pasteH = tester
+          .getSize(find.ancestor(of: find.text('Paste'), matching: find.byType(OutlinedButton)))
+          .height;
+      final inspectH = tester
+          .getSize(find.ancestor(of: find.text('Inspect Files'), matching: find.byType(OutlinedButton)))
+          .height;
+      final streamH = tester
+          .getSize(find.ancestor(of: find.text('Stream Now'), matching: find.byType(PhoenixGoldButton)))
+          .height;
+      expect(inputH, PhoenixMetrics.controlHeight);
+      expect(browseH, inputH);
+      expect(pasteH, inputH);
+      expect(inspectH, inputH);
+      expect(streamH, inputH);
+
+      await tester.tap(find.text('Browse .torrent'));
+      await tester.pump();
+      expect(find.text(r'C:\Downloads\sample.torrent'), findsOneWidget);
+    });
+
+    testWidgets('showKeyboardShortcutsDialog displays Navigation, Player, and Subtitle keys', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: phoenixTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showKeyboardShortcutsDialog(ctx),
+                child: const Text('Open Shortcuts'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Shortcuts'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Keyboard & Mouse Shortcuts'), findsOneWidget);
+      expect(find.text('NAVIGATION'), findsOneWidget);
+      expect(find.text('VIDEO PLAYER'), findsOneWidget);
+      expect(find.text('SUBTITLES & TORRENTS'), findsOneWidget);
+      expect(find.text('Mouse Back'), findsOneWidget);
+      expect(find.text('Toggle video crop-to-fill / fit'), findsOneWidget);
+    });
+
+    testWidgets('AccountsSettingsSection lets users enter Trakt & OpenSubtitles keys in-app', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            traktStatusProvider.overrideWith(
+              (ref) async => const accounts_api.TraktStatusItem(
+                configured: false,
+                customKeys: false,
+                hasBuildKeys: false,
+                connected: false,
+              ),
+            ),
+            openSubtitlesStatusProvider.overrideWith(
+              (ref) async => const accounts_api.OpenSubtitlesStatusItem(
+                configured: false,
+                customApiKey: false,
+                hasBuildKey: false,
+                signedIn: false,
+                vip: false,
+                allowedDownloads: 0,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: AccountsSettingsSection()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Trakt shows inline PKCE OAuth setup (Client ID only, no secret) instead of a secrets.json dead end.
+      expect(find.text('Trakt.tv'), findsOneWidget);
+      expect(find.text('Client ID'), findsOneWidget);
+      expect(find.text('Client Secret'), findsNothing);
+      expect(find.text('Save & Connect'), findsOneWidget);
+      expect(find.text('Save Client ID'), findsOneWidget);
+      expect(find.textContaining('secrets.json'), findsNothing);
+
+      // OpenSubtitles shows optional in-app sign-in with Username, Password, and API Key.
+      expect(find.text('OpenSubtitles.com'), findsOneWidget);
+      expect(find.text('Optional · keyless subtitles active'), findsOneWidget);
+      expect(find.text('Username'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Create an account'), findsOneWidget);
+
+      // Every input (with or without eye icon) and button in Accounts must share the exact 36px height
+      // and keep text vertically centered inside the box.
+      for (final field in tester.widgetList<PhoenixTextField>(find.byType(PhoenixTextField))) {
+        final fieldFinder = find.byWidget(field);
+        final rect = tester.getRect(fieldFinder);
+        expect(rect.height, PhoenixMetrics.controlHeight);
+        final editableRect = tester.getRect(
+          find.descendant(of: fieldFinder, matching: find.byType(EditableText)),
+        );
+        expect((editableRect.center.dy - rect.center.dy).abs(), lessThanOrEqualTo(0.5));
+      }
+      final saveConnectH = tester
+          .getSize(find.ancestor(of: find.text('Save & Connect'), matching: find.byType(FilledButton)))
+          .height;
+      final saveKeysH = tester
+          .getSize(find.ancestor(of: find.text('Save Client ID'), matching: find.byType(OutlinedButton)))
+          .height;
+      final signInH = tester
+          .getSize(find.ancestor(of: find.text('Sign in'), matching: find.byType(FilledButton)))
+          .height;
+      expect(saveConnectH, PhoenixMetrics.controlHeight);
+      expect(saveKeysH, PhoenixMetrics.controlHeight);
+      expect(signInH, PhoenixMetrics.controlHeight);
+    });
+
+    test('subtitle selection strictly prefers Embedded → Stremio v3 → OpenSubtitles.com', () {
+      const forcedEn = SubtitleTrack('1', 'English (Forced)', 'eng');
+      const fullEn = SubtitleTrack('2', 'English [SDH]', null); // untagged ISO, title-only
+      const externalEn = SubtitleTrack('3', 'Downloaded English', 'eng');
+
+      // Full embedded beats forced embedded; external tracks are ignored.
+      expect(
+        pickEmbeddedSubtitle([forcedEn, fullEn, externalEn], {'3'}, 'en')?.id,
+        '2',
+      );
+      // Only external track in preferred language -> returns null so online fallback runs.
+      expect(pickEmbeddedSubtitle([externalEn], {'3'}, 'en'), isNull);
+
+      const oscomEn = SubtitleItem(
+        id: 'oscom-1',
+        langCode: 'en',
+        languageName: 'English',
+        url: 'opensubtitles-com://file/1',
+        source: 'opensubtitles-com',
+      );
+      const stremioEn = SubtitleItem(
+        id: 'v3-1',
+        langCode: 'eng',
+        languageName: 'English',
+        url: 'https://opensubtitles-v3.strem.io/sub.srt',
+        source: 'opensubtitles-v3',
+      );
+
+      // Even if OpenSubtitles.com appears first in input, Stremio v3 is strictly tried first.
+      final candidates = pickOnlineSubtitleCandidates([oscomEn, stremioEn], 'en');
+      expect(candidates.map((s) => s.id).toList(), ['v3-1', 'oscom-1']);
+
+      // Quick toggle (`C`): Embedded -> Stremio v3 -> OpenSubtitles.com.
+      final embeddedPick = pickQuickToggleSubtitle(
+        allSubtitleTracks: [forcedEn, fullEn],
+        externalSubIds: const {},
+        onlineSubs: [oscomEn, stremioEn],
+        preferredCode: 'English',
+      );
+      expect(embeddedPick.embedded?.id, '2');
+      expect(embeddedPick.online, isNull);
+
+      final stremioPick = pickQuickToggleSubtitle(
+        allSubtitleTracks: const [],
+        externalSubIds: const {},
+        onlineSubs: [oscomEn, stremioEn],
+        preferredCode: 'English',
+      );
+      expect(stremioPick.embedded, isNull);
+      expect(stremioPick.online?.id, 'v3-1');
+
+      final oscomFallback = pickQuickToggleSubtitle(
+        allSubtitleTracks: const [],
+        externalSubIds: const {},
+        onlineSubs: [oscomEn],
+        preferredCode: 'English',
+      );
+      expect(oscomFallback.online?.id, 'oscom-1');
+    });
+
+    testWidgets('OpenSubtitles card refreshes live quota on mount and shows guest counter', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var remaining = 14;
+      final container = ProviderContainer(
+        overrides: [
+          traktStatusProvider.overrideWith(
+            (ref) async => const accounts_api.TraktStatusItem(
+              configured: false,
+              customKeys: false,
+              hasBuildKeys: false,
+              connected: false,
+            ),
+          ),
+          openSubtitlesStatusProvider.overrideWith(
+            (ref) async => accounts_api.OpenSubtitlesStatusItem(
+              configured: true,
+              customApiKey: true,
+              hasBuildKey: false,
+              signedIn: true,
+              username: 'tester',
+              vip: false,
+              allowedDownloads: 20,
+              remainingDownloads: remaining,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Signed in as tester · 14 of 20 downloads left today'), findsOneWidget);
+
+      // Simulate a download decrementing quota while away from Settings, then re-opening Settings.
+      remaining = 13;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: phoenixTheme(), home: const SizedBox.shrink()),
+        ),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Signed in as tester · 13 of 20 downloads left today'), findsOneWidget);
+
+      // Guest mode (API key only, no login) displays guest quota counter cleanly at 393px width.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            traktStatusProvider.overrideWith(
+              (ref) async => const accounts_api.TraktStatusItem(
+                configured: false,
+                customKeys: false,
+                hasBuildKeys: false,
+                connected: false,
+              ),
+            ),
+            openSubtitlesStatusProvider.overrideWith(
+              (ref) async => const accounts_api.OpenSubtitlesStatusItem(
+                configured: true,
+                customApiKey: true,
+                hasBuildKey: false,
+                signedIn: false,
+                vip: false,
+                allowedDownloads: 5,
+                remainingDownloads: 4,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('API key active (guest) · 4 of 5 downloads left today'), findsOneWidget);
+      expect(find.text('Save key'), findsOneWidget);
+    });
+
+    testWidgets('DesktopSettingsScreen aligns cache input, buttons, and dropdowns at 36px', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            traktStatusProvider.overrideWith(
+              (ref) async => const accounts_api.TraktStatusItem(
+                configured: false,
+                customKeys: false,
+                hasBuildKeys: false,
+                connected: false,
+              ),
+            ),
+            openSubtitlesStatusProvider.overrideWith(
+              (ref) async => const accounts_api.OpenSubtitlesStatusItem(
+                configured: false,
+                customApiKey: false,
+                hasBuildKey: false,
+                signedIn: false,
+                vip: false,
+                allowedDownloads: 0,
+              ),
+            ),
+            cacheStatsProvider.overrideWith(
+              (ref) async => const CacheStatsItem(path: r'C:\Cache', sizeBytes: 1024),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const DesktopSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in [
+        'Import JSON / URL',
+        'Export Config',
+        'Browse…',
+        'Save',
+        'Open Folder',
+        'Clear Cache',
+        'View Shortcuts',
+      ]) {
+        final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
+        expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
+        for (final el in buttons.evaluate()) {
+          final h = (el.renderObject! as RenderBox).size.height;
+          expect(h, PhoenixMetrics.controlHeight, reason: '$label should be 36px tall');
+        }
+      }
+    });
+
+    testWidgets('Clear Cache invalidates both cacheStatsProvider and cachedTorrentHashesProvider',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var cleared = false;
+      var cachedHashReads = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            traktStatusProvider.overrideWith(
+              (ref) async => const accounts_api.TraktStatusItem(
+                configured: false,
+                customKeys: false,
+                hasBuildKeys: false,
+                connected: false,
+              ),
+            ),
+            openSubtitlesStatusProvider.overrideWith(
+              (ref) async => const accounts_api.OpenSubtitlesStatusItem(
+                configured: false,
+                customApiKey: false,
+                hasBuildKey: false,
+                signedIn: false,
+                vip: false,
+                allowedDownloads: 0,
+              ),
+            ),
+            cacheStatsProvider.overrideWith(
+              (ref) async => CacheStatsItem(path: r'C:\Cache', sizeBytes: cleared ? 0 : 4096),
+            ),
+            cachedTorrentHashesProvider.overrideWith((ref) async {
+              cachedHashReads++;
+              return cleared ? const <String>{} : const {_hash720};
+            }),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: Consumer(
+              builder: (context, ref, _) {
+                final hashes = ref.watch(cachedTorrentHashesProvider).value ?? const <String>{};
+                return Stack(
+                  children: [
+                    DesktopSettingsScreen(
+                      clearCacheAction: () async {
+                        cleared = true;
+                        return 4096;
+                      },
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Text('CACHED_COUNT:${hashes.length}'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('CACHED_COUNT:1'), findsOneWidget);
+      final readsBefore = cachedHashReads;
+
+      final clearBtn = find.text('Clear Cache');
+      await tester.ensureVisible(clearBtn);
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('CACHED_COUNT:0'), findsOneWidget);
+      expect(cachedHashReads, greaterThan(readsBefore));
+      expect(find.textContaining('Cleared 4.0 KB'), findsOneWidget);
+    });
+  });
+
+  group('Mobile UI (iOS-first Liquid Glass)', () {
+    testWidgets('MobileLiquidGlassShell renders floating capsule dock', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: phoenixTheme(),
+          home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Movies'), findsOneWidget);
+      expect(find.text('Series'), findsOneWidget);
+      expect(find.text('Library'), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+    });
+
+    testWidgets('MobileHomeScreen renders Spotlight hero with Watch Now CTA', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedProvider.overrideWith(
+              (ref) async => const HomeFeed(
+                spotlight: [_sampleMovie],
+                topTenMovies: [_sampleMovie],
+                trendingShows: [],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sintel'), findsWidgets);
+      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Details'), findsOneWidget);
+    });
+
+    testWidgets('MobileBrowseScreen filters by genre and searches cleanly', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            genresProvider.overrideWith(
+              (ref, kind) async => const [GenreItem(key: 'comedy', title: 'Comedy', count: 50)],
+            ),
+            browseProvider.overrideWith2(
+              (q) => _FakeBrowseNotifier(q, (query) async {
+                if (query.genre == 'comedy') {
+                  return const BrowsePage(items: [_sampleMovie], page: 1, hasMore: false);
+                }
+                return const BrowsePage(items: [], page: 1, hasMore: false);
+              }),
+            ),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileBrowseScreen(kind: BrowseKind.movies)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nothing found'), findsOneWidget);
+      await tester.tap(find.text('Comedy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sintel'), findsOneWidget);
+    });
+
+    testWidgets(
+      'MobileLiquidGlassShell draws Android nav scrim and keeps dock pinned behind soft keyboard',
+      (tester) async {
+        tester.view.physicalSize = const Size(393, 852);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+        tester.view.padding = const FakeViewPadding(bottom: 48);
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          tester.view.reset();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: phoenixTheme(),
+            home: const MobileLiquidGlassShell(location: '/movies', child: Text('Browse')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Android gets a bottom dark scrim behind the transparent system nav bar.
+        final scrim = find.byKey(const ValueKey('mobile-android-nav-scrim'));
+        expect(scrim, findsOneWidget);
+        expect(tester.getSize(scrim).height, 66); // 48 nav inset + 18 fade below dock
+
+        final dockYClosed = tester.getBottomLeft(find.text('Home')).dy;
+
+        // Open the soft keyboard: the dock must stay anchored at the bottom (behind
+        // the keyboard) instead of rising up above the keyboard + nav bar inset, and
+        // the nav scrim hides while the keyboard covers the bottom edge.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        tester.view.padding = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+
+        expect(tester.getBottomLeft(find.text('Home')).dy, dockYClosed);
+        expect(scrim, findsNothing);
+
+        // On iOS, the Android nav scrim is never rendered.
+        tester.view.viewInsets = FakeViewPadding.zero;
+        tester.view.padding = const FakeViewPadding(bottom: 34);
+        tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: phoenixTheme(),
+            home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(scrim, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'MobileHomeScreen renders personal picks with reasons when history exists',
+      (tester) async {
+        tester.view.physicalSize = const Size(393, 2800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const picked = MovieItem(
+          imdbId: 'tt9100001',
+          title: 'Picked Mobile Movie',
+          year: 2016,
+          synopsis: '',
+          genres: ['Sci-Fi'],
+          directors: [],
+          cast: [],
+          sources: [],
+        );
+        const pickedShow = ShowItem(
+          imdbId: 'tt9100002',
+          title: 'Picked Mobile Series',
+          year: 2022,
+          numSeasons: 2,
+          rating: 8.7,
+        );
+        const similar = MovieItem(
+          imdbId: 'tt9100003',
+          title: 'Related Sci-Fi',
+          year: 2014,
+          synopsis: '',
+          genres: ['Sci-Fi'],
+          directors: [],
+          cast: [],
+          sources: [],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeFeedProvider.overrideWith(
+                (ref) async => const HomeFeed(
+                  spotlight: [_sampleMovie],
+                  topTenMovies: [_sampleMovie],
+                  trendingShows: [_sampleShow],
+                ),
+              ),
+              hasTasteHistoryProvider.overrideWithValue(true),
+              recommendedMoviesProvider.overrideWith(
+                (ref) async => const [
+                  RecommendedMovie(movie: picked, reason: 'Because you watched Dune'),
+                ],
+              ),
+              recommendedShowsProvider.overrideWith(
+                (ref) async => const [
+                  RecommendedShow(show_: pickedShow, reason: 'From Denis Villeneuve'),
+                ],
+              ),
+              becauseYouWatchedProvider.overrideWith(
+                (ref) async => const BecauseYouWatchedRail(
+                  anchorTitle: 'Arrival',
+                  anchorImdbId: 'tt2543164',
+                  movies: [similar],
+                  shows: [],
+                ),
+              ),
+              newReleasesProvider.overrideWith((ref) async => const [_sampleMovie]),
+              topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
+            ],
+            child: MaterialApp(
+              theme: phoenixTheme(),
+              home: const Scaffold(body: MobileHomeScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Top Picks for You'), findsOneWidget);
+        expect(find.text('Picked Mobile Movie'), findsOneWidget);
+        expect(find.text('Because you watched Dune'), findsOneWidget);
+        expect(find.text('Because you watched Arrival'), findsOneWidget);
+        expect(find.text('Related Sci-Fi'), findsOneWidget);
+        expect(find.text('Series Picked for You'), findsOneWidget);
+        expect(find.text('Picked Mobile Series'), findsOneWidget);
+        expect(find.text('From Denis Villeneuve'), findsOneWidget);
+      },
+    );
+
+    testWidgets('MobileHomeScreen hides personal rails until there is history', (tester) async {
+      tester.view.physicalSize = const Size(393, 2800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeFeedProvider.overrideWith(
+              (ref) async => const HomeFeed(
+                spotlight: [_sampleMovie],
+                topTenMovies: [_sampleMovie],
+                trendingShows: [_sampleShow],
+              ),
+            ),
+            hasTasteHistoryProvider.overrideWithValue(false),
+            newReleasesProvider.overrideWith((ref) async => const [_sampleMovie]),
+            topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
+          ],
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Top Picks for You'), findsNothing);
+      expect(find.text('Series Picked for You'), findsNothing);
+      expect(find.textContaining('Because you watched'), findsNothing);
+      expect(find.text('New Releases'), findsOneWidget);
+      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+    });
+
+    testWidgets('MobileLibraryScreen switches between Favorites and Watched on clean matte bar', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(libraryProvider.notifier)
+        ..toggleFavorite(LibraryEntry.movie(_sampleMovie))
+        ..toggleWatched(LibraryEntry.show(_sampleShow));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileLibraryScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GlassSurface), findsNothing);
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('Mini Series'), findsNothing);
+
+      await tester.tap(find.text('Watched'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mini Series'), findsOneWidget);
+      expect(find.text('Sintel'), findsNothing);
+    });
+
+    testWidgets('SourcesSettingsSection renders providers and supports removing entries', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(settingsProvider.notifier)
+        ..addStreamAddon('https://stream.example.test')
+        ..addStreamAddon('https://stream2.example.test')
+        ..addSubtitleAddon('https://subs.example.test');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: phoenixTheme(),
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(24),
+                child: SourcesSettingsSection(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stream Addons'), findsOneWidget);
+      expect(find.text('2 stream addons active'), findsOneWidget);
+      expect(find.text('Stremio Stream'), findsNWidgets(2));
+      expect(find.text('Catalog Mirror'), findsNothing);
+      // Default opensubtitles-v3.strem.io + custom subtitle addon both live in the unified list (no separate toggle).
+      expect(find.text('Stremio Subtitles'), findsNWidgets(2));
+      expect(find.text(kDefaultSubtitleAddon), findsOneWidget);
+      expect(find.text('Built-in Stremio OpenSubtitles v3'), findsNothing);
+      expect(find.text('https://stream.example.test'), findsOneWidget);
+      expect(find.text('Import JSON / URL'), findsOneWidget);
+      expect(find.text('Export Config'), findsOneWidget);
+
+      // Removing one source updates state live.
+      await tester.tap(find.byTooltip('Remove source').first);
+      await tester.pumpAndSettle();
+      expect(find.text('https://stream.example.test'), findsNothing);
+      expect(find.text('1 stream addon active'), findsOneWidget);
+    });
+
+    test('Resetting custom catalog invalidates Movies & Series browse providers', () async {
+      var builds = 0;
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.trending, genre: null);
+      final container = ProviderContainer(
+        overrides: [
+          browseProvider(q).overrideWith(
+            () => _FakeBrowseNotifier(q, (_) async {
+              builds++;
+              return BrowsePage(
+                items: [
+                  MovieItem(
+                    imdbId: 'tt000000$builds',
+                    title: builds == 1 ? 'Stale Custom Movie' : 'Fresh Default Movie',
+                    synopsis: '',
+                    genres: const [],
+                    directors: const [],
+                    cast: const [],
+                    sources: const [],
+                  ),
+                ],
+                page: 1,
+                hasMore: false,
+              );
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final before = await container.read(browseProvider(q).future);
+      expect((before.items.first as MovieItem).title, 'Stale Custom Movie');
+      expect(builds, 1);
+
+      container.read(settingsProvider.notifier).setCustomCatalogAddon(null);
+      final after = await container.read(browseProvider(q).future);
+      expect((after.items.first as MovieItem).title, 'Fresh Default Movie');
+      expect(builds, 2);
+    });
+
+    testWidgets('TorrentSourcesList distinguishes unconfigured, cooling-down, and empty states', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: phoenixTheme(),
+          home: Scaffold(
+            body: TorrentSourcesList(
+              sources: const [],
+              loading: false,
+              selected: null,
+              progressByHash: const {},
+              cachedHashes: const {},
+              hasConfiguredProviders: true,
+              coolingDownHosts: const ['addon.example.test (120s)'],
+              onSelect: (_) {},
+              onDoubleTapPlay: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Rate-limited or cooling down: addon.example.test (120s)'), findsOneWidget);
+    });
+
+    test('friendlySourceError strips Rust Caused by chains and Stack backtraces', () {
+      const raw =
+          'AnyhowException(sources network error: HTTP status client error (404 Not Found) '
+          'for url (https://example.test/manifest.json)\n\n'
+          'Caused by:\n    HTTP status client error (404 Not Found)\n\n'
+          'Stack backtrace:\n   0: <unknown>\n   1: <unknown>)';
+      final cleaned = friendlySourceError(raw);
+      expect(cleaned, isNot(contains('Stack backtrace')));
+      expect(cleaned, isNot(contains('Caused by')));
+      expect(cleaned, contains('404 Not Found'));
+
+      final generic = friendlySourceError(
+        'AnyhowException(invalid source query: invalid addon URL: bad\n\nStack backtrace:\n  0: x)',
+      );
+      expect(generic, 'invalid addon URL: bad');
+    });
+  });
+}

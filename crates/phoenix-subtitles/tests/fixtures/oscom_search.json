@@ -1,0 +1,354 @@
+{
+  "total_pages": 22,
+  "total_count": 1056,
+  "per_page": 50,
+  "page": 1,
+  "data": [
+    {
+      "id": "4558940",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4558940",
+        "language": "en",
+        "download_count": 599914,
+        "new_download_count": 15262,
+        "hearing_impaired": true,
+        "hd": true,
+        "fps": 23.976,
+        "votes": 1,
+        "ratings": 10.0,
+        "from_trusted": true,
+        "foreign_parts_only": false,
+        "upload_date": "2012-10-03T17:24:46Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "sintel-2010-1080p-openmovie-v1",
+        "thanks": 17,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v1",
+        "comments": "",
+        "legacy_subtitle_id": 4677863,
+        "legacy_uploader_id": 1367370,
+        "uploader": {
+          "uploader_id": 57702,
+          "name": "uploader1",
+          "rank": "Trusted member"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v1",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v1",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 4681568,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v1 en cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "4531885",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4531885",
+        "language": "en",
+        "download_count": 229364,
+        "new_download_count": 360,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 23.98,
+        "votes": 5,
+        "ratings": 7.4,
+        "from_trusted": false,
+        "foreign_parts_only": false,
+        "upload_date": "2008-09-04T17:38:23Z",
+        "ai_translated": false,
+        "nb_cd": 2,
+        "slug": "sintel-2010-1080p-openmovie-v2",
+        "thanks": 2,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v2",
+        "comments": "",
+        "legacy_subtitle_id": 3330269,
+        "legacy_uploader_id": 133472,
+        "uploader": {
+          "uploader_id": 36150,
+          "name": "uploader2",
+          "rank": "Bronze Member"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v2",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v2",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 4650377,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v2 en cd1"
+          },
+          {
+            "file_id": 4650392,
+            "cd_number": 2,
+            "file_name": "Sintel 2010 1080p OpenMovie v2 en cd2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "4547805",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4547805",
+        "language": "pt-BR",
+        "download_count": 116028,
+        "new_download_count": 1272,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 25.0,
+        "votes": 2,
+        "ratings": 10.0,
+        "from_trusted": true,
+        "foreign_parts_only": false,
+        "upload_date": "2008-12-17T17:35:27Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "sintel-2010-1080p-openmovie-v3",
+        "thanks": 18,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v3",
+        "comments": "",
+        "legacy_subtitle_id": 3389065,
+        "legacy_uploader_id": 324031,
+        "uploader": {
+          "uploader_id": 39476,
+          "name": "uploader3",
+          "rank": "trusted"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v3",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v3",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 4668266,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v3 pt-BR cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "4539461",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4539461",
+        "language": "zh-TW",
+        "download_count": 83352,
+        "new_download_count": 3255,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 25.0,
+        "votes": 0,
+        "ratings": 0.0,
+        "from_trusted": true,
+        "foreign_parts_only": false,
+        "upload_date": "2008-11-19T19:53:15Z",
+        "ai_translated": false,
+        "nb_cd": 2,
+        "slug": "sintel-2010-1080p-openmovie-v4",
+        "thanks": 2,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v4",
+        "comments": "",
+        "legacy_subtitle_id": 3371245,
+        "legacy_uploader_id": 458076,
+        "uploader": {
+          "uploader_id": 41722,
+          "name": "uploader4",
+          "rank": "Trusted member"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v4",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v4",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 8545684,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v4 zh-TW cd1"
+          },
+          {
+            "file_id": 8545689,
+            "cd_number": 2,
+            "file_name": "Sintel 2010 1080p OpenMovie v4 zh-TW cd2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "4537312",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4537312",
+        "language": "es",
+        "download_count": 51710,
+        "new_download_count": 1207,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 25.0,
+        "votes": 1,
+        "ratings": 5.0,
+        "from_trusted": true,
+        "foreign_parts_only": false,
+        "upload_date": "2008-11-14T03:16:57Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "sintel-2010-1080p-openmovie-v5",
+        "thanks": 2,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v5",
+        "comments": "",
+        "legacy_subtitle_id": 3367999,
+        "legacy_uploader_id": 419677,
+        "uploader": {
+          "uploader_id": 41022,
+          "name": "uploader5",
+          "rank": "administrator"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v5",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v5",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 4656381,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v5 es cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "4555212",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "4555212",
+        "language": "pt-PT",
+        "download_count": 35626,
+        "new_download_count": 930,
+        "hearing_impaired": false,
+        "hd": true,
+        "fps": 23.976,
+        "votes": 0,
+        "ratings": 0.0,
+        "from_trusted": false,
+        "foreign_parts_only": false,
+        "upload_date": "2009-06-25T01:40:16Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "sintel-2010-1080p-openmovie-v6",
+        "thanks": 29,
+        "machine_translated": false,
+        "release": "Sintel 2010 1080p OpenMovie v6",
+        "comments": "",
+        "legacy_subtitle_id": 3527739,
+        "legacy_uploader_id": 1015966,
+        "uploader": {
+          "uploader_id": 51179,
+          "name": "uploader6",
+          "rank": "Gold member"
+        },
+        "feature_details": {
+          "feature_id": 100001,
+          "feature_type": "Movie",
+          "year": 2010,
+          "title": "Sintel",
+          "movie_name": "2010 - Sintel",
+          "imdb_id": 1727587,
+          "tmdb_id": 45745
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/sintel-2010-1080p-openmovie-v6",
+        "related_links": [
+          {
+            "label": "All subtitles for sintel",
+            "url": "https://www.opensubtitles.com/en/movies/sintel-2010-1080p-openmovie-v6",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 4677344,
+            "cd_number": 1,
+            "file_name": "Sintel 2010 1080p OpenMovie v6 pt-PT cd1"
+          }
+        ]
+      }
+    }
+  ]
+}

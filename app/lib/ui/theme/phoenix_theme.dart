@@ -1,0 +1,640 @@
+import 'dart:ui';
+
+import 'package:material_ui/material_ui.dart';
+
+/// Phoenix Player — Cinema Noir design tokens.
+/// Pure film-black surfaces, ultra-crisp hairlines, editorial typography with
+/// tabular figures, pure-white primary CTAs, and a Phoenix ember-red accent.
+/// Star ratings keep their own amber [rating] color.
+abstract final class PhoenixColors {
+  static const bg = Color(0xFF070709);
+  static const bgElevated = Color(0xFF0F1014);
+  static const bgSurface = Color(0xFF15171D);
+  static const surfaceGlass = Color(0xB80E1015);
+  static const surfaceCard = Color(0xD60A0B0F);
+  static const surfaceControl = Color(0x10FFFFFF);
+  static const surfaceControlHover = Color(0x1AFFFFFF);
+
+  // Phoenix ember red: eyebrows, active chips/tabs, selection edges, badges.
+  static const accent = Color(0xFFEF4A3C);
+  static const accentHover = Color(0xFFFF6455);
+  static const accentPressed = Color(0xFFC9372B);
+  static const accentOn = Color(0xFFFFFFFF);
+
+  /// Star ratings stay amber (universally read as "rating").
+  static const rating = Color(0xFFE8B959);
+
+  // Pure editorial primary CTA surface (Apple TV+ / MUBI cinema feel)
+  static const ctaPrimary = Color(0xFFF5F5F7);
+  static const ctaPrimaryHover = Color(0xFFFFFFFF);
+  static const ctaPrimaryOn = Color(0xFF09090B);
+
+  static const textPrimary = Color(0xFFF4F4F6);
+  static const textSecondary = Color(0xFFA1A6B2);
+  static const textMuted = Color(0xFF6B707D);
+  static const textDim = Color(0xFF4B4F5A);
+
+  static const borderSubtle = Color(0x12FFFFFF);
+  static const borderMedium = Color(0x22FFFFFF);
+  static const borderStrong = Color(0x38FFFFFF);
+  static const borderAccent = Color(0x88EF4A3C);
+
+  static const favorite = Color(0xFFE54865);
+  static const healthyGreen = Color(0xFF34C759);
+  static const mediumYellow = Color(0xFFE8B959);
+  static const badRed = Color(0xFFE5484D);
+}
+
+/// Shared desktop control dimensions so inputs, buttons, and dropdowns align
+/// on the exact same pixel grid across every screen.
+abstract final class PhoenixMetrics {
+  /// Standard height for form inputs, toolbar buttons, and Settings dropdowns.
+  static const double controlHeight = 36.0;
+
+  /// Height for hero action bar buttons (`WatchNowSplitButton`, `GhostActionButton`).
+  static const double heroButtonHeight = 38.0;
+
+  /// Standard corner radius for form inputs, buttons, and dropdowns.
+  static const double controlRadius = 8.0;
+}
+
+/// Consistent dark Cinema Noir [OutlinedButton] style with exact locked height
+/// (immune to Material 3 desktop `VisualDensity.compact` height shrinkage).
+ButtonStyle phoenixOutlinedButtonStyle({
+  double height = PhoenixMetrics.controlHeight,
+  Color foregroundColor = PhoenixColors.textPrimary,
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 13),
+}) =>
+    OutlinedButton.styleFrom(
+      foregroundColor: foregroundColor,
+      disabledForegroundColor: PhoenixColors.textDim,
+      side: const BorderSide(color: PhoenixColors.borderMedium),
+      minimumSize: Size(0, height),
+      maximumSize: Size(double.infinity, height),
+      fixedSize: Size.fromHeight(height),
+      padding: padding,
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -0.1,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+      ),
+    );
+
+/// Consistent Phoenix ember-red [FilledButton] style with exact locked height.
+ButtonStyle phoenixAccentButtonStyle({
+  double height = PhoenixMetrics.controlHeight,
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 15),
+}) =>
+    FilledButton.styleFrom(
+      backgroundColor: PhoenixColors.accent,
+      foregroundColor: PhoenixColors.accentOn,
+      disabledBackgroundColor: const Color(0x55EF4A3C),
+      disabledForegroundColor: Colors.white54,
+      minimumSize: Size(0, height),
+      maximumSize: Size(double.infinity, height),
+      fixedSize: Size.fromHeight(height),
+      padding: padding,
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.1,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+      ),
+    );
+
+/// Consistent Cinema Noir [TextButton] style with exact locked height.
+ButtonStyle phoenixTextButtonStyle({
+  double height = PhoenixMetrics.controlHeight,
+  Color foregroundColor = PhoenixColors.textSecondary,
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10),
+}) =>
+    TextButton.styleFrom(
+      foregroundColor: foregroundColor,
+      disabledForegroundColor: PhoenixColors.textDim,
+      minimumSize: Size(0, height),
+      maximumSize: Size(double.infinity, height),
+      fixedSize: Size.fromHeight(height),
+      padding: padding,
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+      ),
+    );
+
+/// Consistent Cinema Noir single-line text input locked to [height] (default
+/// 36px) with exact vertical centering for both text and optional [suffixIcon],
+/// regardless of OS font metrics or Material desktop density.
+class PhoenixTextField extends StatefulWidget {
+  const PhoenixTextField({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    this.obscureText = false,
+    this.onSubmitted,
+    this.suffixIcon,
+    this.height = PhoenixMetrics.controlHeight,
+    this.fillColor = const Color(0x0DFFFFFF),
+    this.borderColor = PhoenixColors.borderMedium,
+    this.focusedBorderColor = PhoenixColors.accent,
+    this.fontSize = 13,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final bool obscureText;
+  final ValueChanged<String>? onSubmitted;
+  final Widget? suffixIcon;
+  final double height;
+  final Color fillColor;
+  final Color borderColor;
+  final Color focusedBorderColor;
+  final double fontSize;
+
+  @override
+  State<PhoenixTextField> createState() => _PhoenixTextFieldState();
+}
+
+class _PhoenixTextFieldState extends State<PhoenixTextField> {
+  final _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (mounted) setState(() => _focused = _focus.hasFocus);
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChange);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _focus.requestFocus,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        height: widget.height,
+        padding: EdgeInsets.only(left: 12, right: widget.suffixIcon != null ? 2 : 12),
+        decoration: BoxDecoration(
+          color: widget.fillColor,
+          borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+          border: Border.all(
+            color: _focused ? widget.focusedBorderColor : widget.borderColor,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: TextField(
+                focusNode: _focus,
+                controller: widget.controller,
+                obscureText: widget.obscureText,
+                onSubmitted: widget.onSubmitted,
+                maxLines: 1,
+                style: TextStyle(
+                  color: PhoenixColors.textPrimary,
+                  fontSize: widget.fontSize,
+                  height: 1.2,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: widget.hintText,
+                  hintStyle: TextStyle(
+                    color: PhoenixColors.textMuted,
+                    fontSize: widget.fontSize - 0.5,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ),
+            if (widget.suffixIcon != null) widget.suffixIcon!,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shared dark theme tuned for Cinema Noir typography & minimal chrome.
+ThemeData phoenixTheme() {
+  const scheme = ColorScheme.dark(
+    primary: PhoenixColors.ctaPrimary,
+    onPrimary: PhoenixColors.ctaPrimaryOn,
+    secondary: PhoenixColors.accent,
+    onSecondary: PhoenixColors.accentOn,
+    surface: PhoenixColors.bgElevated,
+    onSurface: PhoenixColors.textPrimary,
+    error: PhoenixColors.badRed,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: PhoenixColors.bg,
+    canvasColor: PhoenixColors.bg,
+    dividerColor: PhoenixColors.borderSubtle,
+    textTheme: ThemeData.dark().textTheme.apply(
+          bodyColor: PhoenixColors.textPrimary,
+          displayColor: PhoenixColors.textPrimary,
+        ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStateProperty.all(const Color(0x33FFFFFF)),
+      radius: const Radius.circular(999),
+      thickness: WidgetStateProperty.all(5),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: const Color(0xF5111217),
+      surfaceTintColor: Colors.transparent,
+      elevation: 16,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: PhoenixColors.borderMedium),
+      ),
+    ),
+  );
+}
+
+/// Pure film-noir canvas with a whisper-subtle top-edge studio luminance gradient.
+/// No neon purple/orange gradient blobs.
+class PhoenixBackdropCanvas extends StatelessWidget {
+  const PhoenixBackdropCanvas({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: PhoenixColors.bg,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const RepaintBoundary(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.35, 1.0],
+                    colors: [Color(0xFF101116), Color(0xFF08090C), PhoenixColors.bg],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// Frosted Liquid Glass surface for floating chrome, overlays, and mobile dock.
+/// Uses capped blur + [RepaintBoundary] for 120fps Impeller performance.
+class GlassSurface extends StatelessWidget {
+  const GlassSurface({
+    super.key,
+    required this.child,
+    this.borderRadius = 14,
+    this.blur = 18,
+    this.padding,
+    this.color = const Color(0x4D12141C),
+    this.borderColor = const Color(0x2EFFFFFF),
+    this.specularTop = false,
+  });
+
+  final Widget child;
+  final double borderRadius;
+  final double blur;
+  final EdgeInsetsGeometry? padding;
+  final Color color;
+  final Color borderColor;
+  final bool specularTop;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(borderRadius);
+    final sigma = blur.clamp(0.0, 24.0);
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: radius,
+              border: Border.all(
+                color: specularTop ? const Color(0x36FFFFFF) : borderColor,
+                width: 1,
+              ),
+            ),
+            child: padding == null ? child : Padding(padding: padding!, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The app's brand mark (`assets/images/icon.png`, matching the Windows
+/// `app_icon.ico`), used in the top bar and on the startup screen.
+class PhoenixMark extends StatelessWidget {
+  const PhoenixMark({super.key, this.size = 18});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.asset(
+      'assets/images/icon.png',
+      width: size,
+      height: size,
+      filterQuality: FilterQuality.high,
+      cacheWidth: (size * 3).round(),
+    );
+  }
+}
+
+/// Crisp, minimal dark-scrim rating badge (`★ 8.4`) with tabular figures.
+/// Zero `BackdropFilter` inside list/grid items for locked 120fps scrolling.
+class RatingPill extends StatelessWidget {
+  const RatingPill({super.key, required this.rating});
+
+  final double rating;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xC2070709),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0x22FFFFFF)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.star_rounded, size: 11, color: PhoenixColors.rating),
+            const SizedBox(width: 3.5),
+            Text(
+              rating.toStringAsFixed(1),
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+                height: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Restrained GPU-accelerated 3D perspective tilt + brushed-glass specular sweep.
+/// Local [ValueNotifier] inside [RepaintBoundary] = zero subtree rebuilds.
+class TiltCard3D extends StatefulWidget {
+  const TiltCard3D({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.borderRadius = 9,
+    this.maxTilt = 0.04,
+    this.hoverScale = 1.022,
+    this.hoverLiftY = -4,
+    this.onHoverChanged,
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+  final double borderRadius;
+  final double maxTilt;
+  final double hoverScale;
+  final double hoverLiftY;
+  final ValueChanged<bool>? onHoverChanged;
+
+  @override
+  State<TiltCard3D> createState() => _TiltCard3DState();
+}
+
+class _TiltCard3DState extends State<TiltCard3D> {
+  final ValueNotifier<Offset?> _pointer = ValueNotifier<Offset?>(null);
+
+  @override
+  void dispose() {
+    _pointer.dispose();
+    super.dispose();
+  }
+
+  void _update(PointerEvent e, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final nx = ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0);
+    final ny = ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0);
+    final next = Offset(nx, ny);
+    final prev = _pointer.value;
+    // Ignore sub-pixel jitter from high-polling-rate mice so AnimatedContainer
+    // doesn't restart its matrix tween on every 1000Hz pointer sample.
+    if (prev != null && (next - prev).distanceSquared < 0.0004) return;
+    _pointer.value = next;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest;
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (e) {
+              _update(e, size);
+              widget.onHoverChanged?.call(true);
+            },
+            onHover: (e) => _update(e, size),
+            onExit: (_) {
+              _pointer.value = null;
+              widget.onHoverChanged?.call(false);
+            },
+            child: GestureDetector(
+              onTap: widget.onTap,
+              child: ValueListenableBuilder<Offset?>(
+                valueListenable: _pointer,
+                child: widget.child,
+                builder: (context, ptr, staticChild) {
+                  final hovered = ptr != null;
+                  final matrix = Matrix4.identity()..setEntry(3, 2, 0.0010);
+                  if (hovered) {
+                    matrix
+                      ..translateByDouble(0.0, widget.hoverLiftY, 0.0, 1.0)
+                      ..rotateX(-ptr.dy * widget.maxTilt)
+                      ..rotateY(ptr.dx * widget.maxTilt)
+                      ..scaleByDouble(widget.hoverScale, widget.hoverScale, 1.0, 1.0);
+                  }
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOutCubic,
+                    transformAlignment: Alignment.center,
+                    transform: matrix,
+                    child: Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        staticChild!,
+                        if (hovered)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(widget.borderRadius),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: RadialGradient(
+                                      center: Alignment(ptr.dx * 0.85, ptr.dy * 0.85),
+                                      radius: 0.9,
+                                      colors: [
+                                        Colors.white.withValues(alpha: 0.11),
+                                        Colors.transparent,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Crisp, editorial primary button (`Watch Now`) — pure matte white `#F5F5F7`
+/// with obsidian ink (or disabled muted slate), like Apple TV+ / Linear.
+class PhoenixGoldButton extends StatefulWidget {
+  const PhoenixGoldButton({
+    super.key,
+    required this.label,
+    this.icon,
+    required this.onPressed,
+    this.compact = false,
+    this.height,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final bool compact;
+  final double? height;
+
+  @override
+  State<PhoenixGoldButton> createState() => _PhoenixGoldButtonState();
+}
+
+class _PhoenixGoldButtonState extends State<PhoenixGoldButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final h = widget.height ??
+        (widget.compact ? PhoenixMetrics.controlHeight : PhoenixMetrics.heroButtonHeight);
+    final bg = !enabled
+        ? const Color(0xFF23252C)
+        : _hovered
+            ? PhoenixColors.ctaPrimaryHover
+            : PhoenixColors.ctaPrimary;
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          height: h,
+          padding: EdgeInsets.symmetric(horizontal: widget.compact ? 15 : 20),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(
+              widget.compact ? PhoenixMetrics.controlRadius : 9,
+            ),
+            boxShadow: enabled && _hovered
+                ? [
+                    BoxShadow(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      blurRadius: 18,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  size: widget.compact ? 16 : 17,
+                  color: enabled ? PhoenixColors.ctaPrimaryOn : Colors.white30,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                widget.label,
+                style: TextStyle(
+                  color: enabled ? PhoenixColors.ctaPrimaryOn : Colors.white30,
+                  fontWeight: FontWeight.w600,
+                  fontSize: widget.compact ? 12.5 : 13.5,
+                  letterSpacing: -0.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Maps seed counts to subtle health indicator color.
+Color torrentHealthColor(int seeds) {
+  if (seeds >= 100) return PhoenixColors.healthyGreen;
+  if (seeds >= 20) return PhoenixColors.mediumYellow;
+  if (seeds > 0) return const Color(0xFFE07A48);
+  return PhoenixColors.badRed;
+}

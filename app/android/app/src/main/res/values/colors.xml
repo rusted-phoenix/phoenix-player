@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PhoenixColors.bg (#070709): window, launch and splash background. -->
+    <color name="phoenix_bg">#070709</color>
+</resources>

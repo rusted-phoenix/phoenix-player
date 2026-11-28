@@ -1,0 +1,91 @@
+{
+ "metas": [
+  {
+   "id": "tt28522133",
+   "imdb_id": "tt28522133",
+   "type": "movie",
+   "name": "Inside Christopher Nolan's Oppenheimer",
+   "releaseInfo": "2023",
+   "poster": "https://images.metahub.space/poster/small/tt28522133/img",
+   "background": "https://images.metahub.space/background/medium/tt28522133/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt28522133",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "id": "tt37497924",
+   "imdb_id": "tt37497924",
+   "type": "movie",
+   "name": "The Christopher Nolan Experience",
+   "releaseInfo": "2025",
+   "poster": "https://images.metahub.space/poster/small/tt37497924/img",
+   "background": "https://images.metahub.space/background/medium/tt37497924/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt37497924",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "id": "tt33764258",
+   "imdb_id": "tt33764258",
+   "type": "movie",
+   "name": "The Odyssey",
+   "releaseInfo": "2026",
+   "poster": "https://images.metahub.space/poster/small/tt33764258/img",
+   "background": "https://images.metahub.space/background/medium/tt33764258/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt33764258",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "id": "tt0816692",
+   "imdb_id": "tt0816692",
+   "type": "movie",
+   "name": "Interstellar",
+   "releaseInfo": "2014",
+   "poster": "https://images.metahub.space/poster/small/tt0816692/img",
+   "background": "https://images.metahub.space/background/medium/tt0816692/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt0816692",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "id": "tt0468569",
+   "imdb_id": "tt0468569",
+   "type": "movie",
+   "name": "The Dark Knight",
+   "releaseInfo": "2008",
+   "poster": "https://images.metahub.space/poster/small/tt0468569/img",
+   "background": "https://images.metahub.space/background/medium/tt0468569/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt0468569",
+    "hasScheduledVideos": false
+   }
+  },
+  {
+   "id": "tt1375666",
+   "imdb_id": "tt1375666",
+   "type": "movie",
+   "name": "Inception",
+   "releaseInfo": "2010",
+   "poster": "https://images.metahub.space/poster/small/tt1375666/img",
+   "background": "https://images.metahub.space/background/medium/tt1375666/img",
+   "links": [],
+   "behaviorHints": {
+    "defaultVideoId": "tt1375666",
+    "hasScheduledVideos": false
+   }
+  }
+ ],
+ "cacheMaxAge": 86400,
+ "staleRevalidate": 3600,
+ "staleError": 604800
+}

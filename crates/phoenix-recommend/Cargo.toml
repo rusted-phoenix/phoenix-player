@@ -1,0 +1,16 @@
+[package]
+name = "phoenix-recommend"
+description = "Personal, on-device recommendations learned from the user's own Phoenix activity."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+phoenix-core.workspace = true
+phoenix-catalog.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

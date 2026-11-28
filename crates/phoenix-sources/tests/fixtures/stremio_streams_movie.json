@@ -1,0 +1,38 @@
+{
+  "streams": [
+    {
+      "name": "ExampleAddon\n4k DV | HDR10+",
+      "title": "Sintel.2010.2160p.OpenMovie.DV.HDR10+.DDP5.1.H265.MP4\n👥 243 📦 3.59 GB 🔍 Archive\n🇬🇧 / 🇪🇸 / 🇫🇷 / 🇩🇪",
+      "infoHash": "a111111111111111111111111111111111111111",
+      "fileIdx": 0,
+      "behaviorHints": {
+        "bingeGroup": "example-addon|4k|h265|10bit|DV|HDR10+",
+        "filename": "Sintel.2010.2160p.OpenMovie.DV.HDR10+.mp4"
+      }
+    },
+    {
+      "name": "ExampleAddon\n4k HDR",
+      "title": "Sintel [2010 UHD Master 2160p HDR10] Multi Audio + Sub (Eng)\n👥 156 📦 8.03 GB 🔍 Archive\n🇬🇧 / 🇺🇦",
+      "infoHash": "a222222222222222222222222222222222222222",
+      "fileIdx": 0,
+      "behaviorHints": {
+        "bingeGroup": "example-addon|4k|master|10bit|HDR",
+        "filename": "Sintel.2010.UHD.Master.2160p.mkv"
+      },
+      "sources": [
+        "tracker:udp://tracker.example.test:1337/announce",
+        "dht:a222222222222222222222222222222222222222"
+      ]
+    },
+    {
+      "name": "ExampleAddon\n1080p",
+      "title": "Sintel.2010.1080p.OpenMovie.H264.AAC\n👥 128 📦 1.12 GB 🔍 Archive\n🇬🇧",
+      "infoHash": "a333333333333333333333333333333333333333",
+      "fileIdx": 1,
+      "behaviorHints": {
+        "bingeGroup": "example-addon|1080p|h264",
+        "filename": "Sintel.2010.1080p.OpenMovie.mkv"
+      }
+    }
+  ]
+}

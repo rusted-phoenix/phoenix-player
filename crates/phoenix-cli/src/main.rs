@@ -1,0 +1,297 @@
+//! `phoenix`: headless tool to exercise the catalog and the torrent engine.
+//!
+//! Use it to verify the Rust side without building the Flutter app:
+//!
+//! ```text
+//! phoenix movies --search sintel --limit 5
+//! phoenix show tt0903747
+//! phoenix play-movie "sintel" --quality 1080 --mpv
+//! phoenix stream "magnet:?xt=..." --season 1 --episode 4
+//! ```
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use phoenix_catalog::{CatalogClient, ListQuery, Sort};
+use phoenix_core::{FileHint, TorrentSource, best_source};
+use phoenix_torrent::{EngineConfig, RqbitEngine, TorrentEngine};
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Parser)]
+#[command(version, about = "Phoenix Player developer CLI")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// List or search movies.
+    Movies {
+        /// Search text.
+        #[arg(long)]
+        search: Option<String>,
+        /// Page (1-based).
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+        /// Items to show.
+        #[arg(long, default_value_t = 10)]
+        limit: u32,
+    },
+    /// List or search shows.
+    Shows {
+        /// Search text.
+        #[arg(long)]
+        search: Option<String>,
+        /// Items to show.
+        #[arg(long, default_value_t = 10)]
+        limit: u32,
+    },
+    /// Show seasons/episodes of a show.
+    Show {
+        /// IMDb id (tt…).
+        imdb_id: String,
+    },
+    /// Stream a magnet and print the local URL and progress until Ctrl-C.
+    Stream {
+        /// Magnet link.
+        magnet: String,
+        /// Season (for packs).
+        #[arg(long)]
+        season: Option<u32>,
+        /// Episode (for packs).
+        #[arg(long)]
+        episode: Option<u32>,
+        /// Force a file index.
+        #[arg(long)]
+        file: Option<usize>,
+        /// Download directory (default: system temp/phoenix).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Open the stream in `mpv` (must be on PATH).
+        #[arg(long)]
+        mpv: bool,
+        /// Exit after this many seconds (for scripted checks).
+        #[arg(long)]
+        seconds: Option<u64>,
+    },
+    /// Search a movie, pick the best torrent and stream it.
+    PlayMovie {
+        /// Search text or IMDb id.
+        query: String,
+        /// Maximum quality height (720, 1080, 2160).
+        #[arg(long, default_value_t = 1080)]
+        quality: u32,
+        /// Download directory.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Open in mpv.
+        #[arg(long)]
+        mpv: bool,
+        /// Exit after this many seconds.
+        #[arg(long)]
+        seconds: Option<u64>,
+    },
+}
+
+fn human(bytes: f64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut v = bytes;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    format!("{v:.1} {}", UNITS[i])
+}
+
+fn describe(t: &TorrentSource) -> String {
+    format!(
+        "{:>6} {:<3} seeds {:>5} {:>10}  {}",
+        t.quality.label,
+        t.language.as_deref().unwrap_or("-"),
+        t.seeds,
+        t.size_bytes.map(|b| human(b as f64)).unwrap_or_default(),
+        t.title.as_deref().unwrap_or("")
+    )
+}
+
+async fn stream(
+    magnet: &str,
+    hint: FileHint,
+    file: Option<usize>,
+    dir: Option<PathBuf>,
+    mpv: bool,
+    seconds: Option<u64>,
+) -> Result<()> {
+    let dir = dir.unwrap_or_else(|| std::env::temp_dir().join("phoenix"));
+    let engine = RqbitEngine::start(EngineConfig::new(&dir)).await?;
+    println!("resolving metadata…");
+    let handle = engine.start_stream(magnet, &hint, file).await?;
+    println!(
+        "torrent : {}",
+        handle.torrent_name.as_deref().unwrap_or("?")
+    );
+    println!(
+        "file    : [{}] {} ({})",
+        handle.file.index,
+        handle.file.path,
+        human(handle.file.size as f64)
+    );
+    println!("url     : {}", handle.url);
+
+    let mut player = if mpv {
+        Some(
+            tokio::process::Command::new("mpv")
+                .arg(&handle.url)
+                .spawn()
+                .context("couldn't start mpv (is it on PATH?)")?,
+        )
+    } else {
+        None
+    };
+
+    let deadline = seconds.map(|s| tokio::time::Instant::now() + Duration::from_secs(s));
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => break,
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+        }
+        if let Ok(s) = engine.stats(&handle.id) {
+            let pct = if s.file_size > 0 {
+                s.file_downloaded as f64 / s.file_size as f64 * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "{:?} {pct:5.1}%  down {}/s  up {}/s  peers {}/{}{}",
+                s.state,
+                human(s.download_bps),
+                human(s.upload_bps),
+                s.peers_live,
+                s.peers_seen,
+                s.error.map(|e| format!("  error: {e}")).unwrap_or_default()
+            );
+        }
+        if let Some(p) = player.as_mut() {
+            if p.try_wait()?.is_some() {
+                println!("mpv exited");
+                break;
+            }
+        }
+        if deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
+            break;
+        }
+    }
+    engine.stop_stream(&handle.id, false).await?;
+    engine.shutdown().await;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,phoenix_cli=info,phoenix_torrent=info".into()),
+        )
+        .init();
+    let cli = Cli::parse();
+    let catalog = CatalogClient::new()?;
+
+    match cli.command {
+        Command::Movies {
+            search,
+            page,
+            limit,
+        } => {
+            let q = ListQuery {
+                page,
+                limit,
+                keywords: search,
+                ..ListQuery::default()
+            };
+            for m in catalog.movies(&q).await? {
+                println!(
+                    "{}  {} ({})  ★{:.1}  {} torrents",
+                    m.imdb_id,
+                    m.title,
+                    m.year.map(|y| y.to_string()).unwrap_or_default(),
+                    m.rating.unwrap_or(0.0),
+                    m.torrents.len()
+                );
+            }
+        }
+        Command::Shows { search, limit } => {
+            let q = ListQuery {
+                limit,
+                keywords: search,
+                sort: Sort::Trending,
+                ..ListQuery::default()
+            };
+            for s in catalog.shows(&q).await? {
+                println!(
+                    "{}  {} ({})  {} seasons",
+                    s.imdb_id,
+                    s.title,
+                    s.year.map(|y| y.to_string()).unwrap_or_default(),
+                    s.num_seasons
+                );
+            }
+        }
+        Command::Show { imdb_id } => {
+            let show = catalog.show(&imdb_id).await?;
+            println!("{} — {} episodes", show.summary.title, show.episodes.len());
+            for e in &show.episodes {
+                println!("S{:02}E{:02}  {}", e.season, e.episode, e.title);
+                for t in &e.torrents {
+                    println!("          {}", describe(t));
+                }
+            }
+        }
+        Command::Stream {
+            magnet,
+            season,
+            episode,
+            file,
+            dir,
+            mpv,
+            seconds,
+        } => {
+            let hint = FileHint {
+                path: None,
+                season_episode: season.zip(episode),
+            };
+            stream(&magnet, hint, file, dir, mpv, seconds).await?;
+        }
+        Command::PlayMovie {
+            query,
+            quality,
+            dir,
+            mpv,
+            seconds,
+        } => {
+            let q = ListQuery {
+                keywords: Some(query.clone()),
+                limit: 5,
+                ..ListQuery::default()
+            };
+            let movies = catalog.movies(&q).await?;
+            let Some(movie) = movies.into_iter().find(|m| !m.torrents.is_empty()) else {
+                bail!("no movie with torrents found for {query:?}");
+            };
+            println!("movie   : {} ({:?})", movie.title, movie.year);
+            for t in &movie.torrents {
+                println!("          {}", describe(t));
+            }
+            let source = best_source(&movie.torrents, quality).context("no torrent")?;
+            println!("picked  : {}", describe(source));
+            let hint = FileHint {
+                path: source.file_hint.clone(),
+                season_episode: None,
+            };
+            stream(&source.magnet, hint, None, dir, mpv, seconds).await?;
+        }
+    }
+    Ok(())
+}

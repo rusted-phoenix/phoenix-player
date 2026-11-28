@@ -1,0 +1,521 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use super::*;
+use axum::Router;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use phoenix_secrets::MemorySecretStore;
+use std::sync::Mutex;
+
+/// Requests seen by the mock server: (path, trakt-api-key, authorization, body).
+type Seen = Arc<Mutex<Vec<(String, String, String, Value)>>>;
+
+#[derive(Clone)]
+struct Mock {
+    seen: Seen,
+}
+
+fn record(m: &Mock, path: &str, h: &HeaderMap, body: Value) {
+    let hv = |k: &str| {
+        h.get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    m.seen.lock().unwrap().push((
+        path.to_owned(),
+        hv("trakt-api-key"),
+        hv("authorization"),
+        body,
+    ));
+}
+
+async fn serve() -> (String, Mock) {
+    let mock = Mock {
+        seen: Arc::default(),
+    };
+    let app = Router::new()
+        .route(
+            "/oauth/token",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/oauth/token", &h, b.clone());
+                    let grant = b["grant_type"].as_str().unwrap_or_default();
+                    let (acc, ref_tok, exp) = if grant == "authorization_code" {
+                        ("acc_pkce", "ref_pkce", 3600)
+                    } else {
+                        ("acc_refreshed", "ref_rotated", 7_776_000)
+                    };
+                    axum::Json(json!({
+                        "access_token": acc, "refresh_token": ref_tok,
+                        "expires_in": exp, "created_at": now_unix(), "token_type": "bearer"
+                    }))
+                },
+            ),
+        )
+        .route(
+            "/oauth/revoke",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/oauth/revoke", &h, b);
+                    StatusCode::OK
+                },
+            ),
+        )
+        .route(
+            "/users/settings",
+            get(|State(m): State<Mock>, h: HeaderMap| async move {
+                record(&m, "/users/settings", &h, Value::Null);
+                axum::Json(json!({ "user": { "username": "phoenix_fan" } }))
+            }),
+        )
+        .route(
+            "/scrobble/start",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/scrobble/start", &h, b);
+                    (
+                        StatusCode::CREATED,
+                        axum::Json(json!({ "action": "start" })),
+                    )
+                },
+            ),
+        )
+        .route(
+            "/scrobble/stop",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/scrobble/stop", &h, b);
+                    (
+                        StatusCode::CONFLICT,
+                        axum::Json(json!({ "watched_at": "now" })),
+                    )
+                },
+            ),
+        )
+        .with_state(mock.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), mock)
+}
+
+fn cfg(base: &str) -> TraktConfig {
+    TraktConfig {
+        client_id: "cid".into(),
+        api_base: base.into(),
+        auth_base: "https://auth.trakt.tv".into(),
+    }
+}
+
+#[test]
+fn pkce_challenge_matches_rfc7636_test_vector() {
+    // RFC 7636 Appendix B official test vector.
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    assert_eq!(
+        pkce_s256_challenge(verifier),
+        "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    );
+}
+
+#[test]
+fn pkce_request_builds_valid_authorize_url_and_redacts_debug() {
+    let req = PkceAuthRequest::new("https://auth.trakt.tv", "my-cid", MOBILE_REDIRECT_URI).unwrap();
+    assert!(req.code_verifier.len() >= 43 && req.code_verifier.len() <= 128);
+    assert!(req.state.len() >= 24);
+
+    let parsed = url::Url::parse(&req.authorize_url).unwrap();
+    assert_eq!(parsed.scheme(), "https");
+    assert_eq!(parsed.host_str(), Some("auth.trakt.tv"));
+    assert_eq!(parsed.path(), "/oauth/authorize");
+
+    let params: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
+    assert_eq!(
+        params.get("response_type").map(String::as_str),
+        Some("code")
+    );
+    assert_eq!(params.get("client_id").map(String::as_str), Some("my-cid"));
+    assert_eq!(
+        params.get("redirect_uri").map(String::as_str),
+        Some(MOBILE_REDIRECT_URI)
+    );
+    assert_eq!(
+        params.get("state").map(String::as_str),
+        Some(req.state.as_str())
+    );
+    assert_eq!(
+        params.get("code_challenge").map(String::as_str),
+        Some(pkce_s256_challenge(&req.code_verifier).as_str())
+    );
+    assert_eq!(
+        params.get("code_challenge_method").map(String::as_str),
+        Some("S256")
+    );
+
+    let dbg = format!("{req:?}");
+    assert!(!dbg.contains(&req.code_verifier));
+    assert!(!dbg.contains(&req.state));
+}
+
+#[test]
+fn parse_callback_url_validates_state_errors_and_code() {
+    assert_eq!(
+        parse_callback_url("phoenix://trakt/callback?code=abc123&state=st9", "st9").unwrap(),
+        "abc123"
+    );
+    assert!(matches!(
+        parse_callback_url("phoenix://trakt/callback?code=abc123&state=wrong", "st9"),
+        Err(TraktError::AuthInvalidState)
+    ));
+    assert!(matches!(
+        parse_callback_url("phoenix://trakt/callback?code=abc123", "st9"),
+        Err(TraktError::AuthInvalidState)
+    ));
+    assert!(matches!(
+        parse_callback_url(
+            "phoenix://trakt/callback?error=access_denied&error_description=User+denied",
+            "st9"
+        ),
+        Err(TraktError::AuthDenied(ref msg)) if msg == "User denied"
+    ));
+    assert!(matches!(
+        parse_callback_url("phoenix://trakt/callback?state=st9", "st9"),
+        Err(TraktError::AuthCallback(_))
+    ));
+}
+
+#[tokio::test]
+async fn desktop_loopback_pkce_flow_saves_tokens_and_username_without_secret() {
+    let (base, mock) = serve().await;
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+    assert!(!acct.is_connected().await);
+
+    let (req, server) = acct.begin_desktop_pkce_auth(0).await.unwrap();
+    assert!(req.redirect_uri.starts_with("http://127.0.0.1:"));
+    assert!(req.redirect_uri.ends_with(DESKTOP_CALLBACK_PATH));
+
+    let redirect_base = req.redirect_uri.clone();
+    let state = req.state.clone();
+    let browser = tokio::spawn(async move {
+        let http = reqwest::Client::new();
+        // Browser favicon request must not terminate the one-shot listener.
+        let fav_url = redirect_base.replace(DESKTOP_CALLBACK_PATH, "/favicon.ico");
+        let fav_resp = http.get(&fav_url).send().await.unwrap();
+        assert_eq!(fav_resp.status(), StatusCode::NO_CONTENT);
+
+        let cb_url = format!("{redirect_base}?code=authcode42&state={state}");
+        let resp = http.get(&cb_url).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .and_then(|v| v.to_str().ok()),
+            Some("nosniff")
+        );
+        let html = resp.text().await.unwrap();
+        assert!(html.contains("Connected to Trakt"));
+    });
+
+    let code = server.wait(Duration::from_secs(5)).await.unwrap();
+    browser.await.unwrap();
+    assert_eq!(code, "authcode42");
+
+    let name = acct.finish_pkce_auth(&req, &code).await.unwrap();
+    assert_eq!(name, "phoenix_fan");
+    assert!(acct.is_connected().await);
+    assert_eq!(acct.username().as_deref(), Some("phoenix_fan"));
+
+    let saved: TraktTokens =
+        serde_json::from_str(&secrets.get(TOKENS_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(saved.access_token, "acc_pkce");
+    assert_eq!(
+        saved.redirect_uri.as_deref(),
+        Some(req.redirect_uri.as_str())
+    );
+
+    let seen = mock.seen.lock().unwrap();
+    assert!(seen.iter().all(|(_, key, _, _)| key == "cid"));
+    let tok = seen.iter().find(|(p, ..)| p == "/oauth/token").unwrap();
+    assert_eq!(tok.3["grant_type"], "authorization_code");
+    assert_eq!(tok.3["code"], "authcode42");
+    assert_eq!(tok.3["client_id"], "cid");
+    assert_eq!(tok.3["redirect_uri"], req.redirect_uri);
+    assert_eq!(tok.3["code_verifier"], req.code_verifier);
+    assert!(tok.3.get("client_secret").is_none());
+
+    let settings = seen.iter().find(|(p, ..)| p == "/users/settings").unwrap();
+    assert_eq!(settings.2, "Bearer acc_pkce");
+}
+
+#[tokio::test]
+async fn loopback_rejects_mismatched_state_without_reflecting_untrusted_input() {
+    let server = LoopbackAuthServer::bind(0, "expected-state".into())
+        .await
+        .unwrap();
+    let cb_url = format!(
+        "{}?error=<script>alert(1)</script>&state=wrong",
+        server.redirect_uri()
+    );
+    let browser = tokio::spawn(async move {
+        let resp = reqwest::get(&cb_url).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let html = resp.text().await.unwrap();
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("did not complete"));
+    });
+
+    let err = server.wait(Duration::from_secs(5)).await.unwrap_err();
+    browser.await.unwrap();
+    assert!(matches!(err, TraktError::AuthDenied(_)));
+}
+
+#[tokio::test]
+async fn loopback_cancel_unblocks_wait_and_releases_port() {
+    let server = LoopbackAuthServer::bind(0, "s1".into()).await.unwrap();
+    let cancel = server.cancel_handle();
+    let port: u16 = url::Url::parse(server.redirect_uri())
+        .unwrap()
+        .port()
+        .unwrap();
+
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cancel.cancel();
+    });
+
+    let err = server.wait(Duration::from_secs(5)).await.unwrap_err();
+    assert!(matches!(err, TraktError::AuthCancelled));
+
+    // Port must be free again immediately after wait() returns.
+    let rebound = LoopbackAuthServer::bind(port, "s2".into()).await.unwrap();
+    rebound.cancel_handle().cancel();
+    let _ = rebound.wait(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn mobile_pkce_callback_and_secretless_revoke_work() {
+    let (base, mock) = serve().await;
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+
+    let req = acct.begin_pkce_auth(MOBILE_REDIRECT_URI).unwrap();
+    let cb = format!("{MOBILE_REDIRECT_URI}?code=mob99&state={}", req.state);
+    let name = acct.finish_pkce_callback(&req, &cb).await.unwrap();
+    assert_eq!(name, "phoenix_fan");
+
+    acct.disconnect().await.unwrap();
+    assert!(!acct.is_connected().await);
+    assert!(secrets.get(TOKENS_KEY).unwrap().is_none());
+
+    let seen = mock.seen.lock().unwrap();
+    let rev = seen.iter().find(|(p, ..)| p == "/oauth/revoke").unwrap();
+    assert_eq!(rev.3["token"], "acc_pkce");
+    assert_eq!(rev.3["client_id"], "cid");
+    assert!(rev.3.get("client_secret").is_none());
+}
+
+#[tokio::test]
+async fn access_token_refreshes_without_secret_and_preserves_redirect_uri() {
+    let (base, mock) = serve().await;
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let expiring = TraktTokens {
+        access_token: "old".into(),
+        refresh_token: "refresh-me".into(),
+        expires_at: now_unix() + 60, // within the 24h refresh margin
+        redirect_uri: Some(DESKTOP_REDIRECT_URI.into()),
+    };
+    secrets
+        .set(TOKENS_KEY, &serde_json::to_string(&expiring).unwrap())
+        .unwrap();
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+
+    assert_eq!(acct.access_token().await.unwrap(), "acc_refreshed");
+    // Second call uses the fresh, far-future token without refreshing again.
+    assert_eq!(acct.access_token().await.unwrap(), "acc_refreshed");
+    let refreshes: Vec<_> = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, ..)| p == "/oauth/token")
+        .map(|(.., b)| b.clone())
+        .collect();
+    assert_eq!(refreshes.len(), 1);
+    assert_eq!(refreshes[0]["refresh_token"], "refresh-me");
+    assert_eq!(refreshes[0]["grant_type"], "refresh_token");
+    assert_eq!(refreshes[0]["client_id"], "cid");
+    assert_eq!(refreshes[0]["redirect_uri"], DESKTOP_REDIRECT_URI);
+    assert!(refreshes[0].get("client_secret").is_none());
+
+    let saved: TraktTokens =
+        serde_json::from_str(&secrets.get(TOKENS_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(saved.access_token, "acc_refreshed");
+    assert_eq!(saved.refresh_token, "ref_rotated");
+    assert_eq!(saved.redirect_uri.as_deref(), Some(DESKTOP_REDIRECT_URI));
+}
+
+#[tokio::test]
+async fn scrobble_sends_episode_shape_and_treats_409_as_ok() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let ep = ScrobbleTarget::Episode {
+        show_imdb_id: "tt7631058".into(),
+        season: 3,
+        episode: 1,
+    };
+    client
+        .scrobble("tok", ScrobbleAction::Start, &ep, 12.3456)
+        .await
+        .unwrap();
+    client
+        .scrobble("tok", ScrobbleAction::Stop, &ep, 91.0)
+        .await
+        .unwrap(); // mock answers 409
+
+    let seen = mock.seen.lock().unwrap();
+    let start = &seen
+        .iter()
+        .find(|(p, ..)| p == "/scrobble/start")
+        .unwrap()
+        .3;
+    assert_eq!(start["show"]["ids"]["imdb"], "tt7631058");
+    assert_eq!(start["episode"]["season"], 3);
+    assert_eq!(start["episode"]["number"], 1);
+    assert_eq!(start["progress"], 12.35);
+}
+
+#[tokio::test]
+async fn access_token_without_session_is_not_connected() {
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let acct = TraktAccount::new(cfg("http://127.0.0.1:9"), secrets).unwrap();
+    assert!(matches!(
+        acct.access_token().await,
+        Err(TraktError::NotConnected)
+    ));
+}
+
+#[test]
+fn parses_watchlist_and_skips_entries_without_imdb() {
+    let v: Value = serde_json::from_str(
+        r#"[
+          {"type":"movie","movie":{"title":"The Odyssey","year":2026,"ids":{"trakt":1,"imdb":"tt33764258"}}},
+          {"type":"movie","movie":{"title":"No IMDb","year":2020,"ids":{"trakt":2,"imdb":null}}}
+        ]"#,
+    )
+    .unwrap();
+    let items = parse_media_list(&v, TraktKind::Movie);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].imdb_id, "tt33764258");
+    assert_eq!(items[0].year, Some(2026));
+}
+
+#[test]
+fn two_way_plan_is_additive_by_kind_and_id() {
+    let m = |k, id: &str| TraktMedia {
+        kind: k,
+        imdb_id: id.into(),
+        title: id.into(),
+        year: None,
+    };
+    let local = [m(TraktKind::Movie, "tt1"), m(TraktKind::Show, "tt2")];
+    let remote = [
+        m(TraktKind::Movie, "tt1"),
+        m(TraktKind::Movie, "tt3"),
+        m(TraktKind::Movie, "tt2"),
+    ];
+    let (import, push) = plan_two_way(&local, &remote);
+    // tt2 as a movie on Trakt ≠ tt2 as a show locally.
+    assert_eq!(
+        import,
+        vec![m(TraktKind::Movie, "tt3"), m(TraktKind::Movie, "tt2")]
+    );
+    assert_eq!(push, vec![m(TraktKind::Show, "tt2")]);
+}
+
+#[test]
+fn items_body_splits_movies_and_shows() {
+    let b = items_body(&[
+        TraktMedia {
+            kind: TraktKind::Movie,
+            imdb_id: "tt1".into(),
+            title: String::new(),
+            year: None,
+        },
+        TraktMedia {
+            kind: TraktKind::Show,
+            imdb_id: "tt2".into(),
+            title: String::new(),
+            year: None,
+        },
+    ]);
+    assert_eq!(b["movies"][0]["ids"]["imdb"], "tt1");
+    assert_eq!(b["shows"][0]["ids"]["imdb"], "tt2");
+}
+
+#[test]
+fn config_requires_client_id_and_tokens_redact_debug() {
+    assert!(TraktConfig::from_client_id("").is_none());
+    assert!(TraktConfig::from_client_id("   ").is_none());
+    let cfg = TraktConfig::from_client_id("  my-cid  ").unwrap();
+    assert_eq!(cfg.client_id, "my-cid");
+    assert_eq!(cfg.api_base, DEFAULT_API_BASE);
+    assert_eq!(cfg.auth_base, DEFAULT_AUTH_BASE);
+
+    let tokens = TraktTokens {
+        access_token: "secret-access-tok".into(),
+        refresh_token: "secret-refresh-tok".into(),
+        expires_at: 12345,
+        redirect_uri: Some(DESKTOP_REDIRECT_URI.into()),
+    };
+    let dbg = format!("{tokens:?}");
+    assert!(!dbg.contains("secret-access-tok"));
+    assert!(!dbg.contains("secret-refresh-tok"));
+}
+
+#[test]
+fn watched_shows_parses_and_plans_two_way_episodes() {
+    let v: Value = serde_json::from_str(
+        r#"[
+          {
+            "show": { "ids": { "imdb": "tt7631058" } },
+            "seasons": [
+              { "number": 1, "episodes": [{ "number": 1 }, { "number": 2 }] },
+              { "number": 2, "episodes": [{ "number": 1 }] }
+            ]
+          },
+          {
+            "show": { "ids": { "imdb": null } },
+            "seasons": [{ "number": 1, "episodes": [{ "number": 1 }] }]
+          }
+        ]"#,
+    )
+    .unwrap();
+    let remote = parse_watched_shows(&v);
+    assert_eq!(remote.len(), 3);
+    assert_eq!(remote[0].show_imdb_id, "tt7631058");
+    assert_eq!((remote[2].season, remote[2].episode), (2, 1));
+
+    let local = vec![
+        TraktEpisode {
+            show_imdb_id: "tt7631058".into(),
+            season: 1,
+            episode: 1,
+        },
+        TraktEpisode {
+            show_imdb_id: "tt7631058".into(),
+            season: 2,
+            episode: 2,
+        },
+    ];
+    let (import, push) = plan_two_way_episodes(&local, &remote);
+    assert_eq!(import.len(), 2);
+    assert_eq!(push.len(), 1);
+    assert_eq!((push[0].season, push[0].episode), (2, 2));
+
+    let body = episodes_body(&remote);
+    assert_eq!(body["shows"][0]["ids"]["imdb"], "tt7631058");
+    assert_eq!(body["shows"][0]["seasons"][0]["number"], 1);
+    assert_eq!(body["shows"][0]["seasons"][0]["episodes"][1]["number"], 2);
+}

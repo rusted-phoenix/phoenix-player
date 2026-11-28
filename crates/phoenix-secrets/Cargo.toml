@@ -1,0 +1,15 @@
+[package]
+name = "phoenix-secrets"
+description = "OS keychain-backed secret storage (account tokens) for Phoenix Player."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyring = { version = "3.6", features = ["windows-native", "apple-native"] }
+thiserror.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,956 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../src/rust/api/cast.dart' as cast_api;
+import '../../../src/rust/api/catalog.dart' as catalog;
+import '../../../src/rust/api/discover.dart' as discover;
+import '../../../src/rust/api/sources.dart' as sources_api;
+import '../../../src/rust/api/store.dart' as store;
+import '../../../src/rust/api/stream.dart' as stream_api;
+import '../../../src/rust/api/types.dart';
+import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
+import '../../details/presentation/source_picker.dart' show formatBytes;
+import 'browse_providers.dart';
+
+/// Platform UI mode: dedicated widescreen desktop UX vs iOS-first Liquid Glass mobile UX.
+enum UiMode { desktop, mobile }
+
+/// Resolves the UI surface from the host platform (overridable in widget tests).
+final uiModeProvider = Provider<UiMode>((ref) {
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.iOS || TargetPlatform.android => UiMode.mobile,
+    _ => UiMode.desktop,
+  };
+});
+
+/// Active filter state for a browse section (owned in Riverpod so the desktop
+/// top bar and mobile filter sheets stay synchronized with the grid).
+class BrowseFilterState {
+  const BrowseFilterState({
+    this.keywords = '',
+    this.sort = SortBy.trending,
+    this.genre,
+  });
+
+  final String keywords;
+  final SortBy sort;
+  final String? genre;
+
+  BrowseFilterState copyWith({
+    String? keywords,
+    SortBy? sort,
+    String? Function()? genre,
+  }) {
+    return BrowseFilterState(
+      keywords: keywords ?? this.keywords,
+      sort: sort ?? this.sort,
+      genre: genre != null ? genre() : this.genre,
+    );
+  }
+
+  BrowseQuery toQuery(BrowseKind kind) => (
+        kind: kind,
+        keywords: keywords,
+        sort: sort,
+        genre: genre,
+      );
+}
+
+class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
+  BrowseFilterNotifier(this.kind);
+
+  final BrowseKind kind;
+
+  @override
+  BrowseFilterState build() => const BrowseFilterState();
+
+  void setKeywords(String v) => state = state.copyWith(keywords: v);
+  void setSort(SortBy v) => state = state.copyWith(sort: v);
+  void setGenre(String? v) => state = state.copyWith(genre: () => v);
+  void clearSearch() => state = state.copyWith(keywords: '');
+}
+
+final browseFilterProvider =
+    NotifierProvider.family<BrowseFilterNotifier, BrowseFilterState, BrowseKind>(
+  BrowseFilterNotifier.new,
+);
+
+/// Home discovery feed: trending movies (Spotlight + Top 10) and trending series.
+/// The other Home rails load on their own (below) so they never hold up the page.
+class HomeFeed {
+  const HomeFeed({
+    required this.spotlight,
+    required this.topTenMovies,
+    required this.trendingShows,
+  });
+
+  final List<MovieItem> spotlight;
+  final List<MovieItem> topTenMovies;
+  final List<ShowItem> trendingShows;
+}
+
+final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {
+  final results = await Future.wait([
+    catalog.listMovies(page: 1, sort: SortBy.trending),
+    catalog.listShows(page: 1, sort: SortBy.trending),
+  ]);
+  final trending = results[0] as List<MovieItem>;
+  final shows = results[1] as List<ShowItem>;
+  return HomeFeed(
+    spotlight: trending.take(5).toList(),
+    topTenMovies: trending.take(10).toList(),
+    trendingShows: shows.take(16).toList(),
+  );
+});
+
+/// Home "New Releases": popular movies released in the last ~5 months.
+final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
+  try {
+    return await discover.newReleaseMovies();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Home "Top Rated on IMDb": well-voted classics by their real IMDb rating.
+final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
+  try {
+    return await discover.topRatedMovies();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Changes whenever the user's in-app history changes (favorites, watched
+/// titles & episodes, Continue Watching), so the personal rails re-learn.
+/// Progress is bucketed to 10 % steps so playback ticks don't trigger it.
+final tasteSignatureProvider = Provider<String>((ref) {
+  final lib = ref.watch(libraryProvider);
+  final progress = ref.watch(continueWatchingProvider);
+  final favs = lib.favorites.keys.toList()..sort();
+  final watched = lib.watched.keys.toList()..sort();
+  final buckets = [
+    for (final p in progress)
+      '${p.key}@${p.durationSecs > 0 ? (p.positionSecs * 10 ~/ p.durationSecs) : 0}',
+  ]..sort();
+  return [
+    favs.join(','),
+    watched.join(','),
+    lib.watchedEpisodes.length,
+    buckets.join(','),
+  ].join('|');
+});
+
+/// Whether there is any in-app history to personalize from.
+final hasTasteHistoryProvider = Provider<bool>((ref) {
+  final lib = ref.watch(libraryProvider);
+  return lib.favorites.isNotEmpty ||
+      lib.watched.isNotEmpty ||
+      lib.watchedEpisodes.isNotEmpty ||
+      ref.watch(continueWatchingProvider).isNotEmpty;
+});
+
+/// Personal movie picks learned on-device from this user's own activity only.
+final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  try {
+    return await discover.recommendedMovies();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Personal series picks (same learned taste).
+final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  try {
+    return await discover.recommendedShows();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// "Because you watched X" rail anchored on the user's most engaging recent title.
+final becauseYouWatchedProvider = FutureProvider<discover.BecauseYouWatchedRail?>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  try {
+    return await discover.becauseYouWatched();
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Records a details-page open as a weak interest signal for the personal
+/// picks (stored locally only). Never throws.
+void recordTitleView(LibraryEntry entry) {
+  try {
+    store.recordTitleView(item: entry.stored);
+  } catch (_) {
+    // Bridge not initialised (widget tests) or disk error: the signal is optional.
+  }
+}
+
+/// "More Like This" movies for a movie's IMDb id, ranked in Rust by genre
+/// overlap, director, cast, franchise, year and rating (`phoenix-catalog`
+/// `similar.rs`). Empty on failure so the rail simply hides.
+final similarMoviesProvider = FutureProvider.family<List<MovieItem>, String>(
+  (ref, imdbId) async {
+    try {
+      return await catalog.similarMovies(imdbId: imdbId);
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
+/// "More Like This" shows for a show's IMDb id (same ranking; creators in place
+/// of directors). Empty on failure so the rail simply hides.
+final similarShowsProvider = FutureProvider.family<List<ShowItem>, String>(
+  (ref, imdbId) async {
+    try {
+      return await catalog.similarShows(imdbId: imdbId);
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
+/// Aggregates multi-provider torrents across user-configured providers
+/// for a movie, sorted by swarm health (seeds + peers).
+final movieSourcesProvider = FutureProvider.family<List<SourceItem>, String>(
+  (ref, imdbId) async {
+    try {
+      return await catalog.fetchMovieSources(imdbId: imdbId);
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
+/// Query key for live multi-provider episode torrent lookup.
+typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
+
+/// Aggregates multi-provider torrents across user-configured providers for an episode.
+final episodeSourcesProvider = FutureProvider.family<List<SourceItem>, EpisodeSourcesQuery>(
+  (ref, q) async {
+    try {
+      return await catalog.fetchEpisodeSources(
+        imdbId: q.imdbId,
+        season: q.season,
+        episode: q.episode,
+      );
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
+/// Locally installed external players (VLC, mpv) — strictly separate from network Cast.
+final externalPlayersProvider = Provider<List<CastDeviceItem>>((ref) {
+  try {
+    return cast_api.listExternalPlayers();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Selected playback engine for the Watch Now split button (`null` = built-in libmpv).
+class SelectedExternalPlayerNotifier extends Notifier<CastDeviceItem?> {
+  @override
+  CastDeviceItem? build() => null;
+
+  void select(CastDeviceItem? player) => state = player;
+}
+
+final selectedExternalPlayerProvider =
+    NotifierProvider<SelectedExternalPlayerNotifier, CastDeviceItem?>(
+  SelectedExternalPlayerNotifier.new,
+);
+
+/// Stored entry in Favorites or Watched. Keeps a full in-memory [MovieItem] or
+/// [ShowItem] when available, plus a [StoredMediaItem] snapshot loaded from disk.
+class LibraryEntry {
+  LibraryEntry.movie(MovieItem m)
+      : id = m.imdbId,
+        movie = m,
+        show = null,
+        stored = StoredMediaItem(
+          imdbId: m.imdbId,
+          isMovie: true,
+          title: m.title,
+          year: m.year,
+          numSeasons: 0,
+          rating: m.rating,
+          poster: m.poster,
+          fanart: m.fanart,
+          addedAt: 0,
+        );
+
+  LibraryEntry.show(ShowItem s)
+      : id = s.imdbId,
+        movie = null,
+        show = s,
+        stored = StoredMediaItem(
+          imdbId: s.imdbId,
+          isMovie: false,
+          title: s.title,
+          year: s.year,
+          numSeasons: s.numSeasons,
+          rating: s.rating,
+          poster: s.poster,
+          fanart: s.fanart,
+          addedAt: 0,
+        );
+
+  LibraryEntry.fromStored(this.stored)
+      : id = stored.imdbId,
+        movie = null,
+        show = stored.isMovie
+            ? null
+            : ShowItem(
+                imdbId: stored.imdbId,
+                title: stored.title,
+                year: stored.year,
+                numSeasons: stored.numSeasons,
+                rating: stored.rating,
+                poster: stored.poster,
+                fanart: stored.fanart,
+              );
+
+  final String id;
+  final MovieItem? movie;
+  final ShowItem? show;
+  final StoredMediaItem stored;
+
+  bool get isMovie => stored.isMovie;
+  String get title => stored.title;
+  int? get year => stored.year;
+  int get numSeasons => stored.numSeasons;
+  double? get rating => stored.rating;
+  String? get poster => stored.poster;
+  String? get fanart => stored.fanart;
+}
+
+/// Canonical per-episode watched key matching `phoenix-store` (`tt12345:S01E02`).
+String episodeWatchedKey(String showImdbId, int season, int episode) =>
+    '${showImdbId.trim()}:S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
+
+class LibraryState {
+  const LibraryState({
+    this.favorites = const {},
+    this.watched = const {},
+    this.watchedEpisodes = const {},
+  });
+
+  final Map<String, LibraryEntry> favorites;
+  final Map<String, LibraryEntry> watched;
+  final Set<String> watchedEpisodes;
+
+  bool isFavorite(String id) => favorites.containsKey(id);
+  bool isWatched(String id) => watched.containsKey(id);
+  bool isEpisodeWatched(String showImdbId, int season, int episode) =>
+      watchedEpisodes.contains(episodeWatchedKey(showImdbId, season, episode));
+}
+
+class LibraryNotifier extends Notifier<LibraryState> {
+  @override
+  LibraryState build() => _loadFromStore();
+
+  LibraryState _loadFromStore() {
+    try {
+      final favs = <String, LibraryEntry>{};
+      for (final item in store.listFavorites()) {
+        favs[item.imdbId] = LibraryEntry.fromStored(item);
+      }
+      final seen = <String, LibraryEntry>{};
+      for (final item in store.listWatched()) {
+        seen[item.imdbId] = LibraryEntry.fromStored(item);
+      }
+      final seenEps = store.listWatchedEpisodes().toSet();
+      return LibraryState(favorites: favs, watched: seen, watchedEpisodes: seenEps);
+    } catch (_) {
+      return const LibraryState();
+    }
+  }
+
+  /// Reloads Favorites, Watched & watched episodes from Rust storage.
+  void reload() {
+    final disk = _loadFromStore();
+    // Preserve in-memory full MovieItem references when already known.
+    final mergedFavs = <String, LibraryEntry>{};
+    for (final e in disk.favorites.entries) {
+      mergedFavs[e.key] = state.favorites[e.key] ?? e.value;
+    }
+    final mergedWatched = <String, LibraryEntry>{};
+    for (final e in disk.watched.entries) {
+      mergedWatched[e.key] = state.watched[e.key] ?? e.value;
+    }
+    state = LibraryState(
+      favorites: mergedFavs,
+      watched: mergedWatched,
+      watchedEpisodes: disk.watchedEpisodes,
+    );
+  }
+
+  void toggleFavorite(LibraryEntry entry) {
+    final next = Map<String, LibraryEntry>.from(state.favorites);
+    if (next.containsKey(entry.id)) {
+      next.remove(entry.id);
+    } else {
+      next[entry.id] = entry;
+    }
+    state = LibraryState(
+      favorites: next,
+      watched: state.watched,
+      watchedEpisodes: state.watchedEpisodes,
+    );
+    try {
+      store.toggleFavorite(item: entry.stored);
+    } catch (_) {}
+  }
+
+  void toggleWatched(LibraryEntry entry) {
+    final next = Map<String, LibraryEntry>.from(state.watched);
+    if (next.containsKey(entry.id)) {
+      next.remove(entry.id);
+    } else {
+      next[entry.id] = entry;
+    }
+    state = LibraryState(
+      favorites: state.favorites,
+      watched: next,
+      watchedEpisodes: state.watchedEpisodes,
+    );
+    try {
+      store.toggleWatched(item: entry.stored);
+    } catch (_) {}
+  }
+
+  void toggleEpisodeWatched(String showImdbId, int season, int episode) {
+    final key = episodeWatchedKey(showImdbId, season, episode);
+    final next = Set<String>.from(state.watchedEpisodes);
+    if (next.contains(key)) {
+      next.remove(key);
+    } else {
+      next.add(key);
+    }
+    state = LibraryState(
+      favorites: state.favorites,
+      watched: state.watched,
+      watchedEpisodes: next,
+    );
+    try {
+      store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode);
+    } catch (_) {}
+  }
+
+  void setSeasonWatched(String showImdbId, int season, List<int> episodes, bool watched) {
+    final next = Set<String>.from(state.watchedEpisodes);
+    for (final ep in episodes) {
+      final key = episodeWatchedKey(showImdbId, season, ep);
+      if (watched) {
+        next.add(key);
+      } else {
+        next.remove(key);
+      }
+    }
+    state = LibraryState(
+      favorites: state.favorites,
+      watched: state.watched,
+      watchedEpisodes: next,
+    );
+    try {
+      store.setSeasonWatched(
+        showImdbId: showImdbId,
+        season: season,
+        episodes: episodes,
+        watched: watched,
+      );
+    } catch (_) {}
+  }
+}
+
+final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(LibraryNotifier.new);
+
+/// Minimum playback position (in seconds) before a title is recorded in Continue
+/// Watching and offered for Resume (matches `phoenix_store::MIN_RESUME_SECS`).
+const int kMinResumeSecs = 2;
+
+final RegExp _btihRegExp = RegExp(
+  r'btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})',
+  caseSensitive: false,
+);
+
+/// Extracts a lowercase BitTorrent info-hash from a `magnet:?xt=urn:btih:...` URI.
+String? extractInfoHash(String magnet) {
+  final match = _btihRegExp.firstMatch(magnet);
+  final raw = match?.group(1);
+  return raw == null || raw.isEmpty ? null : raw.toLowerCase();
+}
+
+/// Builds the storage key matching `phoenix-store`:
+/// - Movie with torrent hash: `tt12345#<info_hash>`
+/// - Episode with torrent hash: `tt12345:S01E02#<info_hash>`
+/// - Legacy/hashless fallback: `tt12345` or `tt12345:S01E02`
+String watchProgressKey({
+  required String imdbId,
+  int? season,
+  int? episode,
+  String? infoHash,
+}) {
+  final base = (season != null && episode != null)
+      ? '$imdbId:S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}'
+      : imdbId;
+  if (infoHash != null && infoHash.isNotEmpty) {
+    return '$base#${infoHash.toLowerCase()}';
+  }
+  return base;
+}
+
+/// Short human-readable summary for a torrent source (e.g. `1080p · 3.7 GB`).
+String sourceSummaryLabel(SourceItem source) {
+  final parts = <String>[
+    if (source.quality.isNotEmpty) source.quality,
+    if (source.sizeBytes != null && source.sizeBytes! > 0)
+      formatBytes(source.sizeBytes!.toDouble()),
+  ];
+  return parts.join(' · ');
+}
+
+/// Persisted Continue Watching / Resume positions (scoped per specific torrent).
+class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
+  @override
+  List<WatchProgressItem> build() => _load();
+
+  List<WatchProgressItem> _load() {
+    try {
+      return store.listContinueWatching();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void refresh() => state = _load();
+
+  WatchProgressItem? forKey(String key) {
+    for (final p in state) {
+      if (p.key == key) return p;
+    }
+    return null;
+  }
+
+  /// Returns saved resume progress keyed by lowercase `infoHash` for a movie or episode.
+  Map<String, WatchProgressItem> byHashForScope({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) {
+    final result = <String, WatchProgressItem>{};
+    for (final p in state) {
+      if (p.media.imdbId != imdbId) continue;
+      if (p.season != season || p.episode != episode) continue;
+      final hash = p.infoHash?.toLowerCase() ??
+          (p.magnet != null ? extractInfoHash(p.magnet!) : null);
+      if (hash != null && hash.isNotEmpty) {
+        result.putIfAbsent(hash, () => p);
+      }
+    }
+    return result;
+  }
+
+  /// Most recently watched torrent progress for a movie or episode (if any).
+  WatchProgressItem? latestForScope({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) {
+    for (final p in state) {
+      if (p.media.imdbId != imdbId) continue;
+      if (p.season != season || p.episode != episode) continue;
+      final hash = p.infoHash ?? (p.magnet != null ? extractInfoHash(p.magnet!) : null);
+      if (hash != null && hash.isNotEmpty) return p;
+    }
+    return null;
+  }
+
+  /// Exact saved progress for a specific torrent magnet of a movie/episode.
+  WatchProgressItem? forTorrent({
+    required String imdbId,
+    int? season,
+    int? episode,
+    required String magnet,
+  }) {
+    final hash = extractInfoHash(magnet);
+    if (hash == null) return null;
+    final key = watchProgressKey(
+      imdbId: imdbId,
+      season: season,
+      episode: episode,
+      infoHash: hash,
+    );
+    return forKey(key) ?? byHashForScope(imdbId: imdbId, season: season, episode: episode)[hash];
+  }
+
+  void save(WatchProgressItem progress) {
+    try {
+      store.saveWatchProgress(progress: progress);
+    } catch (e) {
+      debugPrint('saveWatchProgress failed: $e');
+    }
+    refresh();
+  }
+
+  void remove(String key) {
+    try {
+      store.clearWatchProgress(key: key);
+    } catch (_) {}
+    state = [for (final p in state) if (p.key != key) p];
+  }
+}
+
+/// Lowercase info-hashes of torrents currently cached/retained in Downloads.
+final cachedTorrentHashesProvider = FutureProvider<Set<String>>((ref) async {
+  try {
+    final managed = stream_api.listActiveTorrents();
+    return {
+      for (final t in managed)
+        if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),
+    };
+  } catch (_) {
+    return const <String>{};
+  }
+});
+
+final continueWatchingProvider =
+    NotifierProvider<ContinueWatchingNotifier, List<WatchProgressItem>>(
+  ContinueWatchingNotifier.new,
+);
+
+/// Default keyless Stremio subtitle addon (appears in `subtitleAddons` and can
+/// be removed or replaced in Settings → Sources & Addons).
+const String kDefaultSubtitleAddon = 'https://opensubtitles-v3.strem.io';
+
+/// User playback/catalog/cache/bandwidth/sources preferences backed by `phoenix-store`.
+class AppSettings {
+  const AppSettings({
+    this.defaultQualityHeight = 1080,
+    this.startFullscreen = false,
+    this.autoPlayNextEpisode = true,
+    this.keepCacheAfterPlayback = false,
+    this.language = 'English',
+    this.downloadLimitKbps = 0,
+    this.uploadLimitKbps = 0,
+    this.seedingEnabled = true,
+    this.customCacheDir,
+    this.softwareVideoRendering = false,
+    this.defaultSubtitleLanguage,
+    this.subtitleScalePct = 100,
+    this.subtitleColor = '#FFFFFF',
+    this.subtitleBackground = 'outline',
+    this.audioPassthrough = false,
+    this.windowX,
+    this.windowY,
+    this.windowWidth,
+    this.windowHeight,
+    this.windowMaximized = false,
+    this.streamAddons = const [],
+    this.subtitleAddons = const [kDefaultSubtitleAddon],
+    this.customCatalogAddon,
+  });
+
+  final int defaultQualityHeight;
+  final bool startFullscreen;
+  final bool autoPlayNextEpisode;
+  final bool keepCacheAfterPlayback;
+  final String language;
+  final int downloadLimitKbps;
+  final int uploadLimitKbps;
+  final bool seedingEnabled;
+  final String? customCacheDir;
+
+  /// Compatibility video mode: libmpv S/W rendering instead of the GPU texture.
+  final bool softwareVideoRendering;
+
+  /// Preferred subtitle language code (`null` = Off).
+  final String? defaultSubtitleLanguage;
+
+  /// Subtitle font scale percentage (`75`, `100`, `125`, `150`).
+  final int subtitleScalePct;
+
+  /// Subtitle color hex (`#FFFFFF`, `#F5D76E`, …).
+  final String subtitleColor;
+
+  /// Subtitle background style (`'outline'`, `'box'`, `'none'`).
+  final String subtitleBackground;
+
+  /// HDMI/optical surround passthrough (`audio-spdif` in libmpv).
+  final bool audioPassthrough;
+
+  final int? windowX;
+  final int? windowY;
+  final int? windowWidth;
+  final int? windowHeight;
+  final bool windowMaximized;
+
+  /// User-configured Stremio stream addon base URLs.
+  final List<String> streamAddons;
+
+  /// Active Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
+  final List<String> subtitleAddons;
+
+  /// Optional custom Stremio catalog addon URL (`null` = Cinemeta default).
+  final String? customCatalogAddon;
+
+  /// Whether at least one stream addon is configured.
+  bool get hasConfiguredStreamSources => streamAddons.isNotEmpty;
+
+  AppSettings copyWith({
+    int? defaultQualityHeight,
+    bool? startFullscreen,
+    bool? autoPlayNextEpisode,
+    bool? keepCacheAfterPlayback,
+    String? language,
+    int? downloadLimitKbps,
+    int? uploadLimitKbps,
+    bool? seedingEnabled,
+    String? Function()? customCacheDir,
+    bool? softwareVideoRendering,
+    String? Function()? defaultSubtitleLanguage,
+    int? subtitleScalePct,
+    String? subtitleColor,
+    String? subtitleBackground,
+    bool? audioPassthrough,
+    int? Function()? windowX,
+    int? Function()? windowY,
+    int? Function()? windowWidth,
+    int? Function()? windowHeight,
+    bool? windowMaximized,
+    List<String>? streamAddons,
+    List<String>? subtitleAddons,
+    String? Function()? customCatalogAddon,
+  }) {
+    return AppSettings(
+      defaultQualityHeight: defaultQualityHeight ?? this.defaultQualityHeight,
+      startFullscreen: startFullscreen ?? this.startFullscreen,
+      autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
+      keepCacheAfterPlayback: keepCacheAfterPlayback ?? this.keepCacheAfterPlayback,
+      language: language ?? this.language,
+      downloadLimitKbps: downloadLimitKbps ?? this.downloadLimitKbps,
+      uploadLimitKbps: uploadLimitKbps ?? this.uploadLimitKbps,
+      seedingEnabled: seedingEnabled ?? this.seedingEnabled,
+      customCacheDir: customCacheDir != null ? customCacheDir() : this.customCacheDir,
+      softwareVideoRendering: softwareVideoRendering ?? this.softwareVideoRendering,
+      defaultSubtitleLanguage: defaultSubtitleLanguage != null
+          ? defaultSubtitleLanguage()
+          : this.defaultSubtitleLanguage,
+      subtitleScalePct: subtitleScalePct ?? this.subtitleScalePct,
+      subtitleColor: subtitleColor ?? this.subtitleColor,
+      subtitleBackground: subtitleBackground ?? this.subtitleBackground,
+      audioPassthrough: audioPassthrough ?? this.audioPassthrough,
+      windowX: windowX != null ? windowX() : this.windowX,
+      windowY: windowY != null ? windowY() : this.windowY,
+      windowWidth: windowWidth != null ? windowWidth() : this.windowWidth,
+      windowHeight: windowHeight != null ? windowHeight() : this.windowHeight,
+      windowMaximized: windowMaximized ?? this.windowMaximized,
+      streamAddons: streamAddons ?? this.streamAddons,
+      subtitleAddons: subtitleAddons ?? this.subtitleAddons,
+      customCatalogAddon:
+          customCatalogAddon != null ? customCatalogAddon() : this.customCatalogAddon,
+    );
+  }
+
+  StoredSettingsItem toStored() => StoredSettingsItem(
+        defaultQualityHeight: defaultQualityHeight,
+        startFullscreen: startFullscreen,
+        autoPlayNextEpisode: autoPlayNextEpisode,
+        keepCacheAfterPlayback: keepCacheAfterPlayback,
+        language: language,
+        downloadLimitKbps: downloadLimitKbps,
+        uploadLimitKbps: uploadLimitKbps,
+        seedingEnabled: seedingEnabled,
+        customCacheDir: customCacheDir,
+        softwareVideoRendering: softwareVideoRendering,
+        defaultSubtitleLanguage: defaultSubtitleLanguage,
+        subtitleScalePct: subtitleScalePct,
+        subtitleColor: subtitleColor,
+        subtitleBackground: subtitleBackground,
+        audioPassthrough: audioPassthrough,
+        windowX: windowX,
+        windowY: windowY,
+        windowWidth: windowWidth,
+        windowHeight: windowHeight,
+        windowMaximized: windowMaximized,
+        streamAddons: streamAddons,
+        subtitleAddons: subtitleAddons,
+        customCatalogAddon: customCatalogAddon,
+      );
+
+  static AppSettings fromStored(StoredSettingsItem s) => AppSettings(
+        defaultQualityHeight: s.defaultQualityHeight,
+        startFullscreen: s.startFullscreen,
+        autoPlayNextEpisode: s.autoPlayNextEpisode,
+        keepCacheAfterPlayback: s.keepCacheAfterPlayback,
+        language: s.language,
+        downloadLimitKbps: s.downloadLimitKbps,
+        uploadLimitKbps: s.uploadLimitKbps,
+        seedingEnabled: s.seedingEnabled,
+        customCacheDir: s.customCacheDir,
+        softwareVideoRendering: s.softwareVideoRendering,
+        defaultSubtitleLanguage: s.defaultSubtitleLanguage,
+        subtitleScalePct: s.subtitleScalePct > 0 ? s.subtitleScalePct : 100,
+        subtitleColor: s.subtitleColor.isNotEmpty ? s.subtitleColor : '#FFFFFF',
+        subtitleBackground: s.subtitleBackground.isNotEmpty ? s.subtitleBackground : 'outline',
+        audioPassthrough: s.audioPassthrough,
+        windowX: s.windowX,
+        windowY: s.windowY,
+        windowWidth: s.windowWidth,
+        windowHeight: s.windowHeight,
+        windowMaximized: s.windowMaximized,
+        streamAddons: List<String>.unmodifiable(s.streamAddons),
+        subtitleAddons: List<String>.unmodifiable(s.subtitleAddons),
+        customCatalogAddon: s.customCatalogAddon,
+      );
+}
+
+class SettingsNotifier extends Notifier<AppSettings> {
+  @override
+  AppSettings build() {
+    try {
+      return AppSettings.fromStored(store.getSettings());
+    } catch (_) {
+      return const AppSettings();
+    }
+  }
+
+  void _update(AppSettings next) {
+    state = next;
+    try {
+      store.saveSettings(settings: next.toStored());
+    } catch (_) {}
+  }
+
+  void _invalidateSourceQueries({bool includeCatalog = false}) {
+    ref.invalidate(movieSourcesProvider);
+    ref.invalidate(episodeSourcesProvider);
+    if (includeCatalog) {
+      ref.invalidate(browseProvider);
+      ref.invalidate(genresProvider);
+      ref.invalidate(homeFeedProvider);
+      ref.invalidate(newReleasesProvider);
+      ref.invalidate(topRatedMoviesProvider);
+      ref.invalidate(recommendedMoviesProvider);
+      ref.invalidate(recommendedShowsProvider);
+      ref.invalidate(becauseYouWatchedProvider);
+      ref.invalidate(similarMoviesProvider);
+      ref.invalidate(similarShowsProvider);
+      ref.invalidate(showDetailProvider);
+    }
+  }
+
+  /// Reloads settings from Rust persistence (e.g. after JSON bundle import).
+  void reload({bool includeCatalog = false}) {
+    try {
+      state = AppSettings.fromStored(store.getSettings());
+    } catch (_) {}
+    _invalidateSourceQueries(includeCatalog: includeCatalog);
+  }
+
+  void setDefaultQuality(int height) => _update(state.copyWith(defaultQualityHeight: height));
+  void setStartFullscreen(bool v) => _update(state.copyWith(startFullscreen: v));
+  void setAutoPlayNext(bool v) => _update(state.copyWith(autoPlayNextEpisode: v));
+  void setKeepCache(bool v) => _update(state.copyWith(keepCacheAfterPlayback: v));
+  void setLanguage(String v) => _update(state.copyWith(language: v));
+  void setDownloadLimitKbps(int kbps) => _update(state.copyWith(downloadLimitKbps: kbps));
+  void setUploadLimitKbps(int kbps) => _update(state.copyWith(uploadLimitKbps: kbps));
+  void setSeedingEnabled(bool v) => _update(state.copyWith(seedingEnabled: v));
+  void setSoftwareVideoRendering(bool v) => _update(state.copyWith(softwareVideoRendering: v));
+  void setDefaultSubtitleLanguage(String? code) =>
+      _update(state.copyWith(defaultSubtitleLanguage: () => code));
+  void setSubtitleScalePct(int pct) => _update(state.copyWith(subtitleScalePct: pct));
+  void setSubtitleColor(String hex) => _update(state.copyWith(subtitleColor: hex));
+  void setSubtitleBackground(String style) => _update(state.copyWith(subtitleBackground: style));
+  void setAudioPassthrough(bool v) => _update(state.copyWith(audioPassthrough: v));
+
+  void setCustomCatalogAddon(String? url) {
+    final cleaned = url?.trim();
+    final nextVal = cleaned == null || cleaned.isEmpty ? null : cleaned;
+    _update(state.copyWith(customCatalogAddon: () => nextVal));
+    _invalidateSourceQueries(includeCatalog: true);
+  }
+
+  void addStreamAddon(String url) {
+    if (state.streamAddons.contains(url)) return;
+    _update(state.copyWith(streamAddons: [...state.streamAddons, url]));
+    _invalidateSourceQueries();
+  }
+
+  void removeStreamAddon(String url) {
+    _update(state.copyWith(streamAddons: [for (final u in state.streamAddons) if (u != url) u]));
+    _invalidateSourceQueries();
+  }
+
+  void addSubtitleAddon(String url) {
+    if (state.subtitleAddons.contains(url)) return;
+    _update(state.copyWith(subtitleAddons: [...state.subtitleAddons, url]));
+  }
+
+  void removeSubtitleAddon(String url) {
+    _update(
+      state.copyWith(subtitleAddons: [for (final u in state.subtitleAddons) if (u != url) u]),
+    );
+  }
+
+  void setWindowBounds({int? x, int? y, int? width, int? height, required bool maximized}) {
+    _update(
+      state.copyWith(
+        windowX: () => x ?? state.windowX,
+        windowY: () => y ?? state.windowY,
+        windowWidth: () => width ?? state.windowWidth,
+        windowHeight: () => height ?? state.windowHeight,
+        windowMaximized: maximized,
+      ),
+    );
+  }
+
+  void setCustomCacheDir(String? dir) {
+    final cleaned = dir?.trim();
+    _update(state.copyWith(customCacheDir: () => cleaned == null || cleaned.isEmpty ? null : cleaned));
+  }
+}
+
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+
+/// Live status of configured stream providers (and any hosts currently cooling down).
+final sourceProviderStatusProvider = Provider<SourceProviderStatusItem?>((ref) {
+  ref.watch(settingsProvider);
+  try {
+    return sources_api.sourcesProviderStatus();
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Live torrent cache directory path & disk usage.
+final cacheStatsProvider = FutureProvider<CacheStatsItem>((ref) => store.getCacheStats());
+
+/// Formats seconds as `42:15` or `1:12:08`.
+String formatTimestamp(int seconds) {
+  final s = seconds.clamp(0, 864000);
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  final rem = s % 60;
+  if (h > 0) {
+    return '$h:${m.toString().padLeft(2, '0')}:${rem.toString().padLeft(2, '0')}';
+  }
+  return '$m:${rem.toString().padLeft(2, '0')}';
+}
+
+/// Human-readable sort label shared across desktop and mobile.
+String sortLabel(SortBy s) => switch (s) {
+      SortBy.trending => 'Trending',
+      SortBy.popularity => 'Popular',
+      SortBy.lastAdded => 'Last added',
+      SortBy.year => 'Year',
+      SortBy.title => 'Title',
+      SortBy.rating => 'Rating',
+    };

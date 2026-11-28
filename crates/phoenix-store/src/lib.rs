@@ -1,0 +1,1342 @@
+//! Local persistent store for Phoenix Player.
+//!
+//! Keeps user settings, favorites, watched history, and playback resume
+//! positions behind the [`AppStore`] trait, plus disk cache inspection and
+//! cleanup helpers.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Errors produced by persistence or cache filesystem operations.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// Reading or writing storage files failed.
+    #[error("storage i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    /// Serializing or deserializing JSON state failed.
+    #[error("storage json error: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Internal lock was poisoned.
+    #[error("storage lock poisoned")]
+    Lock,
+}
+
+/// Default keyless Stremio subtitle addon enabled out of the box (removable in Settings).
+pub const DEFAULT_SUBTITLE_ADDON: &str = "https://opensubtitles-v3.strem.io";
+
+fn default_subtitle_addons() -> Vec<String> {
+    vec![DEFAULT_SUBTITLE_ADDON.into()]
+}
+
+/// Persisted application settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredSettings {
+    /// Preferred maximum video height (`720`, `1080`, `2160`).
+    pub default_quality_height: u32,
+    /// Start player in fullscreen mode.
+    pub start_fullscreen: bool,
+    /// Automatically play the next episode when one finishes.
+    pub auto_play_next_episode: bool,
+    /// Keep downloaded torrent files after closing the player.
+    pub keep_cache_after_playback: bool,
+    /// Preferred UI / metadata / subtitle language label.
+    pub language: String,
+    /// Download rate cap in KiB/s (`0` = unlimited).
+    pub download_limit_kbps: u32,
+    /// Upload rate cap in KiB/s (`0` = unlimited).
+    pub upload_limit_kbps: u32,
+    /// Allow seeding/uploading while streaming.
+    pub seeding_enabled: bool,
+    /// Optional user-chosen directory for torrent cache files (applied on startup).
+    pub custom_cache_dir: Option<String>,
+    /// Compatibility video mode: render video through libmpv's software (CPU
+    /// pixel-buffer) path instead of the GPU texture. Off by default; an escape
+    /// hatch for GPUs/files that misbehave with H/W rendering.
+    pub software_video_rendering: bool,
+    /// Optional preferred subtitle language code (`"en"`, `"es"`, `"ka"`, …);
+    /// `None` disables automatic subtitle selection.
+    pub default_subtitle_language: Option<String>,
+    /// Subtitle font scale percentage (`75`, `100`, `125`, `150`).
+    pub subtitle_scale_pct: u32,
+    /// Subtitle text color as `#RRGGBB` (e.g. `"#FFFFFF"`, `"#F5D76E"`).
+    pub subtitle_color: String,
+    /// Subtitle background style (`"outline"`, `"box"`, `"none"`).
+    pub subtitle_background: String,
+    /// HDMI/optical surround audio passthrough (`audio-spdif` in libmpv).
+    pub audio_passthrough: bool,
+    /// Last desktop window X position in logical pixels.
+    pub window_x: Option<i32>,
+    /// Last desktop window Y position in logical pixels.
+    pub window_y: Option<i32>,
+    /// Last desktop window width in logical pixels.
+    pub window_width: Option<u32>,
+    /// Last desktop window height in logical pixels.
+    pub window_height: Option<u32>,
+    /// Whether the desktop window was maximized when last closed.
+    pub window_maximized: bool,
+    /// User-configured Stremio stream addon base URLs (empty by default).
+    pub stream_addons: Vec<String>,
+    /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
+    #[serde(default = "default_subtitle_addons")]
+    pub subtitle_addons: Vec<String>,
+    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
+    pub custom_catalog_addon: Option<String>,
+}
+
+impl Default for StoredSettings {
+    fn default() -> Self {
+        Self {
+            default_quality_height: 1080,
+            start_fullscreen: false,
+            auto_play_next_episode: true,
+            keep_cache_after_playback: false,
+            language: "English".into(),
+            download_limit_kbps: 0,
+            upload_limit_kbps: 0,
+            seeding_enabled: true,
+            custom_cache_dir: None,
+            software_video_rendering: false,
+            default_subtitle_language: None,
+            subtitle_scale_pct: 100,
+            subtitle_color: "#FFFFFF".into(),
+            subtitle_background: "outline".into(),
+            audio_passthrough: false,
+            window_x: None,
+            window_y: None,
+            window_width: None,
+            window_height: None,
+            window_maximized: false,
+            stream_addons: Vec::new(),
+            subtitle_addons: default_subtitle_addons(),
+            custom_catalog_addon: None,
+        }
+    }
+}
+
+/// Media category stored in Favorites / Watched / Continue Watching.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    /// Feature film.
+    Movie,
+    /// TV series.
+    Show,
+}
+
+/// Lightweight persisted snapshot of a movie or show for offline Library rendering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredMedia {
+    /// IMDb identifier (`tt...`).
+    pub imdb_id: String,
+    /// Movie or show.
+    pub kind: MediaKind,
+    /// Display title.
+    pub title: String,
+    /// Release year if known.
+    pub year: Option<u16>,
+    /// Number of seasons (shows only).
+    pub num_seasons: u32,
+    /// Rating out of 10.
+    pub rating: Option<f32>,
+    /// Poster image URL.
+    pub poster: Option<String>,
+    /// Fanart image URL.
+    pub fanart: Option<String>,
+    /// Unix timestamp (seconds) when added.
+    pub added_at: i64,
+}
+
+/// Most title views kept for personal recommendations (oldest are dropped).
+pub const MAX_TITLE_VIEWS: usize = 300;
+
+/// How often and how recently the user opened a title's details page: a weak,
+/// local interest signal for personal recommendations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TitleView {
+    /// Snapshot of the viewed title.
+    pub media: StoredMedia,
+    /// Number of times the details page was opened.
+    pub count: u32,
+    /// Unix seconds of the latest view.
+    pub last_at: i64,
+}
+
+/// Saved playback resume position scoped to a specific torrent
+/// (`{imdb_id}#{info_hash}` or `{imdb_id}:S01E02#{info_hash}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WatchProgress {
+    /// Unique key (`"{imdb_id}#{info_hash}"` for movies,
+    /// `"{imdb_id}:S{season:02}E{episode:02}#{info_hash}"` for episodes).
+    pub key: String,
+    /// Parent movie or show snapshot so Continue Watching can render & navigate immediately.
+    pub media: StoredMedia,
+    /// Season number for episode entries.
+    pub season: Option<u32>,
+    /// Episode number for episode entries.
+    pub episode: Option<u32>,
+    /// Lowercase 40-char hex BitTorrent info-hash this progress belongs to.
+    #[serde(default)]
+    pub info_hash: Option<String>,
+    /// Magnet URI for direct one-click resume of this exact torrent.
+    #[serde(default)]
+    pub magnet: Option<String>,
+    /// Explicit torrent file index (for multi-file packs).
+    #[serde(default)]
+    pub file_index: Option<u32>,
+    /// Short human-readable source label (e.g. `"1080p · 3.7 GB"`).
+    #[serde(default)]
+    pub source_label: Option<String>,
+    /// Playback position in seconds.
+    pub position_secs: u64,
+    /// Total media duration in seconds.
+    pub duration_secs: u64,
+    /// Unix timestamp (seconds) of the last update.
+    pub updated_at: i64,
+}
+
+impl WatchProgress {
+    /// Base title/episode scope without any `#info_hash` suffix.
+    pub fn media_scope_prefix(&self) -> String {
+        match (self.season, self.episode) {
+            (Some(s), Some(e)) => format!("{}:S{s:02}E{e:02}", self.media.imdb_id),
+            _ => self.media.imdb_id.clone(),
+        }
+    }
+
+    /// Fraction watched in `0.0..=1.0`.
+    pub fn fraction(&self) -> f64 {
+        if self.duration_secs == 0 {
+            return 0.0;
+        }
+        (self.position_secs as f64 / self.duration_secs as f64).clamp(0.0, 1.0)
+    }
+
+    /// True if playback is effectively finished (`>= 90%`).
+    pub fn is_completed(&self) -> bool {
+        self.duration_secs > 0 && self.fraction() >= 0.90
+    }
+}
+
+/// Minimum playback position (in seconds) before an item is recorded in Continue Watching.
+/// Keeps accidental instant cancels during buffering (`0–1s`) out of Continue Watching
+/// while capturing short sessions (including quick open-and-close in external players).
+pub const MIN_RESUME_SECS: u64 = 2;
+
+/// Canonical per-episode watched key (`"{show_imdb_id}:S{season:02}E{episode:02}"`).
+pub fn episode_watched_key(show_imdb_id: &str, season: u32, episode: u32) -> String {
+    format!("{}:S{season:02}E{episode:02}", show_imdb_id.trim())
+}
+
+/// Parses an episode watched key (`"tt12345:S01E02"`) into `(show_imdb_id, season, episode)`.
+pub fn parse_episode_watched_key(key: &str) -> Option<(String, u32, u32)> {
+    let (imdb, rest) = key.split_once(":S")?;
+    let (s_str, e_str) = rest.split_once('E')?;
+    let season: u32 = s_str.parse().ok()?;
+    let episode: u32 = e_str.parse().ok()?;
+    if imdb.trim().is_empty() {
+        return None;
+    }
+    Some((imdb.trim().to_owned(), season, episode))
+}
+
+/// Storage backend trait so JSON persistence can later be swapped for SQLite or sync.
+pub trait AppStore: Send + Sync {
+    /// Returns current settings.
+    fn load_settings(&self) -> StoredSettings;
+    /// Persists updated settings.
+    fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError>;
+
+    /// Returns all favorited titles, newest first.
+    fn list_favorites(&self) -> Vec<StoredMedia>;
+    /// Toggles favorite status; returns `true` if now favorited.
+    fn toggle_favorite(&self, item: StoredMedia) -> Result<bool, StoreError>;
+
+    /// Returns all watched titles, newest first.
+    fn list_watched(&self) -> Vec<StoredMedia>;
+    /// Toggles watched status; returns `true` if now watched.
+    fn toggle_watched(&self, item: StoredMedia) -> Result<bool, StoreError>;
+    /// Marks a title as watched (idempotent).
+    fn mark_watched(&self, item: StoredMedia) -> Result<(), StoreError>;
+    /// Adds favorites that are not present yet (e.g. a Trakt watchlist import);
+    /// existing entries are untouched. Returns how many were added.
+    fn add_favorites(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError>;
+    /// Adds watched titles that are not present yet (e.g. Trakt history import);
+    /// existing entries are untouched. Returns how many were added.
+    fn add_watched(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError>;
+
+    /// Returns sorted watched-episode keys (`"tt12345:S01E02"`), optionally filtered
+    /// to one `show_imdb_id`.
+    fn list_watched_episodes(&self, show_imdb_id: Option<&str>) -> Vec<String>;
+    /// Toggles watched status for a single episode; returns `true` if now watched.
+    fn toggle_episode_watched(
+        &self,
+        show_imdb_id: &str,
+        season: u32,
+        episode: u32,
+    ) -> Result<bool, StoreError>;
+    /// Marks or unmarks a batch of `(season, episode)` pairs for one show.
+    fn set_episodes_watched(
+        &self,
+        show_imdb_id: &str,
+        episodes: &[(u32, u32)],
+        watched: bool,
+    ) -> Result<(), StoreError>;
+    /// Inserts watched-episode keys not yet present (e.g. Trakt watched-shows import);
+    /// returns how many were added.
+    fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError>;
+
+    /// Returns saved playback progress for `key` (`imdb_id` or `imdb_id:SxxEyy`).
+    fn get_progress(&self, key: &str) -> Option<WatchProgress>;
+    /// Saves playback progress. Automatically marks watched and clears from
+    /// Continue Watching if `>= 90%` complete.
+    fn save_progress(&self, progress: WatchProgress) -> Result<(), StoreError>;
+    /// Removes a saved resume entry.
+    fn clear_progress(&self, key: &str) -> Result<(), StoreError>;
+    /// Returns active in-progress titles (most recently watched first).
+    fn list_continue_watching(&self) -> Vec<WatchProgress>;
+    /// Returns every saved progress entry, including finished ones (newest first);
+    /// the recommender reads how far each title was watched.
+    fn list_all_progress(&self) -> Vec<WatchProgress>;
+
+    /// Records that the user opened `item`'s details page (count + timestamp);
+    /// keeps the [`MAX_TITLE_VIEWS`] most recent titles.
+    fn record_title_view(&self, item: StoredMedia) -> Result<(), StoreError>;
+    /// Returns recorded title views, most recent first.
+    fn list_title_views(&self) -> Vec<TitleView>;
+}
+
+/// Inserts `items` whose IMDb id is not in `map` yet; returns how many were added.
+fn insert_missing(map: &mut BTreeMap<String, StoredMedia>, items: Vec<StoredMedia>) -> usize {
+    let now = now_unix();
+    let mut added = 0;
+    for mut item in items {
+        if map.contains_key(&item.imdb_id) {
+            continue;
+        }
+        if item.added_at == 0 {
+            item.added_at = now;
+        }
+        map.insert(item.imdb_id.clone(), item);
+        added += 1;
+    }
+    added
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct StoreData {
+    settings: StoredSettings,
+    favorites: BTreeMap<String, StoredMedia>,
+    watched: BTreeMap<String, StoredMedia>,
+    watched_episodes: BTreeSet<String>,
+    progress: BTreeMap<String, WatchProgress>,
+    title_views: BTreeMap<String, TitleView>,
+}
+
+/// JSON-file backed [`AppStore`] with atomic temp-file writes.
+///
+/// Disk writes are serialized by `io_lock` while in-memory mutations only hold
+/// `state`'s write lock for the microsecond update + JSON serialization, so
+/// readers (`load_settings`, `list_favorites`, `list_continue_watching`, …)
+/// never stall on filesystem I/O.
+#[derive(Debug)]
+pub struct JsonFileStore {
+    path: PathBuf,
+    state: RwLock<StoreData>,
+    io_lock: Mutex<()>,
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// Where an unreadable store file is copied before it is reset
+/// (`phoenix_state.json` → `phoenix_state.corrupt-<unix>.json`).
+fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "store".into());
+    path.with_file_name(format!("{stem}.corrupt-{now}.json"))
+}
+
+impl JsonFileStore {
+    /// Opens or creates the JSON store at `path`.
+    ///
+    /// A file that is not valid store JSON is copied to
+    /// `<stem>.corrupt-<unix>.json` and the store starts from defaults; a file that
+    /// exists but can't be read is an error.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, StoreError> {
+        let path = path.into();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let data = if path.exists() {
+            // A read error (file locked by another process, permissions) is returned instead
+            // of starting empty: the next save would overwrite the user's real data.
+            let raw = std::fs::read_to_string(&path)?;
+            match serde_json::from_str::<StoreData>(&raw) {
+                Ok(mut data) => {
+                    // Migrate legacy `enable_stremio_subtitles: true` with empty `subtitle_addons`
+                    // into the unified `subtitle_addons` list.
+                    if data.settings.subtitle_addons.is_empty()
+                        && serde_json::from_str::<serde_json::Value>(&raw)
+                            .ok()
+                            .and_then(|v| {
+                                v.get("settings")?
+                                    .get("enable_stremio_subtitles")?
+                                    .as_bool()
+                            })
+                            == Some(true)
+                    {
+                        data.settings
+                            .subtitle_addons
+                            .push(DEFAULT_SUBTITLE_ADDON.into());
+                    }
+                    data
+                }
+                Err(e) => {
+                    // Keep the unreadable file next to the store before the next save
+                    // replaces it, so favorites / watched / resume points can be recovered.
+                    let backup = corrupt_backup_path(&path, now_unix());
+                    let kept = std::fs::copy(&path, &backup).is_ok();
+                    tracing::warn!(
+                        error = %e,
+                        path = %path.display(),
+                        backup = %backup.display(),
+                        kept,
+                        "corrupt store json; resetting defaults"
+                    );
+                    StoreData::default()
+                }
+            }
+        } else {
+            StoreData::default()
+        };
+        Ok(Self {
+            path,
+            state: RwLock::new(data),
+            io_lock: Mutex::new(()),
+        })
+    }
+
+    fn persist_bytes(&self, bytes: &[u8]) -> Result<(), StoreError> {
+        let stem = self
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "phoenix_state".into());
+        let tmp = self
+            .path
+            .with_file_name(format!("{stem}.{}.tmp", std::process::id()));
+        if let Err(e) = std::fs::write(&tmp, bytes) {
+            if e.kind() == std::io::ErrorKind::NotFound
+                && let Some(parent) = self.path.parent()
+            {
+                std::fs::create_dir_all(parent)?;
+                std::fs::write(&tmp, bytes)?;
+            } else {
+                return Err(e.into());
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
+    }
+
+    /// Runs `mutate` under the ordered write lock, releases the in-memory `RwLock`
+    /// before touching disk, and skips serialization + I/O when nothing changed.
+    fn write_and_persist<R>(
+        &self,
+        mutate: impl FnOnce(&mut StoreData) -> (R, bool),
+    ) -> Result<R, StoreError> {
+        let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
+        let (result, serialized) = {
+            let mut g = self.state.write().map_err(|_| StoreError::Lock)?;
+            let (res, dirty) = mutate(&mut g);
+            let bytes = if dirty {
+                Some(serde_json::to_vec_pretty(&*g)?)
+            } else {
+                None
+            };
+            (res, bytes)
+        };
+        if let Some(bytes) = serialized {
+            self.persist_bytes(&bytes)?;
+        }
+        Ok(result)
+    }
+}
+
+impl AppStore for JsonFileStore {
+    fn load_settings(&self) -> StoredSettings {
+        self.state
+            .read()
+            .map(|g| g.settings.clone())
+            .unwrap_or_default()
+    }
+
+    fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            if g.settings == settings {
+                return ((), false);
+            }
+            g.settings = settings;
+            ((), true)
+        })
+    }
+
+    fn list_favorites(&self) -> Vec<StoredMedia> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        let mut items: Vec<_> = g.favorites.values().cloned().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.added_at));
+        items
+    }
+
+    fn toggle_favorite(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
+        self.write_and_persist(|g| {
+            let now_present = if g.favorites.remove(&item.imdb_id).is_some() {
+                false
+            } else {
+                if item.added_at == 0 {
+                    item.added_at = now_unix();
+                }
+                g.favorites.insert(item.imdb_id.clone(), item);
+                true
+            };
+            (now_present, true)
+        })
+    }
+
+    fn list_watched(&self) -> Vec<StoredMedia> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        let mut items: Vec<_> = g.watched.values().cloned().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.added_at));
+        items
+    }
+
+    fn toggle_watched(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
+        self.write_and_persist(|g| {
+            let now_present = if g.watched.remove(&item.imdb_id).is_some() {
+                false
+            } else {
+                if item.added_at == 0 {
+                    item.added_at = now_unix();
+                }
+                g.watched.insert(item.imdb_id.clone(), item);
+                true
+            };
+            (now_present, true)
+        })
+    }
+
+    fn mark_watched(&self, mut item: StoredMedia) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            if item.added_at == 0 {
+                item.added_at = now_unix();
+            }
+            g.watched.insert(item.imdb_id.clone(), item);
+            ((), true)
+        })
+    }
+
+    fn add_favorites(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let added = insert_missing(&mut g.favorites, items);
+            (added, added > 0)
+        })
+    }
+
+    fn add_watched(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let added = insert_missing(&mut g.watched, items);
+            (added, added > 0)
+        })
+    }
+
+    fn list_watched_episodes(&self, show_imdb_id: Option<&str>) -> Vec<String> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        match show_imdb_id {
+            Some(id) => {
+                let prefix = format!("{}:", id.trim());
+                g.watched_episodes
+                    .iter()
+                    .filter(|k| k.starts_with(&prefix))
+                    .cloned()
+                    .collect()
+            }
+            None => g.watched_episodes.iter().cloned().collect(),
+        }
+    }
+
+    fn toggle_episode_watched(
+        &self,
+        show_imdb_id: &str,
+        season: u32,
+        episode: u32,
+    ) -> Result<bool, StoreError> {
+        self.write_and_persist(|g| {
+            let key = episode_watched_key(show_imdb_id, season, episode);
+            let now_watched = if g.watched_episodes.remove(&key) {
+                false
+            } else {
+                g.watched_episodes.insert(key);
+                true
+            };
+            (now_watched, true)
+        })
+    }
+
+    fn set_episodes_watched(
+        &self,
+        show_imdb_id: &str,
+        episodes: &[(u32, u32)],
+        watched: bool,
+    ) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let mut changed = false;
+            for &(s, e) in episodes {
+                let key = episode_watched_key(show_imdb_id, s, e);
+                if watched {
+                    changed |= g.watched_episodes.insert(key);
+                } else {
+                    changed |= g.watched_episodes.remove(&key);
+                }
+            }
+            ((), changed)
+        })
+    }
+
+    fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let mut added = 0;
+            for k in keys {
+                if g.watched_episodes.insert(k) {
+                    added += 1;
+                }
+            }
+            (added, added > 0)
+        })
+    }
+
+    fn get_progress(&self, key: &str) -> Option<WatchProgress> {
+        self.state
+            .read()
+            .ok()
+            .and_then(|g| g.progress.get(key).cloned())
+    }
+
+    fn save_progress(&self, mut progress: WatchProgress) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            if progress.updated_at == 0 {
+                progress.updated_at = now_unix();
+            }
+            if progress.is_completed() {
+                let scope = progress.media_scope_prefix();
+                let scoped_prefix = format!("{scope}#");
+                g.progress.retain(|k, _| {
+                    k != &progress.key && k != &scope && !k.starts_with(&scoped_prefix)
+                });
+                if progress.media.kind == MediaKind::Movie {
+                    let mut m = progress.media;
+                    m.added_at = progress.updated_at;
+                    g.watched.insert(m.imdb_id.clone(), m);
+                } else if let (Some(s), Some(e)) = (progress.season, progress.episode) {
+                    g.watched_episodes
+                        .insert(episode_watched_key(&progress.media.imdb_id, s, e));
+                }
+                ((), true)
+            } else if progress.position_secs >= MIN_RESUME_SECS {
+                // Remove any legacy non-torrent-scoped key for this same title/episode
+                // once a specific torrent progress is saved.
+                if progress.info_hash.is_some() {
+                    g.progress.remove(&progress.media_scope_prefix());
+                }
+                g.progress.insert(progress.key.clone(), progress);
+                ((), true)
+            } else {
+                // Under MIN_RESUME_SECS and not completed: nothing changed, skip disk I/O.
+                ((), false)
+            }
+        })
+    }
+
+    fn clear_progress(&self, key: &str) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let removed = g.progress.remove(key).is_some();
+            ((), removed)
+        })
+    }
+
+    fn list_continue_watching(&self) -> Vec<WatchProgress> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        let mut items: Vec<_> = g
+            .progress
+            .values()
+            .filter(|p| !p.is_completed() && p.position_secs >= MIN_RESUME_SECS)
+            .cloned()
+            .collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
+        items
+    }
+
+    fn list_all_progress(&self) -> Vec<WatchProgress> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        let mut items: Vec<_> = g.progress.values().cloned().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
+        items
+    }
+
+    fn record_title_view(&self, mut item: StoredMedia) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let now = now_unix();
+            item.added_at = now;
+            match g.title_views.get_mut(&item.imdb_id) {
+                Some(view) => {
+                    view.count = view.count.saturating_add(1);
+                    view.last_at = now;
+                    view.media = item;
+                }
+                None => {
+                    g.title_views.insert(
+                        item.imdb_id.clone(),
+                        TitleView {
+                            media: item,
+                            count: 1,
+                            last_at: now,
+                        },
+                    );
+                }
+            }
+            while g.title_views.len() > MAX_TITLE_VIEWS {
+                let oldest = g
+                    .title_views
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_at)
+                    .map(|(k, _)| k.clone());
+                match oldest {
+                    Some(k) => {
+                        g.title_views.remove(&k);
+                    }
+                    None => break,
+                }
+            }
+            ((), true)
+        })
+    }
+
+    fn list_title_views(&self) -> Vec<TitleView> {
+        let Ok(g) = self.state.read() else {
+            return Vec::new();
+        };
+        let mut items: Vec<_> = g.title_views.values().cloned().collect();
+        items.sort_by_key(|v| std::cmp::Reverse(v.last_at));
+        items
+    }
+}
+
+/// Returns `false` for dangerous wipe targets (filesystem roots, user home dirs,
+/// or OS system directories) so Clear Cache can never delete critical user data.
+pub fn is_safe_cache_dir(dir: &Path) -> bool {
+    let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if resolved.parent().is_none() {
+        return false;
+    }
+    let norm = |p: &Path| -> String {
+        let s = p.to_string_lossy();
+        let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        let stripped = trimmed.trim_end_matches(['/', '\\']);
+        if cfg!(windows) {
+            stripped.to_ascii_lowercase()
+        } else {
+            stripped.to_owned()
+        }
+    };
+    let target = norm(&resolved);
+    if target.is_empty() {
+        return false;
+    }
+    for env_key in [
+        "HOME",
+        "USERPROFILE",
+        "WINDIR",
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ] {
+        if let Some(val) = std::env::var_os(env_key) {
+            let env_path = PathBuf::from(val);
+            let env_resolved = std::fs::canonicalize(&env_path).unwrap_or(env_path);
+            if norm(&env_resolved) == target {
+                return false;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        if matches!(
+            target.as_str(),
+            "/" | "/home"
+                | "/Users"
+                | "/etc"
+                | "/usr"
+                | "/var"
+                | "/bin"
+                | "/System"
+                | "/Applications"
+        ) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Computes total disk usage in bytes under `dir` (returns `0` if absent).
+/// Never follows symlinks to prevent directory-escape walks or symlink cycles.
+pub fn dir_size_bytes(dir: &Path) -> u64 {
+    if !dir.exists() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        } else if let Ok(meta) = entry.metadata() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+/// Removes all files and subdirectories inside `dir` (keeping `dir` itself)
+/// without walking the directory tree to compute sizes or following symlinks.
+pub fn remove_dir_contents(dir: &Path) -> Result<(), StoreError> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    if !is_safe_cache_dir(dir) {
+        return Err(StoreError::Io(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("refusing to wipe unsafe cache directory: {}", dir.display()),
+        )));
+    }
+    let mut first_err: Option<std::io::Error> = None;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                first_err.get_or_insert(e);
+                continue;
+            }
+        };
+        let path = entry.path();
+        let res = match entry.file_type() {
+            Ok(ft) if ft.is_symlink() => {
+                // Remove only the link itself; never recurse into symlink/junction targets.
+                std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
+            }
+            Ok(ft) if ft.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = res {
+            first_err.get_or_insert(e);
+        }
+    }
+    if let Some(err) = first_err {
+        return Err(err.into());
+    }
+    Ok(())
+}
+
+/// Removes all files and subdirectories inside `dir` (keeping `dir` itself),
+/// returning the number of bytes actually freed. Attempts every entry even if
+/// one file is locked, returning the first I/O error only if anything remains stuck.
+pub fn clear_dir_contents(dir: &Path) -> Result<u64, StoreError> {
+    if !dir.exists() {
+        return Ok(0);
+    }
+    let before = dir_size_bytes(dir);
+    remove_dir_contents(dir)?;
+    let after = dir_size_bytes(dir);
+    Ok(before.saturating_sub(after))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let unique = format!(
+            "phoenix-store-test-{}-{}-{}",
+            name,
+            std::process::id(),
+            now_unix()
+        );
+        std::env::temp_dir().join(unique)
+    }
+
+    fn sample_movie(id: &str) -> StoredMedia {
+        StoredMedia {
+            imdb_id: id.into(),
+            kind: MediaKind::Movie,
+            title: "The Dark Knight".into(),
+            year: Some(2008),
+            num_seasons: 0,
+            rating: Some(8.5),
+            poster: None,
+            fanart: None,
+            added_at: 100,
+        }
+    }
+
+    #[test]
+    fn corrupt_store_is_backed_up_before_reset() {
+        let dir = temp_path("corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let original = b"{\"favorites\": {\"tt1\": {\"imdb_id\": \"tt1\"  TRUNCATED";
+        std::fs::write(&path, original).unwrap();
+
+        let store = JsonFileStore::open(&path).unwrap();
+        assert!(store.list_favorites().is_empty());
+        // The next save replaces the corrupt file; the backup must still hold the old bytes.
+        store.toggle_favorite(sample_movie("tt9")).unwrap();
+
+        let backups: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("state.corrupt-"))
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "expected one corrupt backup");
+        assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn title_views_count_reopens_and_survive_reload() {
+        let dir = temp_path("views");
+        let path = dir.join("state.json");
+        let store = JsonFileStore::open(&path).unwrap();
+        store.record_title_view(sample_movie("tt0000001")).unwrap();
+        store.record_title_view(sample_movie("tt0000002")).unwrap();
+        store.record_title_view(sample_movie("tt0000001")).unwrap();
+        let reopened = JsonFileStore::open(&path).unwrap();
+        let views = reopened.list_title_views();
+        assert_eq!(views.len(), 2);
+        let first = views
+            .iter()
+            .find(|v| v.media.imdb_id == "tt0000001")
+            .unwrap();
+        assert_eq!(first.count, 2);
+        assert!(first.last_at > 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn title_views_are_capped_dropping_the_oldest() {
+        let dir = temp_path("views-cap");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        {
+            let mut g = store.state.write().unwrap();
+            for i in 0..MAX_TITLE_VIEWS {
+                let id = format!("tt{i:07}");
+                g.title_views.insert(
+                    id.clone(),
+                    TitleView {
+                        media: sample_movie(&id),
+                        count: 1,
+                        last_at: i64::try_from(i).unwrap() + 1,
+                    },
+                );
+            }
+        }
+        store.record_title_view(sample_movie("tt9999999")).unwrap();
+        let views = store.list_title_views();
+        assert_eq!(views.len(), MAX_TITLE_VIEWS);
+        assert_eq!(views[0].media.imdb_id, "tt9999999");
+        assert!(!views.iter().any(|v| v.media.imdb_id == "tt0000000"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn add_favorites_and_watched_only_insert_missing() {
+        let dir = temp_path("imports");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        let mut existing = sample_movie("tt0000001");
+        existing.added_at = 42;
+        store.toggle_favorite(existing.clone()).unwrap();
+        let added = store
+            .add_favorites(vec![sample_movie("tt0000001"), sample_movie("tt0000002")])
+            .unwrap();
+        assert_eq!(added, 1);
+        let favs = store.list_favorites();
+        assert_eq!(favs.len(), 2);
+        // The pre-existing entry keeps its original timestamp.
+        assert!(
+            favs.iter()
+                .any(|m| m.imdb_id == "tt0000001" && m.added_at == 42)
+        );
+        assert_eq!(
+            store.add_watched(vec![sample_movie("tt0000003")]).unwrap(),
+            1
+        );
+        assert_eq!(
+            store.add_watched(vec![sample_movie("tt0000003")]).unwrap(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_and_favorites_persist_across_reopen() {
+        let dir = temp_path("persist");
+        let file = dir.join("state.json");
+
+        {
+            let store = JsonFileStore::open(&file).unwrap();
+            let s = StoredSettings {
+                default_quality_height: 2160,
+                start_fullscreen: true,
+                auto_play_next_episode: false,
+                keep_cache_after_playback: true,
+                language: "Spanish".into(),
+                download_limit_kbps: 5120,
+                upload_limit_kbps: 512,
+                seeding_enabled: false,
+                custom_cache_dir: Some("D:\\Temp\\PhoenixCache".into()),
+                software_video_rendering: true,
+                default_subtitle_language: Some("en".into()),
+                subtitle_scale_pct: 125,
+                subtitle_color: "#F5D76E".into(),
+                subtitle_background: "box".into(),
+                audio_passthrough: true,
+                window_x: Some(120),
+                window_y: Some(80),
+                window_width: Some(1440),
+                window_height: Some(900),
+                window_maximized: true,
+                stream_addons: vec!["https://stream.example.test".into()],
+                subtitle_addons: vec!["https://subs.example.test".into()],
+                custom_catalog_addon: Some("https://catalog.example.test".into()),
+            };
+            store.save_settings(s.clone()).unwrap();
+            assert!(store.toggle_favorite(sample_movie("tt0468569")).unwrap());
+            assert_eq!(store.list_favorites().len(), 1);
+        }
+
+        let reopened = JsonFileStore::open(&file).unwrap();
+        let loaded = reopened.load_settings();
+        assert_eq!(loaded.default_quality_height, 2160);
+        assert!(loaded.start_fullscreen);
+        assert!(loaded.software_video_rendering);
+        assert_eq!(loaded.default_subtitle_language.as_deref(), Some("en"));
+        assert_eq!(loaded.subtitle_scale_pct, 125);
+        assert_eq!(loaded.stream_addons, vec!["https://stream.example.test"]);
+        assert_eq!(loaded.subtitle_addons, vec!["https://subs.example.test"]);
+        assert_eq!(
+            loaded.custom_catalog_addon.as_deref(),
+            Some("https://catalog.example.test")
+        );
+        assert_eq!(loaded.subtitle_color, "#F5D76E");
+        assert_eq!(loaded.subtitle_background, "box");
+        assert!(loaded.audio_passthrough);
+        assert_eq!(loaded.window_width, Some(1440));
+        assert!(loaded.window_maximized);
+        assert_eq!(loaded.language, "Spanish");
+        assert_eq!(reopened.list_favorites().len(), 1);
+        assert!(!reopened.toggle_favorite(sample_movie("tt0468569")).unwrap());
+        assert!(reopened.list_favorites().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progress_completes_at_90_percent_and_marks_movie_watched() {
+        let dir = temp_path("progress");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+
+        let hash_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let hash_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        // Torrent #1 and Torrent #2 maintain independent resume timestamps.
+        store
+            .save_progress(WatchProgress {
+                key: format!("tt0468569#{hash_a}"),
+                media: sample_movie("tt0468569"),
+                season: None,
+                episode: None,
+                info_hash: Some(hash_a.into()),
+                magnet: Some(format!("magnet:?xt=urn:btih:{hash_a}")),
+                file_index: Some(0),
+                source_label: Some("1080p · 3.2 GB".into()),
+                position_secs: 1800,
+                duration_secs: 9000,
+                updated_at: 200,
+            })
+            .unwrap();
+        store
+            .save_progress(WatchProgress {
+                key: format!("tt0468569#{hash_b}"),
+                media: sample_movie("tt0468569"),
+                season: None,
+                episode: None,
+                info_hash: Some(hash_b.into()),
+                magnet: Some(format!("magnet:?xt=urn:btih:{hash_b}")),
+                file_index: None,
+                source_label: Some("2160p · 18.0 GB".into()),
+                position_secs: 600,
+                duration_secs: 9000,
+                updated_at: 250,
+            })
+            .unwrap();
+        assert_eq!(store.list_continue_watching().len(), 2);
+        assert_eq!(
+            store
+                .get_progress(&format!("tt0468569#{hash_a}"))
+                .unwrap()
+                .position_secs,
+            1800
+        );
+        assert_eq!(
+            store
+                .get_progress(&format!("tt0468569#{hash_b}"))
+                .unwrap()
+                .position_secs,
+            600
+        );
+        assert!(store.list_watched().is_empty());
+
+        // Reaching 92% on Torrent #1 clears all torrents of that movie and marks watched.
+        store
+            .save_progress(WatchProgress {
+                key: format!("tt0468569#{hash_a}"),
+                media: sample_movie("tt0468569"),
+                season: None,
+                episode: None,
+                info_hash: Some(hash_a.into()),
+                magnet: Some(format!("magnet:?xt=urn:btih:{hash_a}")),
+                file_index: Some(0),
+                source_label: Some("1080p · 3.2 GB".into()),
+                position_secs: 8300,
+                duration_secs: 9000,
+                updated_at: 300,
+            })
+            .unwrap();
+        assert!(store.list_continue_watching().is_empty());
+        assert_eq!(store.list_watched().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dir_size_and_clear_work() {
+        let dir = temp_path("cache");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.bin"), vec![1u8; 1024]).unwrap();
+        std::fs::write(dir.join("sub/b.bin"), vec![2u8; 2048]).unwrap();
+
+        assert_eq!(dir_size_bytes(&dir), 3072);
+        let freed = clear_dir_contents(&dir).unwrap();
+        assert_eq!(freed, 3072);
+        assert_eq!(dir_size_bytes(&dir), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watched_episodes_toggle_bulk_import_and_complete_at_90_percent() {
+        let dir = temp_path("watched-eps");
+        let file = dir.join("state.json");
+        {
+            let store = JsonFileStore::open(&file).unwrap();
+            assert!(store.toggle_episode_watched("tt7631058", 1, 1).unwrap());
+            assert_eq!(
+                store.list_watched_episodes(Some("tt7631058")),
+                vec!["tt7631058:S01E01"]
+            );
+            assert!(!store.toggle_episode_watched("tt7631058", 1, 1).unwrap());
+            assert!(store.list_watched_episodes(Some("tt7631058")).is_empty());
+
+            store
+                .set_episodes_watched("tt7631058", &[(1, 1), (1, 2), (1, 3)], true)
+                .unwrap();
+            assert_eq!(store.list_watched_episodes(Some("tt7631058")).len(), 3);
+            assert_eq!(
+                store
+                    .add_watched_episodes(vec![
+                        "tt7631058:S01E02".into(),
+                        "tt7631058:S02E01".into()
+                    ])
+                    .unwrap(),
+                1
+            );
+
+            // Episode completion at >= 90% auto-marks that episode watched.
+            let mut show = sample_movie("tt7631058");
+            show.kind = MediaKind::Show;
+            store
+                .save_progress(WatchProgress {
+                    key: "tt7631058:S02E02#abc".into(),
+                    media: show,
+                    season: Some(2),
+                    episode: Some(2),
+                    info_hash: Some("abc".into()),
+                    magnet: None,
+                    file_index: None,
+                    source_label: None,
+                    position_secs: 2800,
+                    duration_secs: 3000,
+                    updated_at: 500,
+                })
+                .unwrap();
+        }
+
+        let reopened = JsonFileStore::open(&file).unwrap();
+        let all = reopened.list_watched_episodes(Some("tt7631058"));
+        assert!(all.contains(&"tt7631058:S02E02".to_owned()));
+        assert_eq!(
+            parse_episode_watched_key("tt7631058:S02E02"),
+            Some(("tt7631058".into(), 2, 2))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noop_writes_skip_disk_persistence() {
+        let dir = temp_path("noop-writes");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        // No writes yet: file does not exist.
+        assert!(!file.exists());
+
+        // Saving identical default settings skips disk I/O.
+        store.save_settings(StoredSettings::default()).unwrap();
+        assert!(!file.exists());
+
+        // Clearing a non-existent progress key skips disk I/O.
+        store.clear_progress("tt-missing").unwrap();
+        assert!(!file.exists());
+
+        // Saving progress under MIN_RESUME_SECS (and not completed) skips disk I/O.
+        store
+            .save_progress(WatchProgress {
+                key: "tt1#abc".into(),
+                media: sample_movie("tt1"),
+                season: None,
+                episode: None,
+                info_hash: Some("abc".into()),
+                magnet: None,
+                file_index: None,
+                source_label: None,
+                position_secs: 1,
+                duration_secs: 3600,
+                updated_at: 100,
+            })
+            .unwrap();
+        assert!(!file.exists());
+
+        // A real change persists normally.
+        let s = StoredSettings {
+            default_quality_height: 2160,
+            ..Default::default()
+        };
+        store.save_settings(s).unwrap();
+        assert!(file.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn safe_cache_dir_rejects_roots_and_home_directory() {
+        #[cfg(windows)]
+        assert!(!is_safe_cache_dir(Path::new(r"C:\")));
+        #[cfg(unix)]
+        assert!(!is_safe_cache_dir(Path::new("/")));
+
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            let home_path = PathBuf::from(home);
+            assert!(!is_safe_cache_dir(&home_path));
+            assert!(remove_dir_contents(&home_path).is_err());
+        }
+        let normal = std::env::temp_dir().join("phoenix-safe-cache-test");
+        assert!(is_safe_cache_dir(&normal));
+    }
+
+    #[test]
+    fn legacy_settings_json_deserializes_with_clean_source_defaults() {
+        let legacy = r#"{"default_quality_height":720,"language":"English"}"#;
+        let parsed: StoredSettings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.default_quality_height, 720);
+        assert!(parsed.stream_addons.is_empty());
+        assert_eq!(parsed.subtitle_addons, vec![DEFAULT_SUBTITLE_ADDON]);
+        assert!(parsed.custom_catalog_addon.is_none());
+
+        // State files from older versions carried source kinds that were removed;
+        // they must still load (the extra keys are ignored and dropped on save).
+        let older = r#"{"stream_addons":["https://stream.example.test"],"catalog_mirrors":["https://old.example.test/"],"json_endpoints":["https://old.example.test/api"]}"#;
+        let parsed_older: StoredSettings = serde_json::from_str(older).unwrap();
+        assert_eq!(
+            parsed_older.stream_addons,
+            vec!["https://stream.example.test"]
+        );
+
+        // Explicit empty subtitle_addons stays empty (user removed the default).
+        let removed = r#"{"subtitle_addons":[]}"#;
+        let parsed_removed: StoredSettings = serde_json::from_str(removed).unwrap();
+        assert!(parsed_removed.subtitle_addons.is_empty());
+
+        // Legacy `enable_stremio_subtitles: true` with empty `subtitle_addons` migrates on open.
+        let dir = temp_path("migrate-sub-addon");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        std::fs::write(
+            &file,
+            r#"{"settings":{"subtitle_addons":[],"enable_stremio_subtitles":true}}"#,
+        )
+        .unwrap();
+        let reopened = JsonFileStore::open(&file).unwrap();
+        assert_eq!(
+            reopened.load_settings().subtitle_addons,
+            vec![DEFAULT_SUBTITLE_ADDON]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

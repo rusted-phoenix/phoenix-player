@@ -1,0 +1,23 @@
+[package]
+name = "phoenix-cast"
+description = "DLNA/UPnP, Chromecast, and external player (VLC/mpv) casting for Phoenix Player."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+mdns-sd = "0.17"
+rand.workspace = true
+reqwest.workspace = true
+rust_cast = "0.21"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true

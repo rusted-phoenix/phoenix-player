@@ -1,0 +1,1185 @@
+//! Trakt.tv integration: OAuth 2.0 Authorization Code + PKCE (`S256`) sign-in
+//! (Client ID only, no client secret), token refresh, scrobbling, and two-way
+//! sync of the watchlist (Phoenix "Bookmarks") and watch history.
+//!
+//! - [`TraktClient`]: thin typed HTTP client for the Trakt v2 API.
+//! - [`PkceAuthRequest`] & [`LoopbackAuthServer`]: PKCE challenge generation,
+//!   callback validation (CSRF `state` check), and a one-shot `127.0.0.1`
+//!   loopback HTTP listener for desktop sign-in.
+//! - [`TraktAccount`]: the signed-in session. Tokens live in a
+//!   [`SecretStore`] (OS keychain / app-private file on Android), never in the
+//!   app's JSON state, and are refreshed automatically before they expire.
+//! - [`plan_two_way`] / [`plan_two_way_episodes`]: pure merge logic used to
+//!   sync local lists.
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use phoenix_secrets::{SecretError, SecretStore};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::{Notify, oneshot};
+
+/// Default Trakt API endpoint.
+pub const DEFAULT_API_BASE: &str = "https://api.trakt.tv";
+/// Default Trakt OAuth authorize host (`GET /oauth/authorize`).
+pub const DEFAULT_AUTH_BASE: &str = "https://auth.trakt.tv";
+/// Fixed loopback port used for desktop PKCE sign-in (`127.0.0.1`).
+///
+/// Using a fixed high port guarantees exact `redirect_uri` matching for both
+/// Trakt Development apps and strict Production apps.
+pub const DESKTOP_LOOPBACK_PORT: u16 = 43821;
+/// Loopback callback path for desktop PKCE sign-in.
+pub const DESKTOP_CALLBACK_PATH: &str = "/trakt/callback";
+/// Full desktop redirect URI (`http://127.0.0.1:43821/trakt/callback`).
+pub const DESKTOP_REDIRECT_URI: &str = "http://127.0.0.1:43821/trakt/callback";
+/// Custom URL scheme used for mobile PKCE sign-in.
+pub const MOBILE_CALLBACK_SCHEME: &str = "phoenix";
+/// Full mobile redirect URI (`phoenix://trakt/callback`).
+pub const MOBILE_REDIRECT_URI: &str = "phoenix://trakt/callback";
+
+const TOKENS_KEY: &str = "trakt.tokens";
+const USERNAME_KEY: &str = "trakt.username";
+/// Refresh the access token when it expires within this window.
+const REFRESH_MARGIN_SECS: i64 = 24 * 3600;
+
+/// Errors from Trakt calls.
+#[derive(Debug, thiserror::Error)]
+pub enum TraktError {
+    /// No Trakt Client ID is configured.
+    #[error("Trakt is not configured (missing Client ID)")]
+    NotConfigured,
+    /// No signed-in Trakt account.
+    #[error("not connected to Trakt")]
+    NotConnected,
+    /// User denied authorization or Trakt returned an OAuth error.
+    #[error("Trakt sign-in was denied: {0}")]
+    AuthDenied(String),
+    /// Callback `state` did not match the pending PKCE request.
+    #[error("Trakt sign-in failed security check (state mismatch)")]
+    AuthInvalidState,
+    /// Pending sign-in was cancelled by the user.
+    #[error("Trakt sign-in was cancelled")]
+    AuthCancelled,
+    /// Pending browser sign-in timed out before Trakt redirected back.
+    #[error("Trakt sign-in timed out waiting for browser approval")]
+    AuthTimedOut,
+    /// Malformed or incomplete OAuth callback URL.
+    #[error("invalid Trakt callback: {0}")]
+    AuthCallback(String),
+    /// Could not bind the local `127.0.0.1` callback listener.
+    #[error("couldn't start local sign-in listener: {0}")]
+    LoopbackBind(String),
+    /// Transport error.
+    #[error("Trakt network error: {0}")]
+    Http(#[from] reqwest::Error),
+    /// Non-success HTTP status.
+    #[error("Trakt returned HTTP {status}: {body}")]
+    Status {
+        /// HTTP status code.
+        status: u16,
+        /// Response body (truncated).
+        body: String,
+    },
+    /// Unexpected response JSON.
+    #[error("Trakt response parse error: {0}")]
+    Parse(#[from] serde_json::Error),
+    /// Keychain failure.
+    #[error(transparent)]
+    Secrets(#[from] SecretError),
+}
+
+/// Movie or show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TraktKind {
+    /// Feature film.
+    Movie,
+    /// TV series.
+    Show,
+}
+
+/// A title as exchanged with Trakt (identified by IMDb id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraktMedia {
+    /// Movie or show.
+    pub kind: TraktKind,
+    /// IMDb id (`tt…`).
+    pub imdb_id: String,
+    /// Display title.
+    pub title: String,
+    /// Release year if known.
+    pub year: Option<u16>,
+}
+
+/// One watched episode of a TV series (identified by show IMDb id + S/E).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TraktEpisode {
+    /// Show IMDb id (`tt…`).
+    pub show_imdb_id: String,
+    /// Season number.
+    pub season: u32,
+    /// Episode number.
+    pub episode: u32,
+}
+
+/// What to scrobble: a movie, or one episode of a show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScrobbleTarget {
+    /// A movie by IMDb id.
+    Movie {
+        /// IMDb id.
+        imdb_id: String,
+    },
+    /// An episode of a show (show IMDb id + season/episode numbers).
+    Episode {
+        /// Show IMDb id.
+        show_imdb_id: String,
+        /// Season number.
+        season: u32,
+        /// Episode number.
+        episode: u32,
+    },
+}
+
+/// Scrobble action, mirroring player state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrobbleAction {
+    /// Playback started or resumed.
+    Start,
+    /// Playback paused.
+    Pause,
+    /// Playback stopped/finished (Trakt marks watched at >= 80%).
+    Stop,
+}
+
+impl ScrobbleAction {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Start => "/scrobble/start",
+            Self::Pause => "/scrobble/pause",
+            Self::Stop => "/scrobble/stop",
+        }
+    }
+}
+
+/// Pending OAuth 2.0 Authorization Code + PKCE (`S256`) sign-in request.
+#[derive(Clone)]
+pub struct PkceAuthRequest {
+    /// Browser authorization URL (`https://auth.trakt.tv/oauth/authorize?...`).
+    pub authorize_url: String,
+    /// Redirect URI sent to `/oauth/authorize` and reused at `/oauth/token`.
+    pub redirect_uri: String,
+    /// Random CSRF state token echoed back in the callback query string.
+    pub state: String,
+    /// Secret PKCE verifier kept in memory until token exchange.
+    pub code_verifier: String,
+}
+
+impl std::fmt::Debug for PkceAuthRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PkceAuthRequest")
+            .field("redirect_uri", &self.redirect_uri)
+            .field("state", &"[REDACTED]")
+            .field("code_verifier", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl PkceAuthRequest {
+    /// Generates fresh CSPRNG PKCE parameters and builds the Trakt authorize URL.
+    pub fn new(auth_base: &str, client_id: &str, redirect_uri: &str) -> Result<Self, TraktError> {
+        let code_verifier = random_urlsafe(48); // 64 base64url chars (RFC 7636: 43..=128)
+        let state = random_urlsafe(24); // 192-bit CSRF token
+        Self::with_params(auth_base, client_id, redirect_uri, code_verifier, state)
+    }
+
+    fn with_params(
+        auth_base: &str,
+        client_id: &str,
+        redirect_uri: &str,
+        code_verifier: String,
+        state: String,
+    ) -> Result<Self, TraktError> {
+        let challenge = pkce_s256_challenge(&code_verifier);
+        let base = format!("{}/oauth/authorize", auth_base.trim_end_matches('/'));
+        let mut url = url::Url::parse(&base)
+            .map_err(|e| TraktError::AuthCallback(format!("invalid auth base URL: {e}")))?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("state", &state)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+        Ok(Self {
+            authorize_url: url.into(),
+            redirect_uri: redirect_uri.to_owned(),
+            state,
+            code_verifier,
+        })
+    }
+}
+
+/// Computes `BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))` without padding (RFC 7636).
+pub fn pkce_s256_challenge(code_verifier: &str) -> String {
+    let digest = Sha256::digest(code_verifier.as_bytes());
+    URL_SAFE_NO_PAD.encode(digest)
+}
+
+fn random_urlsafe(num_bytes: usize) -> String {
+    let mut buf = vec![0u8; num_bytes];
+    rand::rng().fill_bytes(&mut buf);
+    URL_SAFE_NO_PAD.encode(buf)
+}
+
+/// Constant-time equality for short opaque tokens (CSRF `state`).
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Extracts and validates the authorization `code` from a Trakt OAuth callback URL.
+pub fn parse_callback_url(callback_url: &str, expected_state: &str) -> Result<String, TraktError> {
+    let parsed = url::Url::parse(callback_url.trim())
+        .map_err(|e| TraktError::AuthCallback(format!("malformed URL: {e}")))?;
+    parse_callback_query(parsed.query().unwrap_or_default(), expected_state)
+}
+
+fn parse_callback_query(query: &str, expected_state: &str) -> Result<String, TraktError> {
+    let mut code: Option<String> = None;
+    let mut state: Option<String> = None;
+    let mut error: Option<String> = None;
+    let mut error_description: Option<String> = None;
+
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        match k.as_ref() {
+            "code" if !v.is_empty() => code = Some(v.into_owned()),
+            "state" if !v.is_empty() => state = Some(v.into_owned()),
+            "error" if !v.is_empty() => error = Some(v.into_owned()),
+            "error_description" if !v.is_empty() => error_description = Some(v.into_owned()),
+            _ => {}
+        }
+    }
+
+    if let Some(err) = error {
+        let detail = error_description
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or(err);
+        return Err(TraktError::AuthDenied(detail));
+    }
+    match state.as_deref() {
+        Some(actual) if ct_eq(actual, expected_state) => {}
+        _ => return Err(TraktError::AuthInvalidState),
+    }
+    code.ok_or_else(|| TraktError::AuthCallback("missing authorization code".into()))
+}
+
+/// Cancellation handle for an active [`LoopbackAuthServer`].
+#[derive(Clone, Default)]
+pub struct LoopbackCancel {
+    cancelled: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+}
+
+impl std::fmt::Debug for LoopbackCancel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoopbackCancel")
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
+impl LoopbackCancel {
+    /// Signals cancellation, stopping the listener and waking [`LoopbackAuthServer::wait`].
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+
+    /// Whether [`Self::cancel`] has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    async fn wait_cancelled(&self) {
+        let notified = self.notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.is_cancelled() {
+            return;
+        }
+        notified.await;
+    }
+}
+
+type CallbackResultTx = Arc<StdMutex<Option<oneshot::Sender<Result<String, TraktError>>>>>;
+
+#[derive(Clone)]
+struct CallbackState {
+    expected_state: String,
+    result_tx: CallbackResultTx,
+    shutdown: Arc<Notify>,
+}
+
+const CALLBACK_SUCCESS_HTML: &str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phoenix Player — Trakt Connected</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c10;color:#f3f4f6;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .card{max-width:420px;padding:28px 32px;border-radius:14px;background:#14161d;border:1px solid rgba(255,255,255,.1);text-align:center}
+  .dot{width:12px;height:12px;border-radius:999px;background:#22c55e;display:inline-block;margin-bottom:14px;box-shadow:0 0 18px rgba(34,197,94,.55)}
+  h1{margin:0 0 8px;font-size:20px;font-weight:650}
+  p{margin:0;color:#9ca3af;font-size:14px;line-height:1.5}
+</style></head>
+<body><div class="card"><span class="dot"></span><h1>Connected to Trakt</h1>
+<p>You can close this tab and return to Phoenix Player.</p></div></body></html>"#;
+
+const CALLBACK_ERROR_HTML: &str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phoenix Player — Trakt Sign-In Failed</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c10;color:#f3f4f6;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .card{max-width:420px;padding:28px 32px;border-radius:14px;background:#14161d;border:1px solid rgba(255,255,255,.1);text-align:center}
+  .dot{width:12px;height:12px;border-radius:999px;background:#ef4a3c;display:inline-block;margin-bottom:14px;box-shadow:0 0 18px rgba(239,74,60,.55)}
+  h1{margin:0 0 8px;font-size:20px;font-weight:650}
+  p{margin:0;color:#9ca3af;font-size:14px;line-height:1.5}
+</style></head>
+<body><div class="card"><span class="dot"></span><h1>Trakt sign-in did not complete</h1>
+<p>Return to Phoenix Player to try again.</p></div></body></html>"#;
+
+fn html_response(status: StatusCode, body: &'static str) -> Response {
+    let mut resp = (status, body).into_response();
+    let h = resp.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp
+}
+
+async fn handle_loopback_callback(State(st): State<CallbackState>, uri: Uri) -> Response {
+    let parsed = parse_callback_query(uri.query().unwrap_or_default(), &st.expected_state);
+    let ok = parsed.is_ok();
+    if let Ok(mut guard) = st.result_tx.lock()
+        && let Some(tx) = guard.take()
+    {
+        let _ = tx.send(parsed);
+    }
+    st.shutdown.notify_waiters();
+    if ok {
+        html_response(StatusCode::OK, CALLBACK_SUCCESS_HTML)
+    } else {
+        html_response(StatusCode::BAD_REQUEST, CALLBACK_ERROR_HTML)
+    }
+}
+
+/// One-shot `127.0.0.1` HTTP server waiting for Trakt's browser PKCE redirect.
+pub struct LoopbackAuthServer {
+    redirect_uri: String,
+    rx: oneshot::Receiver<Result<String, TraktError>>,
+    cancel: LoopbackCancel,
+    server_task: tokio::task::JoinHandle<()>,
+}
+
+impl std::fmt::Debug for LoopbackAuthServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoopbackAuthServer")
+            .field("redirect_uri", &self.redirect_uri)
+            .finish()
+    }
+}
+
+impl LoopbackAuthServer {
+    /// Binds `127.0.0.1:{port}` and starts listening on [`DESKTOP_CALLBACK_PATH`].
+    ///
+    /// Pass `port = 0` in tests for an OS-assigned ephemeral port.
+    pub async fn bind(port: u16, expected_state: String) -> Result<Self, TraktError> {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|e| {
+                TraktError::LoopbackBind(format!(
+                    "port {port} on 127.0.0.1 is unavailable ({e}); close any app using it and try again"
+                ))
+            })?;
+        let bound_port = listener
+            .local_addr()
+            .map_err(|e| TraktError::LoopbackBind(e.to_string()))?
+            .port();
+        let redirect_uri = format!("http://127.0.0.1:{bound_port}{DESKTOP_CALLBACK_PATH}");
+
+        let (tx, rx) = oneshot::channel();
+        let cancel = LoopbackCancel::default();
+        let done_shutdown = Arc::new(Notify::new());
+
+        let st = CallbackState {
+            expected_state,
+            result_tx: Arc::new(StdMutex::new(Some(tx))),
+            shutdown: done_shutdown.clone(),
+        };
+        let app = Router::new()
+            .route(DESKTOP_CALLBACK_PATH, get(handle_loopback_callback))
+            .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+            .with_state(st);
+
+        let shutdown_cancel = cancel.clone();
+        let server_task = tokio::spawn(async move {
+            let shutdown = async move {
+                tokio::select! {
+                    () = done_shutdown.notified() => {}
+                    () = shutdown_cancel.wait_cancelled() => {}
+                }
+            };
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown)
+                .await;
+        });
+
+        Ok(Self {
+            redirect_uri,
+            rx,
+            cancel,
+            server_task,
+        })
+    }
+
+    /// The exact loopback redirect URI this listener is serving.
+    pub fn redirect_uri(&self) -> &str {
+        &self.redirect_uri
+    }
+
+    /// Cloneable handle to cancel this listener from another task.
+    pub fn cancel_handle(&self) -> LoopbackCancel {
+        self.cancel.clone()
+    }
+
+    /// Cancels and closes the listener immediately so the port is released.
+    pub async fn stop(self) {
+        self.cancel.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.server_task).await;
+    }
+
+    /// Waits for the browser callback, cancellation, or `timeout`, then closes
+    /// the listener cleanly so the port is immediately released.
+    pub async fn wait(self, timeout: Duration) -> Result<String, TraktError> {
+        let Self {
+            rx,
+            cancel,
+            server_task,
+            ..
+        } = self;
+
+        let outcome = tokio::select! {
+            () = cancel.wait_cancelled() => Err(TraktError::AuthCancelled),
+            res = tokio::time::timeout(timeout, rx) => match res {
+                Ok(Ok(code_res)) => code_res,
+                Ok(Err(_)) => Err(TraktError::AuthCancelled),
+                Err(_) => Err(TraktError::AuthTimedOut),
+            }
+        };
+
+        cancel.cancel();
+        // Wait briefly for the listener socket to close cleanly so immediate retries succeed.
+        let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
+        outcome
+    }
+}
+
+/// OAuth tokens (persisted as JSON in the secret store).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraktTokens {
+    /// Bearer token.
+    pub access_token: String,
+    /// Single-use refresh token used to obtain a new access token.
+    pub refresh_token: String,
+    /// Unix seconds when [`Self::access_token`] expires.
+    pub expires_at: i64,
+    /// Redirect URI used when these tokens were issued (reused on refresh).
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
+}
+
+impl std::fmt::Debug for TraktTokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TraktTokens")
+            .field("access_token", &"[REDACTED]")
+            .field("refresh_token", &"[REDACTED]")
+            .field("expires_at", &self.expires_at)
+            .field("redirect_uri", &self.redirect_uri)
+            .finish()
+    }
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    refresh_token: String,
+    expires_in: i64,
+    #[serde(default)]
+    created_at: Option<i64>,
+}
+
+impl TokenResponse {
+    fn into_tokens(self, redirect_uri: Option<String>) -> TraktTokens {
+        let created = self.created_at.unwrap_or_else(now_unix);
+        TraktTokens {
+            access_token: self.access_token,
+            refresh_token: self.refresh_token,
+            expires_at: created + self.expires_in,
+            redirect_uri,
+        }
+    }
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// App credentials for the Trakt API (public OAuth PKCE client — Client ID only).
+#[derive(Debug, Clone)]
+pub struct TraktConfig {
+    /// OAuth client id (also the `trakt-api-key` header).
+    pub client_id: String,
+    /// API base URL (override for tests).
+    pub api_base: String,
+    /// OAuth authorize base URL (`https://auth.trakt.tv`; override for tests).
+    pub auth_base: String,
+}
+
+impl TraktConfig {
+    /// Builds a config for the public Trakt API; `None` if `client_id` is empty.
+    pub fn from_client_id(client_id: &str) -> Option<Self> {
+        let id = client_id.trim();
+        (!id.is_empty()).then(|| Self {
+            client_id: id.to_owned(),
+            api_base: DEFAULT_API_BASE.to_owned(),
+            auth_base: DEFAULT_AUTH_BASE.to_owned(),
+        })
+    }
+}
+
+/// Typed HTTP client for the Trakt v2 API.
+#[derive(Debug, Clone)]
+pub struct TraktClient {
+    http: reqwest::Client,
+    cfg: TraktConfig,
+}
+
+impl TraktClient {
+    /// Creates a client for `cfg`.
+    pub fn new(cfg: TraktConfig) -> Result<Self, TraktError> {
+        let http = reqwest::Client::builder()
+            .user_agent("PhoenixPlayer/0.1")
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_nodelay(true)
+            .gzip(true)
+            .build()?;
+        Ok(Self { http, cfg })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.cfg.api_base.trim_end_matches('/'))
+    }
+
+    fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: Option<&str>,
+    ) -> reqwest::RequestBuilder {
+        let mut rb = self
+            .http
+            .request(method, self.url(path))
+            .header("Content-Type", "application/json")
+            .header("trakt-api-version", "2")
+            .header("trakt-api-key", &self.cfg.client_id);
+        if let Some(t) = token {
+            rb = rb.bearer_auth(t);
+        }
+        rb
+    }
+
+    async fn read_bounded(mut resp: reqwest::Response) -> Result<Vec<u8>, TraktError> {
+        const MAX_TRAKT_JSON_BYTES: usize = 8 * 1024 * 1024;
+        if resp
+            .content_length()
+            .is_some_and(|len| len > MAX_TRAKT_JSON_BYTES as u64)
+        {
+            return Err(TraktError::Status {
+                status: resp.status().as_u16(),
+                body: "response exceeded size limit".into(),
+            });
+        }
+        let mut buf = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if buf.len().saturating_add(chunk.len()) > MAX_TRAKT_JSON_BYTES {
+                return Err(TraktError::Status {
+                    status: resp.status().as_u16(),
+                    body: "response exceeded size limit".into(),
+                });
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        Ok(buf)
+    }
+
+    async fn send_json(&self, rb: reqwest::RequestBuilder) -> Result<Value, TraktError> {
+        let resp = rb.send().await?;
+        let status = resp.status();
+        let bytes = Self::read_bounded(resp).await?;
+        if !status.is_success() {
+            let body = String::from_utf8_lossy(&bytes);
+            return Err(TraktError::Status {
+                status: status.as_u16(),
+                body: body.chars().take(300).collect(),
+            });
+        }
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// Exchanges a PKCE authorization `code` + `code_verifier` for OAuth tokens (no client secret).
+    pub async fn exchange_code(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+        code_verifier: &str,
+    ) -> Result<TraktTokens, TraktError> {
+        let rb = self
+            .request(reqwest::Method::POST, "/oauth/token", None)
+            .json(&json!({
+                "code": code,
+                "client_id": self.cfg.client_id,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
+            }));
+        let t: TokenResponse = serde_json::from_value(self.send_json(rb).await?)?;
+        Ok(t.into_tokens(Some(redirect_uri.to_owned())))
+    }
+
+    /// Exchanges a single-use refresh token for new tokens (PKCE public client, no secret).
+    pub async fn refresh(
+        &self,
+        refresh_token: &str,
+        redirect_uri: Option<&str>,
+    ) -> Result<TraktTokens, TraktError> {
+        let mut body = json!({
+            "refresh_token": refresh_token,
+            "client_id": self.cfg.client_id,
+            "grant_type": "refresh_token",
+        });
+        if let Some(uri) = redirect_uri.filter(|u| !u.trim().is_empty()) {
+            body["redirect_uri"] = Value::String(uri.to_owned());
+        }
+        let rb = self
+            .request(reqwest::Method::POST, "/oauth/token", None)
+            .json(&body);
+        let t: TokenResponse = serde_json::from_value(self.send_json(rb).await?)?;
+        Ok(t.into_tokens(redirect_uri.map(str::to_owned)))
+    }
+
+    /// Revokes an access token (best effort on sign-out, no client secret).
+    pub async fn revoke(&self, access_token: &str) -> Result<(), TraktError> {
+        let rb = self
+            .request(reqwest::Method::POST, "/oauth/revoke", None)
+            .json(&json!({
+                "token": access_token,
+                "client_id": self.cfg.client_id,
+            }));
+        self.send_json(rb).await.map(|_| ())
+    }
+
+    /// Username of the signed-in user.
+    pub async fn username(&self, token: &str) -> Result<String, TraktError> {
+        let v = self
+            .send_json(self.request(reqwest::Method::GET, "/users/settings", Some(token)))
+            .await?;
+        Ok(v["user"]["username"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    /// Sends a scrobble (`progress` in percent, 0–100).
+    pub async fn scrobble(
+        &self,
+        token: &str,
+        action: ScrobbleAction,
+        target: &ScrobbleTarget,
+        progress: f64,
+    ) -> Result<(), TraktError> {
+        let body = scrobble_body(target, progress);
+        match self
+            .send_json(
+                self.request(reqwest::Method::POST, action.path(), Some(token))
+                    .json(&body),
+            )
+            .await
+        {
+            // 409: Trakt already recorded this scrobble moments ago; not an error.
+            Err(TraktError::Status { status: 409, .. }) => Ok(()),
+            other => other.map(|_| ()),
+        }
+    }
+
+    async fn list(
+        &self,
+        token: &str,
+        path: &str,
+        kind: TraktKind,
+    ) -> Result<Vec<TraktMedia>, TraktError> {
+        let v = self
+            .send_json(self.request(reqwest::Method::GET, path, Some(token)))
+            .await?;
+        Ok(parse_media_list(&v, kind))
+    }
+
+    /// Movies with at least one play in the user's history.
+    pub async fn watched_movies(&self, token: &str) -> Result<Vec<TraktMedia>, TraktError> {
+        self.list(token, "/sync/watched/movies", TraktKind::Movie)
+            .await
+    }
+
+    /// Every watched episode across the user's TV history.
+    pub async fn watched_episodes(&self, token: &str) -> Result<Vec<TraktEpisode>, TraktError> {
+        let v = self
+            .send_json(self.request(reqwest::Method::GET, "/sync/watched/shows", Some(token)))
+            .await?;
+        Ok(parse_watched_shows(&v))
+    }
+
+    /// Adds individual episodes to watch history.
+    pub async fn add_episodes_to_history(
+        &self,
+        token: &str,
+        items: &[TraktEpisode],
+    ) -> Result<(), TraktError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let rb = self
+            .request(reqwest::Method::POST, "/sync/history", Some(token))
+            .json(&episodes_body(items));
+        self.send_json(rb).await.map(|_| ())
+    }
+
+    /// Removes individual episodes from watch history.
+    pub async fn remove_episodes_from_history(
+        &self,
+        token: &str,
+        items: &[TraktEpisode],
+    ) -> Result<(), TraktError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let rb = self
+            .request(reqwest::Method::POST, "/sync/history/remove", Some(token))
+            .json(&episodes_body(items));
+        self.send_json(rb).await.map(|_| ())
+    }
+
+    /// Movies + shows on the user's watchlist (fetched concurrently).
+    pub async fn watchlist(&self, token: &str) -> Result<Vec<TraktMedia>, TraktError> {
+        let (mut movies, shows) = tokio::try_join!(
+            self.list(token, "/sync/watchlist/movies", TraktKind::Movie),
+            self.list(token, "/sync/watchlist/shows", TraktKind::Show),
+        )?;
+        movies.extend(shows);
+        Ok(movies)
+    }
+
+    async fn post_items(
+        &self,
+        token: &str,
+        path: &str,
+        items: &[TraktMedia],
+    ) -> Result<(), TraktError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let rb = self
+            .request(reqwest::Method::POST, path, Some(token))
+            .json(&items_body(items));
+        self.send_json(rb).await.map(|_| ())
+    }
+
+    /// Adds titles to the watchlist.
+    pub async fn add_to_watchlist(
+        &self,
+        token: &str,
+        items: &[TraktMedia],
+    ) -> Result<(), TraktError> {
+        self.post_items(token, "/sync/watchlist", items).await
+    }
+
+    /// Removes titles from the watchlist.
+    pub async fn remove_from_watchlist(
+        &self,
+        token: &str,
+        items: &[TraktMedia],
+    ) -> Result<(), TraktError> {
+        self.post_items(token, "/sync/watchlist/remove", items)
+            .await
+    }
+
+    /// Adds titles to watch history (a show = all its episodes).
+    pub async fn add_to_history(
+        &self,
+        token: &str,
+        items: &[TraktMedia],
+    ) -> Result<(), TraktError> {
+        self.post_items(token, "/sync/history", items).await
+    }
+
+    /// Removes titles from watch history.
+    pub async fn remove_from_history(
+        &self,
+        token: &str,
+        items: &[TraktMedia],
+    ) -> Result<(), TraktError> {
+        self.post_items(token, "/sync/history/remove", items).await
+    }
+}
+
+fn scrobble_body(target: &ScrobbleTarget, progress: f64) -> Value {
+    let progress = (progress.clamp(0.0, 100.0) * 100.0).round() / 100.0;
+    match target {
+        ScrobbleTarget::Movie { imdb_id } => json!({
+            "movie": { "ids": { "imdb": imdb_id } },
+            "progress": progress,
+        }),
+        ScrobbleTarget::Episode {
+            show_imdb_id,
+            season,
+            episode,
+        } => json!({
+            "show": { "ids": { "imdb": show_imdb_id } },
+            "episode": { "season": season, "number": episode },
+            "progress": progress,
+        }),
+    }
+}
+
+fn items_body(items: &[TraktMedia]) -> Value {
+    let ids = |k: TraktKind| -> Vec<Value> {
+        items
+            .iter()
+            .filter(|m| m.kind == k)
+            .map(|m| json!({ "ids": { "imdb": m.imdb_id } }))
+            .collect()
+    };
+    json!({ "movies": ids(TraktKind::Movie), "shows": ids(TraktKind::Show) })
+}
+
+fn episodes_body(items: &[TraktEpisode]) -> Value {
+    let mut grouped: BTreeMap<&str, BTreeMap<u32, Vec<u32>>> = BTreeMap::new();
+    for item in items {
+        grouped
+            .entry(item.show_imdb_id.as_str())
+            .or_default()
+            .entry(item.season)
+            .or_default()
+            .push(item.episode);
+    }
+    let shows: Vec<Value> = grouped
+        .into_iter()
+        .map(|(imdb, seasons)| {
+            let seasons_json: Vec<Value> = seasons
+                .into_iter()
+                .map(|(s, mut eps)| {
+                    eps.sort_unstable();
+                    eps.dedup();
+                    let eps_json: Vec<Value> =
+                        eps.into_iter().map(|n| json!({ "number": n })).collect();
+                    json!({ "number": s, "episodes": eps_json })
+                })
+                .collect();
+            json!({ "ids": { "imdb": imdb }, "seasons": seasons_json })
+        })
+        .collect();
+    json!({ "shows": shows })
+}
+
+/// Parses `/sync/watched/shows` into individual watched episodes (skipping shows
+/// without an IMDb id).
+pub fn parse_watched_shows(v: &Value) -> Vec<TraktEpisode> {
+    let mut out = Vec::new();
+    let Some(shows) = v.as_array() else {
+        return out;
+    };
+    for entry in shows {
+        let Some(imdb) = entry["show"]["ids"]["imdb"].as_str().map(str::trim) else {
+            continue;
+        };
+        if !imdb.starts_with("tt") {
+            continue;
+        }
+        let Some(seasons) = entry["seasons"].as_array() else {
+            continue;
+        };
+        for s in seasons {
+            let Some(season) = s["number"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                continue;
+            };
+            let Some(eps) = s["episodes"].as_array() else {
+                continue;
+            };
+            for e in eps {
+                if let Some(episode) = e["number"].as_u64().and_then(|n| u32::try_from(n).ok()) {
+                    out.push(TraktEpisode {
+                        show_imdb_id: imdb.to_owned(),
+                        season,
+                        episode,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Two-way additive merge plan for watched episodes: `(to_import_locally, to_push_to_trakt)`.
+pub fn plan_two_way_episodes(
+    local: &[TraktEpisode],
+    remote: &[TraktEpisode],
+) -> (Vec<TraktEpisode>, Vec<TraktEpisode>) {
+    let local_set: HashSet<&TraktEpisode> = local.iter().collect();
+    let remote_set: HashSet<&TraktEpisode> = remote.iter().collect();
+    let import = remote
+        .iter()
+        .filter(|e| !local_set.contains(e))
+        .cloned()
+        .collect();
+    let push = local
+        .iter()
+        .filter(|e| !remote_set.contains(e))
+        .cloned()
+        .collect();
+    (import, push)
+}
+
+/// Parses `/sync/watched/*` or `/sync/watchlist/*` arrays (`[{ movie|show: {...} }]`).
+/// Entries without an IMDb id are skipped.
+pub fn parse_media_list(v: &Value, kind: TraktKind) -> Vec<TraktMedia> {
+    let field = match kind {
+        TraktKind::Movie => "movie",
+        TraktKind::Show => "show",
+    };
+    v.as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| {
+                    let m = &e[field];
+                    let imdb = m["ids"]["imdb"].as_str()?.trim();
+                    if !imdb.starts_with("tt") {
+                        return None;
+                    }
+                    Some(TraktMedia {
+                        kind,
+                        imdb_id: imdb.to_owned(),
+                        title: m["title"].as_str().unwrap_or_default().to_owned(),
+                        year: m["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Two-way merge plan: `(to_import_locally, to_push_to_trakt)` by `(kind, imdb_id)`.
+/// Additive only: nothing is deleted on either side.
+pub fn plan_two_way(
+    local: &[TraktMedia],
+    remote: &[TraktMedia],
+) -> (Vec<TraktMedia>, Vec<TraktMedia>) {
+    fn key(m: &TraktMedia) -> (TraktKind, &str) {
+        (m.kind, m.imdb_id.as_str())
+    }
+    let local_keys: HashSet<_> = local.iter().map(key).collect();
+    let remote_keys: HashSet<_> = remote.iter().map(key).collect();
+    let import = remote
+        .iter()
+        .filter(|m| !local_keys.contains(&key(m)))
+        .cloned()
+        .collect();
+    let push = local
+        .iter()
+        .filter(|m| !remote_keys.contains(&key(m)))
+        .cloned()
+        .collect();
+    (import, push)
+}
+
+/// The signed-in Trakt session: tokens in the secret store, refreshed on demand.
+pub struct TraktAccount {
+    client: TraktClient,
+    secrets: Arc<dyn SecretStore>,
+    tokens: tokio::sync::Mutex<Option<TraktTokens>>,
+}
+
+impl TraktAccount {
+    /// Creates the account and loads any saved tokens from `secrets`.
+    pub fn new(cfg: TraktConfig, secrets: Arc<dyn SecretStore>) -> Result<Self, TraktError> {
+        let saved = secrets
+            .get(TOKENS_KEY)?
+            .and_then(|s| serde_json::from_str::<TraktTokens>(&s).ok());
+        Ok(Self {
+            client: TraktClient::new(cfg)?,
+            secrets,
+            tokens: tokio::sync::Mutex::new(saved),
+        })
+    }
+
+    /// The underlying API client.
+    pub fn client(&self) -> &TraktClient {
+        &self.client
+    }
+
+    /// Whether a session is stored.
+    pub async fn is_connected(&self) -> bool {
+        self.tokens.lock().await.is_some()
+    }
+
+    /// Cached username of the connected account.
+    pub fn username(&self) -> Option<String> {
+        self.secrets.get(USERNAME_KEY).ok().flatten()
+    }
+
+    /// Creates a PKCE authorization request for a custom/fixed `redirect_uri`
+    /// (used for mobile custom-scheme sign-in).
+    pub fn begin_pkce_auth(&self, redirect_uri: &str) -> Result<PkceAuthRequest, TraktError> {
+        PkceAuthRequest::new(
+            &self.client.cfg.auth_base,
+            &self.client.cfg.client_id,
+            redirect_uri,
+        )
+    }
+
+    /// Starts a one-shot `127.0.0.1` loopback listener on `port` and creates a
+    /// matching PKCE authorization request (used for desktop sign-in).
+    pub async fn begin_desktop_pkce_auth(
+        &self,
+        port: u16,
+    ) -> Result<(PkceAuthRequest, LoopbackAuthServer), TraktError> {
+        let code_verifier = random_urlsafe(48);
+        let state = random_urlsafe(24);
+        let server = LoopbackAuthServer::bind(port, state.clone()).await?;
+        let req = PkceAuthRequest::with_params(
+            &self.client.cfg.auth_base,
+            &self.client.cfg.client_id,
+            server.redirect_uri(),
+            code_verifier,
+            state,
+        )?;
+        Ok((req, server))
+    }
+
+    /// Exchanges an authorization `code` from a completed PKCE flow, persists
+    /// tokens + username in the secret store, and returns the Trakt username.
+    pub async fn finish_pkce_auth(
+        &self,
+        req: &PkceAuthRequest,
+        code: &str,
+    ) -> Result<String, TraktError> {
+        let t = self
+            .client
+            .exchange_code(code, &req.redirect_uri, &req.code_verifier)
+            .await?;
+        self.save_tokens(Some(&t))?;
+        let name = match self.client.username(&t.access_token).await {
+            Ok(name) => {
+                if !name.is_empty() {
+                    self.secrets.set(USERNAME_KEY, &name)?;
+                }
+                name
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "trakt username lookup failed after sign-in");
+                String::new()
+            }
+        };
+        *self.tokens.lock().await = Some(t);
+        Ok(name)
+    }
+
+    /// Validates a full OAuth callback URL (checking CSRF `state` and OAuth
+    /// error params) and finishes the PKCE token exchange.
+    pub async fn finish_pkce_callback(
+        &self,
+        req: &PkceAuthRequest,
+        callback_url: &str,
+    ) -> Result<String, TraktError> {
+        let code = parse_callback_url(callback_url, &req.state)?;
+        self.finish_pkce_auth(req, &code).await
+    }
+
+    /// Signs out: revokes the token (best effort) and forgets it.
+    pub async fn disconnect(&self) -> Result<(), TraktError> {
+        let old = self.tokens.lock().await.take();
+        if let Some(t) = old
+            && let Err(e) = self.client.revoke(&t.access_token).await
+        {
+            tracing::warn!(error = %e, "trakt token revoke failed (forgetting it anyway)");
+        }
+        self.save_tokens(None)?;
+        self.secrets.delete(USERNAME_KEY)?;
+        Ok(())
+    }
+
+    fn save_tokens(&self, t: Option<&TraktTokens>) -> Result<(), TraktError> {
+        match t {
+            Some(t) => self.secrets.set(TOKENS_KEY, &serde_json::to_string(t)?)?,
+            None => self.secrets.delete(TOKENS_KEY)?,
+        }
+        Ok(())
+    }
+
+    /// A valid access token, refreshing it first when it expires within a day.
+    pub async fn access_token(&self) -> Result<String, TraktError> {
+        let mut guard = self.tokens.lock().await;
+        let current = guard.clone().ok_or(TraktError::NotConnected)?;
+        if current.expires_at - now_unix() > REFRESH_MARGIN_SECS {
+            return Ok(current.access_token);
+        }
+        let fresh = self
+            .client
+            .refresh(&current.refresh_token, current.redirect_uri.as_deref())
+            .await?;
+        self.save_tokens(Some(&fresh))?;
+        let token = fresh.access_token.clone();
+        *guard = Some(fresh);
+        Ok(token)
+    }
+}
+
+#[cfg(test)]
+mod tests;

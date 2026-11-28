@@ -1,0 +1,63 @@
+# Catalog & Source Protocol Notes
+
+Phoenix uses **Cinemeta (`https://v3-cinemeta.strem.io`)** as its default metadata
+catalog for movies, TV series, posters/fanart, trailers, episode lists, and credits
+(`director`, `writer`, `cast`), cached on disk (`catalog_cache/`) with per-endpoint TTLs
+(7 days for movie metadata, 6 hours for series metadata, 30 minutes for catalog pages) and
+per-host `429`/`403`/`503` cooldowns. Any other Stremio catalog addon can replace it.
+
+Phoenix Player ships with **no stream sources**. Users add Stremio addons (`stream`,
+`subtitles`, `catalog`) in **Settings → Sources & Addons** (or via JSON import/export).
+
+Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
+real APIs; titles, release names and hashes are replaced with open films (Sintel) or
+made-up ones.
+
+## Default Metadata Catalog: Stremio Catalog Protocol (`v3-cinemeta.strem.io` or custom)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /catalog/{movie\|series}/{top\|imdbRating\|year}[/genre=…&skip=…].json` | `{ metas: [CinemetaMeta] }` (50 per page) |
+| `GET /catalog/{movie\|series}/top/search={query}.json` | `{ metas: [CinemetaMeta] }` |
+| `GET /meta/{movie\|series}/{imdb}.json` | `{ meta: CinemetaMeta }` (full metadata + `videos[]` episodes) |
+
+### Cinemeta quirks (verified in `cinemeta_movies.json` & `cinemeta_show.json`)
+
+- **Catalog items are rich, search hits are thin:** `top/genre=…` items carry `genres`,
+  `director`, `writer`, `cast`, `imdbRating`, `popularity` (float), `country`. `search=` hits
+  only have `id`/`imdb_id`/`name`/`poster`/`releaseInfo`; hydrate thin hits via `/meta`
+  (bounded concurrency = 6, disk-cached).
+- **Search matches people:** `search=Christopher Nolan` returns his filmography (plus titles
+  *about* him). Used for "More Like This".
+- **Catalog ids per manifest:** `top` = "Popular" (genre filter), `year` = "New" (`genre=<year>`,
+  filter by `released` date), `imdbRating` = "Featured" (not pre-sorted by rating, so filter and
+  sort client-side by `imdbRating` + `popularity`).
+- **`director`, `writer`, `cast` can be `null`:** deserialize as `Option<Vec<String>>` rather than
+  `#[serde(default)] Vec<String>`, which fails on explicit JSON `null`. For shows, `creators` uses
+  `director` when non-empty, else `writer`.
+- **`imdbRating`** may be a float, numeric string (`"9.5"`), or empty string (`""`).
+- **`year`** may be a number, 4-digit string (`"2026"`), or range (`"2008–2013"`); extract the
+  first 4 ASCII digits.
+- **`poster`** often returns `/poster/small/...`; rewrite to `/poster/medium/...` for crisp
+  desktop artwork (falling back to `images.metahub.space`).
+- **`trailers[].source`** is usually a bare YouTube video ID; prefix with
+  `https://www.youtube.com/watch?v=` when not already an HTTP URL.
+
+## User-Configured Stream Addons: Stremio Stream Protocol
+
+Any Stremio-compatible stream addon URL (`https://addon.example/manifest.json` or
+`stremio://addon.example/manifest.json`) is normalized to its base URL and queried at:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /manifest.json` | Addon name, version, and declared `resources` (`stream`, `subtitles`, `catalog`) |
+| `GET /stream/movie/{imdb}.json` | `{ streams: [...] }` |
+| `GET /stream/series/{imdb}:{season}:{episode}.json` | `{ streams: [...] }` |
+
+Parser notes (`crates/phoenix-sources/src/lib.rs`):
+- Reads `infoHash` (40-char hex) or extracts `btih:` from `magnet:` `url`.
+- Supports both `title` and `description` (Stremio v3 spec), `fileIdx`, `behaviorHints.filename`,
+  `behaviorHints.videoSize`, and `sources` (`tracker:...` entries).
+- Builds the magnet from the info hash plus any `tracker:` entries the addon sent (no
+  trackers are hardcoded; DHT finds peers otherwise), deduplicates across addons by
+  `(info_hash, file_index)`, and sorts by swarm health (`seeds + peers`).

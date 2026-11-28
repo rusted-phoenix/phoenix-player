@@ -1,0 +1,116 @@
+# Architecture
+
+## Goals
+
+1. Playback that just works: any codec/container/audio (HEVC, 10-bit, HDR,
+   AC3/E-AC3/DTS/TrueHD, MKV, PGS/ASS subtitles), instant exact seeking.
+2. One codebase for Windows, macOS, Android, iOS.
+3. Small, testable modules that can be worked on in isolation.
+
+## Big picture
+
+```
+┌──────────────────────────── Flutter app (app/) ────────────────────────────┐
+│ features/browse   features/details   features/player   features/settings   │
+│        │                 │                  │                              │
+│        └──── Riverpod providers (application layer) ─────┐                 │
+│                                                          │                 │
+│   media_kit Player (libmpv) ◄── http://127.0.0.1:PORT/s/TOKEN/stream/…    │
+└──────────────────────────────────────┬───────────────────┼─────────────────┘
+                                       │ flutter_rust_bridge (generated)     │
+┌──────────────────────── app/rust: phoenix_bridge ───────┼─────────────────┐
+│  api/{app,catalog,discover,stream,store,subtitles,cast,accounts}.rs        │
+└──────────────┬──────────────────────────┬──────────────────────────────────┘
+               │                          │
+   crates/phoenix-catalog      crates/phoenix-torrent ── local HTTP server ─┘
+   (Stremio catalog, cache)    (TorrentEngine trait → librqbit; Range-capable,
+               │                blocks reads until pieces arrive, prioritises
+               └──────┬─────────the pieces around the read position)
+              crates/phoenix-core (types, errors, file picking rules)
+```
+
+### Why the player reads from a local HTTP URL
+
+libmpv on every platform can open an `http://` URL with Range requests; it
+handles buffering and seeking itself. The torrent engine exposes each selected
+file at `http://127.0.0.1:<port>/s/<token>/stream/<torrent-id>/<file-index>`,
+where `<token>` is a random per-session secret. The server listens on all
+interfaces so a TV on the same network can play it when casting; the token keeps
+other devices from reading streams they weren't given. A seek in mpv becomes a
+Range request; the engine reprioritises pieces at that offset.
+This keeps the player and the torrent engine fully decoupled (either can be
+swapped) and works the same on mobile.
+
+### Rust crates
+
+| Crate | Responsibility | Depends on |
+|---|---|---|
+| `phoenix-core` | Pure domain types (`Movie` w/ `directors`/`cast`, `Show` w/ `creators`/`cast`, `Episode`, `TorrentSource`, `Quality`), peer-health-prioritized `best_source`, the media-file picker (`pick_video_file`), shared error types. No I/O, no async. | serde, thiserror |
+| `phoenix-catalog` | `CatalogClient`: Stremio metadata catalog client (defaults to Cinemeta `v3-cinemeta.strem.io`, runtime-configurable custom catalog addon URL), bounded memory + persistent disk cache (`catalog_cache/`, 7d movie / 6h show / 30m listings), per-host `429`/`403`/`503` cooldowns, bounded hydration concurrency (`6`), `similar.rs` keyless content-based "More Like This" ranking, and `discover.rs` Home "New Releases" / "Top Rated on IMDb". | core, reqwest |
+| `phoenix-recommend` | `Recommender`: on-device personal picks learned only from the user's own history (favorites, watched titles/episodes, progress, details views). `taste.rs` builds a `TasteProfile`, `rank.rs` scores/explains/diversifies candidates. Bridge: `api/discover.rs`. | catalog, core |
+| `phoenix-sources` | `TorrentSourceProvider` trait + `SourceAggregator`. Ships with no providers: queries the Stremio stream addons the user added, in parallel, with per-host `429`/`403`/`503` cooldowns, a straggler grace window, `/manifest.json` inspection, deduplication by `(info_hash, file_index)`, and swarm-health sorting. Magnets carry only trackers the addon supplied; otherwise peers come from DHT. | core, reqwest, tokio |
+| `phoenix-store` | `AppStore` trait + atomic `JsonFileStore` for persisted settings (rate limits, seeding toggle, custom cache dir, preferred quality, compatibility video mode, default subtitle language & styling, `audio_passthrough`, window bounds/maximized state, user-configured stream/subtitle/catalog addons), favorites, watched titles, per-episode `watched_episodes` (auto-marked at ≥ 90%), per-torrent resume positions (`MIN_RESUME_SECS = 2`), a details-page view log (`TitleView`, newest 300, recommender signal), insert-missing imports (Trakt), and best-effort torrent cache disk stats/cleanup. | serde, thiserror |
+| `phoenix-subtitles` | `SubtitleProvider` trait + keyless Stremio subtitle client (`opensubtitles-v3.strem.io` removable default + any user-configured Stremio subtitle addons, with 5-min in-memory search cache and `429`/`403`/`503` cooldown) + optional `OpenSubtitlesComProvider` (official API, guest key or signed-in), preferred-language ranking, SSRF-validated caching download, SRT→WebVTT. | reqwest, serde, tokio |
+| `phoenix-secrets` | `SecretStore` trait + `KeyringSecretStore` (OS keychain: Windows Credential Manager / Apple Keychain) for user-entered API keys, account tokens, and logins. | keyring |
+| `phoenix-trakt` | Trakt.tv: OAuth 2.0 Authorization Code + PKCE (`S256`, Client ID only, desktop `127.0.0.1` loopback listener + mobile `phoenix://trakt/callback`), token refresh, scrobble start/pause/stop, watchlist/history, additive two-way movie & per-episode sync (`plan_two_way`, `plan_two_way_episodes`). | secrets, axum, reqwest, tokio, sha2, base64, rand, url |
+| `phoenix-cast` | `CastController` trait + `PhoenixCastManager`: pure-Rust DLNA/UPnP SSDP discovery & `AVTransport:1` SOAP control, Chromecast mDNS + Cast v2 (`rust_cast` over rustls), plus local external player launch (`VLC`, `mpv`) with `--no-one-instance`, resume timestamps (`--start-time`/`--start`), child exit detection, 500ms loopback HTTP/IPC playback polling, and `last_ended_external` snapshot preservation on close. | mdns-sd, rust_cast, reqwest, tokio |
+| `phoenix-torrent` | `TorrentEngine` trait + `RqbitEngine`. Add magnet or `.torrent` bytes, inspect files (multi-file picker), queue background downloads (`queue_download_input`, protected from playback exit cleanup), pause kept streams on exit, purge all managed torrents on cache clear (`clear_all_torrents`), verify cached files exist on disk (`has_cached_file_on_disk`) & auto-recover deleted-file handles, live rate limits, and LAN-accessible HTTP (`0.0.0.0`, Range + CORS + DLNA headers). Patched `librqbit-dht` under `patches/librqbit-dht` fixes Windows `WSAECONNRESET` (10054). | core, librqbit, axum/tokio |
+| `phoenix-cli` | Developer tool for headless checks. | catalog, torrent |
+| `phoenix_bridge` (`app/rust`) | The Flutter-facing API. Thin: converts to bridge-friendly structs and owns a single global `AppState` (runtime, engine, catalog, personal `recommender`, sources, store, subtitles, cast, secrets, runtime-mutable `RwLock` Trakt & OpenSubtitles.com providers, plus OS helpers `open_external_url` / `open_cache_dir`). `build.rs` reads optional build-time defaults from git-ignored `secrets.json` / env vars. | all crates above, flutter_rust_bridge |
+
+Rule: crates depend downward only. New capabilities (subtitles/OpenSubtitles,
+Trakt sync, casting, watch history, personal recommendations) get their own crate
+and trait, then a thin `phoenix_bridge::api::<thing>` module.
+
+### Flutter app
+
+Shared Riverpod state + separated platform presentation surfaces:
+
+```
+app/lib/
+  main.dart                     # init RustLib, MediaKit, ProviderScope, router
+  app/                          # platform-aware GoRouter (UiMode.desktop vs UiMode.mobile)
+  features/<feature>/
+    application/                # Riverpod providers / notifiers (shared by Desktop & Mobile)
+    presentation/               # shared player screen & helpers
+  ui/
+    theme/                      # Cinema Noir tokens: film black #070709, Phoenix ember-red
+                                #   accent #EF4A3C, amber ratings; PhoenixMetrics (36px controls,
+                                #   PhoenixTextField, button styles); PhoenixMark = Option C icon
+    desktop/                    # Windows/macOS UI (top bar, DesktopDropHost window bounds/drop/
+                                #   shortcuts, Spotlight, media cards, Downloads, settings);
+                                #   details_common.dart = shared Movie/Show details parts
+    mobile/                     # iOS-first Liquid Glass UI (floating glass capsule dock,
+                                #   full-bleed hero, glass search/genre pills, 3-col grid, mobile details)
+  src/rust/                     # GENERATED by flutter_rust_bridge, don't edit
+```
+
+- State: Riverpod (`flutter_riverpod`, no codegen to keep the toolchain simple).
+- Navigation: `go_router`, routed by `uiModeProvider` (`UiMode.desktop` on
+  Windows/macOS/Linux; `UiMode.mobile` on iOS/Android), wrapped on desktop by
+  `DesktopDropHost` (`.torrent`/subtitle drag-and-drop, window bounds persistence,
+  Mouse Back navigation, and global shortcuts `Esc`/`Ctrl+F`/`Ctrl+,`/`?`).
+- Player screen: `media_kit_video` `Video` widget (H/W texture + Impeller;
+  S/W via Settings → Compatibility video mode) inside `PlayerStage`
+  (`Stack(fit: StackFit.expand)`) with custom
+  controls, audio/subtitle panel (labels from `track_labels.dart`, mpv
+  `track-list` facts), default subtitle auto-load & persistent styling,
+  `audio-spdif` passthrough, playback speed (`J`/`K`/`L`), crop-to-fill (`C`),
+  coarse seek (`Shift`/`Ctrl`+arrows), mouse-wheel volume, `V` subtitle toggle,
+  Up Next countdown + background preloading, external player (`VLC`/`mpv`) resume
+  handoff + live Continue Watching/Trakt sync + auto-close on exit, ordered
+  stream teardown (`castStop` + `_player.stop` + `_finalizeStream` before
+  invalidating cache providers), and Trakt scrobbling.
+
+## Platform notes
+
+| Platform | Rust build | libmpv | Notes |
+|---|---|---|---|
+| Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform |
+| macOS | cargokit, universal | `media_kit_libs_macos_video` | Needs a Mac/CI to build |
+| Android | cargokit + NDK (arm64, armv7, x86_64) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi` |
+| iOS | cargokit (aarch64-apple-ios) | `media_kit_libs_ios_video` | Unsigned IPA from CI; sideload (AltStore/Sideloadly re-sign) |
+
+Mobile specifics to handle later: storage location (app cache dir, from
+`path_provider`), background/foreground (pause torrent when backgrounded on
+iOS), wake lock while playing.

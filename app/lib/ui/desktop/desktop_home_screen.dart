@@ -1,0 +1,1387 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/library_providers.dart';
+import '../../features/player/presentation/player_screen.dart';
+import '../../src/rust/api/discover.dart' show BecauseYouWatchedRail;
+import '../../src/rust/api/types.dart';
+import '../theme/phoenix_theme.dart';
+import 'desktop_browse_screen.dart' show openLibraryEntry;
+import 'desktop_media_card.dart';
+
+/// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
+/// Continue Watching, personal "Top Picks for You" (movies & series, learned
+/// on-device from the user's own activity), Top 10 Right Now, New Releases,
+/// "Because you watched ...", Top Rated on IMDb and Trending Series.
+///
+/// Each async rail lives inside its own [Consumer] so progress ticks (every 5s
+/// during playback) or a single rail completing never rebuild Spotlight, Top 10,
+/// or unrelated rails.
+class DesktopHomeScreen extends ConsumerWidget {
+  const DesktopHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feed = ref.watch(homeFeedProvider);
+
+    return feed.when(
+      loading: () => const Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
+        ),
+      ),
+      error: (e, _) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
+            const SizedBox(height: 12),
+            Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13)),
+            const SizedBox(height: 16),
+            PhoenixGoldButton(
+              label: 'Retry',
+              icon: Icons.refresh_rounded,
+              onPressed: () => ref.invalidate(homeFeedProvider),
+            ),
+          ],
+        ),
+      ),
+      data: (data) => ListView(
+        padding: const EdgeInsets.fromLTRB(32, 26, 32, 56),
+        children: [
+          if (data.spotlight.isNotEmpty) ...[
+            _EditorialSectionHeader(
+              kicker: 'FEATURED',
+              title: 'Spotlight',
+              trailing: Text(
+                '${data.spotlight.length} trending',
+                style: const TextStyle(
+                  color: PhoenixColors.textDim,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SpotlightGrid(items: data.spotlight),
+            const SizedBox(height: 40),
+          ],
+          const _HomeContinueWatchingSection(),
+          const _HomeForYouMoviesSection(),
+          if (data.topTenMovies.isNotEmpty) ...[
+            Consumer(
+              builder: (_, ref, _) => _TopTenRow(
+                movies: data.topTenMovies,
+                library: ref.watch(libraryProvider),
+                ref: ref,
+              ),
+            ),
+            const SizedBox(height: 40),
+          ],
+          const _HomeNewReleasesSection(),
+          const _HomeBecauseYouWatchedSection(),
+          const _HomeForYouShowsSection(),
+          const _HomeTopRatedSection(),
+          if (data.trendingShows.isNotEmpty)
+            Consumer(
+              builder: (_, ref, _) => _HorizontalShowRow(
+                kicker: 'ON AIR',
+                title: 'Trending Series',
+                shows: data.trendingShows,
+                library: ref.watch(libraryProvider),
+                ref: ref,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Renders an async Home rail in isolation: placeholder on first load, hidden
+/// when empty, and keeps old picks visible while reloading.
+Widget _asyncRailSlot<T>({
+  required AsyncValue<T> value,
+  required String kicker,
+  required String title,
+  required bool Function(T data) isEmpty,
+  required Widget Function(T data) build,
+  bool show = true,
+}) {
+  if (!show) return const SizedBox.shrink();
+  if (!value.hasValue) {
+    if (!value.isLoading) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _RailPlaceholder(kicker: kicker, title: title),
+    );
+  }
+  final data = value.requireValue;
+  if (isEmpty(data)) return const SizedBox.shrink();
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 40),
+    child: build(data),
+  );
+}
+
+class _HomeContinueWatchingSection extends ConsumerWidget {
+  const _HomeContinueWatchingSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final continueWatching = ref.watch(continueWatchingProvider);
+    if (continueWatching.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _ContinueWatchingRow(
+        items: continueWatching,
+        onResume: (p) {
+          final magnet = p.magnet;
+          if (magnet != null && magnet.isNotEmpty) {
+            final epCode = p.season != null && p.episode != null
+                ? ' · S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')}'
+                : '';
+            final quality = (p.sourceLabel ?? '').split(' · ').first;
+            context.push(
+              '/player',
+              extra: PlayRequest(
+                title: '${p.media.title}$epCode',
+                source: SourceItem(
+                  magnet: magnet,
+                  quality: quality.isEmpty ? '1080p' : quality,
+                  height: quality.contains('2160')
+                      ? 2160
+                      : quality.contains('720')
+                          ? 720
+                          : 1080,
+                  seeds: 0,
+                  peers: 0,
+                  fileIndex: p.fileIndex,
+                ),
+                season: p.season,
+                episode: p.episode,
+                imdbId: p.media.imdbId,
+                mediaSnapshot: p.media,
+                resumePositionSecs: p.positionSecs,
+                fileIndex: p.fileIndex,
+                initialCastDevice: ref.read(selectedExternalPlayerProvider),
+              ),
+            );
+          } else {
+            openLibraryEntry(context, LibraryEntry.fromStored(p.media));
+          }
+        },
+        onOpenDetails: (p) => openLibraryEntry(context, LibraryEntry.fromStored(p.media)),
+        onDismiss: (p) => ref.read(continueWatchingProvider.notifier).remove(p.key),
+      ),
+    );
+  }
+}
+
+class _HomeForYouMoviesSection extends ConsumerWidget {
+  const _HomeForYouMoviesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasHistory = ref.watch(hasTasteHistoryProvider);
+    if (!hasHistory) return const SizedBox.shrink();
+    final forYouMovies = ref.watch(recommendedMoviesProvider);
+    final library = ref.watch(libraryProvider);
+    return _asyncRailSlot(
+      value: forYouMovies,
+      kicker: 'FOR YOU',
+      title: 'Top Picks for You',
+      isEmpty: (d) => d.isEmpty,
+      build: (d) => _HorizontalMovieRow(
+        kicker: 'FOR YOU',
+        title: 'Top Picks for You',
+        movies: [for (final r in d) r.movie],
+        subtitles: [for (final r in d) r.reason],
+        library: library,
+        posterOnly: false,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+class _HomeNewReleasesSection extends ConsumerWidget {
+  const _HomeNewReleasesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final newReleases = ref.watch(newReleasesProvider);
+    final library = ref.watch(libraryProvider);
+    return _asyncRailSlot(
+      value: newReleases,
+      kicker: 'JUST RELEASED',
+      title: 'New Releases',
+      isEmpty: (d) => d.isEmpty,
+      build: (d) => _HorizontalMovieRow(
+        kicker: 'JUST RELEASED',
+        title: 'New Releases',
+        movies: d,
+        library: library,
+        posterOnly: false,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+class _HomeBecauseYouWatchedSection extends ConsumerWidget {
+  const _HomeBecauseYouWatchedSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasHistory = ref.watch(hasTasteHistoryProvider);
+    if (!hasHistory) return const SizedBox.shrink();
+    final because = ref.watch(becauseYouWatchedProvider);
+    final library = ref.watch(libraryProvider);
+    return _asyncRailSlot<BecauseYouWatchedRail?>(
+      value: because,
+      kicker: 'MORE LIKE IT',
+      title: 'Because you watched…',
+      isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
+      build: (d) => d!.movies.isNotEmpty
+          ? _HorizontalMovieRow(
+              kicker: 'MORE LIKE IT',
+              title: 'Because you watched ${d.anchorTitle}',
+              movies: d.movies,
+              library: library,
+              posterOnly: false,
+              ref: ref,
+            )
+          : _HorizontalShowRow(
+              kicker: 'MORE LIKE IT',
+              title: 'Because you watched ${d.anchorTitle}',
+              shows: d.shows,
+              library: library,
+              ref: ref,
+            ),
+    );
+  }
+}
+
+class _HomeForYouShowsSection extends ConsumerWidget {
+  const _HomeForYouShowsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasHistory = ref.watch(hasTasteHistoryProvider);
+    if (!hasHistory) return const SizedBox.shrink();
+    final forYouShows = ref.watch(recommendedShowsProvider);
+    final library = ref.watch(libraryProvider);
+    return _asyncRailSlot(
+      value: forYouShows,
+      kicker: 'FOR YOU',
+      title: 'Series Picked for You',
+      isEmpty: (d) => d.isEmpty,
+      build: (d) => _HorizontalShowRow(
+        kicker: 'FOR YOU',
+        title: 'Series Picked for You',
+        shows: [for (final r in d) r.show_],
+        subtitles: [for (final r in d) r.reason],
+        library: library,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+class _HomeTopRatedSection extends ConsumerWidget {
+  const _HomeTopRatedSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final topRated = ref.watch(topRatedMoviesProvider);
+    final library = ref.watch(libraryProvider);
+    return _asyncRailSlot(
+      value: topRated,
+      kicker: 'ALL-TIME GREATS',
+      title: 'Top Rated on IMDb',
+      isEmpty: (d) => d.isEmpty,
+      build: (d) => _HorizontalMovieRow(
+        kicker: 'ALL-TIME GREATS',
+        title: 'Top Rated on IMDb',
+        movies: d,
+        library: library,
+        posterOnly: false,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+class _EditorialSectionHeader extends StatelessWidget {
+  const _EditorialSectionHeader({
+    required this.kicker,
+    required this.title,
+    this.trailing,
+  });
+
+  final String kicker;
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              kicker,
+              style: const TextStyle(
+                color: PhoenixColors.accent,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.4,
+                height: 1.2,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              title,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.4,
+                height: 1.15,
+              ),
+            ),
+          ],
+        ),
+        const Spacer(),
+        ?trailing,
+      ],
+    );
+  }
+}
+
+class _SpotlightGrid extends StatelessWidget {
+  const _SpotlightGrid({required this.items});
+
+  final List<MovieItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final hero = items.first;
+    final side = items.skip(1).take(4).toList();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 920;
+        if (!wide) {
+          return Column(
+            children: [
+              SizedBox(height: 340, child: _SpotlightHeroCard(movie: hero)),
+              if (side.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 14,
+                  crossAxisSpacing: 14,
+                  childAspectRatio: 1.65,
+                  children: [for (final m in side) _SpotlightMiniCard(movie: m)],
+                ),
+              ],
+            ],
+          );
+        }
+        return SizedBox(
+          height: 416,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 135, child: _SpotlightHeroCard(movie: hero)),
+              if (side.isNotEmpty) ...[
+                const SizedBox(width: 14),
+                Expanded(
+                  flex: 100,
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(child: _SpotlightMiniCard(movie: side[0])),
+                            if (side.length > 1) ...[
+                              const SizedBox(width: 14),
+                              Expanded(child: _SpotlightMiniCard(movie: side[1])),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (side.length > 2) ...[
+                        const SizedBox(height: 14),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(child: _SpotlightMiniCard(movie: side[2])),
+                              if (side.length > 3) ...[
+                                const SizedBox(width: 14),
+                                Expanded(child: _SpotlightMiniCard(movie: side[3])),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpotlightHeroCard extends StatefulWidget {
+  const _SpotlightHeroCard({required this.movie});
+
+  final MovieItem movie;
+
+  @override
+  State<_SpotlightHeroCard> createState() => _SpotlightHeroCardState();
+}
+
+class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.movie;
+    final art = m.fanart ?? m.poster;
+    final meta = [
+      if (m.year != null) '${m.year}',
+      if (m.genres.isNotEmpty) m.genres.take(2).join(' · '),
+    ].join('  ·  ');
+
+    return TiltCard3D(
+      onTap: () => context.push('/movie', extra: m),
+      borderRadius: 11,
+      maxTilt: 0.018,
+      hoverScale: 1.008,
+      hoverLiftY: -2,
+      onHoverChanged: (v) => setState(() => _hovered = v),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
+          ),
+          boxShadow: const [
+            BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14)),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (art != null)
+                CachedNetworkImage(
+                  imageUrl: art,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 1280,
+                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+                )
+              else
+                const ColoredBox(color: PhoenixColors.bgElevated),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    stops: [0.0, 0.52, 1.0],
+                    colors: [Color(0xF0060709), Color(0x4D060709), Color(0x0D060709)],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 16,
+                left: 16,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xC2070709),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0x24FFFFFF)),
+                  ),
+                  child: const Text(
+                    '#1 TRENDING',
+                    style: TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ),
+              if (m.rating != null)
+                Positioned(top: 14, right: 14, child: RatingPill(rating: m.rating!)),
+              Positioned(
+                left: 26,
+                right: 26,
+                bottom: 24,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (meta.isNotEmpty) ...[
+                      Text(
+                        meta,
+                        style: const TextStyle(
+                          color: PhoenixColors.accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                    ],
+                    Text(
+                      m.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.8,
+                        height: 1.08,
+                      ),
+                    ),
+                    if (m.synopsis.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 620),
+                        child: Text(
+                          m.synopsis,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xC2E4E6EC),
+                            fontSize: 13.5,
+                            height: 1.48,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpotlightMiniCard extends StatefulWidget {
+  const _SpotlightMiniCard({required this.movie});
+
+  final MovieItem movie;
+
+  @override
+  State<_SpotlightMiniCard> createState() => _SpotlightMiniCardState();
+}
+
+class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.movie;
+    final art = m.fanart ?? m.poster;
+    return TiltCard3D(
+      onTap: () => context.push('/movie', extra: m),
+      borderRadius: 10,
+      maxTilt: 0.03,
+      hoverScale: 1.015,
+      hoverLiftY: -3,
+      onHoverChanged: (v) => setState(() => _hovered = v),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(9),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (art != null)
+                CachedNetworkImage(
+                  imageUrl: art,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 640,
+                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+                )
+              else
+                const ColoredBox(color: PhoenixColors.bgElevated),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    stops: [0.0, 0.62, 1.0],
+                    colors: [Color(0xEB060709), Color(0x28060709), Color(0x08060709)],
+                  ),
+                ),
+              ),
+              if (m.rating != null)
+                Positioned(top: 10, right: 10, child: RatingPill(rating: m.rating!)),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 14,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      m.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    if (m.year != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${m.year}',
+                        style: const TextStyle(
+                          color: PhoenixColors.textSecondary,
+                          fontSize: 11.5,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HorizontalMovieRow extends StatefulWidget {
+  const _HorizontalMovieRow({
+    required this.kicker,
+    required this.title,
+    required this.movies,
+    required this.library,
+    required this.posterOnly,
+    required this.ref,
+    this.subtitles,
+  });
+
+  final String kicker;
+  final String title;
+  final List<MovieItem> movies;
+  final LibraryState library;
+  final bool posterOnly;
+  final WidgetRef ref;
+
+  /// Per-card subtitle (e.g. why a title was recommended); defaults to the year.
+  final List<String>? subtitles;
+
+  @override
+  State<_HorizontalMovieRow> createState() => _HorizontalMovieRowState();
+}
+
+class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
+  final _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_ctrl.hasClients) return;
+    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cardHeight = widget.posterOnly ? 248.0 : 292.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _EditorialSectionHeader(
+          kicker: widget.kicker,
+          title: widget.title,
+          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: cardHeight,
+          child: ListView.separated(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+            clipBehavior: Clip.none,
+            itemCount: widget.movies.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, i) {
+              final m = widget.movies[i];
+              final custom = widget.subtitles;
+              return SizedBox(
+                width: 166,
+                child: DesktopMediaCard(
+                  title: m.title,
+                  subtitle: custom != null && i < custom.length
+                      ? custom[i]
+                      : m.year?.toString() ?? '',
+                  poster: m.poster,
+                  rating: m.rating,
+                  posterOnly: widget.posterOnly,
+                  isFavorite: widget.library.isFavorite(m.imdbId),
+                  isWatched: widget.library.isWatched(m.imdbId),
+                  onTap: () => context.push('/movie', extra: m),
+                  onToggleFavorite: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleFavorite(LibraryEntry.movie(m)),
+                  onToggleWatched: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleWatched(LibraryEntry.movie(m)),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Top 10 Right Now": each poster stands in front of its huge rank numeral
+/// (outlined, gradient-lit digits cut out of the page background).
+class _TopTenRow extends StatefulWidget {
+  const _TopTenRow({required this.movies, required this.library, required this.ref});
+
+  final List<MovieItem> movies;
+  final LibraryState library;
+  final WidgetRef ref;
+
+  @override
+  State<_TopTenRow> createState() => _TopTenRowState();
+}
+
+class _TopTenRowState extends State<_TopTenRow> {
+  final _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_ctrl.hasClients) return;
+    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final movies = widget.movies.take(10).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _EditorialSectionHeader(
+          kicker: 'CHARTS',
+          title: 'Top 10 Right Now',
+          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: _RankedPoster.height,
+          child: ListView.separated(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+            clipBehavior: Clip.none,
+            itemCount: movies.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 18),
+            itemBuilder: (context, i) {
+              final m = movies[i];
+              return _RankedPoster(
+                rank: i + 1,
+                child: DesktopMediaCard(
+                  title: m.title,
+                  subtitle: m.year?.toString() ?? '',
+                  poster: m.poster,
+                  rating: m.rating,
+                  posterOnly: true,
+                  isFavorite: widget.library.isFavorite(m.imdbId),
+                  isWatched: widget.library.isWatched(m.imdbId),
+                  onTap: () => context.push('/movie', extra: m),
+                  onToggleFavorite: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleFavorite(LibraryEntry.movie(m)),
+                  onToggleWatched: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleWatched(LibraryEntry.movie(m)),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One Top 10 entry: the rank numeral on the left, the poster overlapping its
+/// right edge so the digits read as standing *behind* the cover art. The
+/// numeral is measured so its slot fits exactly (no spill into the previous
+/// poster) and its baseline sits on the poster's bottom edge.
+class _RankedPoster extends StatelessWidget {
+  const _RankedPoster({required this.rank, required this.child});
+
+  final int rank;
+  final Widget child;
+
+  static const double posterWidth = 152;
+  static const double height = 228;
+  static const double _fontSize = 268;
+
+  static TextStyle _style(int rank) => TextStyle(
+        fontSize: _fontSize,
+        fontWeight: FontWeight.w900,
+        height: 1,
+        letterSpacing: rank >= 10 ? -22 : 0,
+      );
+
+  static final Map<(int, String?, double), ({double w, double h, double baseline})> _metricsCache =
+      {};
+
+  static ({double w, double h, double baseline}) _measureRank(
+    int rank,
+    TextStyle style,
+    TextScaler textScaler,
+  ) {
+    final key = (rank, style.fontFamily, textScaler.scale(_fontSize));
+    final cached = _metricsCache[key];
+    if (cached != null) return cached;
+    final tp = TextPainter(
+      text: TextSpan(text: '$rank', style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    final measured = (
+      w: tp.width,
+      h: tp.height,
+      baseline: tp.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+    );
+    tp.dispose();
+    if (_metricsCache.length > 64) _metricsCache.clear();
+    _metricsCache[key] = measured;
+    return measured;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = '$rank';
+    // Measure with the same inherited font the Text widgets render with (cached).
+    final style = DefaultTextStyle.of(context).style.merge(_style(rank));
+    final m = _measureRank(rank, style, MediaQuery.textScalerOf(context));
+    final textW = m.w;
+    final textH = m.h;
+    final baseline = m.baseline;
+    // The poster covers the right ~quarter of the digits.
+    final overlap = textW * (rank >= 10 ? 0.2 : 0.26);
+    final shaderRect = Rect.fromLTWH(0, 0, textW, textH);
+    final outline = rank == 1
+        ? const [Color(0xFFFF7A5C), PhoenixColors.accent, Color(0x33EF4A3C)]
+        : const [Color(0xF2FFFFFF), Color(0x99FFFFFF), Color(0x24FFFFFF)];
+
+    return SizedBox(
+      key: ValueKey('top10-rank-$rank'),
+      width: textW - overlap + posterWidth,
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Dark body cut from the page + a lit outline fading towards the
+          // bottom (ember for #1, white for the rest).
+          Positioned(
+            left: 0,
+            top: height - baseline,
+            child: ExcludeSemantics(
+              child: Stack(
+                children: [
+                  Text(
+                    label,
+                    style: style.copyWith(
+                      foreground: Paint()
+                        ..shader = const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFF26272F), Color(0xFF0B0C10)],
+                        ).createShader(shaderRect),
+                    ),
+                  ),
+                  Text(
+                    label,
+                    style: style.copyWith(
+                      foreground: Paint()
+                        ..style = PaintingStyle.stroke
+                        ..strokeWidth = 3.2
+                        ..strokeJoin = StrokeJoin.round
+                        ..shader = LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.2, 0.55, 0.95],
+                          colors: outline,
+                        ).createShader(shaderRect),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: posterWidth,
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HorizontalShowRow extends StatefulWidget {
+  const _HorizontalShowRow({
+    required this.kicker,
+    required this.title,
+    required this.shows,
+    required this.library,
+    required this.ref,
+    this.subtitles,
+  });
+
+  final String kicker;
+  final String title;
+  final List<ShowItem> shows;
+  final LibraryState library;
+  final WidgetRef ref;
+
+  /// Per-card subtitle (e.g. why a title was recommended); defaults to year and seasons.
+  final List<String>? subtitles;
+
+  @override
+  State<_HorizontalShowRow> createState() => _HorizontalShowRowState();
+}
+
+class _HorizontalShowRowState extends State<_HorizontalShowRow> {
+  final _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_ctrl.hasClients) return;
+    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _EditorialSectionHeader(
+          kicker: widget.kicker,
+          title: widget.title,
+          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 292,
+          child: ListView.separated(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+            clipBehavior: Clip.none,
+            itemCount: widget.shows.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, i) {
+              final s = widget.shows[i];
+              final custom = widget.subtitles;
+              final sub = custom != null && i < custom.length
+                  ? custom[i]
+                  : [
+                      if (s.year != null) '${s.year}',
+                      '${s.numSeasons} ${s.numSeasons == 1 ? 'season' : 'seasons'}',
+                    ].join(' · ');
+              return SizedBox(
+                width: 166,
+                child: DesktopMediaCard(
+                  title: s.title,
+                  subtitle: sub,
+                  poster: s.poster,
+                  rating: s.rating,
+                  isFavorite: widget.library.isFavorite(s.imdbId),
+                  isWatched: widget.library.isWatched(s.imdbId),
+                  onTap: () => context.push('/show', extra: s),
+                  onToggleFavorite: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleFavorite(LibraryEntry.show(s)),
+                  onToggleWatched: () => widget.ref
+                      .read(libraryProvider.notifier)
+                      .toggleWatched(LibraryEntry.show(s)),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Header + spinner shown while a rail's first load is running, so rails
+/// below don't jump when it arrives.
+class _RailPlaceholder extends StatelessWidget {
+  const _RailPlaceholder({required this.kicker, required this.title});
+
+  final String kicker;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _EditorialSectionHeader(kicker: kicker, title: title),
+        const SizedBox(height: 14),
+        const SizedBox(
+          height: 292,
+          child: Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: PhoenixColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ContinueWatchingRow extends StatelessWidget {
+  const _ContinueWatchingRow({
+    required this.items,
+    required this.onResume,
+    required this.onOpenDetails,
+    required this.onDismiss,
+  });
+
+  final List<WatchProgressItem> items;
+  final ValueChanged<WatchProgressItem> onResume;
+  final ValueChanged<WatchProgressItem> onOpenDetails;
+  final ValueChanged<WatchProgressItem> onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _EditorialSectionHeader(kicker: 'RESUME', title: 'Continue Watching'),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 162,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (_, i) {
+              final p = items[i];
+              return _ContinueWatchingCard(
+                item: p,
+                onTap: () => onResume(p),
+                onOpenDetails: () => onOpenDetails(p),
+                onDismiss: () => onDismiss(p),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ContinueWatchingCard extends StatefulWidget {
+  const _ContinueWatchingCard({
+    required this.item,
+    required this.onTap,
+    required this.onOpenDetails,
+    required this.onDismiss,
+  });
+
+  final WatchProgressItem item;
+  final VoidCallback onTap;
+  final VoidCallback onOpenDetails;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_ContinueWatchingCard> createState() => _ContinueWatchingCardState();
+}
+
+class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.item;
+    final art = p.media.fanart ?? p.media.poster;
+    final frac = p.durationSecs > 0 ? (p.positionSecs / p.durationSecs).clamp(0.0, 1.0) : 0.0;
+    final epLabel = p.season != null && p.episode != null
+        ? 'S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')} · '
+        : '';
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: 268,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.borderSubtle,
+            ),
+            color: PhoenixColors.bgElevated,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(9),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (art != null)
+                  CachedNetworkImage(
+                    imageUrl: art,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 520,
+                    errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+                  ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      stops: [0.0, 0.65, 1.0],
+                      colors: [Color(0xEB070709), Color(0x38070709), Color(0x14070709)],
+                    ),
+                  ),
+                ),
+                if (_hovered)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: 'Open details & torrents',
+                          child: GestureDetector(
+                            onTap: widget.onOpenDetails,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC070709),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: PhoenixColors.borderMedium),
+                              ),
+                              child: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Remove from Continue Watching',
+                          child: GestureDetector(
+                            onTap: widget.onDismiss,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC070709),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: PhoenixColors.borderMedium),
+                              ),
+                              child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 14,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        p.media.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if (epLabel.isNotEmpty) epLabel.replaceAll(' · ', ''),
+                          '${formatTimestamp(p.positionSecs)} / ${formatTimestamp(p.durationSecs)}',
+                          if (p.sourceLabel != null && p.sourceLabel!.isNotEmpty) p.sourceLabel!,
+                        ].join('  ·  '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: PhoenixColors.textSecondary,
+                          fontSize: 11.5,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    height: 3,
+                    color: const Color(0x28FFFFFF),
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: frac,
+                      child: const ColoredBox(color: PhoenixColors.accent),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RowArrows extends StatelessWidget {
+  const _RowArrows({required this.onPrev, required this.onNext});
+
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _HairlineArrow(icon: Icons.chevron_left_rounded, onTap: onPrev),
+        const SizedBox(width: 6),
+        _HairlineArrow(icon: Icons.chevron_right_rounded, onTap: onNext),
+      ],
+    );
+  }
+}
+
+class _HairlineArrow extends StatefulWidget {
+  const _HairlineArrow({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  State<_HairlineArrow> createState() => _HairlineArrowState();
+}
+
+class _HairlineArrowState extends State<_HairlineArrow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: _hovered ? const Color(0x1EFFFFFF) : const Color(0x0BFFFFFF),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: _hovered ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
+            ),
+          ),
+          child: Icon(
+            widget.icon,
+            size: 17,
+            color: _hovered ? Colors.white : PhoenixColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}

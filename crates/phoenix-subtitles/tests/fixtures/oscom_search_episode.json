@@ -1,0 +1,276 @@
+{
+  "total_pages": 7,
+  "total_count": 328,
+  "per_page": 50,
+  "page": 1,
+  "data": [
+    {
+      "id": "2540845",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "2540845",
+        "language": "en",
+        "download_count": 1138357,
+        "new_download_count": 15976,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 23.98,
+        "votes": 0,
+        "ratings": 0.0,
+        "from_trusted": false,
+        "foreign_parts_only": false,
+        "upload_date": "2009-07-21T23:11:50Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "open-horizons-s01e01-1080p-openseries-v1",
+        "thanks": 47,
+        "machine_translated": false,
+        "release": "Open Horizons S01E01 1080p OpenSeries v1",
+        "comments": "",
+        "legacy_subtitle_id": 4290586,
+        "legacy_uploader_id": 1072223,
+        "uploader": {
+          "uploader_id": 52461,
+          "name": "uploader1",
+          "rank": "Gold member"
+        },
+        "feature_details": {
+          "feature_id": 100002,
+          "feature_type": "Episode",
+          "year": 2025,
+          "title": "Pilot",
+          "movie_name": "Open Horizons - S01E01 Pilot",
+          "imdb_id": 9900002,
+          "tmdb_id": 900002,
+          "season_number": 1,
+          "episode_number": 1,
+          "parent_imdb_id": 9900001,
+          "parent_title": "Open Horizons",
+          "parent_tmdb_id": 900001,
+          "parent_feature_id": 100003
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/open-horizons-s01e01-1080p-openseries-v1",
+        "related_links": [
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v1",
+            "img_url": "https://img.example.test/feature.jpg"
+          },
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v1",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 2616484,
+            "cd_number": 1,
+            "file_name": "Open Horizons S01E01 1080p OpenSeries v1 en cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2541635",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "2541635",
+        "language": "pt-BR",
+        "download_count": 119325,
+        "new_download_count": 1164,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 23.976,
+        "votes": 1,
+        "ratings": 10.0,
+        "from_trusted": false,
+        "foreign_parts_only": false,
+        "upload_date": "2010-08-30T22:36:08Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "open-horizons-s01e01-1080p-openseries-v2",
+        "thanks": 45,
+        "machine_translated": false,
+        "release": "Open Horizons S01E01 1080p OpenSeries v2",
+        "comments": "",
+        "legacy_subtitle_id": 4291008,
+        "legacy_uploader_id": 1459551,
+        "uploader": {
+          "uploader_id": 60025,
+          "name": "uploader2",
+          "rank": "bronze member"
+        },
+        "feature_details": {
+          "feature_id": 100002,
+          "feature_type": "Episode",
+          "year": 2025,
+          "title": "Pilot",
+          "movie_name": "Open Horizons - S01E01 Pilot",
+          "imdb_id": 9900002,
+          "tmdb_id": 900002,
+          "season_number": 1,
+          "episode_number": 1,
+          "parent_imdb_id": 9900001,
+          "parent_title": "Open Horizons",
+          "parent_tmdb_id": 900001,
+          "parent_feature_id": 100003
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/open-horizons-s01e01-1080p-openseries-v2",
+        "related_links": [
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v2",
+            "img_url": "https://img.example.test/feature.jpg"
+          },
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v2",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 2617275,
+            "cd_number": 1,
+            "file_name": "Open Horizons S01E01 1080p OpenSeries v2 pt-BR cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2532224",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "2532224",
+        "language": "fr",
+        "download_count": 214694,
+        "new_download_count": 1711,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 23.98,
+        "votes": 0,
+        "ratings": 0.0,
+        "from_trusted": true,
+        "foreign_parts_only": false,
+        "upload_date": "2008-05-31T17:58:46Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "open-horizons-s01e01-1080p-openseries-v3",
+        "thanks": 3,
+        "machine_translated": false,
+        "release": "Open Horizons S01E01 1080p OpenSeries v3",
+        "comments": "",
+        "legacy_subtitle_id": 3290690,
+        "legacy_uploader_id": 514865,
+        "uploader": {
+          "uploader_id": 42516,
+          "name": "uploader3",
+          "rank": "Trusted member"
+        },
+        "feature_details": {
+          "feature_id": 100002,
+          "feature_type": "Episode",
+          "year": 2025,
+          "title": "Pilot",
+          "movie_name": "Open Horizons - S01E01 Pilot",
+          "imdb_id": 9900002,
+          "tmdb_id": 900002,
+          "season_number": 1,
+          "episode_number": 1,
+          "parent_imdb_id": 9900001,
+          "parent_title": "Open Horizons",
+          "parent_tmdb_id": 900001,
+          "parent_feature_id": 100003
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/open-horizons-s01e01-1080p-openseries-v3",
+        "related_links": [
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v3",
+            "img_url": "https://img.example.test/feature.jpg"
+          },
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v3",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 2607920,
+            "cd_number": 1,
+            "file_name": "Open Horizons S01E01 1080p OpenSeries v3 fr cd1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2532277",
+      "type": "subtitle",
+      "attributes": {
+        "subtitle_id": "2532277",
+        "language": "es",
+        "download_count": 197938,
+        "new_download_count": 1420,
+        "hearing_impaired": false,
+        "hd": false,
+        "fps": 23.98,
+        "votes": 1,
+        "ratings": 10.0,
+        "from_trusted": false,
+        "foreign_parts_only": false,
+        "upload_date": "2009-03-13T14:42:48Z",
+        "ai_translated": false,
+        "nb_cd": 1,
+        "slug": "open-horizons-s01e01-1080p-openseries-v4",
+        "thanks": 5,
+        "machine_translated": false,
+        "release": "Open Horizons S01E01 1080p OpenSeries v4",
+        "comments": "",
+        "legacy_subtitle_id": 3464270,
+        "legacy_uploader_id": 808262,
+        "uploader": {
+          "uploader_id": 47433,
+          "name": "uploader4",
+          "rank": "Gold member"
+        },
+        "feature_details": {
+          "feature_id": 100002,
+          "feature_type": "Episode",
+          "year": 2025,
+          "title": "Pilot",
+          "movie_name": "Open Horizons - S01E01 Pilot",
+          "imdb_id": 9900002,
+          "tmdb_id": 900002,
+          "season_number": 1,
+          "episode_number": 1,
+          "parent_imdb_id": 9900001,
+          "parent_title": "Open Horizons",
+          "parent_tmdb_id": 900001,
+          "parent_feature_id": 100003
+        },
+        "url": "https://www.opensubtitles.com/en/subtitles/open-horizons-s01e01-1080p-openseries-v4",
+        "related_links": [
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v4",
+            "img_url": "https://img.example.test/feature.jpg"
+          },
+          {
+            "label": "All subtitles for open horizons",
+            "url": "https://www.opensubtitles.com/en/movies/open-horizons-s01e01-1080p-openseries-v4",
+            "img_url": "https://img.example.test/feature.jpg"
+          }
+        ],
+        "files": [
+          {
+            "file_id": 2607972,
+            "cd_number": 1,
+            "file_name": "Open Horizons S01E01 1080p OpenSeries v4 es cd1"
+          }
+        ]
+      }
+    }
+  ]
+}

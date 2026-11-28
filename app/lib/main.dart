@@ -1,0 +1,208 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'app/app.dart';
+import 'features/downloads/application/drop_providers.dart';
+import 'src/rust/api/app.dart' as rust_app;
+import 'src/rust/frb_generated.dart';
+import 'ui/desktop/window_chrome.dart';
+import 'ui/mobile/mobile_platform.dart' show applyMobileSystemChrome, detectDevice, isMobileHost;
+import 'ui/theme/phoenix_theme.dart';
+
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Give Flutter's decoded image cache room for rich desktop poster rails without thrashing.
+  if (isDesktopHost) {
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
+  }
+  MediaKit.ensureInitialized();
+  // Phones: draw edge-to-edge under transparent bars with light icons.
+  await applyMobileSystemChrome();
+  await detectDevice();
+  launchPlayRequest = parseLaunchPlayRequest(args);
+  launchMovieImdbId = parseLaunchMovieId(args);
+  launchShowImdbId = parseLaunchMovieId(args, flag: '--open-show');
+  launchTorrentPath = parseLaunchTorrentPath(args);
+
+  // Never show Flutter's default grey/white box in release builds on widget errors.
+  ErrorWidget.builder = (details) => Material(
+        color: PhoenixColors.bg,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'UI Error: ${details.exceptionAsString()}',
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+
+  // Paint Frame 1 immediately on #070709 before starting the Rust engine or
+  // restyling the native Win32 frame, preventing startup white screens.
+  runApp(const _PhoenixBootstrap());
+}
+
+class _PhoenixBootstrap extends StatefulWidget {
+  const _PhoenixBootstrap();
+
+  @override
+  State<_PhoenixBootstrap> createState() => _PhoenixBootstrapState();
+}
+
+class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
+  bool _ready = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(configureDesktopWindow());
+    });
+    unawaited(_boot());
+  }
+
+  Future<void> _boot() async {
+    if (mounted) {
+      setState(() {
+        _ready = false;
+        _error = null;
+      });
+    }
+    try {
+      await RustLib.init();
+      final cache = await getApplicationCacheDirectory();
+      // Phones may purge the cache dir (Android "Clear cache", iOS low
+      // storage): keep settings, library and resume points in app support.
+      final data = isMobileHost ? (await getApplicationSupportDirectory()).path : null;
+      await rust_app.initApp(cacheDir: cache.path, dataDir: data);
+      restoreDesktopWindowBounds();
+      if (mounted) {
+        setState(() => _ready = true);
+      }
+    } catch (e, st) {
+      debugPrint('Phoenix startup failed: $e\n$st');
+      if (mounted) {
+        setState(() => _error = '$e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) {
+      return const ProviderScope(child: PhoenixApp());
+    }
+    return MaterialApp(
+      title: 'Phoenix Player',
+      debugShowCheckedModeBanner: false,
+      theme: phoenixTheme(),
+      home: Scaffold(
+        backgroundColor: PhoenixColors.bg,
+        body: Column(
+          children: [
+            const SizedBox(
+              height: 48,
+              child: DesktopWindowDragArea(
+                child: Row(
+                  children: [
+                    Spacer(),
+                    DesktopWindowButtons(),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const PhoenixMark(size: 64),
+                        const SizedBox(height: 16),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Phoenix',
+                              style: TextStyle(
+                                color: PhoenixColors.textPrimary,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Player',
+                              style: TextStyle(
+                                color: PhoenixColors.accent,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        if (_error == null) ...[
+                          const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: PhoenixColors.accent,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Starting Phoenix Player…',
+                            style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13.5),
+                          ),
+                        ] else ...[
+                          const Text(
+                            'Startup failed',
+                            style: TextStyle(
+                              color: PhoenixColors.textPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: PhoenixColors.textSecondary,
+                              fontSize: 12.5,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          PhoenixGoldButton(
+                            label: 'Retry',
+                            icon: Icons.refresh_rounded,
+                            onPressed: _boot,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

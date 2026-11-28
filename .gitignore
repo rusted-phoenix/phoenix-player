@@ -1,0 +1,40 @@
+# Rust
+/target/
+**/target/
+*.profraw
+*.pdb
+
+# Logs and local output
+tools/*.log
+*.log
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.fleet/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local env
+.env
+.env.*
+!.env.example
+*.local
+
+# Build-time API keys (see secrets.example.json)
+/secrets.json
+secrets.*.json
+!secrets.example.json
+
+# Signing material (never publish)
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+key.properties

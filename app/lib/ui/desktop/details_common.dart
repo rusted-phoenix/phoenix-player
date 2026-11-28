@@ -1,0 +1,1598 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/library_providers.dart';
+import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../src/rust/api/catalog.dart' as catalog;
+import '../../src/rust/api/stream.dart' as stream_api;
+import '../../src/rust/api/types.dart';
+import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_theme.dart';
+import 'desktop_media_card.dart';
+
+/// Queues a torrent source in Downloads for background download without
+/// opening the player, and displays a sleek Cinema Noir status toast.
+Future<void> queueTorrentDownload(
+  BuildContext context,
+  WidgetRef ref, {
+  required SourceItem source,
+  String? fallbackTitle,
+  int? season,
+  int? episode,
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.hideCurrentSnackBar();
+  messenger?.showSnackBar(
+    const SnackBar(
+      duration: Duration(seconds: 2),
+      backgroundColor: Color(0xFF151720),
+      behavior: SnackBarBehavior.floating,
+      content: Text(
+        'Adding to Downloads…',
+        style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+      ),
+    ),
+  );
+  try {
+    final name = await stream_api.queueDownload(
+      magnet: source.magnet,
+      fileHint: source.fileHint,
+      season: season,
+      episode: episode,
+      fileIndex: source.fileIndex,
+    );
+    ref.invalidate(cachedTorrentHashesProvider);
+    ref.invalidate(cacheStatsProvider);
+    if (!context.mounted) return;
+    final display = name.trim().isNotEmpty
+        ? name.trim()
+        : (fallbackTitle ?? source.title ?? 'torrent');
+    final router = GoRouter.maybeOf(context);
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          backgroundColor: const Color(0xFF151720),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Downloading "$display"',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+          ),
+          action: router != null
+              ? SnackBarAction(
+                  label: 'Downloads',
+                  textColor: PhoenixColors.accent,
+                  onPressed: () => unawaited(router.push('/downloads')),
+                )
+              : null,
+        ),
+      );
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          backgroundColor: const Color(0xFF281316),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Could not start download: $e',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+          ),
+        ),
+      );
+  }
+}
+
+// Shared building blocks for the desktop Movie and Show details screens, so both
+// use one design: full-bleed hero stage, editorial section headers, ghost
+// actions, filter pills, and the same peer-sorted torrent sources list.
+
+/// Picks the best source via Rust when loaded, with a pure-Dart peer-health
+/// fallback matching `phoenix_core::best_source` so widget tests work without FFI.
+SourceItem? safePickBestSource(List<SourceItem> sources, int maxHeight) {
+  if (sources.isEmpty) return null;
+  try {
+    return catalog.pickBestSource(sources: sources, maxHeight: maxHeight);
+  } catch (_) {
+    const heavyRemuxBytes = 20 * 1024 * 1024 * 1024;
+    final under = sources.where((s) => s.height <= maxHeight).toList();
+    final pool = under.isNotEmpty ? under : sources;
+    int health(SourceItem s) {
+      final swarm = s.seeds + s.peers;
+      final heavyRemux = s.sizeBytes != null && s.sizeBytes! > heavyRemuxBytes;
+      if ((s.seeds >= 30 || (s.seeds >= 10 && swarm >= 50)) && (!heavyRemux || s.seeds >= 100)) {
+        return 3;
+      }
+      if (s.seeds >= 10) return 2;
+      if (s.seeds > 0) return 1;
+      return 0;
+    }
+
+    pool.sort((a, b) {
+      final h = health(b).compareTo(health(a));
+      if (h != 0) return h;
+      if (a.height != b.height) return b.height.compareTo(a.height);
+      final swarm = (b.seeds + b.peers).compareTo(a.seeds + a.peers);
+      if (swarm != 0) return swarm;
+      return b.seeds.compareTo(a.seeds);
+    });
+    return pool.first;
+  }
+}
+
+/// Merges initial catalog sources with live aggregated provider sources,
+/// deduplicates by magnet, and sorts by swarm health (peers/seeds) descending.
+List<SourceItem> mergeAndSortSources(List<SourceItem> primary, List<SourceItem> extra) {
+  final byMagnet = <String, SourceItem>{};
+  for (final s in [...extra, ...primary]) {
+    byMagnet.putIfAbsent(s.magnet, () => s);
+  }
+  final list = byMagnet.values.toList();
+  list.sort((a, b) {
+    final swarm = (b.seeds + b.peers).compareTo(a.seeds + a.peers);
+    if (swarm != 0) return swarm;
+    if (b.seeds != a.seeds) return b.seeds.compareTo(a.seeds);
+    return b.height.compareTo(a.height);
+  });
+  return list;
+}
+
+/// Display order for a source list: torrents the user has saved progress on
+/// (resumable, `>= kMinResumeSecs`) are pinned first, most recently watched first; the
+/// rest keep their incoming (peer-sorted) order. Pinning keeps "Resume" on top
+/// even when live provider results reshuffle the peer order.
+List<SourceItem> pinResumableSources(
+  List<SourceItem> sorted,
+  Map<String, WatchProgressItem> progressByHash,
+) {
+  if (progressByHash.isEmpty || sorted.isEmpty) return sorted;
+  final matched = <SourceItem, WatchProgressItem>{};
+  for (final s in sorted) {
+    final hash = extractInfoHash(s.magnet);
+    if (hash == null) continue;
+    final p = progressByHash[hash];
+    if (p != null && p.positionSecs >= kMinResumeSecs) {
+      matched[s] = p;
+    }
+  }
+  if (matched.isEmpty) return sorted;
+  final pinned = <SourceItem>[];
+  final rest = <SourceItem>[];
+  for (final s in sorted) {
+    if (matched.containsKey(s)) {
+      pinned.add(s);
+    } else {
+      rest.add(s);
+    }
+  }
+  pinned.sort((a, b) => matched[b]!.updatedAt.compareTo(matched[a]!.updatedAt));
+  return [...pinned, ...rest];
+}
+
+/// The quality chip the sources list opens on for a preferred max height:
+/// the chip at exactly that height, else the highest available below it,
+/// else `null` (All) when everything is above the preference.
+String? defaultQualityFilter(List<SourceItem> sources, int preferredHeight) {
+  SourceItem? best;
+  for (final s in sources) {
+    if (s.height <= 0 || s.height > preferredHeight) continue;
+    if (best == null || s.height > best.height) best = s;
+  }
+  return best?.quality;
+}
+
+
+/// Quality labels present in [sources], ordered by height (480p … 2160p).
+List<String> qualitiesFor(List<SourceItem> sources) {
+  final seen = <String, int>{};
+  for (final s in sources) {
+    seen[s.quality] = s.height;
+  }
+  return seen.keys.toList()..sort((a, b) => seen[a]!.compareTo(seen[b]!));
+}
+
+/// The source in [sources] matching the torrent of [latestSaved] (by info-hash).
+SourceItem? findResumedSource(List<SourceItem> sources, WatchProgressItem? latestSaved) {
+  if (latestSaved == null) return null;
+  final target = latestSaved.infoHash?.toLowerCase() ??
+      (latestSaved.magnet != null ? extractInfoHash(latestSaved.magnet!) : null);
+  if (target == null) return null;
+  for (final s in sources) {
+    if (extractInfoHash(s.magnet) == target) return s;
+  }
+  return null;
+}
+
+/// What the sources section shows and which torrent the CTAs play.
+typedef SourceSelection = ({
+  String? activeFilter,
+  List<SourceItem> visible,
+  SourceItem? selected,
+});
+
+/// One selection rule for movies and episodes: until the user taps a chip, the
+/// filter opens on the resumed torrent's quality, else Settings → Preferred
+/// quality; resumable torrents are pinned first; the selection is the user's
+/// pick, else the resumed torrent, else the healthiest torrent (≤ [maxHeight]).
+SourceSelection resolveSourceSelection({
+  required List<SourceItem> allSources,
+  required Map<String, WatchProgressItem> progressByHash,
+  required SourceItem? resumedSource,
+  required SourceItem? manualSelection,
+  required bool filterTouched,
+  required String? qualityFilter,
+  required int maxHeight,
+}) {
+  final activeFilter = filterTouched
+      ? qualityFilter
+      : resumedSource?.quality ?? defaultQualityFilter(allSources, maxHeight);
+  final visible = pinResumableSources(
+    activeFilter == null
+        ? allSources
+        : allSources.where((s) => s.quality == activeFilter).toList(),
+    progressByHash,
+  );
+  final SourceItem? selected;
+  if (manualSelection != null && allSources.any((s) => s.magnet == manualSelection.magnet)) {
+    selected = manualSelection;
+  } else if (resumedSource != null && visible.contains(resumedSource)) {
+    selected = resumedSource;
+  } else {
+    selected = safePickBestSource(visible.isNotEmpty ? visible : allSources, maxHeight);
+  }
+  return (activeFilter: activeFilter, visible: visible, selected: selected);
+}
+
+/// Gold tracked-caps eyebrow used above every details title and section.
+const detailsEyebrowStyle = TextStyle(
+  color: PhoenixColors.accent,
+  fontSize: 10.5,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 1.4,
+);
+
+/// Full-bleed 430px hero shared by Movie and Show details: crisp fanart with
+/// readability gradients, 192x288 poster on the 36px rail, gold eyebrow,
+/// 42px title, meta line, 3-line synopsis, and an action row.
+class DetailsHeroStage extends StatelessWidget {
+  const DetailsHeroStage({
+    super.key,
+    required this.heroArt,
+    required this.poster,
+    required this.title,
+    this.eyebrow,
+    required this.meta,
+    required this.synopsis,
+    this.credits,
+    required this.actions,
+    this.fallbackIcon = Icons.movie_outlined,
+  });
+
+  final String? heroArt;
+  final String? poster;
+  final String title;
+  final String? eyebrow;
+  final Widget meta;
+  final String synopsis;
+  final Widget? credits;
+  final List<Widget> actions;
+  final IconData fallbackIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: credits != null ? 452 : 430,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (heroArt != null)
+            RepaintBoundary(
+              child: CachedNetworkImage(
+                imageUrl: heroArt!,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0.2, -0.25),
+                memCacheWidth: 1600,
+                errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+              ),
+            )
+          else
+            const ColoredBox(color: PhoenixColors.bgElevated),
+          // Left-to-right readability gradient (keeps right side artwork vivid)
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: [0.0, 0.45, 0.80, 1.0],
+                colors: [
+                  Color(0xF5070709),
+                  Color(0xCC070709),
+                  Color(0x3D070709),
+                  Color(0x18070709),
+                ],
+              ),
+            ),
+          ),
+          // Bottom-to-top melt into film black canvas
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                stops: [0.0, 0.36, 0.82, 1.0],
+                colors: [
+                  PhoenixColors.bg,
+                  Color(0xBA070709),
+                  Colors.transparent,
+                  Color(0x66070709),
+                ],
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(36, 68, 36, 26),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  SizedBox(
+                    width: 192,
+                    height: 288,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0x2AFFFFFF)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0xBD000000),
+                            blurRadius: 36,
+                            offset: Offset(0, 18),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: poster != null
+                            ? CachedNetworkImage(
+                                imageUrl: poster!,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 420,
+                                errorWidget: (_, _, _) => DetailsFallbackArt(icon: fallbackIcon),
+                              )
+                            : DetailsFallbackArt(icon: fallbackIcon),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (eyebrow != null && eyebrow!.isNotEmpty) ...[
+                            Text(eyebrow!, style: detailsEyebrowStyle),
+                            const SizedBox(height: 7),
+                          ],
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 780),
+                            child: Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 42,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -1.1,
+                                height: 1.05,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          meta,
+                          const SizedBox(height: 13),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 680),
+                            child: Text(
+                              synopsis,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xD6E2E5EC),
+                                fontSize: 13.5,
+                                height: 1.55,
+                              ),
+                            ),
+                          ),
+                          if (credits != null) ...[
+                            const SizedBox(height: 9),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 740),
+                              child: credits!,
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: actions,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dot-separated meta line (`2026 · 173 min · [R] · ★ 8.4`).
+class DetailsMetaLine extends StatelessWidget {
+  const DetailsMetaLine({super.key, required this.items});
+
+  final List<Widget> items;
+
+  /// Plain meta text (year, runtime, status, network…).
+  static Widget text(String s) => Text(
+        s,
+        style: const TextStyle(
+          color: PhoenixColors.textSecondary,
+          fontSize: 13,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      );
+
+  /// Outlined badge (certification).
+  static Widget badge(String s) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        decoration: BoxDecoration(
+          border: Border.all(color: PhoenixColors.borderMedium),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          s,
+          style: const TextStyle(
+            color: PhoenixColors.textSecondary,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+
+  /// Gold star + rating.
+  static Widget rating(double r) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, size: 13, color: PhoenixColors.rating),
+          const SizedBox(width: 4),
+          Text(
+            r.toStringAsFixed(1),
+            style: const TextStyle(
+              color: PhoenixColors.textPrimary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
+
+  /// Clickable IMDb pill that opens the title page in the default browser.
+  static Widget imdbLink(String imdbId) => _ImdbLinkBadge(imdbId: imdbId);
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <Widget>[];
+    for (final item in items) {
+      if (parts.isNotEmpty) {
+        parts.add(
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 9),
+            child: Text('·', style: TextStyle(color: PhoenixColors.textDim, fontSize: 13)),
+          ),
+        );
+      }
+      parts.add(item);
+    }
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: parts);
+  }
+}
+
+/// Compact single-line Director/Creator + Starring credits strip for details hero.
+class DetailsCreditsLine extends StatelessWidget {
+  const DetailsCreditsLine({
+    super.key,
+    required this.directorLabel,
+    required this.directors,
+    required this.cast,
+  });
+
+  final String directorLabel;
+  final List<String> directors;
+  final List<String> cast;
+
+  @override
+  Widget build(BuildContext context) {
+    final dirs = directors.take(2).toList();
+    final actors = cast.take(4).toList();
+    if (dirs.isEmpty && actors.isEmpty) return const SizedBox.shrink();
+    return Text.rich(
+      TextSpan(
+        style: const TextStyle(fontSize: 12, height: 1.4),
+        children: [
+          if (dirs.isNotEmpty) ...[
+            TextSpan(
+              text: '$directorLabel  ',
+              style: const TextStyle(
+                color: PhoenixColors.textMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            TextSpan(
+              text: dirs.join(', '),
+              style: const TextStyle(
+                color: PhoenixColors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+          if (dirs.isNotEmpty && actors.isNotEmpty)
+            const TextSpan(
+              text: '   ·   ',
+              style: TextStyle(color: PhoenixColors.textDim),
+            ),
+          if (actors.isNotEmpty) ...[
+            const TextSpan(
+              text: 'Starring  ',
+              style: TextStyle(
+                color: PhoenixColors.textMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            TextSpan(
+              text: actors.join(', '),
+              style: const TextStyle(color: PhoenixColors.textSecondary),
+            ),
+          ],
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _ImdbLinkBadge extends StatefulWidget {
+  const _ImdbLinkBadge({required this.imdbId});
+
+  final String imdbId;
+
+  @override
+  State<_ImdbLinkBadge> createState() => _ImdbLinkBadgeState();
+}
+
+class _ImdbLinkBadgeState extends State<_ImdbLinkBadge> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Open on IMDb (${widget.imdbId})',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () =>
+              unawaited(openExternalLink('https://www.imdb.com/title/${widget.imdbId}/')),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+            decoration: BoxDecoration(
+              color: _hovered ? const Color(0x33E8B959) : const Color(0x1AE8B959),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: _hovered ? PhoenixColors.rating : const Color(0x55E8B959),
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'IMDb',
+                  style: TextStyle(
+                    color: PhoenixColors.rating,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                SizedBox(width: 2.5),
+                Icon(Icons.open_in_new_rounded, size: 10, color: PhoenixColors.rating),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Editorial section header: gold eyebrow, 18px title, optional inline
+/// loading note, and trailing controls (filter pills, rail arrows) on the right.
+class DetailsSectionHeader extends StatelessWidget {
+  const DetailsSectionHeader({
+    super.key,
+    required this.eyebrow,
+    required this.title,
+    this.loadingText,
+    this.trailing,
+  });
+
+  final String eyebrow;
+  final String title;
+  final String? loadingText;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(eyebrow, style: detailsEyebrowStyle),
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                if (loadingText != null) ...[
+                  const SizedBox(width: 12),
+                  const SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    loadingText!,
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+        const Spacer(),
+        ?trailing,
+      ],
+    );
+  }
+}
+
+/// "Available Sources" section shared by movies and episodes: header, quality
+/// chips (All + each quality), and the torrent list.
+class SourcesSection extends ConsumerWidget {
+  const SourcesSection({
+    super.key,
+    required this.allSources,
+    required this.selection,
+    required this.loading,
+    required this.progressByHash,
+    required this.cachedHashes,
+    required this.onFilter,
+    required this.onSelect,
+    required this.onDoubleTapPlay,
+    this.onDownload,
+  });
+
+  final List<SourceItem> allSources;
+  final SourceSelection selection;
+  final bool loading;
+  final Map<String, WatchProgressItem> progressByHash;
+  final Set<String> cachedHashes;
+
+  /// Chip tapped: `null` = All.
+  final ValueChanged<String?> onFilter;
+  final ValueChanged<SourceItem> onSelect;
+  final ValueChanged<SourceItem> onDoubleTapPlay;
+  final ValueChanged<SourceItem>? onDownload;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final qualities = qualitiesFor(allSources);
+    final settings = ref.watch(settingsProvider);
+    final status = ref.watch(sourceProviderStatusProvider);
+    final hasProviders = status?.hasConfiguredProviders ?? settings.hasConfiguredStreamSources;
+    final coolingHosts = status?.coolingDownHosts ?? const <String>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DetailsSectionHeader(
+          eyebrow: 'STREAMS · RESUMABLE FIRST, THEN BY PEERS',
+          title: 'Available Sources (${selection.visible.length})',
+          loadingText: loading ? 'Searching configured providers…' : null,
+          trailing: qualities.length > 1
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilterPill(
+                      label: 'All',
+                      active: selection.activeFilter == null,
+                      onTap: () => onFilter(null),
+                    ),
+                    for (final q in qualities) ...[
+                      const SizedBox(width: 6),
+                      FilterPill(
+                        label: q,
+                        active: selection.activeFilter == q,
+                        onTap: () => onFilter(q),
+                      ),
+                    ],
+                  ],
+                )
+              : null,
+        ),
+        const SizedBox(height: 12),
+        TorrentSourcesList(
+          sources: selection.visible,
+          loading: loading && selection.visible.isEmpty,
+          selected: selection.selected,
+          progressByHash: progressByHash,
+          cachedHashes: cachedHashes,
+          hasConfiguredProviders: hasProviders,
+          coolingDownHosts: coolingHosts,
+          onConfigureSources: () => unawaited(context.push('/settings')),
+          onSelect: onSelect,
+          onDoubleTapPlay: onDoubleTapPlay,
+          onDownload: onDownload,
+        ),
+      ],
+    );
+  }
+}
+
+/// Poster placeholder when artwork is missing or fails to load.
+class DetailsFallbackArt extends StatelessWidget {
+  const DetailsFallbackArt({super.key, this.icon = Icons.movie_outlined});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: PhoenixColors.bgElevated,
+        child: Center(child: Icon(icon, size: 42, color: Colors.white12)),
+      );
+}
+
+/// Secondary hero action (outlined ghost button) shared by movie & show details.
+class GhostActionButton extends StatefulWidget {
+  const GhostActionButton({
+    super.key,
+    required this.icon,
+    this.iconColor,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color? iconColor;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<GhostActionButton> createState() => _GhostActionButtonState();
+}
+
+class _GhostActionButtonState extends State<GhostActionButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: _hovered ? const Color(0xCC1A1C24) : const Color(0x990C0D12),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: _hovered ? PhoenixColors.borderStrong : PhoenixColors.borderMedium,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                widget.icon,
+                size: 15,
+                color: widget.iconColor ?? PhoenixColors.textSecondary,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                widget.label,
+                style: const TextStyle(
+                  color: PhoenixColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact chip used for quality filters and season pickers.
+class FilterPill extends StatelessWidget {
+  const FilterPill({
+    super.key,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.activeColor,
+    this.trailingIcon,
+    this.trailingIconColor,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final Color? activeColor;
+  final IconData? trailingIcon;
+  final Color? trailingIconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = activeColor ?? PhoenixColors.accent;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? color.withValues(alpha: 0.17) : const Color(0x10FFFFFF),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: active ? color : PhoenixColors.borderSubtle,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? color : PhoenixColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (trailingIcon != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  trailingIcon,
+                  size: 13,
+                  color: trailingIconColor ?? (active ? color : PhoenixColors.textMuted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Scrollable multi-provider torrent list (resumable pinned first, then by peers).
+/// Keeps the selected row in view.
+class TorrentSourcesList extends StatefulWidget {
+  const TorrentSourcesList({
+    super.key,
+    required this.sources,
+    required this.loading,
+    required this.selected,
+    required this.progressByHash,
+    required this.cachedHashes,
+    required this.onSelect,
+    required this.onDoubleTapPlay,
+    this.onDownload,
+    this.hasConfiguredProviders = true,
+    this.coolingDownHosts = const [],
+    this.onConfigureSources,
+  });
+
+  final List<SourceItem> sources;
+  final bool loading;
+  final SourceItem? selected;
+  final Map<String, WatchProgressItem> progressByHash;
+  final Set<String> cachedHashes;
+  final ValueChanged<SourceItem> onSelect;
+  final ValueChanged<SourceItem> onDoubleTapPlay;
+  final ValueChanged<SourceItem>? onDownload;
+  final bool hasConfiguredProviders;
+  final List<String> coolingDownHosts;
+  final VoidCallback? onConfigureSources;
+
+  @override
+  State<TorrentSourcesList> createState() => _TorrentSourcesListState();
+}
+
+class _TorrentSourcesListState extends State<TorrentSourcesList> {
+  /// Every row is exactly this tall (42px row + 1px divider), so the offset of
+  /// any row is known without building it.
+  static const double _rowExtent = 43;
+  final ScrollController _scroll = ScrollController();
+  String? _revealedKey; // "magnet@index" last scrolled into view
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Scrolls the selected row into view when the selection or its position
+  /// changes (e.g. auto-pick, filter change, sources arriving), but not on
+  /// unrelated rebuilds, so it never fights the user's own scrolling.
+  void _revealSelected() {
+    final sel = widget.selected;
+    if (sel == null) return;
+    final index = widget.sources.indexWhere((s) => s.magnet == sel.magnet);
+    if (index < 0) return;
+    final key = '${sel.magnet}@$index';
+    if (key == _revealedKey) return;
+    _revealedKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final top = index * _rowExtent;
+      final bottom = top + _rowExtent;
+      double? target;
+      if (top < pos.pixels) {
+        target = top;
+      } else if (bottom > pos.pixels + pos.viewportDimension) {
+        target = bottom - pos.viewportDimension;
+      }
+      if (target == null) return;
+      _scroll.animateTo(
+        target.clamp(0.0, pos.maxScrollExtent),
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = widget.sources;
+    final selected = widget.selected;
+    if (widget.loading) {
+      return Container(
+        height: 84,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: PhoenixColors.bgElevated,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: PhoenixColors.borderSubtle),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.accent),
+            ),
+            SizedBox(width: 12),
+            Text(
+              'Searching configured torrent providers…',
+              style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (sources.isEmpty) {
+      if (!widget.hasConfiguredProviders) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+          decoration: BoxDecoration(
+            color: PhoenixColors.bgElevated,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: PhoenixColors.borderSubtle),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.extension_outlined, size: 22, color: PhoenixColors.accent),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'No stream sources configured yet',
+                      style: TextStyle(
+                        color: PhoenixColors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Add a Stremio addon in Settings, or drag a .torrent file onto the window.',
+                      style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              if (widget.onConfigureSources != null) ...[
+                const SizedBox(width: 14),
+                FilledButton(
+                  onPressed: widget.onConfigureSources,
+                  style: phoenixAccentButtonStyle(),
+                  child: const Text('Configure Sources'),
+                ),
+              ],
+            ],
+          ),
+        );
+      }
+
+      final hint = widget.coolingDownHosts.isNotEmpty
+          ? 'No torrent sources found yet for this title. Rate-limited or cooling down: ${widget.coolingDownHosts.join(', ')}. Try again shortly, use a VPN, or add another provider in Settings.'
+          : 'No torrent sources found yet for this title.';
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        decoration: BoxDecoration(
+          color: PhoenixColors.bgElevated,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: PhoenixColors.borderSubtle),
+        ),
+        child: Text(
+          hint,
+          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13, height: 1.4),
+        ),
+      );
+    }
+
+    _revealSelected();
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 356),
+      decoration: BoxDecoration(
+        color: PhoenixColors.bgElevated,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: PhoenixColors.borderSubtle),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: ListView.separated(
+          controller: _scroll,
+          shrinkWrap: true,
+          itemCount: sources.length,
+          separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
+          itemBuilder: (_, i) {
+            final s = sources[i];
+            final active = identical(s, selected) || s.magnet == selected?.magnet;
+            final hash = extractInfoHash(s.magnet);
+            final prog = hash != null ? widget.progressByHash[hash] : null;
+            final cached = hash != null && widget.cachedHashes.contains(hash);
+            return _TorrentRow(
+              source: s,
+              active: active,
+              resumeSecs: prog != null && prog.positionSecs >= kMinResumeSecs ? prog.positionSecs : null,
+              cached: cached,
+              onTap: () => widget.onSelect(s),
+              onDoubleTap: () => widget.onDoubleTapPlay(s),
+              onDownload: widget.onDownload != null ? () => widget.onDownload!(s) : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TorrentRow extends StatefulWidget {
+  const _TorrentRow({
+    required this.source,
+    required this.active,
+    this.resumeSecs,
+    this.cached = false,
+    required this.onTap,
+    required this.onDoubleTap,
+    this.onDownload,
+  });
+
+  final SourceItem source;
+  final bool active;
+  final int? resumeSecs;
+  final bool cached;
+  final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
+  final VoidCallback? onDownload;
+
+  @override
+  State<_TorrentRow> createState() => _TorrentRowState();
+}
+
+class _TorrentRowState extends State<_TorrentRow> {
+  bool _hovered = false;
+  bool _copied = false;
+  Timer? _copiedTimer;
+  DateTime? _lastTap;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
+
+  void _copyMagnet() {
+    unawaited(Clipboard.setData(ClipboardData(text: widget.source.magnet)));
+    _copiedTimer?.cancel();
+    if (mounted) setState(() => _copied = true);
+    _copiedTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  void _handleTap() {
+    final now = DateTime.now();
+    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
+      _lastTap = null;
+      widget.onDoubleTap();
+      return;
+    }
+    _lastTap = now;
+    widget.onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.source;
+    final label = (s.title != null && s.title!.isNotEmpty)
+        ? s.title!
+        : '${s.quality} ${s.language?.toUpperCase() ?? ''}'.trim();
+    final health = torrentHealthColor(s.seeds);
+    final rawProvider = s.provider ?? 'Torrent';
+    final dotIdx = rawProvider.indexOf(' · ');
+    final providerLabel = dotIdx >= 0 ? rawProvider.substring(dotIdx + 3) : rawProvider;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _handleTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: widget.active
+                ? const Color(0xFF171922)
+                : _hovered
+                    ? const Color(0xFF12141B)
+                    : Colors.transparent,
+            border: widget.active
+                ? const Border(left: BorderSide(color: PhoenixColors.accent, width: 2.5))
+                : null,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 6.5,
+                height: 6.5,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: health),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (widget.resumeSecs != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0x24EF4A3C),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0x55EF4A3C)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
+                      const SizedBox(width: 3),
+                      Text(
+                        formatTimestamp(widget.resumeSecs!),
+                        style: const TextStyle(
+                          color: PhoenixColors.accent,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (widget.cached) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0x204ADE80),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0x504ADE80)),
+                  ),
+                  child: const Text(
+                    'Cached',
+                    style: TextStyle(
+                      color: Color(0xFF4ADE80),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (widget.active)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: PhoenixColors.accent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
+                      SizedBox(width: 3),
+                      Text(
+                        'Selected',
+                        style: TextStyle(
+                          color: PhoenixColors.accentOn,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0x18EF4A3C),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0x38EF4A3C)),
+                  ),
+                  child: Text(
+                    providerLabel,
+                    style: const TextStyle(
+                      color: PhoenixColors.accent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 16),
+              SizedBox(
+                width: 28,
+                child: Text(
+                  (s.language ?? 'EN').toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: PhoenixColors.textMuted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 84,
+                child: Text(
+                  s.peers > 0 ? '${s.seeds} / ${s.peers}' : '${s.seeds} seeds',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: PhoenixColors.textSecondary,
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 48,
+                child: Text(
+                  s.quality,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 66,
+                child: Text(
+                  s.sizeBytes != null ? formatBytes(s.sizeBytes!.toDouble()) : '—',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: PhoenixColors.textMuted,
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (widget.onDownload != null)
+                Tooltip(
+                  message: 'Download',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onDownload,
+                    child: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: Icon(
+                        Icons.download_rounded,
+                        size: 15,
+                        color: _hovered || widget.active
+                            ? PhoenixColors.textSecondary
+                            : PhoenixColors.textDim,
+                      ),
+                    ),
+                  ),
+                ),
+              Tooltip(
+                message: _copied ? 'Magnet copied' : 'Copy magnet link',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _copyMagnet,
+                  child: Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: Icon(
+                      _copied ? Icons.check_rounded : Icons.link_rounded,
+                      size: 15,
+                      color: _copied
+                          ? const Color(0xFF4ADE80)
+                          : _hovered || widget.active
+                              ? PhoenixColors.textSecondary
+                              : PhoenixColors.textDim,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One poster in a [SimilarTitlesRail] (movie or show), with its actions.
+class SimilarRailTitle {
+  const SimilarRailTitle({
+    required this.imdbId,
+    required this.title,
+    required this.year,
+    required this.poster,
+    required this.rating,
+    required this.onTap,
+    required this.onToggleFavorite,
+    required this.onToggleWatched,
+  });
+
+  final String imdbId;
+  final String title;
+  final int? year;
+  final String? poster;
+  final double? rating;
+  final VoidCallback onTap;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback onToggleWatched;
+}
+
+/// Full-width "More Like This" rail shared by Movie and Show Details (same
+/// 166×292 card scale as Home). The ranking itself is done in Rust
+/// (`phoenix-catalog` `similar.rs`); this widget only lays the results out.
+class SimilarTitlesRail extends StatefulWidget {
+  const SimilarTitlesRail({
+    super.key,
+    required this.titles,
+    required this.loading,
+    required this.library,
+  });
+
+  final List<SimilarRailTitle> titles;
+  final bool loading;
+  final LibraryState library;
+
+  @override
+  State<SimilarTitlesRail> createState() => _SimilarTitlesRailState();
+}
+
+class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
+  final _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_ctrl.hasClients) return;
+    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DetailsSectionHeader(
+          eyebrow: 'SIMILAR TITLES',
+          title: 'More Like This',
+          trailing: widget.titles.isEmpty
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RailArrow(icon: Icons.chevron_left_rounded, onTap: () => _scrollBy(-620)),
+                    const SizedBox(width: 6),
+                    _RailArrow(icon: Icons.chevron_right_rounded, onTap: () => _scrollBy(620)),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 14),
+        if (widget.loading)
+          const SizedBox(
+            height: 120,
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: PhoenixColors.textSecondary,
+                ),
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 292,
+            child: ListView.separated(
+              controller: _ctrl,
+              scrollDirection: Axis.horizontal,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+              clipBehavior: Clip.none,
+              itemCount: widget.titles.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 16),
+              itemBuilder: (_, i) {
+                final item = widget.titles[i];
+                return SizedBox(
+                  width: 166,
+                  child: DesktopMediaCard(
+                    title: item.title,
+                    subtitle: item.year?.toString() ?? '',
+                    poster: item.poster,
+                    rating: item.rating,
+                    isFavorite: widget.library.isFavorite(item.imdbId),
+                    isWatched: widget.library.isWatched(item.imdbId),
+                    onTap: item.onTap,
+                    onToggleFavorite: item.onToggleFavorite,
+                    onToggleWatched: item.onToggleWatched,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _RailArrow extends StatefulWidget {
+  const _RailArrow({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  State<_RailArrow> createState() => _RailArrowState();
+}
+
+class _RailArrowState extends State<_RailArrow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: _hovered ? const Color(0x1EFFFFFF) : const Color(0x0BFFFFFF),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: _hovered ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
+            ),
+          ),
+          child: Icon(
+            widget.icon,
+            size: 17,
+            color: _hovered ? Colors.white : PhoenixColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}

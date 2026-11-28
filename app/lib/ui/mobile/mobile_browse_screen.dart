@@ -1,0 +1,456 @@
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/browse_providers.dart';
+import '../../features/browse/application/library_providers.dart';
+import '../../src/rust/api/types.dart';
+import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
+import '../theme/phoenix_theme.dart';
+import 'mobile_home_screen.dart';
+import 'mobile_shell.dart' show mobileDockClearance;
+import 'mobile_widgets.dart';
+
+/// iOS-first Liquid Glass browse screen (Movies / Series) with floating glass
+/// search pill, sort selector, scrollable genre capsules, and 3-column poster grid.
+class MobileBrowseScreen extends ConsumerStatefulWidget {
+  const MobileBrowseScreen({super.key, required this.kind});
+
+  final BrowseKind kind;
+
+  @override
+  ConsumerState<MobileBrowseScreen> createState() => _MobileBrowseScreenState();
+}
+
+class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl.text = ref.read(browseFilterProvider(widget.kind)).keywords;
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Sort options as a bottom sheet (thumb-reachable, matches the other sheets).
+  Future<void> _pickSort(SortBy current) async {
+    final picked = await showModalBottomSheet<SortBy>(
+      context: context,
+      // Root navigator: tab screens live under the floating dock, which would
+      // otherwise cover the bottom of the sheet.
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: PhoenixColors.bgElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
+                child: MobileSectionTitle('Sort by'),
+              ),
+              for (final s in SortBy.values)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+                  title: Text(
+                    sortLabel(s),
+                    style: TextStyle(
+                      color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                      fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  trailing: s == current
+                      ? const Icon(Icons.check_rounded, color: PhoenixColors.accent)
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(s),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != current && mounted) {
+      ref.read(browseFilterProvider(widget.kind).notifier).setSort(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filter = ref.watch(browseFilterProvider(widget.kind));
+    final query = filter.toQuery(widget.kind);
+    final page = ref.watch(browseProvider(query));
+    final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
+    final title = widget.kind == BrowseKind.movies ? 'Movies' : 'Series';
+
+    bool onScroll(ScrollNotification n) {
+      if (n.metrics.pixels > n.metrics.maxScrollExtent - 700) {
+        ref.read(browseProvider(query).notifier).loadMore();
+      }
+      return false;
+    }
+
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
+            child: Row(
+              children: [
+                Expanded(child: MobilePageTitle(title)),
+                const SizedBox(width: 12),
+                MobilePillButton(
+                  icon: Icons.sort_rounded,
+                  iconColor: PhoenixColors.accent,
+                  label: sortLabel(filter.sort),
+                  onTap: () => _pickSort(filter.sort),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            child: _MobileSearchBar(
+              controller: _searchCtrl,
+              hintText: widget.kind == BrowseKind.movies ? 'Search movies' : 'Search series',
+              showClear: filter.keywords.isNotEmpty || _searchCtrl.text.isNotEmpty,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (v) =>
+                  ref.read(browseFilterProvider(widget.kind).notifier).setKeywords(v.trim()),
+              onClear: () {
+                _searchCtrl.clear();
+                ref.read(browseFilterProvider(widget.kind).notifier).clearSearch();
+              },
+            ),
+          ),
+          if (genres.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            MobileChipStrip(
+              padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+              children: [
+                MobileChip(
+                  label: 'All',
+                  active: filter.genre == null,
+                  onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setGenre(null),
+                ),
+                for (final g in genres)
+                  MobileChip(
+                    label: g.title,
+                    active: filter.genre == g.key,
+                    onTap: () => ref
+                        .read(browseFilterProvider(widget.kind).notifier)
+                        .setGenre(filter.genre == g.key ? null : g.key),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Expanded(
+            child: page.when(
+              loading: () =>
+                  const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
+              error: (e, _) =>
+                  MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
+              data: (p) => p.items.isEmpty
+                  ? const MobileStateMessage(
+                      icon: Icons.search_off_rounded,
+                      title: 'Nothing found',
+                      message: 'Try another search or genre.',
+                    )
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: onScroll,
+                      child: GridView.builder(
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(
+                          kMobilePagePadding,
+                          0,
+                          kMobilePagePadding,
+                          math.max(
+                            mobileDockClearance(context),
+                            MediaQuery.viewInsetsOf(context).bottom + 20,
+                          ),
+                        ),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          childAspectRatio: 0.58,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 14,
+                        ),
+                        itemCount: p.items.length,
+                        itemBuilder: (context, i) => switch (p.items[i]) {
+                          MovieItem m => MobilePosterTile(
+                            title: m.title,
+                            poster: m.poster,
+                            rating: m.rating,
+                            onTap: () => context.push('/movie', extra: m),
+                          ),
+                          ShowItem s => MobilePosterTile(
+                            title: s.title,
+                            poster: s.poster,
+                            rating: s.rating,
+                            onTap: () => context.push('/show', extra: s),
+                          ),
+                          _ => const SizedBox.shrink(),
+                        },
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// iOS-first Liquid Glass Library screen with Favorites / Watched segmented control.
+class MobileLibraryScreen extends ConsumerStatefulWidget {
+  const MobileLibraryScreen({super.key, this.initialWatched = false});
+
+  final bool initialWatched;
+
+  @override
+  ConsumerState<MobileLibraryScreen> createState() => _MobileLibraryScreenState();
+}
+
+class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
+  late bool _watched = widget.initialWatched;
+
+  @override
+  Widget build(BuildContext context) {
+    final library = ref.watch(libraryProvider);
+    // Newest first, like desktop's default Library sort.
+    final entries = (_watched ? library.watched.values : library.favorites.values).toList()
+      ..sort((a, b) => b.stored.addedAt.compareTo(a.stored.addedAt));
+
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
+            child: MobilePageTitle('Library'),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFF12141A),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: PhoenixColors.borderSubtle),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SegmentButton(
+                        label: 'Favorites',
+                        active: !_watched,
+                        onTap: () => setState(() => _watched = false),
+                      ),
+                    ),
+                    Expanded(
+                      child: _SegmentButton(
+                        label: 'Watched',
+                        active: _watched,
+                        onTap: () => setState(() => _watched = true),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: entries.isEmpty
+                ? MobileStateMessage(
+                    icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
+                    title: _watched ? 'No watched titles yet' : 'No favorites yet',
+                    message: _watched
+                        ? 'Titles you finish, or mark with the eye button, show up here.'
+                        : 'Tap the heart on a movie or series to keep it here.',
+                  )
+                : GridView.builder(
+                    padding: EdgeInsets.fromLTRB(
+                      kMobilePagePadding,
+                      4,
+                      kMobilePagePadding,
+                      mobileDockClearance(context),
+                    ),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      childAspectRatio: 0.58,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 14,
+                    ),
+                    itemCount: entries.length,
+                    itemBuilder: (context, i) {
+                      final e = entries[i];
+                      return MobilePosterTile(
+                        title: e.title,
+                        poster: e.poster,
+                        rating: e.rating,
+                        onTap: () => openLibraryEntry(context, e),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileSearchBar extends StatefulWidget {
+  const _MobileSearchBar({
+    required this.controller,
+    required this.hintText,
+    required this.showClear,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final bool showClear;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+
+  @override
+  State<_MobileSearchBar> createState() => _MobileSearchBarState();
+}
+
+class _MobileSearchBarState extends State<_MobileSearchBar> {
+  final _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (mounted) setState(() => _focused = _focus.hasFocus);
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChange);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _focus.requestFocus,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        height: 46,
+        padding: EdgeInsets.only(left: 14, right: widget.showClear ? 4 : 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF13151B),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _focused ? PhoenixColors.borderStrong : PhoenixColors.borderSubtle,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: _focused ? PhoenixColors.textSecondary : PhoenixColors.textMuted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                focusNode: _focus,
+                controller: widget.controller,
+                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 14.5),
+                textInputAction: TextInputAction.search,
+                onChanged: widget.onChanged,
+                onSubmitted: widget.onSubmitted,
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  hintText: widget.hintText,
+                  hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: 14.5),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+            if (widget.showClear)
+              IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
+                onPressed: widget.onClear,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentButton extends StatelessWidget {
+  const _SegmentButton({required this.label, required this.active, required this.onTap});
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF232631) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active ? const Color(0x1CFFFFFF) : Colors.transparent,
+          ),
+          boxShadow: active
+              ? const [BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2))]
+              : null,
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: active ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+            fontSize: 13.5,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}

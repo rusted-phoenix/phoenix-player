@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ cloud backup and device-to-device transfer: keep the library /
+     settings (phoenix_state.json), never copy account secrets. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="secrets.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="secrets.json" />
+    </device-transfer>
+</data-extraction-rules>

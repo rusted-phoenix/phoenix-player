@@ -1,0 +1,27 @@
+[package]
+name = "phoenix-torrent"
+description = "Torrent streaming for Phoenix Player: TorrentEngine trait, librqbit implementation, local HTTP stream server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+phoenix-core.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+librqbit.workspace = true
+rand.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+
+[lints]
+workspace = true

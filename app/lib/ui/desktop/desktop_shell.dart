@@ -1,0 +1,675 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/accounts/application/accounts_providers.dart';
+import '../../features/browse/application/browse_providers.dart';
+import '../../features/browse/application/library_providers.dart';
+import '../../src/rust/api/types.dart';
+import '../theme/phoenix_theme.dart';
+import 'desktop_shortcuts_dialog.dart';
+import 'window_chrome.dart';
+
+/// Active callback set by [DesktopShell] so `Ctrl+F` focuses the catalog search bar.
+VoidCallback? activeDesktopSearchFocusHandler;
+
+/// Architectural 48px seamless desktop shell: minimal brand mark, refined text
+/// navigation with amber hairline indicator, ghost Genre/Sort menus, compact
+/// command-style search field, hairline settings trigger, and native Win11
+/// caption controls (or macOS left traffic-light inset).
+class DesktopShell extends ConsumerStatefulWidget {
+  const DesktopShell({
+    super.key,
+    required this.location,
+    required this.child,
+    this.onSelectBranch,
+  });
+
+  final String location;
+  final Widget child;
+  final ValueChanged<int>? onSelectBranch;
+
+  @override
+  ConsumerState<DesktopShell> createState() => _DesktopShellState();
+}
+
+class _DesktopShellState extends ConsumerState<DesktopShell> {
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  BrowseKind? _syncedKind;
+
+  BrowseKind? get _activeBrowseKind {
+    if (widget.location.startsWith('/movies')) return BrowseKind.movies;
+    if (widget.location.startsWith('/shows')) return BrowseKind.shows;
+    return null;
+  }
+
+  void _focusSearch() {
+    if (!mounted) return;
+    _searchFocus.requestFocus();
+    _searchCtrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _searchCtrl.text.length,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    activeDesktopSearchFocusHandler = _focusSearch;
+  }
+
+  @override
+  void dispose() {
+    if (identical(activeDesktopSearchFocusHandler, _focusSearch)) {
+      activeDesktopSearchFocusHandler = null;
+    }
+    _searchFocus.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // One Trakt sync per launch when an account is connected (never throws).
+    ref.watch(traktStartupSyncProvider);
+    final kind = _activeBrowseKind;
+    if (kind != null && kind != _syncedKind) {
+      _syncedKind = kind;
+      final saved = ref.read(browseFilterProvider(kind)).keywords;
+      if (_searchCtrl.text != saved) {
+        _searchCtrl.text = saved;
+      }
+    }
+
+    return Scaffold(
+      backgroundColor: PhoenixColors.bg,
+      body: PhoenixBackdropCanvas(
+        child: Column(
+          children: [
+            _TopNavBar(
+              location: widget.location,
+              activeKind: kind,
+              searchCtrl: _searchCtrl,
+              searchFocus: _searchFocus,
+              onSelectBranch: widget.onSelectBranch,
+            ),
+            Expanded(child: widget.child),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TopNavBar extends ConsumerWidget {
+  const _TopNavBar({
+    required this.location,
+    required this.activeKind,
+    required this.searchCtrl,
+    required this.searchFocus,
+    this.onSelectBranch,
+  });
+
+  final String location;
+  final BrowseKind? activeKind;
+  final TextEditingController searchCtrl;
+  final FocusNode searchFocus;
+  final ValueChanged<int>? onSelectBranch;
+
+  static const _tabs = [
+    (path: '/home', label: 'Home'),
+    (path: '/movies', label: 'Movies'),
+    (path: '/shows', label: 'Series'),
+    (path: '/favorites', label: 'Favorites'),
+    (path: '/watched', label: 'Watched'),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = activeKind;
+    final filter = kind != null ? ref.watch(browseFilterProvider(kind)) : null;
+    final genres = kind != null
+        ? (ref.watch(genresProvider(kind)).value ?? const <GenreItem>[])
+        : const <GenreItem>[];
+
+    return RepaintBoundary(
+      child: DesktopWindowDragArea(
+        child: Container(
+          height: 48,
+          decoration: const BoxDecoration(
+            color: Color(0xEB0A0B0E),
+            border: Border(bottom: BorderSide(color: PhoenixColors.borderSubtle)),
+          ),
+          child: Row(
+            children: [
+              SizedBox(width: 18 + macOsTrafficLightInset),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      // Minimal brand lockup
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () =>
+                              onSelectBranch != null ? onSelectBranch!(0) : context.go('/home'),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PhoenixMark(size: 24),
+                                SizedBox(width: 9),
+                                Text(
+                                  'Phoenix',
+                                  style: TextStyle(
+                                    color: PhoenixColors.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Player',
+                                  style: TextStyle(
+                                    color: PhoenixColors.accent,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 16,
+                        margin: const EdgeInsets.symmetric(horizontal: 18),
+                        color: PhoenixColors.borderSubtle,
+                      ),
+                      // Architectural text tabs with crisp underline indicator
+                      for (var i = 0; i < _tabs.length; i++)
+                        _NavTab(
+                          label: _tabs[i].label,
+                          active: location == _tabs[i].path ||
+                              location.startsWith('${_tabs[i].path}/'),
+                          onTap: () => onSelectBranch != null
+                              ? onSelectBranch!(i)
+                              : context.go(_tabs[i].path),
+                        ),
+                      if (kind != null && filter != null) ...[
+                        Container(
+                          width: 1,
+                          height: 16,
+                          margin: const EdgeInsets.symmetric(horizontal: 14),
+                          color: PhoenixColors.borderSubtle,
+                        ),
+                        _GenreGhostMenu(
+                          genres: genres,
+                          selectedKey: filter.genre,
+                          onSelected: (g) =>
+                              ref.read(browseFilterProvider(kind).notifier).setGenre(g),
+                        ),
+                        const SizedBox(width: 6),
+                        _SortGhostMenu(
+                          selected: filter.sort,
+                          onSelected: (s) =>
+                              ref.read(browseFilterProvider(kind).notifier).setSort(s),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (kind != null && filter != null) ...[
+                const SizedBox(width: 10),
+                _CommandSearchField(
+                  controller: searchCtrl,
+                  focusNode: searchFocus,
+                  hasKeywords: filter.keywords.isNotEmpty,
+                  onSubmitted: (v) =>
+                      ref.read(browseFilterProvider(kind).notifier).setKeywords(v.trim()),
+                  onClear: () {
+                    searchCtrl.clear();
+                    ref.read(browseFilterProvider(kind).notifier).clearSearch();
+                  },
+                ),
+              ],
+              const SizedBox(width: 8),
+              _HeaderIconTrigger(
+                icon: Icons.keyboard_alt_outlined,
+                tooltip: 'Keyboard shortcuts (?)',
+                active: false,
+                onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
+              ),
+              const SizedBox(width: 4),
+              _HeaderIconTrigger(
+                icon: Icons.downloading_rounded,
+                tooltip: 'Downloads & Magnet',
+                active: location == '/downloads',
+                onTap: () => context.push('/downloads'),
+              ),
+              const SizedBox(width: 4),
+              _HeaderIconTrigger(
+                icon: Icons.tune_rounded,
+                tooltip: 'Settings (Ctrl+,)',
+                active: location == '/settings',
+                onTap: () => context.push('/settings'),
+              ),
+              const SizedBox(width: 4),
+              const DesktopWindowButtons(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTab extends StatefulWidget {
+  const _NavTab({required this.label, required this.active, required this.onTap});
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  State<_NavTab> createState() => _NavTabState();
+}
+
+class _NavTabState extends State<_NavTab> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: SizedBox(
+          height: 48,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    color: widget.active
+                        ? PhoenixColors.textPrimary
+                        : _hovered
+                            ? const Color(0xFFD8DCE4)
+                            : PhoenixColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    height: 2,
+                    decoration: BoxDecoration(
+                      color: widget.active ? PhoenixColors.accent : Colors.transparent,
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GenreGhostMenu extends StatelessWidget {
+  const _GenreGhostMenu({
+    required this.genres,
+    required this.selectedKey,
+    required this.onSelected,
+  });
+
+  final List<GenreItem> genres;
+  final String? selectedKey;
+  final ValueChanged<String?> onSelected;
+
+  String get _selectedLabel {
+    if (selectedKey == null) return 'All';
+    for (final g in genres) {
+      if (g.key == selectedKey) return g.title;
+    }
+    return selectedKey!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Genre',
+      offset: const Offset(0, 38),
+      onSelected: (v) => onSelected(v == '__all__' ? null : v),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: '__all__',
+          height: 36,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'All',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: selectedKey == null ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                  fontWeight: selectedKey == null ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+              if (selectedKey == null) ...[
+                const SizedBox(width: 16),
+                const Icon(Icons.check_rounded, size: 14, color: PhoenixColors.accent),
+              ],
+            ],
+          ),
+        ),
+        for (final g in genres)
+          PopupMenuItem(
+            value: g.key,
+            height: 36,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  g.title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: selectedKey == g.key ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                    fontWeight: selectedKey == g.key ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                if (g.count > 0) ...[
+                  const SizedBox(width: 18),
+                  Text(
+                    '${g.count}',
+                    style: const TextStyle(
+                      color: PhoenixColors.textDim,
+                      fontSize: 11.5,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ] else if (selectedKey == g.key) ...[
+                  const SizedBox(width: 16),
+                  const Icon(Icons.check_rounded, size: 14, color: PhoenixColors.accent),
+                ],
+              ],
+            ),
+          ),
+      ],
+      child: _GhostDropdownLabel(prefix: 'Genre', value: _selectedLabel),
+    );
+  }
+}
+
+class _SortGhostMenu extends StatelessWidget {
+  const _SortGhostMenu({required this.selected, required this.onSelected});
+
+  final SortBy selected;
+  final ValueChanged<SortBy> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<SortBy>(
+      tooltip: 'Sort by',
+      offset: const Offset(0, 38),
+      initialValue: selected,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final s in SortBy.values)
+          PopupMenuItem(
+            value: s,
+            height: 36,
+            child: Text(
+              sortLabel(s),
+              style: TextStyle(
+                fontSize: 13,
+                color: selected == s ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                fontWeight: selected == s ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+      ],
+      child: _GhostDropdownLabel(prefix: 'Sort', value: sortLabel(selected)),
+    );
+  }
+}
+
+class _GhostDropdownLabel extends StatefulWidget {
+  const _GhostDropdownLabel({required this.prefix, required this.value});
+
+  final String prefix;
+  final String value;
+
+  @override
+  State<_GhostDropdownLabel> createState() => _GhostDropdownLabelState();
+}
+
+class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: _hovered ? const Color(0x14FFFFFF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${widget.prefix}: ',
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
+            ),
+            Text(
+              widget.value,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 3),
+            const Icon(Icons.keyboard_arrow_down_rounded, color: PhoenixColors.textMuted, size: 15),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact, dead-center command-style search field (no clunky oval border).
+class _CommandSearchField extends StatefulWidget {
+  const _CommandSearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.hasKeywords,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool hasKeywords;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+
+  @override
+  State<_CommandSearchField> createState() => _CommandSearchFieldState();
+}
+
+class _CommandSearchFieldState extends State<_CommandSearchField> {
+  bool _focused = false;
+
+  void _onFocusChanged() {
+    if (mounted) setState(() => _focused = widget.focusNode.hasFocus);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = widget.focusNode.hasFocus;
+    widget.focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(_CommandSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChanged);
+      _focused = widget.focusNode.hasFocus;
+      widget.focusNode.addListener(_onFocusChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_onFocusChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showClear = widget.hasKeywords || widget.controller.text.isNotEmpty;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      width: _focused ? 236 : 196,
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: _focused ? const Color(0x18FFFFFF) : const Color(0x0DFFFFFF),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: _focused ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.search_rounded,
+            size: 14,
+            color: _focused ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: TextField(
+              focusNode: widget.focusNode,
+              controller: widget.controller,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: 12.5,
+                height: 1.1,
+              ),
+              textInputAction: TextInputAction.search,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: widget.onSubmitted,
+              decoration: const InputDecoration(
+                hintText: 'Search titles…',
+                hintStyle: TextStyle(color: PhoenixColors.textDim, fontSize: 12.5),
+                border: InputBorder.none,
+                isCollapsed: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          if (showClear)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: widget.onClear,
+                child: const Tooltip(
+                  message: 'Clear search',
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(Icons.close_rounded, size: 13, color: PhoenixColors.textMuted),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderIconTrigger extends StatefulWidget {
+  const _HeaderIconTrigger({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  State<_HeaderIconTrigger> createState() => _HeaderIconTriggerState();
+}
+
+class _HeaderIconTriggerState extends State<_HeaderIconTrigger> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: _hovered || widget.active ? const Color(0x16FFFFFF) : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Icon(
+              widget.icon,
+              size: 16,
+              color: widget.active || _hovered ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,214 @@
+//! Engine-independent streaming and torrent-management API.
+
+use async_trait::async_trait;
+use phoenix_core::{FileEntry, FileHint};
+use serde::{Deserialize, Serialize};
+
+/// Errors from a torrent engine.
+#[derive(Debug, thiserror::Error)]
+pub enum TorrentError {
+    /// The magnet/URL couldn't be parsed or added.
+    #[error("couldn't add torrent: {0}")]
+    Add(String),
+    /// No peer sent the torrent's metadata in time.
+    #[error("timed out waiting for torrent metadata (no peers?)")]
+    MetadataTimeout,
+    /// The torrent contains no playable video file.
+    #[error("torrent has no video file")]
+    NoVideoFile,
+    /// Unknown stream or torrent id.
+    #[error("unknown stream {0}")]
+    UnknownStream(String),
+    /// Anything else from the engine.
+    #[error("torrent engine: {0}")]
+    Engine(String),
+}
+
+impl From<anyhow::Error> for TorrentError {
+    fn from(e: anyhow::Error) -> Self {
+        TorrentError::Engine(format!("{e:#}"))
+    }
+}
+
+/// Source material for adding or inspecting a torrent.
+#[derive(Debug, Clone)]
+pub enum TorrentInput {
+    /// A `magnet:?` URI or HTTP(S) `.torrent` URL.
+    Magnet(String),
+    /// Raw bytes of a `.torrent` metainfo file.
+    TorrentBytes(Vec<u8>),
+}
+
+/// Metadata preview of a torrent before starting download.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TorrentListing {
+    /// Display name from torrent metadata, if present.
+    pub name: Option<String>,
+    /// All files contained in the torrent.
+    pub files: Vec<FileEntry>,
+}
+
+/// A file being streamed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamHandle {
+    /// Engine-specific id, pass it back to [`TorrentEngine::stats`] / `stop`.
+    pub id: String,
+    /// Torrent info hash (hex), stable across restarts.
+    pub info_hash: String,
+    /// Torrent name.
+    pub torrent_name: Option<String>,
+    /// The chosen file.
+    pub file: FileEntry,
+    /// Every file in the torrent (for a manual file picker).
+    pub files: Vec<FileEntry>,
+    /// Local URL for the player, e.g. `http://127.0.0.1:53411/stream/0/3`.
+    pub url: String,
+}
+
+/// Coarse torrent state for the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamState {
+    /// Checking existing data / starting.
+    Initializing,
+    /// Downloading or seeding.
+    Live,
+    /// Paused.
+    Paused,
+    /// Failed; see [`StreamStats::error`].
+    Error,
+}
+
+/// Progress of a stream, polled by the UI (about once a second).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamStats {
+    /// Engine state.
+    pub state: StreamState,
+    /// Bytes of the streamed file we have.
+    pub file_downloaded: u64,
+    /// Size of the streamed file.
+    pub file_size: u64,
+    /// Download speed, bytes/s.
+    pub download_bps: f64,
+    /// Upload speed, bytes/s.
+    pub upload_bps: f64,
+    /// Connected peers.
+    pub peers_live: u32,
+    /// Peers known (connected or not).
+    pub peers_seen: u32,
+    /// Error text when `state == Error`.
+    pub error: Option<String>,
+}
+
+/// Summary of one managed torrent in the active session (Downloads view).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ManagedTorrentSummary {
+    /// Engine torrent numeric ID.
+    pub torrent_id: usize,
+    /// Hex info hash.
+    pub info_hash: String,
+    /// Display name.
+    pub name: String,
+    /// Current state.
+    pub state: StreamState,
+    /// Total bytes downloaded across selected files.
+    pub downloaded_bytes: u64,
+    /// Total bytes of selected files.
+    pub total_bytes: u64,
+    /// Current download rate, bytes/s.
+    pub download_bps: f64,
+    /// Current upload rate, bytes/s.
+    pub upload_bps: f64,
+    /// Connected peers.
+    pub peers_live: u32,
+    /// Known peers.
+    pub peers_seen: u32,
+    /// Error message if `state == Error`.
+    pub error: Option<String>,
+    /// Files inside this torrent.
+    pub files: Vec<FileEntry>,
+}
+
+/// A torrent engine that can stream files over local HTTP.
+#[async_trait]
+pub trait TorrentEngine: Send + Sync {
+    /// Resolves metadata for `input` without starting a download so the user
+    /// can inspect and choose a file in multi-file torrents.
+    async fn list_files(&self, input: &TorrentInput) -> Result<TorrentListing, TorrentError>;
+
+    /// Adds `input` (magnet or `.torrent` bytes), waits for metadata, picks
+    /// the file using `file_index` or `hint`, and starts streaming it.
+    async fn start_stream_input(
+        &self,
+        input: &TorrentInput,
+        hint: &FileHint,
+        file_index: Option<usize>,
+    ) -> Result<StreamHandle, TorrentError>;
+
+    /// Adds `magnet` (or reuses it if already added), waits for metadata,
+    /// picks the file using `hint` and starts streaming it.
+    ///
+    /// `file_index` overrides the automatic choice (manual file picker).
+    async fn start_stream(
+        &self,
+        magnet: &str,
+        hint: &FileHint,
+        file_index: Option<usize>,
+    ) -> Result<StreamHandle, TorrentError> {
+        self.start_stream_input(&TorrentInput::Magnet(magnet.to_owned()), hint, file_index)
+            .await
+    }
+
+    /// Adds `input` to Downloads for background download without opening a stream.
+    ///
+    /// Uses `file_index` when provided, otherwise picks the video file via `hint`.
+    /// Returns the display name of the queued torrent or file.
+    async fn queue_download_input(
+        &self,
+        input: &TorrentInput,
+        hint: &FileHint,
+        file_index: Option<usize>,
+    ) -> Result<String, TorrentError> {
+        let h = self.start_stream_input(input, hint, file_index).await?;
+        Ok(h.torrent_name.unwrap_or(h.file.path))
+    }
+
+    /// Current progress of a stream.
+    fn stats(&self, id: &str) -> Result<StreamStats, TorrentError>;
+
+    /// Stops a stream. `delete_files` also removes the downloaded data.
+    async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError>;
+
+    /// Lists all active/paused torrents currently managed by the engine.
+    fn list_managed(&self) -> Vec<ManagedTorrentSummary>;
+
+    /// Pauses a managed torrent by its numeric ID.
+    async fn pause_torrent(&self, torrent_id: usize) -> Result<(), TorrentError>;
+
+    /// Resumes a paused managed torrent by its numeric ID.
+    async fn resume_torrent(&self, torrent_id: usize) -> Result<(), TorrentError>;
+
+    /// Removes a managed torrent by its numeric ID.
+    async fn delete_torrent(
+        &self,
+        torrent_id: usize,
+        delete_files: bool,
+    ) -> Result<(), TorrentError>;
+
+    /// Removes every managed torrent from the engine session (closing all open
+    /// file handles), optionally deleting their downloaded files on disk.
+    async fn clear_all_torrents(&self, delete_files: bool) -> Result<(), TorrentError>;
+
+    /// Updates global download and upload rate limits (bytes/s; `None` = unlimited).
+    fn set_rate_limits(&self, download_bps: Option<u32>, upload_bps: Option<u32>);
+
+    /// Registers a WebVTT subtitle string on the local HTTP server and returns
+    /// its `http://127.0.0.1:PORT/subtitle/<token>.vtt` URL (for casting).
+    fn register_subtitle(&self, vtt_content: String) -> String;
+
+    /// Rewrites a `127.0.0.1` stream or subtitle URL to use the machine's LAN IPv4
+    /// address so external Chromecast/DLNA devices can reach it.
+    fn lan_url_for(&self, local_url: &str) -> Option<String>;
+
+    /// Base URL of the local stream server (`http://127.0.0.1:PORT`).
+    fn server_url(&self) -> &str;
+}

@@ -1,0 +1,300 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/library_providers.dart';
+import '../../features/cast/presentation/cast_picker_dialog.dart';
+import '../../features/player/presentation/player_screen.dart';
+import '../../src/rust/api/types.dart';
+import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_theme.dart';
+import 'details_common.dart';
+import 'watch_now_split_button.dart';
+import 'window_chrome.dart';
+
+export 'details_common.dart'
+    show defaultQualityFilter, mergeAndSortSources, pinResumableSources, safePickBestSource;
+
+/// Full-width Cinema Noir Movie Details screen, built from the same parts as
+/// Show Details (`details_common.dart`):
+/// - Full-bleed fanart hero with poster, title, meta, synopsis and actions
+/// - Available Sources (quality chips + resumable-first torrent list)
+/// - "More Like This" rail ranked by the Rust recommender (all genres, director,
+///   cast, franchise, year, rating).
+class DesktopMovieDetailsScreen extends ConsumerStatefulWidget {
+  const DesktopMovieDetailsScreen({super.key, required this.movie});
+
+  final MovieItem movie;
+
+  @override
+  ConsumerState<DesktopMovieDetailsScreen> createState() => _DesktopMovieDetailsScreenState();
+}
+
+class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsScreen> {
+  SourceItem? _manualSelection;
+  String? _qualityFilter; // null = All (only meaningful once _filterTouched)
+  bool _filterTouched = false; // until the user taps a chip, the filter is derived
+
+  @override
+  void initState() {
+    super.initState();
+    // Local interest signal for the personal "For You" picks.
+    recordTitleView(LibraryEntry.movie(widget.movie));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(cachedTorrentHashesProvider);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.movie;
+    final library = ref.watch(libraryProvider);
+    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final isFav = library.isFavorite(m.imdbId);
+    final isWatched = library.isWatched(m.imdbId);
+    final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
+    final allSources = mergeAndSortSources(m.sources, extraAsync.value ?? const []);
+
+    // Per-torrent resume lookup: only match progress saved for the exact torrent info-hash.
+    ref.watch(continueWatchingProvider);
+    final cwNotifier = ref.read(continueWatchingProvider.notifier);
+    final progressByHash = cwNotifier.byHashForScope(imdbId: m.imdbId);
+    final cachedHashes = ref.watch(cachedTorrentHashesProvider).value ?? const <String>{};
+    final resumedSource =
+        findResumedSource(allSources, cwNotifier.latestForScope(imdbId: m.imdbId));
+
+    final selection = resolveSourceSelection(
+      allSources: allSources,
+      progressByHash: progressByHash,
+      resumedSource: resumedSource,
+      manualSelection: _manualSelection,
+      filterTouched: _filterTouched,
+      qualityFilter: _qualityFilter,
+      maxHeight: maxH,
+    );
+    final selected = selection.selected;
+    final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;
+    final selectedProgress = selectedHash != null ? progressByHash[selectedHash] : null;
+    final resumeSecs = selectedProgress?.positionSecs;
+    final loadingSources = extraAsync.isLoading && allSources.isEmpty;
+
+    final similarAsync = ref.watch(similarMoviesProvider(m.imdbId));
+    final similar = similarAsync.value ?? const <MovieItem>[];
+
+    PlayRequest buildRequest(SourceItem src, {bool resume = true, CastDeviceItem? castDevice}) {
+      final hash = extractInfoHash(src.magnet);
+      final srcProgress = hash != null ? progressByHash[hash] : null;
+      return PlayRequest(
+        title: m.title,
+        source: src,
+        imdbId: m.imdbId,
+        mediaSnapshot: LibraryEntry.movie(m).stored,
+        resumePositionSecs: resume ? srcProgress?.positionSecs : null,
+        fallbackDurationSecs: m.runtimeMinutes != null && m.runtimeMinutes! > 0
+            ? m.runtimeMinutes! * 60
+            : null,
+        fileIndex: src.fileIndex,
+        initialCastDevice: castDevice,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: PhoenixColors.bg,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomScrollView(
+            slivers: [
+              // 1. FULL-BLEED HERO STAGE (shared with Show Details)
+              SliverToBoxAdapter(
+                child: DetailsHeroStage(
+                  heroArt: m.fanart ?? m.poster,
+                  poster: m.poster,
+                  title: m.title,
+                  eyebrow: m.genres.take(3).map((g) => g.toUpperCase()).join('  ·  '),
+                  meta: DetailsMetaLine(
+                    items: [
+                      if (m.year != null) DetailsMetaLine.text('${m.year}'),
+                      if (m.runtimeMinutes != null) DetailsMetaLine.text('${m.runtimeMinutes} min'),
+                      if (m.certification != null && m.certification!.isNotEmpty)
+                        DetailsMetaLine.badge(m.certification!),
+                      if (m.rating != null) DetailsMetaLine.rating(m.rating!),
+                      if (m.imdbId.startsWith('tt')) DetailsMetaLine.imdbLink(m.imdbId),
+                    ],
+                  ),
+                  synopsis: m.synopsis,
+                  credits: (m.directors.isNotEmpty || m.cast.isNotEmpty)
+                      ? DetailsCreditsLine(
+                          directorLabel: 'Director',
+                          directors: m.directors,
+                          cast: m.cast,
+                        )
+                      : null,
+                  actions: [
+                    WatchNowSplitButton(
+                      label: loadingSources
+                          ? 'Finding streams…'
+                          : resumeSecs != null && resumeSecs >= kMinResumeSecs
+                              ? 'Resume (${formatTimestamp(resumeSecs)})'
+                              : 'Watch Now',
+                      onPlay: selected == null
+                          ? null
+                          : (externalPlayer) => context.push(
+                                '/player',
+                                extra: buildRequest(selected, castDevice: externalPlayer),
+                              ),
+                    ),
+                    if (selected != null && resumeSecs != null && resumeSecs >= kMinResumeSecs)
+                      GhostActionButton(
+                        icon: Icons.replay_rounded,
+                        label: 'Start over',
+                        onTap: () {
+                          final ext = ref.read(selectedExternalPlayerProvider);
+                          context.push(
+                            '/player',
+                            extra: buildRequest(selected, resume: false, castDevice: ext),
+                          );
+                        },
+                      ),
+                    if (selected != null)
+                      GhostActionButton(
+                        icon: Icons.download_rounded,
+                        label: 'Download',
+                        onTap: () => unawaited(
+                          queueTorrentDownload(
+                            context,
+                            ref,
+                            source: selected,
+                            fallbackTitle: m.title,
+                          ),
+                        ),
+                      ),
+                    if (selected != null)
+                      GhostActionButton(
+                        icon: Icons.cast_rounded,
+                        label: 'Cast',
+                        onTap: () async {
+                          final picked = await showCastPickerDialog(context);
+                          if (picked != null && context.mounted) {
+                            await context.push(
+                              '/player',
+                              extra: buildRequest(selected, castDevice: picked),
+                            );
+                          }
+                        },
+                      ),
+                    if (m.trailer != null && m.trailer!.trim().isNotEmpty)
+                      GhostActionButton(
+                        icon: Icons.smart_display_outlined,
+                        label: 'Trailer',
+                        onTap: () => unawaited(openExternalLink(m.trailer!)),
+                      ),
+                    GhostActionButton(
+                      icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      iconColor: isFav ? PhoenixColors.favorite : null,
+                      label: isFav ? 'In Favorites' : 'Add to Favorites',
+                      onTap: () => ref
+                          .read(libraryProvider.notifier)
+                          .toggleFavorite(LibraryEntry.movie(m)),
+                    ),
+                    GhostActionButton(
+                      icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
+                      iconColor: isWatched ? PhoenixColors.accent : null,
+                      label: isWatched ? 'Watched' : 'Mark watched',
+                      onTap: () => ref
+                          .read(libraryProvider.notifier)
+                          .toggleWatched(LibraryEntry.movie(m)),
+                    ),
+                  ],
+                ),
+              ),
+              // 2. AVAILABLE SOURCES (shared with Show Details)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(36, 14, 36, 0),
+                sliver: SliverToBoxAdapter(
+                  child: SourcesSection(
+                    allSources: allSources,
+                    selection: selection,
+                    loading: extraAsync.isLoading,
+                    progressByHash: progressByHash,
+                    cachedHashes: cachedHashes,
+                    onFilter: (q) => setState(() {
+                      _filterTouched = true;
+                      _qualityFilter = q;
+                      if (q != null) {
+                        final matches = allSources.where((s) => s.quality == q).toList();
+                        if (matches.isNotEmpty) _manualSelection = matches.first;
+                      }
+                    }),
+                    onSelect: (s) => setState(() => _manualSelection = s),
+                    onDoubleTapPlay: (s) {
+                      setState(() => _manualSelection = s);
+                      final ext = ref.read(selectedExternalPlayerProvider);
+                      context.push('/player', extra: buildRequest(s, castDevice: ext));
+                    },
+                    onDownload: (s) => unawaited(
+                      queueTorrentDownload(
+                        context,
+                        ref,
+                        source: s,
+                        fallbackTitle: m.title,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 3. FULL-WIDTH "MORE LIKE THIS" RAIL (ranked in Rust; same 166×292 scale as Home)
+              if (similar.isNotEmpty || similarAsync.isLoading)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(36, 36, 36, 52),
+                  sliver: SliverToBoxAdapter(
+                    child: SimilarTitlesRail(
+                      loading: similarAsync.isLoading && similar.isEmpty,
+                      library: library,
+                      titles: [
+                        for (final item in similar)
+                          SimilarRailTitle(
+                            imdbId: item.imdbId,
+                            title: item.title,
+                            year: item.year,
+                            poster: item.poster,
+                            rating: item.rating,
+                            onTap: () => context.pushReplacement('/movie', extra: item),
+                            onToggleFavorite: () => ref
+                                .read(libraryProvider.notifier)
+                                .toggleFavorite(LibraryEntry.movie(item)),
+                            onToggleWatched: () => ref
+                                .read(libraryProvider.notifier)
+                                .toggleWatched(LibraryEntry.movie(item)),
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                const SliverToBoxAdapter(child: SizedBox(height: 48)),
+            ],
+          ),
+          // Floating seamless top bar aligned at 36px left rail
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xC2070709), Colors.transparent],
+                ),
+              ),
+              child: DesktopDetailTopBar(onBack: () => context.pop()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

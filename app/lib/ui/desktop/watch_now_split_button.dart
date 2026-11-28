@@ -1,0 +1,204 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/library_providers.dart';
+import '../../src/rust/api/types.dart';
+import '../theme/phoenix_theme.dart';
+
+/// Split Watch Now button:
+/// - Left side: primary white CTA (`Watch Now` / `Resume` / `Watch in VLC`)
+/// - Right attached dropdown: switch between Built-in Player (`libmpv`) and
+///   locally installed external players (`VLC`, `mpv`), completely separate from
+///   network Cast (`Chromecast` / `DLNA`).
+class WatchNowSplitButton extends ConsumerStatefulWidget {
+  const WatchNowSplitButton({
+    super.key,
+    required this.label,
+    required this.onPlay,
+  });
+
+  final String label;
+  final void Function(CastDeviceItem? externalPlayer)? onPlay;
+
+  @override
+  ConsumerState<WatchNowSplitButton> createState() => _WatchNowSplitButtonState();
+}
+
+class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
+  bool _leftHover = false;
+  bool _rightHover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final players = ref.watch(externalPlayersProvider);
+    final selected = ref.watch(selectedExternalPlayerProvider);
+    final enabled = widget.onPlay != null;
+
+    final effectiveLabel = selected == null
+        ? widget.label
+        : '${widget.label} · ${selected.name.replaceAll(' Media Player', '')}';
+
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Left primary CTA
+          MouseRegion(
+            cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+            onEnter: (_) => setState(() => _leftHover = true),
+            onExit: (_) => setState(() => _leftHover = false),
+            child: GestureDetector(
+              onTap: enabled ? () => widget.onPlay!(selected) : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 110),
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: _leftHover && enabled ? Colors.white : const Color(0xFFF3F4F6),
+                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(9)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
+                      size: selected == null ? 18 : 15,
+                      color: const Color(0xFF0A0A0D),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      effectiveLabel,
+                      style: const TextStyle(
+                        color: Color(0xFF0A0A0D),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Subtle 1px divider
+          Container(
+            width: 1,
+            height: 38,
+            color: const Color(0x2E0A0A0D),
+          ),
+          // Right player selector chevron
+          PopupMenuButton<String>(
+            tooltip: 'Choose player (Built-in / VLC / mpv)',
+            offset: const Offset(0, 42),
+            color: const Color(0xFF14151B),
+            onSelected: (id) {
+              final notifier = ref.read(selectedExternalPlayerProvider.notifier);
+              if (id == '__builtin__') {
+                notifier.select(null);
+              } else {
+                final match = players.where((p) => p.id == id).firstOrNull;
+                notifier.select(match);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem<String>(
+                enabled: false,
+                height: 28,
+                child: Text(
+                  'PLAYBACK ENGINE',
+                  style: TextStyle(
+                    color: PhoenixColors.textDim,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: '__builtin__',
+                height: 38,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      child: selected == null
+                          ? const Icon(Icons.check_rounded, size: 15, color: PhoenixColors.accent)
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.play_circle_outline_rounded,
+                      size: 16,
+                      color: PhoenixColors.textPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Built-in Player (libmpv)',
+                      style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              if (players.isNotEmpty) const PopupMenuDivider(height: 8),
+              for (final p in players)
+                PopupMenuItem<String>(
+                  value: p.id,
+                  height: 38,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        child: selected?.id == p.id
+                            ? const Icon(Icons.check_rounded, size: 15, color: PhoenixColors.accent)
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.open_in_new_rounded,
+                        size: 15,
+                        color: PhoenixColors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        p.name,
+                        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              if (players.isEmpty)
+                const PopupMenuItem<String>(
+                  enabled: false,
+                  height: 34,
+                  child: Text(
+                    'No external players (VLC / mpv) detected',
+                    style: TextStyle(color: PhoenixColors.textDim, fontSize: 12),
+                  ),
+                ),
+            ],
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _rightHover = true),
+              onExit: (_) => setState(() => _rightHover = false),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 110),
+                width: 32,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _rightHover ? Colors.white : const Color(0xFFE7E9EE),
+                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(9)),
+                ),
+                child: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: Color(0xFF0A0A0D),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

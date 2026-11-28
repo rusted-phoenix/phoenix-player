@@ -1,0 +1,456 @@
+//! App lifecycle: one global state with its own Tokio runtime.
+
+use anyhow::{bail, Context, Result};
+use phoenix_cast::PhoenixCastManager;
+use phoenix_catalog::CatalogClient;
+use phoenix_secrets::SecretStore;
+use phoenix_sources::{SourceAggregator, SourcesConfig};
+use phoenix_store::{AppStore, JsonFileStore, StoredSettings};
+use phoenix_subtitles::{OpenSubtitlesComProvider, OpenSubtitlesV3Provider};
+use phoenix_torrent::{EngineConfig, RqbitEngine, TorrentEngine};
+use phoenix_trakt::TraktAccount;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock};
+
+pub(crate) fn compute_rate_limits(settings: &StoredSettings) -> (Option<u32>, Option<u32>) {
+    let down = if settings.download_limit_kbps > 0 {
+        Some(settings.download_limit_kbps.saturating_mul(1024))
+    } else {
+        None
+    };
+    let up = if !settings.seeding_enabled {
+        // Minimal protocol trickle (~1 KiB/s) so BitTorrent peer handshakes stay healthy.
+        Some(1024)
+    } else if settings.upload_limit_kbps > 0 {
+        Some(settings.upload_limit_kbps.saturating_mul(1024))
+    } else {
+        None
+    };
+    (down, up)
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) struct AppState {
+    /// All async work runs here so tasks spawned by the engine outlive a call.
+    pub runtime: tokio::runtime::Runtime,
+    pub catalog: Arc<CatalogClient>,
+    /// On-device personal recommender (learns only from this user's activity).
+    pub recommender: Arc<phoenix_recommend::Recommender>,
+    pub sources: Arc<SourceAggregator>,
+    pub engine: Arc<RqbitEngine>,
+    pub store: Arc<JsonFileStore>,
+    /// Shared HTTP downloader for cached remote subtitle files (with SSRF checks).
+    pub subtitles: Arc<OpenSubtitlesV3Provider>,
+    /// Active Stremio subtitle addons (defaults to `opensubtitles-v3.strem.io`, updated live).
+    pub custom_subtitle_addons: RwLock<Vec<Arc<OpenSubtitlesV3Provider>>>,
+    pub cast: Arc<PhoenixCastManager>,
+    /// Account tokens / logins / user-entered API keys (OS keychain; app-private file on Android).
+    pub secrets: Arc<dyn SecretStore>,
+    /// Trakt session; `None` until configured via Settings → Accounts (or `secrets.json`).
+    pub trakt: RwLock<Option<Arc<TraktAccount>>>,
+    /// In-flight Trakt OAuth PKCE session (desktop loopback or mobile custom scheme).
+    pub trakt_auth: StdMutex<super::accounts::PendingTraktAuth>,
+    /// Optional OpenSubtitles.com provider; `None` until configured via Settings → Accounts (or `secrets.json`).
+    pub oscom: RwLock<Option<Arc<OpenSubtitlesComProvider>>>,
+    pub torrent_cache_dir: PathBuf,
+    pub subtitle_cache_dir: PathBuf,
+}
+
+static STATE: OnceLock<AppState> = OnceLock::new();
+
+pub(crate) fn state() -> Result<&'static AppState> {
+    STATE.get().context("init_app() has not been called")
+}
+
+/// Runs `fut` on the app runtime and waits for it.
+pub(crate) async fn run<F, T>(fut: F) -> Result<T>
+where
+    F: std::future::Future<Output = Result<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    state()?.runtime.spawn(fut).await.context("task panicked")?
+}
+
+/// Starts the catalog client and torrent engine. Call once at startup.
+///
+/// `cache_dir` is where torrent data and subtitles go (the platform cache
+/// dir, which the OS may clear). `data_dir` is where the state file
+/// (settings, library, resume points) and, on Android, account secrets live;
+/// pass a persistent dir on phones, where cache dirs get purged. `None`
+/// keeps everything in `cache_dir` (desktop). A state file found in
+/// `cache_dir` is moved to `data_dir` once. Calling it again is a no-op.
+pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
+    if STATE.get().is_some() {
+        return Ok(());
+    }
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,phoenix_torrent=info".into()),
+        )
+        .try_init();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("phoenix")
+        .build()
+        .context("can't start runtime")?;
+    let root = PathBuf::from(cache_dir);
+    let data_root = data_dir
+        .map(|d| d.trim().to_owned())
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.clone());
+    let subtitle_cache_dir = root.join("subtitles");
+    let store_path = data_root.join(STATE_FILE);
+    migrate_state_file(&root.join(STATE_FILE), &store_path);
+    let store = JsonFileStore::open(&store_path).context("can't open local store")?;
+    let settings = store.load_settings();
+    let default_torrent_dir = root.join("torrents");
+    let custom_dir = settings
+        .custom_cache_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let (down_bps, up_bps) = compute_rate_limits(&settings);
+    let make_cfg = |dir: PathBuf| {
+        let mut cfg = EngineConfig::new(dir);
+        cfg.download_limit_bps = down_bps;
+        cfg.upload_limit_bps = up_bps;
+        cfg
+    };
+    let (torrent_cache_dir, engine) = match custom_dir {
+        Some(dir) => match runtime.block_on(RqbitEngine::start(make_cfg(dir.clone()))) {
+            Ok(eng) => (dir, eng),
+            Err(e) => {
+                tracing::warn!(error = %e, dir = %dir.display(), "custom cache dir failed; falling back to default");
+                let eng =
+                    runtime.block_on(RqbitEngine::start(make_cfg(default_torrent_dir.clone())))?;
+                (default_torrent_dir, eng)
+            }
+        },
+        None => {
+            let eng =
+                runtime.block_on(RqbitEngine::start(make_cfg(default_torrent_dir.clone())))?;
+            (default_torrent_dir, eng)
+        }
+    };
+    let catalog_cache_dir = root.join("catalog_cache");
+    let catalog = Arc::new(
+        match CatalogClient::with_options(
+            settings.custom_catalog_addon.as_deref(),
+            Some(catalog_cache_dir.clone()),
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, "saved custom catalog settings invalid; falling back to clean defaults");
+                CatalogClient::with_options(None, Some(catalog_cache_dir))?
+            }
+        },
+    );
+    let sources_cfg = SourcesConfig {
+        stremio_addons: settings.stream_addons.clone(),
+    };
+    let sources = Arc::new(
+        SourceAggregator::with_config(sources_cfg)
+            .context("can't start stream source aggregator")?,
+    );
+    let subtitles = OpenSubtitlesV3Provider::new().context("can't start subtitle provider")?;
+    let custom_subtitle_addons = build_custom_subtitle_providers(&settings.subtitle_addons);
+    let cast = PhoenixCastManager::new().context("can't start cast manager")?;
+    // Account API keys come from the OS keychain (set in Settings → Accounts)
+    // with optional build-time defaults from secrets.json / CI env vars.
+    let secrets = open_secret_store(&data_root);
+    let trakt = super::accounts::build_initial_trakt(secrets.clone());
+    let oscom = super::accounts::build_initial_oscom(secrets.as_ref());
+    let recommender = Arc::new(phoenix_recommend::Recommender::new(catalog.clone()));
+    let _ = STATE.set(AppState {
+        runtime,
+        catalog,
+        recommender,
+        sources,
+        engine: Arc::new(engine),
+        store: Arc::new(store),
+        subtitles: Arc::new(subtitles),
+        custom_subtitle_addons: RwLock::new(custom_subtitle_addons),
+        cast: Arc::new(cast),
+        secrets,
+        trakt: RwLock::new(trakt),
+        trakt_auth: StdMutex::new(super::accounts::PendingTraktAuth::default()),
+        oscom: RwLock::new(oscom),
+        torrent_cache_dir,
+        subtitle_cache_dir,
+    });
+    let _ = state().map(|s| s.engine.set_rate_limits(down_bps, up_bps));
+    super::accounts::restore_opensubtitles_session();
+    Ok(())
+}
+
+pub(crate) fn build_custom_subtitle_providers(
+    urls: &[String],
+) -> Vec<Arc<OpenSubtitlesV3Provider>> {
+    urls.iter()
+        .filter_map(|u| {
+            let trimmed = u.trim().trim_end_matches('/');
+            let res = if trimmed.eq_ignore_ascii_case(phoenix_store::DEFAULT_SUBTITLE_ADDON) {
+                OpenSubtitlesV3Provider::with_base_url_and_label(trimmed, "opensubtitles-v3")
+            } else {
+                OpenSubtitlesV3Provider::with_base_url(trimmed)
+            };
+            match res {
+                Ok(p) => Some(Arc::new(p)),
+                Err(e) => {
+                    tracing::warn!(url = %u, error = %e, "ignoring invalid subtitle addon URL");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// Applies source, catalog, and subtitle addon settings live without restart.
+pub(crate) fn apply_sources_settings(st: &AppState, settings: &StoredSettings) {
+    match st
+        .catalog
+        .configure(settings.custom_catalog_addon.as_deref())
+    {
+        Ok(true) => st.recommender.clear_cache(),
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = %e, "failed to apply catalog settings"),
+    }
+    st.sources.configure(SourcesConfig {
+        stremio_addons: settings.stream_addons.clone(),
+    });
+    if let Ok(mut g) = st.custom_subtitle_addons.write() {
+        *g = build_custom_subtitle_providers(&settings.subtitle_addons);
+    }
+    st.subtitles.clear_cache();
+}
+
+/// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).
+#[flutter_rust_bridge::frb(sync)]
+pub fn open_external_url(url: String) -> Result<()> {
+    let trimmed = checked_external_url(&url)?;
+    let (program, args) = browser_command(trimmed);
+    std::process::Command::new(program)
+        .args(&args)
+        .spawn()
+        .context("failed to launch browser")?;
+    Ok(())
+}
+
+/// Accepts only well-formed `http(s)://` URLs with a valid host and without
+/// embedded credentials, whitespace, quotes, or control characters.
+///
+/// The URL can come from remote catalog data (trailers), so nothing that a launcher could
+/// split or re-interpret is let through. Valid URLs percent-encode all of these.
+fn checked_external_url(url: &str) -> Result<&str> {
+    let trimmed = url.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+    else {
+        bail!("only http/https URLs can be opened externally");
+    };
+    if rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\') {
+        bail!("invalid external URL host");
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '\\'))
+    {
+        bail!("refusing to open a URL with whitespace, quotes, backslashes or control characters");
+    }
+    let parsed = url::Url::parse(trimmed).context("invalid external URL")?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host().is_none() {
+        bail!("invalid external URL host or scheme");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("refusing to open a URL with embedded credentials");
+    }
+    Ok(trimmed)
+}
+
+/// The OS launcher for `url`. Never goes through a shell: on Windows `cmd /C start`
+/// treats `&`, `|`, `^` in the URL (every query string has `&`) as command syntax.
+fn browser_command(url: &str) -> (&'static str, Vec<String>) {
+    if cfg!(target_os = "windows") {
+        (
+            "rundll32.exe",
+            vec!["url.dll,FileProtocolHandler".into(), url.into()],
+        )
+    } else if cfg!(target_os = "macos") {
+        ("open", vec![url.into()])
+    } else {
+        ("xdg-open", vec![url.into()])
+    }
+}
+
+/// Opens the active torrent cache directory in the OS file manager (Explorer / Finder / xdg-open).
+#[flutter_rust_bridge::frb(sync)]
+pub fn open_cache_dir() -> Result<()> {
+    let dir = &state()?.torrent_cache_dir;
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("can't access cache folder {}", dir.display()))?;
+    let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+    // Strip Windows extended-length prefix (`\\?\`) which Explorer rejects.
+    #[cfg(target_os = "windows")]
+    let target = {
+        let s = target.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            PathBuf::from(stripped)
+        } else {
+            target
+        }
+    };
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&target)
+            .spawn()
+            .context("failed to open Explorer")?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("--")
+            .arg(&target)
+            .spawn()
+            .context("failed to open Finder")?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .context("failed to open file manager")?;
+    }
+    Ok(())
+}
+
+#[flutter_rust_bridge::frb(init)]
+pub fn init_bridge() {
+    flutter_rust_bridge::setup_default_user_utils();
+}
+
+/// File name of the local state (settings, library, progress).
+const STATE_FILE: &str = "phoenix_state.json";
+
+/// Moves the state file from its old location (`from`, the cache dir) to
+/// `to` (the persistent data dir) when `to` doesn't exist yet. Never
+/// overwrites `to`; failures are logged and leave both files untouched.
+fn migrate_state_file(from: &Path, to: &Path) {
+    if from == to || to.exists() || !from.is_file() {
+        return;
+    }
+    let moved = to
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| {
+            std::fs::rename(from, to).or_else(|_| {
+                // Different filesystems: copy, then remove the old file.
+                std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from))
+            })
+        });
+    if let Err(e) = moved {
+        tracing::warn!(error = %e, from = %from.display(), to = %to.display(), "state file migration failed");
+    }
+}
+
+/// Where account secrets live: the OS keychain, or on Android (no `keyring`
+/// backend there) an owner-only file in the app's private data dir.
+#[cfg(target_os = "android")]
+fn open_secret_store(data_root: &Path) -> Arc<dyn SecretStore> {
+    let path = data_root.join("secrets.json");
+    match phoenix_secrets::FileSecretStore::open(&path) {
+        Ok(store) => Arc::new(store),
+        Err(e) => {
+            // Keep the unreadable file for inspection and start a fresh one,
+            // so new sign-ins are still saved.
+            tracing::warn!(error = %e, "secrets file unreadable; moving it aside");
+            let _ = std::fs::rename(&path, path.with_extension("json.corrupt"));
+            match phoenix_secrets::FileSecretStore::open(&path) {
+                Ok(store) => Arc::new(store),
+                Err(_) => Arc::new(phoenix_secrets::MemorySecretStore::default()),
+            }
+        }
+    }
+}
+
+/// Where account secrets live: the OS keychain (Windows Credential Manager,
+/// macOS / iOS Keychain).
+#[cfg(not(target_os = "android"))]
+fn open_secret_store(_data_root: &Path) -> Arc<dyn SecretStore> {
+    Arc::new(phoenix_secrets::KeyringSecretStore::new("Phoenix Player"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "phoenix-app-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    /// Regression: phones kept favorites / progress / settings in the cache
+    /// dir, which the OS may purge. The file must move to the data dir.
+    #[test]
+    fn state_file_moves_from_cache_to_data_dir() {
+        let base = temp_dir("migrate");
+        let from = base.join("cache").join(STATE_FILE);
+        let to = base.join("data").join("nested").join(STATE_FILE);
+        std::fs::create_dir_all(from.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&from, b"{\"favorites\":[]}").expect("write");
+        migrate_state_file(&from, &to);
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).expect("read"), b"{\"favorites\":[]}");
+        std::fs::remove_dir_all(base).expect("cleanup");
+    }
+
+    #[test]
+    fn state_file_migration_never_overwrites_existing_data() {
+        let base = temp_dir("keep");
+        let from = base.join("old.json");
+        let to = base.join("new.json");
+        std::fs::write(&from, b"old").expect("write");
+        std::fs::write(&to, b"new").expect("write");
+        migrate_state_file(&from, &to);
+        assert_eq!(std::fs::read(&to).expect("read"), b"new");
+        assert_eq!(std::fs::read(&from).expect("read"), b"old");
+        migrate_state_file(&to, &to);
+        assert_eq!(std::fs::read(&to).expect("read"), b"new");
+        std::fs::remove_dir_all(base).expect("cleanup");
+    }
+
+    #[test]
+    fn external_urls_are_validated() {
+        assert_eq!(
+            checked_external_url("  https://www.youtube.com/watch?v=abc&t=10 ").ok(),
+            Some("https://www.youtube.com/watch?v=abc&t=10")
+        );
+        assert!(checked_external_url("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(checked_external_url("https://x.test/a b").is_err());
+        assert!(checked_external_url("https://x.test/\"&calc").is_err());
+        assert!(checked_external_url("https://x.test/\ncalc").is_err());
+        assert!(checked_external_url("https://user:pass@x.test/").is_err());
+        assert!(checked_external_url("https:///nohost").is_err());
+    }
+
+    #[test]
+    fn browser_launch_never_goes_through_a_shell() {
+        let url = "https://www.youtube.com/watch?v=abc&calc.exe";
+        let (program, args) = browser_command(url);
+        assert!(!program.eq_ignore_ascii_case("cmd") && !program.eq_ignore_ascii_case("cmd.exe"));
+        // The URL is passed through untouched as one argument.
+        assert_eq!(args.last().map(String::as_str), Some(url));
+    }
+}

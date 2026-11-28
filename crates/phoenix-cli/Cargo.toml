@@ -1,0 +1,24 @@
+[package]
+name = "phoenix-cli"
+description = "Headless developer tool: browse the catalog and stream torrents without the UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "phoenix"
+path = "src/main.rs"
+
+[dependencies]
+phoenix-core.workspace = true
+phoenix-catalog.workspace = true
+phoenix-torrent.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio = { workspace = true, features = ["signal", "process"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

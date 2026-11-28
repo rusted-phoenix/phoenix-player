@@ -1,0 +1,303 @@
+//! Secret storage for account credentials (Trakt tokens, OpenSubtitles login).
+//!
+//! Secrets never go into `phoenix_state.json`: [`KeyringSecretStore`] keeps
+//! them in the OS keychain (Windows Credential Manager, macOS/iOS Keychain).
+//! [`FileSecretStore`] is for Android, which `keyring` has no backend for: a
+//! separate owner-only file inside the app's private sandbox.
+//! [`MemorySecretStore`] is for tests.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Errors from a secret store.
+#[derive(Debug, thiserror::Error)]
+pub enum SecretError {
+    /// The OS keychain rejected the operation.
+    #[error("keychain error: {0}")]
+    Keychain(String),
+    /// Reading or writing the secrets file failed.
+    #[error("secrets file error: {0}")]
+    File(String),
+    /// Internal lock was poisoned.
+    #[error("secret store lock poisoned")]
+    Lock,
+}
+
+/// Key/value store for small secrets, addressed by a stable `key`
+/// (e.g. `"trakt.tokens"`).
+pub trait SecretStore: Send + Sync {
+    /// Returns the secret for `key`, or `None` if it was never set / was deleted.
+    fn get(&self, key: &str) -> Result<Option<String>, SecretError>;
+    /// Creates or replaces the secret for `key`.
+    fn set(&self, key: &str, value: &str) -> Result<(), SecretError>;
+    /// Deletes the secret for `key` (no error if absent).
+    fn delete(&self, key: &str) -> Result<(), SecretError>;
+}
+
+/// OS keychain store. Each key becomes one credential under `service`.
+#[derive(Debug, Clone)]
+pub struct KeyringSecretStore {
+    service: String,
+}
+
+impl KeyringSecretStore {
+    /// Creates a store whose credentials are grouped under `service`
+    /// (e.g. `"Phoenix Player"`).
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    fn entry(&self, key: &str) -> Result<keyring::Entry, SecretError> {
+        keyring::Entry::new(&self.service, key).map_err(|e| SecretError::Keychain(e.to_string()))
+    }
+}
+
+impl SecretStore for KeyringSecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, SecretError> {
+        match self.entry(key)?.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(SecretError::Keychain(e.to_string())),
+        }
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), SecretError> {
+        self.entry(key)?
+            .set_password(value)
+            .map_err(|e| SecretError::Keychain(e.to_string()))
+    }
+
+    fn delete(&self, key: &str) -> Result<(), SecretError> {
+        match self.entry(key)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(SecretError::Keychain(e.to_string())),
+        }
+    }
+}
+
+/// File-backed store for platforms without a keychain backend (Android).
+///
+/// All secrets live in one JSON object at `path`, which must be inside the
+/// app's private data directory (per-app sandbox; other apps can't read it
+/// without root). Writes are atomic (temp file + rename) and the file is
+/// owner-only (`0600`) on Unix. Not encrypted: the sandbox is the boundary.
+#[derive(Debug)]
+pub struct FileSecretStore {
+    path: PathBuf,
+    map: Mutex<BTreeMap<String, String>>,
+}
+
+impl FileSecretStore {
+    /// Opens (or lazily creates) the secrets file at `path`.
+    ///
+    /// A missing file is an empty store. An unreadable or corrupt file is an
+    /// error rather than silently starting empty and overwriting it later.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, SecretError> {
+        let path = path.into();
+        let map = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| SecretError::File(format!("{}: {e}", path.display())))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => return Err(SecretError::File(format!("{}: {e}", path.display()))),
+        };
+        Ok(Self {
+            path,
+            map: Mutex::new(map),
+        })
+    }
+
+    fn persist(&self, map: &BTreeMap<String, String>) -> Result<(), SecretError> {
+        let bytes = serde_json::to_vec(map).map_err(|e| SecretError::File(e.to_string()))?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| SecretError::File(e.to_string()))?;
+        }
+        let tmp = self
+            .path
+            .with_extension(format!("{}.tmp", std::process::id()));
+        write_private(&tmp, &bytes).map_err(|e| SecretError::File(e.to_string()))?;
+        std::fs::rename(&tmp, &self.path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            SecretError::File(e.to_string())
+        })
+    }
+
+    fn update(&self, edit: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<(), SecretError> {
+        let mut map = self.map.lock().map_err(|_| SecretError::Lock)?;
+        let mut next = map.clone();
+        edit(&mut next);
+        if next == *map {
+            return Ok(());
+        }
+        self.persist(&next)?;
+        *map = next;
+        Ok(())
+    }
+}
+
+/// Writes `bytes` to a new file readable only by its owner (Unix `0600`).
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+impl SecretStore for FileSecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, SecretError> {
+        Ok(self
+            .map
+            .lock()
+            .map_err(|_| SecretError::Lock)?
+            .get(key)
+            .cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), SecretError> {
+        self.update(|m| {
+            m.insert(key.to_owned(), value.to_owned());
+        })
+    }
+
+    fn delete(&self, key: &str) -> Result<(), SecretError> {
+        self.update(|m| {
+            m.remove(key);
+        })
+    }
+}
+
+/// In-memory store (tests).
+#[derive(Debug, Default)]
+pub struct MemorySecretStore {
+    map: Mutex<HashMap<String, String>>,
+}
+
+impl SecretStore for MemorySecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, SecretError> {
+        Ok(self
+            .map
+            .lock()
+            .map_err(|_| SecretError::Lock)?
+            .get(key)
+            .cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), SecretError> {
+        self.map
+            .lock()
+            .map_err(|_| SecretError::Lock)?
+            .insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), SecretError> {
+        self.map.lock().map_err(|_| SecretError::Lock)?.remove(key);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn memory_store_round_trip() {
+        let s = MemorySecretStore::default();
+        assert_eq!(s.get("k").unwrap(), None);
+        s.set("k", "v1").unwrap();
+        s.set("k", "v2").unwrap();
+        assert_eq!(s.get("k").unwrap().as_deref(), Some("v2"));
+        s.delete("k").unwrap();
+        s.delete("k").unwrap();
+        assert_eq!(s.get("k").unwrap(), None);
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "phoenix-secrets-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Regression: Android has no `keyring` backend, so secrets went to an
+    /// in-memory mock and were lost on restart. The file store must survive
+    /// a reopen.
+    #[test]
+    fn file_store_survives_reopen() {
+        let dir = temp_dir("reopen");
+        let path = dir.join("nested").join("secrets.json");
+        {
+            let s = FileSecretStore::open(&path).unwrap();
+            assert_eq!(s.get("trakt.tokens").unwrap(), None);
+            s.set("trakt.tokens", "t1").unwrap();
+            s.set("opensubtitles.login", "u:p").unwrap();
+            s.delete("opensubtitles.login").unwrap();
+        }
+        let s = FileSecretStore::open(&path).unwrap();
+        assert_eq!(s.get("trakt.tokens").unwrap().as_deref(), Some("t1"));
+        assert_eq!(s.get("opensubtitles.login").unwrap(), None);
+        // No temp files left behind.
+        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn file_store_rejects_corrupt_file_instead_of_wiping_it() {
+        let dir = temp_dir("corrupt");
+        let path = dir.join("secrets.json");
+        std::fs::write(&path, b"{not json").unwrap();
+        assert!(matches!(
+            FileSecretStore::open(&path),
+            Err(SecretError::File(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"{not json");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_store_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("perms");
+        let path = dir.join("secrets.json");
+        FileSecretStore::open(&path).unwrap().set("k", "v").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Exercises the real OS keychain; run with `--ignored` on a desktop.
+    #[test]
+    #[ignore = "touches the OS keychain"]
+    fn keyring_store_round_trip() {
+        let s = KeyringSecretStore::new("Phoenix Player (test)");
+        s.set("phoenix-secrets-test", "hello").unwrap();
+        assert_eq!(
+            s.get("phoenix-secrets-test").unwrap().as_deref(),
+            Some("hello")
+        );
+        s.delete("phoenix-secrets-test").unwrap();
+        assert_eq!(s.get("phoenix-secrets-test").unwrap(), None);
+    }
+}

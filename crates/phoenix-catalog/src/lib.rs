@@ -1,0 +1,686 @@
+//! Client for metadata catalogs that speak the Stremio catalog protocol
+//! (Cinemeta by default, or a user-chosen catalog addon).
+//!
+//! ```no_run
+//! # async fn demo() -> Result<(), phoenix_catalog::CatalogError> {
+//! use phoenix_catalog::{CatalogClient, ListQuery};
+//! let client = CatalogClient::new()?;
+//! let movies = client.movies(&ListQuery::default()).await?;
+//! println!("{}", movies[0].title);
+//! # Ok(()) }
+//! ```
+//!
+//! API quirks are documented in `docs/API_NOTES.md`.
+
+mod cache;
+mod cinemeta;
+mod discover;
+mod similar;
+
+pub use cinemeta::DEFAULT_CATALOG_BASE;
+pub use discover::{DiscoverSource, ProfiledTitle, Title};
+pub use similar::{TitleProfile, genre_similarity, genre_similarity_sets};
+
+use cache::{HostCooldown, ResponseCache};
+use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use url::Url;
+
+/// How long in-memory catalog responses stay cached by default.
+const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+/// Upper bound on cached JSON responses per `CatalogClient`.
+const CACHE_MAX_ENTRIES: usize = 512;
+/// Upper bound on any single catalog/metadata HTTP response body (stops gzip-bomb OOM).
+pub(crate) const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum concurrent metadata hydration requests (keeps upstream traffic polite).
+const HYDRATE_CONCURRENCY: usize = 6;
+
+/// Validates a canonical IMDb identifier (`tt` followed by 1–16 ASCII digits) before
+/// interpolating it into upstream URL paths.
+pub(crate) fn is_valid_imdb_id(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.strip_prefix("tt").is_some_and(|digits| {
+        !digits.is_empty() && digits.len() <= 16 && digits.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+/// Reads an HTTP response body up to `max_bytes`, failing if the payload exceeds the cap.
+pub(crate) async fn read_bounded_bytes(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Arc<[u8]>, CatalogError> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(CatalogError::Upstream(format!(
+            "response exceeds {} MiB limit",
+            max_bytes / (1024 * 1024)
+        )));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(CatalogError::Upstream(format!(
+                "response exceeds {} MiB limit",
+                max_bytes / (1024 * 1024)
+            )));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(Arc::from(buf))
+}
+
+/// Validates and normalizes a Stremio catalog addon URL (accepts `https://...`,
+/// `http://...`, or `stremio://...`, stripping trailing `/manifest.json` and `/`).
+pub fn normalize_stremio_base_url(raw: &str) -> Result<String, CatalogError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(CatalogError::InvalidUrl(raw.to_owned()));
+    }
+    let normalized = if trimmed.len() >= 10 && trimmed[..10].eq_ignore_ascii_case("stremio://") {
+        format!("https://{}", &trimmed[10..])
+    } else {
+        trimmed.to_owned()
+    };
+    let parsed = Url::parse(&normalized).map_err(|_| CatalogError::InvalidUrl(raw.to_owned()))?;
+    if !matches!(parsed.scheme(), "https" | "http")
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(CatalogError::InvalidUrl(raw.to_owned()));
+    }
+    let mut s = parsed.as_str().trim_end_matches('/').to_owned();
+    if let Some(stripped) = s.strip_suffix("/manifest.json") {
+        s = stripped.trim_end_matches('/').to_owned();
+    }
+    Ok(s)
+}
+
+/// Errors from the catalog client.
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogError {
+    /// A catalog URL couldn't be parsed or isn't allowed.
+    #[error("invalid catalog url {0:?}")]
+    InvalidUrl(String),
+    /// The upstream catalog failed or sent an oversized response.
+    #[error("catalog request failed: {0}")]
+    Upstream(String),
+    /// The item doesn't exist.
+    #[error("not found")]
+    NotFound,
+    /// The response wasn't the JSON we expected.
+    #[error("unexpected response: {0}")]
+    Parse(#[from] serde_json::Error),
+    /// Building the HTTP client failed.
+    #[error("http client: {0}")]
+    Http(#[from] reqwest::Error),
+}
+
+/// Sort order for list endpoints.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sort {
+    /// What's hot right now.
+    #[default]
+    Trending,
+    /// Most seeded.
+    Popularity,
+    /// Recently added to the catalog.
+    LastAdded,
+    /// Release year.
+    Year,
+    /// Alphabetical.
+    Title,
+    /// Rating.
+    Rating,
+}
+
+/// Parameters for list/search calls.
+#[derive(Debug, Clone)]
+pub struct ListQuery {
+    /// 1-based page number.
+    pub page: u32,
+    /// Items per page (the API default is 50).
+    pub limit: u32,
+    /// Sort order.
+    pub sort: Sort,
+    /// `true` = descending (the API's `order=-1`).
+    pub descending: bool,
+    /// Genre key from [`CatalogClient::genres`], `None` = all.
+    pub genre: Option<String>,
+    /// Search text.
+    pub keywords: Option<String>,
+    /// UI language ("en").
+    pub locale: String,
+    /// Wanted audio language ("en").
+    pub content_locale: String,
+    /// Include titles that have no torrents in `content_locale`.
+    pub show_all_languages: bool,
+}
+
+impl Default for ListQuery {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            limit: 50,
+            sort: Sort::default(),
+            descending: true,
+            genre: None,
+            keywords: None,
+            locale: "en".into(),
+            content_locale: "en".into(),
+            show_all_languages: false,
+        }
+    }
+}
+
+/// A genre and how many titles it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Genre {
+    /// Key to pass in [`ListQuery::genre`].
+    pub key: String,
+    /// Display name.
+    pub title: String,
+    /// Number of titles.
+    pub count: u64,
+}
+
+/// Which catalog section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// `movies/…`
+    Movies,
+    /// `shows/…`
+    Shows,
+}
+
+/// Catalog API client. Cheap to clone? No: share it behind an `Arc`.
+#[derive(Debug)]
+pub struct CatalogClient {
+    http: reqwest::Client,
+    cache: Arc<ResponseCache>,
+    cooldown: Arc<HostCooldown>,
+    stremio_base: RwLock<String>,
+}
+
+impl CatalogClient {
+    /// Client backed by the default public Stremio metadata catalog (`v3-cinemeta.strem.io`).
+    pub fn new() -> Result<Self, CatalogError> {
+        Self::with_options(None, None)
+    }
+
+    /// Client with an optional custom Stremio catalog base URL and optional
+    /// persistent disk cache directory.
+    pub fn with_options(
+        catalog_base_url: Option<&str>,
+        disk_cache_dir: Option<PathBuf>,
+    ) -> Result<Self, CatalogError> {
+        let stremio_base = match catalog_base_url.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(url) => normalize_stremio_base_url(url)?,
+            None => DEFAULT_CATALOG_BASE.to_owned(),
+        };
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("PhoenixPlayer/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_nodelay(true)
+            .gzip(true)
+            .build()?;
+        Ok(Self {
+            http,
+            cache: Arc::new(ResponseCache::with_disk_dir(
+                CACHE_TTL,
+                CACHE_MAX_ENTRIES,
+                disk_cache_dir,
+            )),
+            cooldown: Arc::new(HostCooldown::default()),
+            stremio_base: RwLock::new(stremio_base),
+        })
+    }
+
+    /// Updates the active Stremio catalog base URL live (e.g. after saving
+    /// Settings → Sources & Addons). Returns `true` if the canonical URL changed
+    /// (clearing RAM caches while preserving URL-scoped disk cache files and
+    /// per-host cooldowns).
+    pub fn configure(&self, catalog_base_url: Option<&str>) -> Result<bool, CatalogError> {
+        let stremio_base = match catalog_base_url.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(url) => normalize_stremio_base_url(url)?,
+            None => DEFAULT_CATALOG_BASE.to_owned(),
+        };
+        let changed = self
+            .stremio_base
+            .read()
+            .map(|cur| *cur != stremio_base)
+            .unwrap_or(true);
+        if !changed {
+            return Ok(false);
+        }
+        if let Ok(mut cur) = self.stremio_base.write() {
+            *cur = stremio_base;
+        }
+        self.cache.clear_memory();
+        Ok(true)
+    }
+
+    fn stremio_base(&self) -> String {
+        self.stremio_base
+            .read()
+            .map(|b| b.clone())
+            .unwrap_or_else(|_| DEFAULT_CATALOG_BASE.to_owned())
+    }
+
+    /// One page of movies from the configured Stremio catalog.
+    pub async fn movies(&self, query: &ListQuery) -> Result<Vec<Movie>, CatalogError> {
+        let base = self.stremio_base();
+        cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await
+    }
+
+    /// A single movie with its full metadata by IMDb id.
+    pub async fn movie(&self, imdb_id: &str) -> Result<Movie, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        cinemeta::fetch_movie(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
+    }
+
+    /// One page of shows from the configured Stremio catalog.
+    pub async fn shows(&self, query: &ListQuery) -> Result<Vec<ShowSummary>, CatalogError> {
+        let base = self.stremio_base();
+        cinemeta::fetch_shows(&self.http, &self.cache, &self.cooldown, &base, query).await
+    }
+
+    /// A show with all episodes.
+    pub async fn show(&self, imdb_id: &str) -> Result<Show, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
+    }
+
+    /// "More Like This" movies for `imdb_id`, best first (at most `limit`).
+    ///
+    /// Content-based: candidates come from every genre of the movie, its
+    /// director's and lead actors' filmographies and its franchise, scored on
+    /// genre overlap, shared people, year, rating and popularity (weights in
+    /// `similar.rs`). Empty when nothing qualifies.
+    pub async fn similar_movies(
+        &self,
+        imdb_id: &str,
+        limit: usize,
+    ) -> Result<Vec<Movie>, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        cinemeta::similar_titles(
+            &self.http,
+            &self.cache,
+            &self.cooldown,
+            &base,
+            "movie",
+            imdb_id,
+            limit,
+            cinemeta::meta_to_movie,
+        )
+        .await
+    }
+
+    /// "More Like This" shows for `imdb_id`, best first (at most `limit`);
+    /// same algorithm as [`Self::similar_movies`] with creators in place of directors.
+    pub async fn similar_shows(
+        &self,
+        imdb_id: &str,
+        limit: usize,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        cinemeta::similar_titles(
+            &self.http,
+            &self.cache,
+            &self.cooldown,
+            &base,
+            "series",
+            imdb_id,
+            limit,
+            cinemeta::meta_to_show_summary,
+        )
+        .await
+    }
+
+    /// One discovery listing with ranking metadata (best effort: a failing
+    /// source yields an empty list).
+    pub async fn discover(&self, kind: ContentKind, source: &DiscoverSource) -> Vec<ProfiledTitle> {
+        let base = self.stremio_base();
+        discover::discover(&self.http, &self.cache, &self.cooldown, &base, kind, source).await
+    }
+
+    /// Full metadata (genres, credits, rating, popularity, release date) for one title.
+    pub async fn profiled_title(
+        &self,
+        kind: ContentKind,
+        imdb_id: &str,
+    ) -> Result<ProfiledTitle, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        discover::profiled_title(
+            &self.http,
+            &self.cache,
+            &self.cooldown,
+            &base,
+            kind,
+            imdb_id,
+        )
+        .await
+    }
+
+    /// Full metadata for many titles (at most 6 requests in flight); titles
+    /// that fail are skipped, order follows `ids`.
+    pub async fn profiled_titles(&self, kind: ContentKind, ids: &[String]) -> Vec<ProfiledTitle> {
+        let base = self.stremio_base();
+        discover::profiled_titles(
+            &self.http,
+            &self.cache,
+            &self.cooldown,
+            &base,
+            kind,
+            ids,
+            HYDRATE_CONCURRENCY,
+        )
+        .await
+    }
+
+    /// Home "New Releases": popular titles released in the last ~5 months
+    /// (never upcoming ones), freshest hits first. `now_unix` = current time.
+    pub async fn new_releases(&self, kind: ContentKind, now_unix: i64, limit: usize) -> Vec<Title> {
+        let base = self.stremio_base();
+        let year = discover::year_of(now_unix);
+        let mut sources = vec![
+            DiscoverSource::Popular {
+                genre: None,
+                page: 1,
+            },
+            DiscoverSource::Popular {
+                genre: None,
+                page: 2,
+            },
+            DiscoverSource::Popular {
+                genre: None,
+                page: 3,
+            },
+            DiscoverSource::NewIn { year, page: 1 },
+            DiscoverSource::NewIn { year, page: 2 },
+        ];
+        // Early in the year, last year's releases are still "new".
+        let last_year_cutoff = now_unix - discover::NEW_RELEASE_WINDOW_DAYS * 86_400;
+        if discover::year_of(last_year_cutoff) < year {
+            sources.push(DiscoverSource::NewIn {
+                year: year.saturating_sub(1),
+                page: 1,
+            });
+        }
+        let mut set = tokio::task::JoinSet::new();
+        for src in sources {
+            let http = self.http.clone();
+            let cache = Arc::clone(&self.cache);
+            let cooldown = Arc::clone(&self.cooldown);
+            let base = base.clone();
+            set.spawn(async move {
+                discover::discover(&http, &cache, &cooldown, &base, kind, &src).await
+            });
+        }
+        let mut pool = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            if let Ok(items) = joined {
+                pool.extend(items);
+            }
+        }
+        discover::rank_new_releases(pool, now_unix, limit)
+    }
+
+    /// Home "Top Rated on IMDb": well-voted classics ordered by real IMDb rating.
+    ///
+    /// Draws from cached Stremio catalog pages (`Popular` + `Featured`), so it
+    /// needs no `/meta` hydration requests.
+    pub async fn top_rated_movies(&self, now_unix: i64, limit: usize) -> Vec<Movie> {
+        let base = self.stremio_base();
+        let mut pool = Vec::new();
+        {
+            let this_year = discover::year_of(now_unix);
+            let sources = [
+                DiscoverSource::Popular {
+                    genre: None,
+                    page: 1,
+                },
+                DiscoverSource::Popular {
+                    genre: None,
+                    page: 2,
+                },
+                DiscoverSource::Popular {
+                    genre: None,
+                    page: 3,
+                },
+                DiscoverSource::Popular {
+                    genre: None,
+                    page: 4,
+                },
+                DiscoverSource::Featured { page: 1 },
+                DiscoverSource::Featured { page: 2 },
+            ];
+            let mut set = tokio::task::JoinSet::new();
+            for src in sources {
+                let http = self.http.clone();
+                let cache = Arc::clone(&self.cache);
+                let cooldown = Arc::clone(&self.cooldown);
+                let base = base.clone();
+                set.spawn(async move {
+                    discover::discover(&http, &cache, &cooldown, &base, ContentKind::Movie, &src)
+                        .await
+                });
+            }
+            while let Some(joined) = set.join_next().await {
+                if let Ok(items) = joined {
+                    pool.extend(
+                        items
+                            .into_iter()
+                            .filter(|p| p.profile.year.is_some_and(|y| y < this_year)),
+                    );
+                }
+            }
+        }
+        discover::rank_top_rated(pool, limit)
+            .into_iter()
+            .filter_map(|t| match t {
+                Title::Movie(m) => Some(m),
+                Title::Show(_) => None,
+            })
+            .collect()
+    }
+
+    /// Genres for a section.
+    pub async fn genres(
+        &self,
+        section: Section,
+        _content_locale: &str,
+    ) -> Result<Vec<Genre>, CatalogError> {
+        Ok(cinemeta::default_genres(section))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn defaults_to_cinemeta() {
+        let client = CatalogClient::new().unwrap();
+        assert_eq!(client.stremio_base(), DEFAULT_CATALOG_BASE);
+    }
+
+    #[test]
+    fn normalizes_stremio_urls_and_rejects_bad_inputs() {
+        assert_eq!(
+            normalize_stremio_base_url("stremio://catalog.example.test/manifest.json").unwrap(),
+            "https://catalog.example.test"
+        );
+        assert_eq!(
+            normalize_stremio_base_url("https://catalog.example.test").unwrap(),
+            normalize_stremio_base_url("https://catalog.example.test/").unwrap()
+        );
+        assert_eq!(
+            normalize_stremio_base_url("https://catalog.example.test///").unwrap(),
+            normalize_stremio_base_url("HTTPS://CATALOG.EXAMPLE.TEST:443/manifest.json/").unwrap()
+        );
+        assert_eq!(
+            normalize_stremio_base_url("https://catalog.example.test/sub/manifest.json/").unwrap(),
+            "https://catalog.example.test/sub"
+        );
+        assert_eq!(
+            normalize_stremio_base_url("http://127.0.0.1:7000/manifest.json").unwrap(),
+            "http://127.0.0.1:7000"
+        );
+        assert!(normalize_stremio_base_url("ftp://example.test").is_err());
+        assert!(normalize_stremio_base_url("https://user:pass@example.test").is_err());
+        assert!(normalize_stremio_base_url("https://example.test/a b").is_err());
+    }
+
+    #[test]
+    fn configure_updates_catalog_live_and_ignores_equivalent_urls() {
+        let client = CatalogClient::new().unwrap();
+        assert!(
+            client
+                .configure(Some("stremio://custom-catalog.example.test/manifest.json"))
+                .unwrap()
+        );
+        assert_eq!(client.stremio_base(), "https://custom-catalog.example.test");
+        // Re-applying an equivalent URL with different trailing slashes is a no-op.
+        assert!(
+            !client
+                .configure(Some("https://custom-catalog.example.test///"))
+                .unwrap()
+        );
+        assert!(client.configure(None).unwrap());
+        assert_eq!(client.stremio_base(), DEFAULT_CATALOG_BASE);
+        assert!(!client.configure(Some("  ")).unwrap());
+    }
+
+    #[tokio::test]
+    async fn configure_preserves_disk_cache_and_host_cooldowns_on_switch() {
+        let dir = std::env::temp_dir().join(format!(
+            "phoenix-catalog-switch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let client = CatalogClient::with_options(None, Some(dir.clone())).unwrap();
+        let cinemeta_key = format!("{DEFAULT_CATALOG_BASE}/catalog/movie/top.json");
+        let _ = client
+            .cache
+            .get_or_fetch_with_ttl(&cinemeta_key, Duration::from_secs(3600), || async {
+                Ok::<_, ()>(Arc::<[u8]>::from(&b"{\"metas\":[]}"[..]))
+            })
+            .await
+            .unwrap();
+
+        // Wait briefly for the background disk write to flush.
+        for _ in 0..40 {
+            let has_cache = std::fs::read_dir(&dir)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().ends_with(".cache"));
+            if has_cache {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        // Record a 429 cooldown on Cinemeta before switching.
+        client.cooldown.record_http_status(
+            "v3-cinemeta.strem.io",
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            Some("120"),
+        );
+
+        // Switch to a custom catalog and back to default Cinemeta.
+        assert!(
+            client
+                .configure(Some("https://custom.example.test/"))
+                .unwrap()
+        );
+        assert!(
+            client
+                .cooldown
+                .remaining_secs("v3-cinemeta.strem.io")
+                .is_some()
+        );
+        assert!(
+            client
+                .cooldown
+                .remaining_secs("custom.example.test")
+                .is_none()
+        );
+
+        assert!(client.configure(None).unwrap());
+
+        // Resetting back to Cinemeta reads straight from disk with 0 network fetches.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_ref = Arc::clone(&calls);
+        let bytes = client
+            .cache
+            .get_or_fetch_with_ttl(&cinemeta_key, Duration::from_secs(3600), || async move {
+                calls_ref.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, ()>(Arc::<[u8]>::from(&b"should-not-fetch"[..]))
+            })
+            .await
+            .unwrap();
+        assert_eq!(bytes.as_ref(), b"{\"metas\":[]}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[doc(hidden)]
+/// Parsers exposed for fixture tests only.
+pub mod testing {
+    use super::*;
+
+    /// Parses a Cinemeta `catalog/movie/top.json` body.
+    pub fn parse_cinemeta_movies(body: &str) -> Result<Vec<Movie>, CatalogError> {
+        cinemeta::parse_movies_json(body)
+    }
+
+    /// Ranking profiles (see `similar.rs`) of a Cinemeta catalog body.
+    pub fn parse_cinemeta_profiles(body: &str) -> Result<Vec<TitleProfile>, CatalogError> {
+        cinemeta::parse_profiles_json(body)
+    }
+
+    /// Parses a Cinemeta `meta/series/{imdb}.json` body.
+    pub fn parse_cinemeta_show(body: &str) -> Result<Show, CatalogError> {
+        cinemeta::parse_show_json(body)
+    }
+}

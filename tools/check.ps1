@@ -1,0 +1,74 @@
+<#
+.SYNOPSIS
+  Runs all Phoenix Player quality gates (Rust + Flutter).
+
+.DESCRIPTION
+  Checks Rust formatting, clippy (-D warnings), Rust unit/integration tests,
+  Flutter static analysis, and Flutter widget/unit tests. Exits non-zero on
+  the first failure.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File tools\check.ps1
+#>
+param(
+    [switch]$SkipRust,
+    [switch]$SkipFlutter
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Ensure standard toolchain paths are visible in non-interactive shells.
+foreach ($dir in @("$env:USERPROFILE\.cargo\bin", 'C:\dev\flutter\bin')) {
+    if ((Test-Path $dir) -and -not (($env:Path -split ';') -contains $dir)) {
+        $env:Path = "$dir;$env:Path"
+    }
+}
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+function Invoke-Step([string]$Name, [scriptblock]$Action) {
+    Write-Host "`n=== $Name ===" -ForegroundColor Cyan
+    & $Action
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Name failed with exit code $LASTEXITCODE"
+    }
+}
+
+Push-Location $repoRoot
+try {
+    if (-not $SkipRust) {
+        Invoke-Step 'cargo fmt --check' { cargo fmt --all -- --check }
+        Invoke-Step 'cargo clippy' { cargo clippy --workspace --all-targets -- -D warnings }
+        # CI runs clippy on Linux. Android takes the same `unix, not macos` cfg branches, so
+        # linting for it here catches code that is only used on Windows (dead_code on Linux).
+        $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
+        $ndkBin = Get-ChildItem "$sdk\ndk\*\toolchains\llvm\prebuilt\windows-x86_64\bin" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        $hasTarget = (rustup target list --installed) -contains 'x86_64-linux-android'
+        if ($ndkBin -and $hasTarget) {
+            $env:CC_x86_64_linux_android = Join-Path $ndkBin 'x86_64-linux-android24-clang.cmd'
+            $env:AR_x86_64_linux_android = Join-Path $ndkBin 'llvm-ar.exe'
+            $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $env:CC_x86_64_linux_android
+            Invoke-Step 'cargo clippy (unix cfg, via Android)' {
+                cargo clippy --workspace --all-targets --target x86_64-linux-android -- -D warnings
+            }
+        } else {
+            Write-Host "`n(skipping unix-cfg clippy: needs the Android NDK and the x86_64-linux-android target)" -ForegroundColor Yellow
+        }
+        Invoke-Step 'cargo test' { cargo test --workspace }
+    }
+
+    if (-not $SkipFlutter) {
+        Push-Location (Join-Path $repoRoot 'app')
+        try {
+            Invoke-Step 'flutter analyze' { flutter analyze }
+            Invoke-Step 'flutter test' { flutter test }
+        } finally {
+            Pop-Location
+        }
+    }
+
+    Write-Host "`nAll checks passed." -ForegroundColor Green
+} finally {
+    Pop-Location
+}

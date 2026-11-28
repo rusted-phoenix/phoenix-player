@@ -1,0 +1,641 @@
+{
+    "metas":  [
+                  {
+                      "imdb_id":  "tt6611324",
+                      "name":  "The Bodyguard",
+                      "popularities":  {
+                                           "trakt":  662,
+                                           "moviedb":  181.6675,
+                                           "stremio":  6.055583333333333,
+                                           "stremio_lib":  0
+                                       },
+                      "type":  "movie",
+                      "cast":  [
+                                   "Leighton Meester",
+                                   "Jared Padalecki",
+                                   "Andie MacDowell"
+                               ],
+                      "country":  "United States",
+                      "description":  "A skilled bodyguard is assigned to protect a reclusive movie star from a stalker and must pose as his girlfriend to keep the threat hidden. On his family ranch, the assignment blurs lines as proximity complicates the job.",
+                      "director":  [
+                                       "Elizabeth Allen Rosenbaum"
+                                   ],
+                      "genre":  [
+                                    "Comedy",
+                                    "Drama",
+                                    "Romance"
+                                ],
+                      "imdbRating":  "",
+                      "released":  null,
+                      "slug":  "movie/the-bodyguard-6611324",
+                      "writer":  [
+                                     "Erin Cardillo",
+                                     "Katherine Center",
+                                     "Richard Keith"
+                                 ],
+                      "year":  "2026",
+                      "moviedb_id":  1551025,
+                      "poster":  "https://images.metahub.space/poster/small/tt6611324/img",
+                      "runtime":  "109 min",
+                      "trailers":  [
+                                       {
+                                           "source":  "mFvtVPMa5ak",
+                                           "type":  "Trailer"
+                                       }
+                                   ],
+                      "popularity":  6.055583333333333,
+                      "logo":  "https://images.metahub.space/logo/medium/tt6611324/img",
+                      "background":  "https://images.metahub.space/background/medium/tt6611324/img",
+                      "id":  "tt6611324",
+                      "genres":  [
+                                     "Comedy",
+                                     "Drama",
+                                     "Romance"
+                                 ],
+                      "releaseInfo":  "2026",
+                      "trailerStreams":  [
+                                             {
+                                                 "title":  "The Bodyguard",
+                                                 "ytId":  "mFvtVPMa5ak"
+                                             }
+                                         ],
+                      "links":  [
+                                    {
+                                        "name":  "The Bodyguard",
+                                        "category":  "share",
+                                        "url":  "https://www.strem.io/s/movie/the-bodyguard-6611324"
+                                    },
+                                    {
+                                        "name":  "Comedy",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Comedy"
+                                    },
+                                    {
+                                        "name":  "Drama",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Drama"
+                                    },
+                                    {
+                                        "name":  "Romance",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Romance"
+                                    },
+                                    {
+                                        "name":  "Leighton Meester",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Leighton%20Meester"
+                                    },
+                                    {
+                                        "name":  "Jared Padalecki",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Jared%20Padalecki"
+                                    },
+                                    {
+                                        "name":  "Andie MacDowell",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Andie%20MacDowell"
+                                    },
+                                    {
+                                        "name":  "Erin Cardillo",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Erin%20Cardillo"
+                                    },
+                                    {
+                                        "name":  "Katherine Center",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Katherine%20Center"
+                                    },
+                                    {
+                                        "name":  "Richard Keith",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Richard%20Keith"
+                                    },
+                                    {
+                                        "name":  "Elizabeth Allen Rosenbaum",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Elizabeth%20Allen%20Rosenbaum"
+                                    }
+                                ],
+                      "behaviorHints":  {
+                                            "defaultVideoId":  "tt6611324",
+                                            "hasScheduledVideos":  false
+                                        }
+                  },
+                  {
+                      "imdb_id":  "tt33764258",
+                      "name":  "The Odyssey",
+                      "type":  "movie",
+                      "cast":  [
+                                   "Matt Damon",
+                                   "Tom Holland",
+                                   "Anne Hathaway"
+                               ],
+                      "country":  "United Kingdom, United States, Canada, New Zealand, Iceland",
+                      "description":  "After the Trojan War, Odysseus faces a dangerous voyage back to Ithaca, meeting creatures like the Cyclops Polyphemus, Sirens, and Calypso along the way.",
+                      "director":  [
+                                       "Christopher Nolan"
+                                   ],
+                      "imdbRating":  "8.4",
+                      "released":  "2026-07-17T00:00:00.000Z",
+                      "slug":  "movie/the-odyssey-33764258",
+                      "writer":  [
+                                     "Christopher Nolan",
+                                     "Homer"
+                                 ],
+                      "year":  "2026",
+                      "moviedb_id":  1368337,
+                      "popularities":  {
+                                           "moviedb":  446.189,
+                                           "stremio":  14.872966666666667,
+                                           "stremio_lib":  0,
+                                           "trakt":  1046
+                                       },
+                      "poster":  "https://images.metahub.space/poster/small/tt33764258/img",
+                      "genre":  [
+                                    "Action",
+                                    "Adventure",
+                                    "Drama"
+                                ],
+                      "trailers":  [
+                                       {
+                                           "source":  "AyIZ9tiiN8I",
+                                           "type":  "Trailer"
+                                       },
+                                       {
+                                           "source":  "f_bKjZeJBBI",
+                                           "type":  "Trailer"
+                                       },
+                                       {
+                                           "source":  "Mzw2ttJD2qQ",
+                                           "type":  "Trailer"
+                                       }
+                                   ],
+                      "background":  "https://images.metahub.space/background/medium/tt33764258/img",
+                      "logo":  "https://images.metahub.space/logo/medium/tt33764258/img",
+                      "runtime":  "173 min",
+                      "awards":  "4 wins total",
+                      "popularity":  14.872966666666667,
+                      "id":  "tt33764258",
+                      "genres":  [
+                                     "Action",
+                                     "Adventure",
+                                     "Drama"
+                                 ],
+                      "releaseInfo":  "2026",
+                      "trailerStreams":  [
+                                             {
+                                                 "title":  "The Odyssey",
+                                                 "ytId":  "AyIZ9tiiN8I"
+                                             },
+                                             {
+                                                 "title":  "The Odyssey",
+                                                 "ytId":  "f_bKjZeJBBI"
+                                             },
+                                             {
+                                                 "title":  "The Odyssey",
+                                                 "ytId":  "Mzw2ttJD2qQ"
+                                             }
+                                         ],
+                      "links":  [
+                                    {
+                                        "name":  "8.4",
+                                        "category":  "imdb",
+                                        "url":  "https://imdb.com/title/tt33764258"
+                                    },
+                                    {
+                                        "name":  "The Odyssey",
+                                        "category":  "share",
+                                        "url":  "https://www.strem.io/s/movie/the-odyssey-33764258"
+                                    },
+                                    {
+                                        "name":  "Action",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Action"
+                                    },
+                                    {
+                                        "name":  "Adventure",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Adventure"
+                                    },
+                                    {
+                                        "name":  "Drama",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Drama"
+                                    },
+                                    {
+                                        "name":  "Matt Damon",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Matt%20Damon"
+                                    },
+                                    {
+                                        "name":  "Tom Holland",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Tom%20Holland"
+                                    },
+                                    {
+                                        "name":  "Anne Hathaway",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Anne%20Hathaway"
+                                    },
+                                    {
+                                        "name":  "Christopher Nolan",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Christopher%20Nolan"
+                                    },
+                                    {
+                                        "name":  "Homer",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Homer"
+                                    },
+                                    {
+                                        "name":  "Christopher Nolan",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Christopher%20Nolan"
+                                    }
+                                ],
+                      "behaviorHints":  {
+                                            "defaultVideoId":  "tt33764258",
+                                            "hasScheduledVideos":  false
+                                        }
+                  },
+                  {
+                      "imdb_id":  "tt45368240",
+                      "name":  "You Can See Everything",
+                      "popularities":  {
+                                           "trakt":  1719,
+                                           "moviedb":  99.3363,
+                                           "stremio":  3.31121,
+                                           "stremio_lib":  0
+                                       },
+                      "type":  "movie",
+                      "cast":  [
+                                   "Billy Evans",
+                                   "Nathan Fielder",
+                                   "Elizabeth Holmes"
+                               ],
+                      "country":  "United States",
+                      "description":  "Thirty-four days before she\u0027s sent to prison, notorious Theranos founder Elizabeth Holmes invites a skeptical film crew to document her every move. What begins as an intimate portrait becomes a mind-bending three-year journey.",
+                      "director":  [
+                                       "Nathan Fielder",
+                                       "Lance Oppenheim"
+                                   ],
+                      "genre":  [
+                                    "Documentary",
+                                    "Biography"
+                                ],
+                      "imdbRating":  "7.9",
+                      "released":  "2026-10-16T00:00:00.000Z",
+                      "slug":  "movie/you-can-see-everything-45368240",
+                      "year":  "2026",
+                      "moviedb_id":  1765072,
+                      "poster":  "https://images.metahub.space/poster/small/tt45368240/img",
+                      "runtime":  "174 min",
+                      "trailers":  [
+                                       {
+                                           "source":  "IEx8D1Wb__U",
+                                           "type":  "Trailer"
+                                       },
+                                       {
+                                           "source":  "HvW_N5p1q44",
+                                           "type":  "Trailer"
+                                       }
+                                   ],
+                      "writer":  [
+
+                                 ],
+                      "background":  "https://images.metahub.space/background/medium/tt45368240/img",
+                      "logo":  "https://images.metahub.space/logo/medium/tt45368240/img",
+                      "popularity":  3.31121,
+                      "id":  "tt45368240",
+                      "genres":  [
+                                     "Documentary",
+                                     "Biography"
+                                 ],
+                      "releaseInfo":  "2026",
+                      "trailerStreams":  [
+                                             {
+                                                 "title":  "You Can See Everything",
+                                                 "ytId":  "IEx8D1Wb__U"
+                                             },
+                                             {
+                                                 "title":  "You Can See Everything",
+                                                 "ytId":  "HvW_N5p1q44"
+                                             }
+                                         ],
+                      "links":  [
+                                    {
+                                        "name":  "7.9",
+                                        "category":  "imdb",
+                                        "url":  "https://imdb.com/title/tt45368240"
+                                    },
+                                    {
+                                        "name":  "You Can See Everything",
+                                        "category":  "share",
+                                        "url":  "https://www.strem.io/s/movie/you-can-see-everything-45368240"
+                                    },
+                                    {
+                                        "name":  "Documentary",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Documentary"
+                                    },
+                                    {
+                                        "name":  "Biography",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Biography"
+                                    },
+                                    {
+                                        "name":  "Billy Evans",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Billy%20Evans"
+                                    },
+                                    {
+                                        "name":  "Nathan Fielder",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Nathan%20Fielder"
+                                    },
+                                    {
+                                        "name":  "Elizabeth Holmes",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Elizabeth%20Holmes"
+                                    },
+                                    {
+                                        "name":  "Nathan Fielder",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Nathan%20Fielder"
+                                    },
+                                    {
+                                        "name":  "Lance Oppenheim",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Lance%20Oppenheim"
+                                    }
+                                ],
+                      "behaviorHints":  {
+                                            "defaultVideoId":  "tt45368240",
+                                            "hasScheduledVideos":  false
+                                        }
+                  },
+                  {
+                      "imdb_id":  "tt14413964",
+                      "name":  "Steps",
+                      "popularities":  {
+                                           "trakt":  465,
+                                           "moviedb":  122.8655,
+                                           "stremio":  4.095516666666667,
+                                           "stremio_lib":  0
+                                       },
+                      "type":  "movie",
+                      "cast":  [
+                                   "Amanda Seyfried",
+                                   "Daniel Radcliffe",
+                                   "Peter Dinklage"
+                               ],
+                      "country":  "United States, Australia, Canada",
+                      "description":  "Blamed for magical mischief at the Royal Ball, stepsister Lilith turns her sister into a frog. She must work with Cinderella and a troll to save the kingdom and prove villains deserve happy endings too.",
+                      "director":  [
+                                       "John Ripa",
+                                       "Alyce Tzue",
+                                       "Priscilla Wong"
+                                   ],
+                      "genre":  [
+                                    "Animation",
+                                    "Adventure",
+                                    "Comedy"
+                                ],
+                      "imdbRating":  "",
+                      "released":  "2026-11-20T00:00:00.000Z",
+                      "slug":  "movie/steps-14413964",
+                      "writer":  [
+                                     "Jen Chuck",
+                                     "Felicia Ho",
+                                     "Riki Lindhome"
+                                 ],
+                      "year":  "2026",
+                      "moviedb_id":  1595124,
+                      "poster":  "https://images.metahub.space/poster/small/tt14413964/img",
+                      "runtime":  "107 min",
+                      "trailers":  [
+                                       {
+                                           "source":  "tNV4i3BqUGY",
+                                           "type":  "Trailer"
+                                       }
+                                   ],
+                      "popularity":  4.095516666666667,
+                      "logo":  "https://images.metahub.space/logo/medium/tt14413964/img",
+                      "background":  "https://images.metahub.space/background/medium/tt14413964/img",
+                      "id":  "tt14413964",
+                      "genres":  [
+                                     "Animation",
+                                     "Adventure",
+                                     "Comedy"
+                                 ],
+                      "releaseInfo":  "2026",
+                      "trailerStreams":  [
+                                             {
+                                                 "title":  "Steps",
+                                                 "ytId":  "tNV4i3BqUGY"
+                                             }
+                                         ],
+                      "links":  [
+                                    {
+                                        "name":  "Steps",
+                                        "category":  "share",
+                                        "url":  "https://www.strem.io/s/movie/steps-14413964"
+                                    },
+                                    {
+                                        "name":  "Animation",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Animation"
+                                    },
+                                    {
+                                        "name":  "Adventure",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Adventure"
+                                    },
+                                    {
+                                        "name":  "Comedy",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Comedy"
+                                    },
+                                    {
+                                        "name":  "Amanda Seyfried",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Amanda%20Seyfried"
+                                    },
+                                    {
+                                        "name":  "Daniel Radcliffe",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Daniel%20Radcliffe"
+                                    },
+                                    {
+                                        "name":  "Peter Dinklage",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Peter%20Dinklage"
+                                    },
+                                    {
+                                        "name":  "Jen Chuck",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Jen%20Chuck"
+                                    },
+                                    {
+                                        "name":  "Felicia Ho",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Felicia%20Ho"
+                                    },
+                                    {
+                                        "name":  "Riki Lindhome",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=Riki%20Lindhome"
+                                    },
+                                    {
+                                        "name":  "John Ripa",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=John%20Ripa"
+                                    },
+                                    {
+                                        "name":  "Alyce Tzue",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Alyce%20Tzue"
+                                    },
+                                    {
+                                        "name":  "Priscilla Wong",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=Priscilla%20Wong"
+                                    }
+                                ],
+                      "behaviorHints":  {
+                                            "defaultVideoId":  "tt14413964",
+                                            "hasScheduledVideos":  false
+                                        }
+                  },
+                  {
+                      "imdb_id":  "tt27165187",
+                      "name":  "The End of Oak Street",
+                      "popularities":  {
+                                           "trakt":  323,
+                                           "moviedb":  79.2996,
+                                           "stremio":  2.64332,
+                                           "stremio_lib":  0
+                                       },
+                      "type":  "movie",
+                      "cast":  [
+                                   "Anne Hathaway",
+                                   "Ewan McGregor",
+                                   "Maisy Stella"
+                               ],
+                      "country":  "United States, Canada, Australia",
+                      "description":  "The Platt family bands together to navigate their new surroundings after a cosmic event transports their suburban neighborhood to someplace unknown.",
+                      "director":  [
+                                       "David Robert Mitchell"
+                                   ],
+                      "genre":  [
+                                    "Action",
+                                    "Adventure",
+                                    "Mystery"
+                                ],
+                      "imdbRating":  "6.5",
+                      "released":  "2026-08-14T00:00:00.000Z",
+                      "slug":  "movie/the-end-of-oak-street-27165187",
+                      "writer":  [
+                                     "David Robert Mitchell"
+                                 ],
+                      "year":  "2026",
+                      "moviedb_id":  1101383,
+                      "poster":  "https://images.metahub.space/poster/small/tt27165187/img",
+                      "runtime":  "100 min",
+                      "trailers":  [
+                                       {
+                                           "source":  "u4tgctWuHc0",
+                                           "type":  "Trailer"
+                                       },
+                                       {
+                                           "source":  "3oB9AxspVow",
+                                           "type":  "Trailer"
+                                       },
+                                       {
+                                           "source":  "s9GKXTbChjE",
+                                           "type":  "Trailer"
+                                       }
+                                   ],
+                      "background":  "https://images.metahub.space/background/medium/tt27165187/img",
+                      "logo":  "https://images.metahub.space/logo/medium/tt27165187/img",
+                      "popularity":  2.64332,
+                      "id":  "tt27165187",
+                      "genres":  [
+                                     "Action",
+                                     "Adventure",
+                                     "Mystery"
+                                 ],
+                      "releaseInfo":  "2026",
+                      "trailerStreams":  [
+                                             {
+                                                 "title":  "The End of Oak Street",
+                                                 "ytId":  "u4tgctWuHc0"
+                                             },
+                                             {
+                                                 "title":  "The End of Oak Street",
+                                                 "ytId":  "3oB9AxspVow"
+                                             },
+                                             {
+                                                 "title":  "The End of Oak Street",
+                                                 "ytId":  "s9GKXTbChjE"
+                                             }
+                                         ],
+                      "links":  [
+                                    {
+                                        "name":  "6.5",
+                                        "category":  "imdb",
+                                        "url":  "https://imdb.com/title/tt27165187"
+                                    },
+                                    {
+                                        "name":  "The End of Oak Street",
+                                        "category":  "share",
+                                        "url":  "https://www.strem.io/s/movie/the-end-of-oak-street-27165187"
+                                    },
+                                    {
+                                        "name":  "Action",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Action"
+                                    },
+                                    {
+                                        "name":  "Adventure",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Adventure"
+                                    },
+                                    {
+                                        "name":  "Mystery",
+                                        "category":  "Genres",
+                                        "url":  "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/top?genre=Mystery"
+                                    },
+                                    {
+                                        "name":  "Anne Hathaway",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Anne%20Hathaway"
+                                    },
+                                    {
+                                        "name":  "Ewan McGregor",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Ewan%20McGregor"
+                                    },
+                                    {
+                                        "name":  "Maisy Stella",
+                                        "category":  "Cast",
+                                        "url":  "stremio:///search?search=Maisy%20Stella"
+                                    },
+                                    {
+                                        "name":  "David Robert Mitchell",
+                                        "category":  "Writers",
+                                        "url":  "stremio:///search?search=David%20Robert%20Mitchell"
+                                    },
+                                    {
+                                        "name":  "David Robert Mitchell",
+                                        "category":  "Directors",
+                                        "url":  "stremio:///search?search=David%20Robert%20Mitchell"
+                                    }
+                                ],
+                      "behaviorHints":  {
+                                            "defaultVideoId":  "tt27165187",
+                                            "hasScheduledVideos":  false
+                                        }
+                  }
+              ]
+}

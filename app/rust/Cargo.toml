@@ -1,0 +1,36 @@
+[package]
+name = "phoenix_bridge"
+description = "Flutter-facing API of Phoenix Player (flutter_rust_bridge). Keep it thin."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+phoenix-core.workspace = true
+phoenix-catalog.workspace = true
+phoenix-recommend.workspace = true
+phoenix-cast.workspace = true
+phoenix-sources.workspace = true
+phoenix-store.workspace = true
+phoenix-secrets.workspace = true
+phoenix-subtitles.workspace = true
+phoenix-torrent.workspace = true
+phoenix-trakt.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

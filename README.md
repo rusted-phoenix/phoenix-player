@@ -1,0 +1,168 @@
+<p align="center">
+  <img src="app/assets/images/icon.png" width="96" alt="">
+</p>
+
+<h1 align="center">Phoenix Player</h1>
+
+<p align="center">A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv.</p>
+
+![Phoenix Player playing Sintel](docs/screenshots/player.jpg)
+
+Phoenix Player streams a torrent while it downloads, so you can start watching a
+video before the whole file is there. Point it at a `.torrent` file or a magnet
+link and it plays. Seeking jumps straight to the part you asked for. It also
+speaks the Stremio addon protocol, so you can plug in catalogs, subtitles and
+stream sources from addons you choose.
+
+The core is written in Rust, the interface in Flutter, and playback goes through
+libmpv. There is no server behind it, no account to create and no telemetry.
+
+## Features
+
+- Plays a torrent while it downloads. Seeking asks for the right pieces first,
+  so you don't wait for the whole file.
+- mpv under the hood: HEVC, 10-bit and HDR video, MKV, ASS and PGS subtitles,
+  and AC3/DTS/TrueHD passthrough to your receiver.
+- Subtitles from the file itself, from Stremio subtitle addons, from your own
+  OpenSubtitles.com account, or from an `.srt`/`.vtt` you drop on the window.
+  Size, color and timing can be adjusted while you watch.
+- Movie and show pages with episode lists, watched markers and resume points.
+- Recommendations ("For You", "Because you watched", "More Like This") worked
+  out on your device from what you watched and liked.
+- Background downloads, optional Trakt.tv sync, Chromecast and DLNA casting,
+  and handoff to VLC or mpv if you prefer an external player.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.jpg" alt="Home"></td>
+    <td><img src="docs/screenshots/for-you.jpg" alt="Personal picks"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/show.jpg" alt="Show page with watched episodes"></td>
+    <td valign="middle"><sub>Everything in these screenshots is free to share: the Blender
+    Foundation open movies <a href="https://durian.blender.org/">Sintel</a>, Big Buck Bunny,
+    Elephants Dream and Tears of Steel (CC BY), the series Pioneer One by Josh Bernhard and
+    Bracey Smith (CC BY-NC-SA), and films in the US public domain.</sub></td>
+  </tr>
+</table>
+
+## Sources
+
+Phoenix Player comes with no stream sources. Out of the box you can:
+
+- open a `.torrent` file (drag it onto the window) or paste a magnet link under
+  **Downloads**;
+- browse movie and show information from Cinemeta, Stremio's public metadata
+  catalog.
+
+To see streams on movie and show pages, add a Stremio addon under
+**Settings → Sources & Addons**. You can use a public addon you trust or run your
+own, for example `http://127.0.0.1:7000/manifest.json`. Your list can be exported
+as plain JSON and imported on another device:
+
+```json
+{
+  "stream_addons": ["https://addon.example/manifest.json"],
+  "subtitle_addons": ["https://opensubtitles-v3.strem.io"],
+  "custom_catalog_addon": null
+}
+```
+
+Plenty of video is legally shared over BitTorrent: open films like Sintel and Big
+Buck Bunny, public-domain movies, much of the Internet Archive, conference talks,
+and your own recordings. Only stream what you have the right to watch.
+
+## Downloads
+
+There are no releases yet. When there are, they'll be on the
+[Releases](../../releases) page with a `SHA256SUMS.txt` to check them against.
+
+| Platform | File | Notes |
+|---|---|---|
+| Windows 10/11 (x64) | `Phoenix-windows-x64.zip` | Unzip and run `phoenix.exe`. The build is unsigned, so SmartScreen will warn you the first time: **More info → Run anyway**. |
+| Android | `Phoenix-android-arm64-v8a.apk` | `arm64-v8a` fits most phones. `armeabi-v7a` and `x86_64` builds are there too. |
+| iOS 15+ | `Phoenix-ios-unsigned.ipa` | Sideload it with AltStore, SideStore or Sideloadly. |
+| macOS 12+ | `Phoenix-macos-universal.zip` | Built by CI but not yet run on a real Mac. Move `phoenix.app` to Applications, then run `xattr -dr com.apple.quarantine /Applications/phoenix.app` once. |
+
+Windows gets the most testing. Android and iOS have been tried on real phones.
+
+## Privacy
+
+- Requests go straight from your device to the catalog, subtitle, Trakt and addon
+  addresses you set up. Nothing passes through a server of ours.
+- BitTorrent shows your IP address to the other peers in a swarm. Use a VPN if
+  that matters to you.
+- Trakt and OpenSubtitles.com logins are kept in Windows Credential Manager, the
+  Apple Keychain, or private app storage on Android, never in a plain settings file.
+- On Windows, settings and history live in `%LOCALAPPDATA%\Phoenix Player`.
+  Delete that folder to start fresh.
+
+## How playback works
+
+When you press play, librqbit starts the torrent and serves the video file over a
+small HTTP server on your machine. mpv reads from that address like any other web
+video. When you seek, mpv asks for a different byte range and librqbit fetches
+those pieces first. A random token in the address keeps other devices on your
+network from reading streams they weren't handed.
+
+## Building from source
+
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\setup-windows.ps1
+cd app
+flutter run -d windows
+```
+
+A release build is `flutter build windows --release`; the output lands in
+`app\build\windows\x64\runner\Release`.
+
+There is also a small command-line tool for poking at the catalog or streaming a
+torrent without the UI: `cargo run -p phoenix-cli -- --help`.
+
+| | |
+|---|---|
+| Core | Rust (`crates/`) |
+| UI | Flutter 3, Riverpod, `go_router` |
+| Bridge | `flutter_rust_bridge` v2 |
+| Player | libmpv through `media_kit` |
+| BitTorrent | librqbit |
+
+## Contributing
+
+Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The Rust crates only
+depend downward, and the Flutter side never talks to the network or to torrents
+itself; everything goes through `phoenix_bridge`. Run `tools\check.ps1` before you
+open a pull request. Protocol details are in [docs/API_NOTES.md](docs/API_NOTES.md).
+
+Please don't post links to addons, trackers or torrents in issues or pull
+requests. They'll be removed.
+
+## Credits
+
+Built on [libmpv](https://mpv.io/), [librqbit](https://github.com/ikatson/rqbit),
+[media_kit](https://github.com/media-kit/media-kit),
+[flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge), the
+[Stremio addon protocol](https://github.com/Stremio/stremio-addon-sdk) and
+[OpenSubtitles](https://www.opensubtitles.com/).
+
+## Legal
+
+Phoenix Player is a general-purpose BitTorrent video player and Stremio protocol
+client. This repository doesn't host, index or link to any media, torrents,
+magnet links or addons.
+
+Whatever torrents, magnet links or addons you open are your choice and come from
+third parties this project doesn't control. You're responsible for following the
+copyright law where you live.
+
+Phoenix Player isn't affiliated with Stremio, Trakt, OpenSubtitles or IMDb. Their
+names are used only to describe compatibility.
+
+If you think a file in this repository infringes your rights, open an issue and
+it will be looked at and removed if needed.
+
+## License
+
+[GPL-3.0-or-later](LICENSE)

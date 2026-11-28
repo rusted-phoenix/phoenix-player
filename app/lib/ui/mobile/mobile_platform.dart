@@ -1,0 +1,106 @@
+import 'dart:io' show Platform;
+
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../src/rust/api/app.dart' as rust_app;
+import '../desktop/window_chrome.dart' show isDesktopHost;
+
+/// True on Android and iOS (phones and tablets).
+bool get isMobileHost => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+/// True when running in the Android emulator (set by [detectDevice]).
+bool isAndroidEmulator = false;
+
+const _deviceChannel = MethodChannel('app.phoenix.player/device');
+
+/// Reads device facts from the native side (`MainActivity.kt`) once at
+/// startup. Never throws; defaults stay in place on failure.
+Future<void> detectDevice() async {
+  if (kIsWeb || !Platform.isAndroid) return;
+  try {
+    isAndroidEmulator = await _deviceChannel.invokeMethod<bool>('isEmulator') ?? false;
+  } catch (_) {}
+}
+
+/// Android video output that bypasses OpenGL: the phone's MediaCodec decoder
+/// draws straight onto the video surface. Used in the emulator (its software
+/// GLES can't give mpv an EGL context, so `vo=gpu` stays black) and when the
+/// user turns on Settings → Compatibility video mode for a phone whose GPU
+/// driver fails. mpv can't draw subtitles in this mode.
+bool useAndroidDirectVideo({required bool compatibilityMode}) =>
+    !kIsWeb && Platform.isAndroid && (isAndroidEmulator || compatibilityMode);
+
+/// Opens an `http(s)` link in the system browser.
+///
+/// Desktop goes through the Rust opener (no shell, validated URL). Phones
+/// can't spawn `xdg-open`/`rundll32`, so they use the platform URL handler.
+/// Never throws; other schemes are ignored.
+Future<void> openExternalLink(String url) async {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
+    return;
+  }
+  try {
+    if (isDesktopHost) {
+      rust_app.openExternalUrl(url: uri.toString());
+    } else {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  } catch (_) {
+    // No browser / bridge not initialised (widget tests): nothing to do.
+  }
+}
+
+/// True on a phone-sized screen (shortest side < 600 dp), false on tablets.
+bool get _isPhoneSized {
+  final views = PlatformDispatcher.instance.views;
+  if (views.isEmpty) return true;
+  final view = views.first;
+  final size = view.physicalSize / view.devicePixelRatio;
+  return size.shortestSide < 600;
+}
+
+/// Edge-to-edge app chrome with light status/navigation bar icons over the
+/// dark UI; phones are held in portrait (the player switches to landscape
+/// itself), tablets rotate freely. No-op off mobile.
+Future<void> applyMobileSystemChrome() async {
+  if (!isMobileHost) return;
+  await SystemChrome.setPreferredOrientations(
+    _isPhoneSized ? const [DeviceOrientation.portraitUp] : const [],
+  );
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Color(0x00000000),
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Color(0x00000000),
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarContrastEnforced: false,
+    ),
+  );
+}
+
+/// Player mode on phones: landscape, system bars hidden (swipe to peek).
+Future<void> enterMobilePlayerMode() async {
+  if (!isMobileHost) return;
+  try {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  } catch (_) {}
+}
+
+/// Restores the app's normal orientation and edge-to-edge chrome.
+Future<void> exitMobilePlayerMode() async {
+  if (!isMobileHost) return;
+  try {
+    await applyMobileSystemChrome();
+  } catch (_) {}
+}
