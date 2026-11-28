@@ -280,10 +280,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             ],
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingToggleRow(
-                              label: 'Autoplay next episode',
-                              subtitle: 'Start the next episode automatically when one ends',
-                              value: settings.autoPlayNextEpisode,
-                              onChanged: notifier.setAutoPlayNext,
+                              label: 'Download next episode in advance',
+                              subtitle:
+                                  "Once an episode is fully downloaded, start downloading the next one so it's ready when you press Play next",
+                              value: settings.downloadNextEpisode,
+                              onChanged: notifier.setDownloadNextEpisode,
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingToggleRow(

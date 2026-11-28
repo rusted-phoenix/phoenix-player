@@ -208,31 +208,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final code = activeEp != null ? episodeCode(activeEp.season, activeEp.episode) : null;
     final snapshot = LibraryEntry.show(show).stored;
 
-    List<PlayRequest> nextQueue() {
-      if (activeEp == null) return const [];
-      final idx = episodes.indexWhere((e) => e.episode == activeEp.episode);
-      if (idx < 0 || idx + 1 >= episodes.length) return const [];
-      final requests = <PlayRequest>[];
-      // Built tail-first so each episode carries the rest of the season as its nextQueue.
-      for (final ep in episodes.sublist(idx + 1).reversed) {
-        final best = safePickBestSource(ep.sources, maxH);
-        if (best == null) continue;
-        requests.insert(
-          0,
-          PlayRequest(
-            title: '${show.title} · ${episodeCode(ep.season, ep.episode)}',
-            source: best,
-            season: ep.season,
-            episode: ep.episode,
-            imdbId: show.imdbId,
-            mediaSnapshot: snapshot,
-            nextQueue: List.unmodifiable(requests),
-            alternatives: ep.sources,
-          ),
-        );
-      }
-      return requests;
-    }
 
     PlayRequest buildRequest(SourceItem src, {bool resume = true, CastDeviceItem? castDevice}) {
       final hash = extractInfoHash(src.magnet);
@@ -246,7 +221,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
         resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
         fileIndex: src.fileIndex,
         initialCastDevice: castDevice,
-        nextQueue: nextQueue(),
         alternatives: allSources,
       );
     }

@@ -635,7 +635,7 @@ class AppSettings {
   const AppSettings({
     this.defaultQualityHeight = 1080,
     this.startFullscreen = false,
-    this.autoPlayNextEpisode = true,
+    this.downloadNextEpisode = true,
     this.keepCacheAfterPlayback = false,
     this.language = 'English',
     this.downloadLimitKbps = 0,
@@ -661,7 +661,8 @@ class AppSettings {
 
   final int defaultQualityHeight;
   final bool startFullscreen;
-  final bool autoPlayNextEpisode;
+  /// Download the next episode once the current one is fully downloaded.
+  final bool downloadNextEpisode;
   final bool keepCacheAfterPlayback;
   final String language;
   final int downloadLimitKbps;
@@ -711,7 +712,7 @@ class AppSettings {
   AppSettings copyWith({
     int? defaultQualityHeight,
     bool? startFullscreen,
-    bool? autoPlayNextEpisode,
+    bool? downloadNextEpisode,
     bool? keepCacheAfterPlayback,
     String? language,
     int? downloadLimitKbps,
@@ -737,7 +738,7 @@ class AppSettings {
     return AppSettings(
       defaultQualityHeight: defaultQualityHeight ?? this.defaultQualityHeight,
       startFullscreen: startFullscreen ?? this.startFullscreen,
-      autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
+      downloadNextEpisode: downloadNextEpisode ?? this.downloadNextEpisode,
       keepCacheAfterPlayback: keepCacheAfterPlayback ?? this.keepCacheAfterPlayback,
       language: language ?? this.language,
       downloadLimitKbps: downloadLimitKbps ?? this.downloadLimitKbps,
@@ -769,7 +770,7 @@ class AppSettings {
   StoredSettingsItem toStored() => StoredSettingsItem(
         defaultQualityHeight: defaultQualityHeight,
         startFullscreen: startFullscreen,
-        autoPlayNextEpisode: autoPlayNextEpisode,
+        downloadNextEpisode: downloadNextEpisode,
         keepCacheAfterPlayback: keepCacheAfterPlayback,
         language: language,
         downloadLimitKbps: downloadLimitKbps,
@@ -796,7 +797,7 @@ class AppSettings {
   static AppSettings fromStored(StoredSettingsItem s) => AppSettings(
         defaultQualityHeight: s.defaultQualityHeight,
         startFullscreen: s.startFullscreen,
-        autoPlayNextEpisode: s.autoPlayNextEpisode,
+        downloadNextEpisode: s.downloadNextEpisode,
         keepCacheAfterPlayback: s.keepCacheAfterPlayback,
         language: s.language,
         downloadLimitKbps: s.downloadLimitKbps,
@@ -866,7 +867,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   void setDefaultQuality(int height) => _update(state.copyWith(defaultQualityHeight: height));
   void setStartFullscreen(bool v) => _update(state.copyWith(startFullscreen: v));
-  void setAutoPlayNext(bool v) => _update(state.copyWith(autoPlayNextEpisode: v));
+  void setDownloadNextEpisode(bool v) => _update(state.copyWith(downloadNextEpisode: v));
   void setKeepCache(bool v) => _update(state.copyWith(keepCacheAfterPlayback: v));
   void setLanguage(String v) => _update(state.copyWith(language: v));
   void setDownloadLimitKbps(int kbps) => _update(state.copyWith(downloadLimitKbps: kbps));

@@ -11,6 +11,7 @@ import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/details/presentation/source_picker.dart';
 import 'package:phoenix/features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import 'package:phoenix/features/downloads/application/drop_providers.dart';
+import 'package:phoenix/features/player/application/next_episode.dart';
 import 'package:phoenix/features/player/application/source_fallback.dart';
 import 'package:phoenix/features/player/application/stall_monitor.dart';
 import 'package:phoenix/features/player/application/stream_ids.dart';
@@ -211,8 +212,7 @@ void main() {
       );
     });
 
-    test('PlayRequest.withSource keeps the title, episode and queue', () {
-      const next = PlayRequest(title: 'Next', source: _sampleSource720, season: 1, episode: 3);
+    test('PlayRequest.withSource keeps the title and episode', () {
       const req = PlayRequest(
         title: 'Show · S01E02',
         source: _sampleSource1080,
@@ -220,7 +220,6 @@ void main() {
         episode: 2,
         imdbId: 'tt0000001',
         fileIndex: 4,
-        nextQueue: [next],
         alternatives: [_sampleSource1080, _sampleSource720],
       );
       final swapped = req.withSource(_sampleSource720, resumePositionSecs: 600);
@@ -231,9 +230,64 @@ void main() {
       expect(swapped.resumePositionSecs, 600);
       // The old torrent's file index must not carry over to another torrent.
       expect(swapped.fileIndex, isNull);
-      expect(swapped.nextQueue, [next]);
       expect(swapped.alternatives, req.alternatives);
       expect(swapped.progressKey, 'tt0000001:S01E02#$_hash720');
+    });
+
+    test('next episode crosses seasons and skips specials and unaired episodes', () {
+      EpisodeItem ep(int s, int e, {int? aired}) =>
+          EpisodeItem(season: s, episode: e, title: '', overview: '', firstAired: aired, sources: const []);
+      final list = [ep(0, 1), ep(1, 1), ep(1, 2), ep(2, 1), ep(2, 2, aired: 2000), ep(1, 3)];
+      (int, int)? after(int s, int e, {int now = 1000}) {
+        final n = nextEpisodeAfter(list, s, e, nowUnixSecs: now);
+        return n == null ? null : (n.season, n.episode);
+      }
+
+      expect(after(1, 1), (1, 2));
+      expect(after(1, 2), (1, 3));
+      expect(after(1, 3), (2, 1));
+      // S02E02 airs in the future: nothing to download yet.
+      expect(after(2, 1), isNull);
+      expect(after(2, 1, now: 3000), (2, 2));
+      expect(episodeLabel(2, 10), 'S02E10');
+    });
+
+    test('next episode prefers the season pack that is already playing', () {
+      const pack = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:$_hash720',
+        quality: '720p',
+        height: 720,
+        seeds: 3,
+        peers: 0,
+        fileIndex: 7,
+      );
+      SourceItem? pick(List<SourceItem> pool, int maxHeight) =>
+          pool.where((s) => s.height <= maxHeight).firstOrNull ?? pool.first;
+      // The same torrent wins even over a healthier one.
+      expect(
+        pickNextEpisodeSource(
+          sources: [_sampleSource1080, pack],
+          current: _sampleSource720,
+          pick: pick,
+        ),
+        pack,
+      );
+      // Otherwise: best source no higher than the current quality.
+      expect(
+        pickNextEpisodeSource(
+          sources: [_sampleSource1080, _sampleSource720],
+          current: const SourceItem(
+            magnet: 'magnet:?xt=urn:btih:5555555555555555555555555555555555555555',
+            quality: '720p',
+            height: 720,
+            seeds: 1,
+            peers: 0,
+          ),
+          pick: pick,
+        ),
+        _sampleSource720,
+      );
+      expect(pickNextEpisodeSource(sources: const [], current: _sampleSource720, pick: pick), isNull);
     });
 
     test('formatTimestamp and PlayRequest.progressKey scope movie & episode keys per torrent', () {

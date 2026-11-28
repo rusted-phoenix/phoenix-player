@@ -12,10 +12,11 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
+import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
-import '../../../ui/desktop/details_common.dart' show safePickBestSource;
+import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
@@ -26,14 +27,12 @@ import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
+import '../application/next_episode.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
-
-/// Seconds before the end of an episode when the next one starts prefetching.
-const int kPreloadNextEpisodeSecs = 180;
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -49,7 +48,6 @@ class PlayRequest {
     this.fallbackDurationSecs,
     this.fileIndex,
     this.initialCastDevice,
-    this.nextQueue = const [],
     this.alternatives = const [],
   });
 
@@ -63,8 +61,6 @@ class PlayRequest {
   final int? fallbackDurationSecs;
   final int? fileIndex;
   final CastDeviceItem? initialCastDevice;
-  final List<PlayRequest> nextQueue;
-
   /// Other torrents for the same title/episode, offered when this one stalls.
   final List<SourceItem> alternatives;
 
@@ -79,7 +75,6 @@ class PlayRequest {
         resumePositionSecs: resumePositionSecs,
         fallbackDurationSecs: fallbackDurationSecs,
         fileIndex: other.fileIndex,
-        nextQueue: nextQueue,
         alternatives: alternatives,
       );
 
@@ -179,7 +174,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _closing = false;
   bool _streamFinalized = false;
   bool _keepCacheAfterPlayback = false;
-  bool _autoPlayNextEpisode = true;
+  bool _downloadNextEpisode = true;
   String _preferredLanguage = 'English';
   String? _defaultSubtitleLanguage;
   String _subtitleColor = '#FFFFFF';
@@ -226,10 +221,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String? _killSwitchInterface;
 
   // Next-episode preload & countdown card state
+  /// The episode after this one (resolved by the player from the catalog + addons).
+  PlayRequest? _nextRequest;
   StreamInfo? _preloadedNextInfo;
   String? _preloadingNextMagnet;
+  DateTime? _nextDownloadRetryAt;
+  double? _nextDownloadedPct;
   bool _nextCountdownDismissed = false;
   int? _nextCountdownSecs;
+  bool _playbackEnded = false;
 
   // Casting / external player state
   CastSessionItem? _castSession;
@@ -275,7 +275,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = settings.keepCacheAfterPlayback;
-    _autoPlayNextEpisode = settings.autoPlayNextEpisode;
+    _downloadNextEpisode = settings.downloadNextEpisode;
     _preferredLanguage = settings.language;
     _softwareVideo = settings.softwareVideoRendering;
     _directVideo = useAndroidDirectVideo(compatibilityMode: _softwareVideo);
@@ -364,6 +364,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _nextCountdownDismissed = false;
     _nextCountdownSecs = null;
     _preloadingNextMagnet = null;
+    _nextRequest = null;
+    _nextDownloadRetryAt = null;
+    _nextDownloadedPct = null;
+    _playbackEnded = false;
     if (req.imdbId != null && req.imdbId!.isNotEmpty) {
       unawaited(_fetchOnlineSubtitles(req));
     }
@@ -385,6 +389,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         return;
       }
       setState(() => _info = info);
+      unawaited(_resolveNextEpisode(req));
       // Ensure NativeVideoController finished attaching vo=libmpv & texture
       // callbacks BEFORE opening the media stream so video never starts audio-only.
       await _video.platform.future;
@@ -1040,15 +1045,59 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _onCompleted(bool completed) {
-    if (!completed || _disposed || _closing) return;
+    if (_disposed || _closing) return;
+    if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
+    if (!completed) return;
     _scrobble('stop', progress: 100);
     _persistProgress(forceCompleted: true);
-    if (_autoPlayNextEpisode && !_nextCountdownDismissed && _active.nextQueue.isNotEmpty) {
-      unawaited(_playNextEpisode());
+  }
+
+  /// Looks up the episode after [req] (show's episode list + that episode's addon
+  /// sources). Works however playback started (show page, Continue Watching, `--play`).
+  Future<void> _resolveNextEpisode(PlayRequest req) async {
+    final imdb = req.imdbId;
+    final season = req.season;
+    final episode = req.episode;
+    if (imdb == null || imdb.isEmpty || season == null || episode == null) return;
+    try {
+      final detail = await catalog.showDetail(imdbId: imdb);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final next = nextEpisodeAfter(detail.episodes, season, episode, nowUnixSecs: now);
+      if (next == null || _disposed || req != _active) return;
+      final fetched = await catalog.fetchEpisodeSources(
+        imdbId: imdb,
+        season: next.season,
+        episode: next.episode,
+      );
+      final sources = mergeAndSortSources(next.sources, fetched);
+      final source = pickNextEpisodeSource(
+        sources: sources,
+        current: req.source,
+        pick: safePickBestSource,
+      );
+      if (source == null || _disposed || _closing || req != _active || !mounted) return;
+      final showTitle = req.mediaSnapshot?.title ?? detail.show_.title;
+      final code = episodeLabel(next.season, next.episode);
+      setState(() {
+        _nextRequest = PlayRequest(
+          title: '$showTitle · $code',
+          source: source,
+          season: next.season,
+          episode: next.episode,
+          imdbId: imdb,
+          mediaSnapshot: req.mediaSnapshot,
+          fileIndex: source.fileIndex,
+          alternatives: sources,
+        );
+      });
+    } catch (e) {
+      debugPrint('next episode lookup failed: $e');
     }
   }
 
-  Future<void> _preloadNextEpisode(PlayRequest next) async {
+  /// Starts downloading [next] in full (called once this episode is fully downloaded,
+  /// so it never takes bandwidth from what is playing).
+  Future<void> _startNextEpisodeDownload(PlayRequest next) async {
     if (_preloadingNextMagnet == next.source.magnet || _preloadedNextInfo != null) return;
     _preloadingNextMagnet = next.source.magnet;
     try {
@@ -1059,22 +1108,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         episode: next.episode,
         fileIndex: next.fileIndex ?? next.source.fileIndex,
       );
-      if (_disposed || _closing || _active.nextQueue.isEmpty || _active.nextQueue.first != next) {
+      if (_disposed || _closing || _nextRequest != next) {
         if (!_streamTorrentInUse(info.id)) {
           unawaited(stream.stopStream(id: info.id, deleteFiles: !_keepCacheAfterPlayback));
         }
         return;
       }
       _preloadedNextInfo = info;
-      // Fetch its first ~45 s, then let the engine pause it so it doesn't compete
-      // with the rest of this episode. Episodes run about as long as this one.
-      final dur = _player.state.duration.inSeconds;
-      unawaited(
-        stream
-            .prefetchStream(id: info.id, expectedDurationSecs: dur > 0 ? dur.toDouble() : null)
-            .catchError((Object e) => debugPrint('prefetch failed: $e')),
-      );
-    } catch (_) {}
+    } catch (e) {
+      // No peers yet, VPN kill switch, ...: try again in a minute.
+      debugPrint('next episode download failed: $e');
+      _preloadingNextMagnet = null;
+      _nextDownloadRetryAt = DateTime.now().add(const Duration(minutes: 1));
+    }
   }
 
   /// True while the player still streams from (or has preloaded) the torrent behind
@@ -1094,10 +1140,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _playNextEpisode() async {
-    if (_active.nextQueue.isEmpty || _disposed || _closing) return;
+    final next = _nextRequest;
+    if (next == null || _disposed || _closing) return;
     if (_scrobbling) _scrobble('stop');
     _persistProgress();
-    final next = _active.nextQueue.first;
     final preloaded = _preloadedNextInfo;
     _preloadedNextInfo = null;
     final oldId = _info?.id;
@@ -1243,18 +1289,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() => _stallReason = reason);
       }
     }
-    // Next-episode preloading a few minutes before the end + countdown card in the final 60 s.
-    if (_active.nextQueue.isNotEmpty && _castSession == null && !_nextCountdownDismissed) {
+    final next = _nextRequest;
+    // Download the next episode as soon as this one is fully on disk: from then on it
+    // needs no bandwidth, so the next one downloads for free while this one plays.
+    if (next != null &&
+        _downloadNextEpisode &&
+        _preloadedNextInfo == null &&
+        progress != null &&
+        progress.size > 0 &&
+        progress.downloaded >= progress.size &&
+        (_nextDownloadRetryAt == null || DateTime.now().isAfter(_nextDownloadRetryAt!))) {
+      unawaited(_startNextEpisodeDownload(next));
+    }
+    final preloadedId = _preloadedNextInfo?.id;
+    if (preloadedId != null && (_nextCountdownSecs != null || _playbackEnded)) {
+      try {
+        final p = stream.streamProgress(id: preloadedId);
+        final pct = p.size > 0 ? (p.downloaded / p.size).clamp(0.0, 1.0) : 0.0;
+        if (pct != _nextDownloadedPct && mounted) setState(() => _nextDownloadedPct = pct);
+      } catch (_) {}
+    }
+    // Up Next card in the final 60 s (and after the end, see _onCompleted).
+    if (next != null && _castSession == null && !_nextCountdownDismissed) {
       final dur = _player.state.duration.inSeconds;
       final pos = _player.state.position.inSeconds;
       final remaining = dur - pos;
-      if (_autoPlayNextEpisode &&
-          dur > 90 &&
-          pos > 30 &&
-          remaining <= kPreloadNextEpisodeSecs &&
-          remaining > 0) {
-        unawaited(_preloadNextEpisode(_active.nextQueue.first));
-      }
       if (dur > 90 && pos > 30 && remaining <= 60 && remaining > 0) {
         if (mounted && _nextCountdownSecs != remaining) {
           setState(() => _nextCountdownSecs = remaining);
@@ -1586,7 +1645,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hasNext = _active.nextQueue.isNotEmpty;
+    final nextReq = _nextRequest;
+    final hasNext = nextReq != null;
     final showChrome = _controlsVisible || _info == null || _error != null || _drawerOpen;
 
     return PopScope(
@@ -1873,7 +1933,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
 
               // UP NEXT COUNTDOWN CARD (final 60s of an episode)
-              if (_nextCountdownSecs != null &&
+              if ((_nextCountdownSecs != null || _playbackEnded) &&
                   !_nextCountdownDismissed &&
                   hasNext &&
                   !_drawerOpen &&
@@ -1882,9 +1942,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   right: 24 + MediaQuery.viewPaddingOf(context).right,
                   bottom: (showChrome ? 104 : 28) + MediaQuery.viewPaddingOf(context).bottom,
                   child: _UpNextCard(
-                    title: _active.nextQueue.first.title,
-                    secondsLeft: _nextCountdownSecs!,
-                    autoPlay: _autoPlayNextEpisode,
+                    title: nextReq.title,
+                    downloadedPct: _preloadedNextInfo == null ? null : _nextDownloadedPct,
                     onPlayNow: () => unawaited(_playNextEpisode()),
                     onDismiss: () => setState(() {
                       _nextCountdownDismissed = true;
@@ -3246,20 +3305,26 @@ class _StallCard extends StatelessWidget {
 class _UpNextCard extends StatelessWidget {
   const _UpNextCard({
     required this.title,
-    required this.secondsLeft,
-    required this.autoPlay,
+    required this.downloadedPct,
     required this.onPlayNow,
     required this.onDismiss,
   });
 
   final String title;
-  final int secondsLeft;
-  final bool autoPlay;
+
+  /// Share of the next episode already on disk, `null` when it isn't downloading.
+  final double? downloadedPct;
   final VoidCallback onPlayNow;
   final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
+    final pct = downloadedPct;
+    final status = pct == null
+        ? null
+        : pct >= 1.0
+            ? 'Downloaded · plays instantly'
+            : 'Downloading · ${(pct * 100).toStringAsFixed(0)}%';
     return Container(
       width: 320,
       padding: const EdgeInsets.all(16),
@@ -3275,14 +3340,13 @@ class _UpNextCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            autoPlay ? 'UP NEXT · STARTING IN ${secondsLeft}S' : 'UP NEXT',
-            style: const TextStyle(
+          const Text(
+            'UP NEXT',
+            style: TextStyle(
               color: PhoenixColors.accent,
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.1,
-              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 5),
@@ -3296,20 +3360,31 @@ class _UpNextCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (status != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              status,
+              style: const TextStyle(
+                color: PhoenixColors.textMuted,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
               FilledButton.icon(
                 onPressed: onPlayNow,
                 icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                label: const Text('Play Now'),
+                label: const Text('Play next'),
                 style: phoenixAccentButtonStyle(height: 34),
               ),
               const SizedBox(width: 8),
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
-                child: const Text('Cancel'),
+                child: const Text('Dismiss'),
               ),
             ],
           ),

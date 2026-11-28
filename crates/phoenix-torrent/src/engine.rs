@@ -220,16 +220,6 @@ pub trait TorrentEngine: Send + Sync {
     /// bitrate (until then a 90-minute runtime is assumed).
     fn set_stream_duration(&self, id: &str, duration_secs: f64);
 
-    /// Fetches the first ~45 s of stream `id` in the background (next-episode prefetch),
-    /// using `expected_duration_secs` to estimate its bitrate. Afterwards the torrent is
-    /// paused again unless something is streaming from it or it is a queued download;
-    /// [`TorrentEngine::start_stream_input`] resumes it.
-    fn prefetch_stream(
-        &self,
-        id: &str,
-        expected_duration_secs: Option<f64>,
-    ) -> Result<(), TorrentError>;
-
     /// Watches `interface` (`None` = off): while it is down every torrent is paused and
     /// new streams are refused; torrents paused this way resume when it is back.
     fn set_kill_switch(&self, interface: Option<String>);

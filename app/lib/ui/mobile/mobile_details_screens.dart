@@ -16,8 +16,7 @@ import '../desktop/details_common.dart'
         findResumedSource,
         mergeAndSortSources,
         qualitiesFor,
-        resolveSourceSelection,
-        safePickBestSource;
+        resolveSourceSelection;
 import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
@@ -539,31 +538,6 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
     final code = episodeCode(ep.season, ep.episode);
     final snapshot = LibraryEntry.show(show).stored;
 
-    List<PlayRequest> nextQueue() {
-      final list = widget.seasonEpisodes;
-      final idx = list.indexWhere((e) => e.episode == ep.episode);
-      if (idx < 0 || idx + 1 >= list.length) return const [];
-      final requests = <PlayRequest>[];
-      // Built tail-first so each episode carries the rest of the season.
-      for (final next in list.sublist(idx + 1).reversed) {
-        final best = safePickBestSource(next.sources, maxH);
-        if (best == null) continue;
-        requests.insert(
-          0,
-          PlayRequest(
-            title: '${show.title} · ${episodeCode(next.season, next.episode)}',
-            source: best,
-            season: next.season,
-            episode: next.episode,
-            imdbId: show.imdbId,
-            mediaSnapshot: snapshot,
-            nextQueue: List.unmodifiable(requests),
-            alternatives: next.sources,
-          ),
-        );
-      }
-      return requests;
-    }
 
     void play(SourceItem src, {bool resume = true}) {
       final hash = extractInfoHash(src.magnet);
@@ -576,7 +550,6 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
         mediaSnapshot: snapshot,
         resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
         fileIndex: src.fileIndex,
-        nextQueue: nextQueue(),
         alternatives: allSources,
       );
       final router = GoRouter.of(context);

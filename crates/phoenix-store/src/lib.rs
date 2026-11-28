@@ -39,8 +39,9 @@ pub struct StoredSettings {
     pub default_quality_height: u32,
     /// Start player in fullscreen mode.
     pub start_fullscreen: bool,
-    /// Automatically play the next episode when one finishes.
-    pub auto_play_next_episode: bool,
+    /// Download the next episode as soon as the current one is fully downloaded
+    /// (the player then offers it at the end; it never autoplays).
+    pub download_next_episode: bool,
     /// Keep downloaded torrent files after closing the player.
     pub keep_cache_after_playback: bool,
     /// Preferred UI / metadata / subtitle language label.
@@ -95,7 +96,7 @@ impl Default for StoredSettings {
         Self {
             default_quality_height: 1080,
             start_fullscreen: false,
-            auto_play_next_episode: true,
+            download_next_episode: true,
             keep_cache_after_playback: false,
             language: "English".into(),
             download_limit_kbps: 0,
@@ -1038,7 +1039,7 @@ mod tests {
             let s = StoredSettings {
                 default_quality_height: 2160,
                 start_fullscreen: true,
-                auto_play_next_episode: false,
+                download_next_episode: false,
                 keep_cache_after_playback: true,
                 language: "Spanish".into(),
                 download_limit_kbps: 5120,

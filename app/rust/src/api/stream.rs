@@ -153,14 +153,6 @@ pub fn set_stream_duration(id: String, duration_secs: f64) -> Result<()> {
     Ok(())
 }
 
-/// Fetches the first ~45 s of an opened stream in the background (next-episode
-/// prefetch), then pauses its torrent again unless it is being played.
-/// `expected_duration_secs` (e.g. the current episode's) estimates its bitrate.
-pub async fn prefetch_stream(id: String, expected_duration_secs: Option<f64>) -> Result<()> {
-    let engine = state()?.engine.clone();
-    run(async move { Ok(engine.prefetch_stream(&id, expected_duration_secs)?) }).await
-}
-
 /// Network interfaces the VPN kill switch can watch.
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_network_interfaces() -> Vec<NetInterfaceItem> {

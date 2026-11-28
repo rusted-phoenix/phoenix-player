@@ -72,19 +72,6 @@ pub(crate) fn target_ahead_bytes(bitrate_bps: f64, download_bps: f64, piece_len:
     by_bitrate.max(by_pieces).min(MAX_AHEAD_BYTES)
 }
 
-/// Seconds of the next episode fetched ahead of time.
-const PREFETCH_SECS: f64 = 45.0;
-/// Lower bound for a next-episode prefetch.
-const PREFETCH_MIN: u64 = 32 * MIB;
-/// Upper bound for a next-episode prefetch.
-const PREFETCH_MAX: u64 = 256 * MIB;
-
-/// Bytes of a file's start to fetch before it plays (about [`PREFETCH_SECS`] of video).
-pub(crate) fn prefetch_bytes(file_len: u64, duration_secs: Option<f64>) -> u64 {
-    let by_bitrate = (bitrate_bps(file_len, duration_secs) * PREFETCH_SECS) as u64;
-    by_bitrate.clamp(PREFETCH_MIN, PREFETCH_MAX).min(file_len)
-}
-
 /// Number of shadow streams needed so `target` bytes are covered beyond the reader's
 /// own [`LIBRQBIT_WINDOW`].
 pub(crate) fn shadow_count(target: u64) -> usize {
@@ -292,18 +279,6 @@ mod tests {
             shadow_count(target_ahead_bytes(bitrate, 10.0 * MIB as f64, 16 * MIB)),
             1
         );
-    }
-
-    #[test]
-    fn prefetch_covers_the_first_45_seconds_within_bounds() {
-        // 2 GiB, 50 min episode: ~0.68 MiB/s -> ~31 MiB, raised to the 32 MiB floor.
-        assert_eq!(prefetch_bytes(2048 * MIB, Some(3000.0)), 32 * MIB);
-        // 12 GiB, 50 min 4K episode: ~4.1 MiB/s -> ~184 MiB.
-        let got = prefetch_bytes(12 * 1024 * MIB, Some(3000.0));
-        assert!(got > 150 * MIB && got < 200 * MIB, "{got}");
-        // Capped, and never more than the file.
-        assert_eq!(prefetch_bytes(80 * 1024 * MIB, Some(600.0)), 256 * MIB);
-        assert_eq!(prefetch_bytes(10 * MIB, None), 10 * MIB);
     }
 
     #[test]

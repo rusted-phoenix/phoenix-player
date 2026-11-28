@@ -1,5 +1,4 @@
-//! Opt-in live check of the VPN kill switch, bitrate read-ahead and next-episode
-//! prefetch against a real swarm.
+//! Opt-in live check of the VPN kill switch and bitrate read-ahead against a real swarm.
 //!
 //! ```powershell
 //! $env:PHOENIX_TEST_MAGNET = "<magnet of a legal, well-seeded single-file video>"
@@ -31,7 +30,7 @@ async fn wait_for(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "downloads from a live swarm; set PHOENIX_TEST_MAGNET"]
-async fn kill_switch_readahead_and_prefetch_live() {
+async fn kill_switch_and_readahead_live() {
     let magnet = std::env::var("PHOENIX_TEST_MAGNET").expect("set PHOENIX_TEST_MAGNET");
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -115,17 +114,6 @@ async fn kill_switch_readahead_and_prefetch_live() {
         engine.stats(&h.id).unwrap().file_downloaded > before
     })
     .await;
-
-    // Prefetch with no reader open: fetches the start, then pauses the torrent again.
-    engine.prefetch_stream(&h.id, Some(3000.0)).unwrap();
-    wait_for("prefetch done + torrent paused", 300, || {
-        engine.stats(&h.id).unwrap().state == StreamState::Paused
-    })
-    .await;
-    // Starting the stream for real resumes it.
-    let again = engine.start_stream(&magnet, &hint, None).await.unwrap();
-    assert_eq!(again.id, h.id);
-    assert_eq!(engine.stats(&h.id).unwrap().state, StreamState::Live);
 
     engine.stop_stream(&h.id, true).await.unwrap();
     engine.shutdown().await;

@@ -247,7 +247,8 @@ pub struct StreamProgress {
 pub struct StoredSettingsItem {
     pub default_quality_height: u32,
     pub start_fullscreen: bool,
-    pub auto_play_next_episode: bool,
+    /// Download the next episode once the current one is fully downloaded.
+    pub download_next_episode: bool,
     pub keep_cache_after_playback: bool,
     pub language: String,
     pub download_limit_kbps: u32,
@@ -336,7 +337,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
         Self {
             default_quality_height: s.default_quality_height,
             start_fullscreen: s.start_fullscreen,
-            auto_play_next_episode: s.auto_play_next_episode,
+            download_next_episode: s.download_next_episode,
             keep_cache_after_playback: s.keep_cache_after_playback,
             language: s.language,
             download_limit_kbps: s.download_limit_kbps,
@@ -367,7 +368,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
         Self {
             default_quality_height: s.default_quality_height,
             start_fullscreen: s.start_fullscreen,
-            auto_play_next_episode: s.auto_play_next_episode,
+            download_next_episode: s.download_next_episode,
             keep_cache_after_playback: s.keep_cache_after_playback,
             language: s.language,
             download_limit_kbps: s.download_limit_kbps,

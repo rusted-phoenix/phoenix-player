@@ -64,17 +64,6 @@ void setStreamDuration({required String id, required double durationSecs}) =>
       durationSecs: durationSecs,
     );
 
-/// Fetches the first ~45 s of an opened stream in the background (next-episode
-/// prefetch), then pauses its torrent again unless it is being played.
-/// `expected_duration_secs` (e.g. the current episode's) estimates its bitrate.
-Future<void> prefetchStream({
-  required String id,
-  double? expectedDurationSecs,
-}) => RustLib.instance.api.crateApiStreamPrefetchStream(
-  id: id,
-  expectedDurationSecs: expectedDurationSecs,
-);
-
 /// Network interfaces the VPN kill switch can watch.
 List<NetInterfaceItem> listNetworkInterfaces() =>
     RustLib.instance.api.crateApiStreamListNetworkInterfaces();

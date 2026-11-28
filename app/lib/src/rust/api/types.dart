@@ -627,7 +627,9 @@ class StoredMediaItem {
 class StoredSettingsItem {
   final int defaultQualityHeight;
   final bool startFullscreen;
-  final bool autoPlayNextEpisode;
+
+  /// Download the next episode once the current one is fully downloaded.
+  final bool downloadNextEpisode;
   final bool keepCacheAfterPlayback;
   final String language;
   final int downloadLimitKbps;
@@ -683,7 +685,7 @@ class StoredSettingsItem {
   const StoredSettingsItem({
     required this.defaultQualityHeight,
     required this.startFullscreen,
-    required this.autoPlayNextEpisode,
+    required this.downloadNextEpisode,
     required this.keepCacheAfterPlayback,
     required this.language,
     required this.downloadLimitKbps,
@@ -711,7 +713,7 @@ class StoredSettingsItem {
   int get hashCode =>
       defaultQualityHeight.hashCode ^
       startFullscreen.hashCode ^
-      autoPlayNextEpisode.hashCode ^
+      downloadNextEpisode.hashCode ^
       keepCacheAfterPlayback.hashCode ^
       language.hashCode ^
       downloadLimitKbps.hashCode ^
@@ -741,7 +743,7 @@ class StoredSettingsItem {
           runtimeType == other.runtimeType &&
           defaultQualityHeight == other.defaultQualityHeight &&
           startFullscreen == other.startFullscreen &&
-          autoPlayNextEpisode == other.autoPlayNextEpisode &&
+          downloadNextEpisode == other.downloadNextEpisode &&
           keepCacheAfterPlayback == other.keepCacheAfterPlayback &&
           language == other.language &&
           downloadLimitKbps == other.downloadLimitKbps &&
