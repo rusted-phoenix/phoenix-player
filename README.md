@@ -74,8 +74,8 @@ and your own recordings. Only stream what you have the right to watch.
 
 ## Downloads
 
-There are no releases yet. When there are, they'll be on the
-[Releases](../../releases) page with a `SHA256SUMS.txt` to check them against.
+Releases are on the [Releases](../../releases) page, each with a `SHA256SUMS.txt` to
+check the files against. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 | Platform | File | Notes |
 |---|---|---|
