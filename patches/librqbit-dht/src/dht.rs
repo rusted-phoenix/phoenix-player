@@ -1054,7 +1054,7 @@ impl DhtWorker {
                 let (size, addr) = match socket.recv_from(&mut buf).await {
                     Ok(res) => res,
                     Err(e) if is_transient_udp_reset(&e) => {
-                        debug!("ignoring transient UDP connection reset (WSAECONNRESET): {e}");
+                        debug!("ignoring transient UDP reset (WSAECONNRESET / WSAENETRESET): {e}");
                         continue;
                     }
                     Err(e) => return Err(e).context("error reading from UDP socket"),
@@ -1230,8 +1230,12 @@ impl DhtState {
     }
 }
 
+/// Windows reports ICMP replies to earlier datagrams as errors on the next `recv_from`
+/// of a UDP socket: "port unreachable" as `WSAECONNRESET` (10054) and "TTL expired" as
+/// `WSAENETRESET` (10052). Both concern one remote peer; the socket stays usable.
 fn is_transient_udp_reset(err: &std::io::Error) -> bool {
-    err.kind() == std::io::ErrorKind::ConnectionReset || err.raw_os_error() == Some(10054)
+    err.kind() == std::io::ErrorKind::ConnectionReset
+        || matches!(err.raw_os_error(), Some(10054) | Some(10052))
 }
 
 #[cfg(test)]
@@ -1244,6 +1248,9 @@ mod windows_udp_reset_tests {
         assert!(is_transient_udp_reset(&reset));
         let raw = std::io::Error::from_raw_os_error(10054);
         assert!(is_transient_udp_reset(&raw));
+        // WSAENETRESET: "TTL expired in transit" for an earlier datagram.
+        let net_reset = std::io::Error::from_raw_os_error(10052);
+        assert!(is_transient_udp_reset(&net_reset));
         let other = std::io::Error::new(std::io::ErrorKind::AddrInUse, "other");
         assert!(!is_transient_udp_reset(&other));
     }
