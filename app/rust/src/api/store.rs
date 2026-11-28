@@ -23,6 +23,8 @@ pub fn save_settings(settings: StoredSettingsItem) -> Result<()> {
     let (down_bps, up_bps) = compute_rate_limits(&stored);
     st.store.save_settings(stored.clone())?;
     st.engine.set_rate_limits(down_bps, up_bps);
+    st.engine
+        .set_kill_switch(stored.kill_switch_interface.clone());
     apply_sources_settings(st, &stored);
     Ok(())
 }

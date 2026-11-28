@@ -4,7 +4,9 @@ use crate::engine::{
     ManagedTorrentSummary, StreamHandle, StreamState, StreamStats, TorrentEngine, TorrentError,
     TorrentInput, TorrentListing,
 };
-use crate::server::{self, ServerState};
+use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_network_interfaces};
+use crate::readahead::{DurationMap, prefetch_bytes};
+use crate::server::{self, ReaderCounts, ServerState};
 use async_trait::async_trait;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
@@ -21,6 +23,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -36,6 +39,12 @@ const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
 
 /// Maximum WebVTT subtitle payload stored in memory for casting.
 const MAX_SUBTITLE_BYTES: usize = 8 * 1024 * 1024;
+
+/// How often the VPN kill switch checks its interface.
+const KILL_SWITCH_POLL: Duration = Duration::from_secs(1);
+
+/// A next-episode prefetch gives up after this long (no peers).
+const PREFETCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 fn random_hex(num_bytes: usize) -> String {
     let mut buf = vec![0u8; num_bytes];
@@ -191,7 +200,15 @@ pub struct RqbitEngine {
     subtitles: Arc<RwLock<HashMap<String, String>>>,
     /// Numeric torrent IDs explicitly added via [`TorrentEngine::queue_download_input`],
     /// so closing playback never deletes a user's background download.
-    queued_downloads: RwLock<HashSet<usize>>,
+    queued_downloads: Arc<RwLock<HashSet<usize>>>,
+    /// Video durations reported by the player (read-ahead sizing).
+    durations: DurationMap,
+    /// Open HTTP readers per torrent (a prefetch never pauses a torrent being played).
+    readers: ReaderCounts,
+    /// Running next-episode prefetches by torrent id.
+    prefetches: Arc<std::sync::Mutex<HashMap<usize, CancellationToken>>>,
+    /// VPN kill switch.
+    kill_switch: Arc<KillSwitch>,
     next_sub_id: AtomicU64,
     cancel: CancellationToken,
     metadata_timeout: Duration,
@@ -321,11 +338,21 @@ impl RqbitEngine {
         let subtitles = Arc::new(RwLock::new(HashMap::new()));
         let session_token: Arc<str> = Arc::from(random_hex(16));
         let cancel = CancellationToken::new();
+        let durations = DurationMap::default();
+        let readers = ReaderCounts::default();
+        let kill_switch = Arc::new(KillSwitch::default());
+        tokio::spawn(watch_kill_switch(
+            session.clone(),
+            Arc::clone(&kill_switch),
+            cancel.clone(),
+        ));
         tokio::spawn({
             let state = ServerState {
                 session: session.clone(),
                 subtitles: subtitles.clone(),
                 token: Arc::clone(&session_token),
+                durations: Arc::clone(&durations),
+                readers: Arc::clone(&readers),
             };
             let cancel = cancel.clone();
             async move {
@@ -342,7 +369,11 @@ impl RqbitEngine {
             server_url,
             session_token,
             subtitles,
-            queued_downloads: RwLock::new(HashSet::new()),
+            queued_downloads: Arc::new(RwLock::new(HashSet::new())),
+            durations,
+            readers,
+            prefetches: Arc::default(),
+            kill_switch,
             next_sub_id: AtomicU64::new(1),
             cancel,
             metadata_timeout: config.metadata_timeout,
@@ -426,6 +457,21 @@ impl RqbitEngine {
         })
     }
 
+    /// Refuses network work while the kill switch interface is down.
+    fn ensure_network(&self) -> Result<(), TorrentError> {
+        self.kill_switch
+            .check_now()
+            .map_err(TorrentError::KillSwitch)
+    }
+
+    fn cancel_prefetch(&self, torrent_id: usize) {
+        if let Ok(mut m) = self.prefetches.lock()
+            && let Some(t) = m.remove(&torrent_id)
+        {
+            t.cancel();
+        }
+    }
+
     async fn with_timeout<T>(
         &self,
         fut: impl std::future::Future<Output = anyhow::Result<T>>,
@@ -433,6 +479,66 @@ impl RqbitEngine {
         match tokio::time::timeout(self.metadata_timeout, fut).await {
             Ok(r) => r.map_err(|e| TorrentError::Add(format!("{e:#}"))),
             Err(_) => Err(TorrentError::MetadataTimeout),
+        }
+    }
+}
+
+/// Polls the kill switch interface; pauses everything while it is down and resumes
+/// what it paused once it is back (or the kill switch is turned off).
+async fn watch_kill_switch(session: Arc<Session>, ks: Arc<KillSwitch>, cancel: CancellationToken) {
+    let mut tick = tokio::time::interval(KILL_SWITCH_POLL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        let down = match ks.interface() {
+            Some(name) => {
+                let ifaces = tokio::task::spawn_blocking(list_network_interfaces)
+                    .await
+                    .unwrap_or_default();
+                (!interface_online(&ifaces, &name)).then_some(name)
+            }
+            None => None,
+        };
+        match down {
+            Some(name) => {
+                if !ks.is_tripped() {
+                    tracing::warn!(interface = %name, "VPN kill switch: interface down, pausing all torrents");
+                    ks.set_tripped(true);
+                }
+                let handles: Vec<(usize, Arc<ManagedTorrent>)> =
+                    session.with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
+                for (id, h) in handles {
+                    if matches!(h.stats().state, TorrentStatsState::Paused) {
+                        continue;
+                    }
+                    match session.pause(&h).await {
+                        Ok(()) => ks.remember_paused(id),
+                        Err(e) => {
+                            tracing::debug!(torrent_id = id, error = %e, "kill switch couldn't pause yet");
+                        }
+                    }
+                }
+            }
+            None if ks.is_tripped() => {
+                ks.set_tripped(false);
+                let ids = ks.take_paused();
+                tracing::warn!(
+                    resumed = ids.len(),
+                    "VPN kill switch: interface back, resuming torrents"
+                );
+                for id in ids {
+                    if let Some(h) = session.get(TorrentIdOrHash::Id(id))
+                        && matches!(h.stats().state, TorrentStatsState::Paused)
+                        && let Err(e) = session.unpause(&h).await
+                    {
+                        tracing::warn!(torrent_id = id, error = %e, "kill switch couldn't resume torrent");
+                    }
+                }
+            }
+            None => {}
         }
     }
 }
@@ -447,6 +553,7 @@ impl Drop for RqbitEngine {
 impl TorrentEngine for RqbitEngine {
     async fn list_files(&self, input: &TorrentInput) -> Result<TorrentListing, TorrentError> {
         validate_input(input)?;
+        self.ensure_network()?;
         if let Some((_, h)) = self.existing_for_input(input)
             && let Ok(files) = h.with_metadata(|m| file_list(&m.info))
         {
@@ -492,6 +599,7 @@ impl TorrentEngine for RqbitEngine {
         file_index: Option<usize>,
     ) -> Result<StreamHandle, TorrentError> {
         validate_input(input)?;
+        self.ensure_network()?;
         let choose = |files: &[FileEntry]| -> Result<usize, TorrentError> {
             match file_index {
                 Some(i) if files.iter().any(|f| f.index == i) => Ok(i),
@@ -738,6 +846,8 @@ impl TorrentEngine for RqbitEngine {
     }
 
     async fn pause_torrent(&self, torrent_id: usize) -> Result<(), TorrentError> {
+        self.kill_switch.forget(torrent_id);
+        self.cancel_prefetch(torrent_id);
         let handle = self
             .session
             .get(TorrentIdOrHash::Id(torrent_id))
@@ -747,6 +857,7 @@ impl TorrentEngine for RqbitEngine {
     }
 
     async fn resume_torrent(&self, torrent_id: usize) -> Result<(), TorrentError> {
+        self.ensure_network()?;
         let handle = self
             .session
             .get(TorrentIdOrHash::Id(torrent_id))
@@ -763,6 +874,11 @@ impl TorrentEngine for RqbitEngine {
         if let Ok(mut queued) = self.queued_downloads.write() {
             queued.remove(&torrent_id);
         }
+        self.kill_switch.forget(torrent_id);
+        self.cancel_prefetch(torrent_id);
+        if let Ok(mut d) = self.durations.write() {
+            d.retain(|(t, _), _| *t != torrent_id);
+        }
         self.session
             .delete(TorrentIdOrHash::Id(torrent_id), delete_files)
             .await?;
@@ -772,6 +888,15 @@ impl TorrentEngine for RqbitEngine {
     async fn clear_all_torrents(&self, delete_files: bool) -> Result<(), TorrentError> {
         if let Ok(mut queued) = self.queued_downloads.write() {
             queued.clear();
+        }
+        let _ = self.kill_switch.take_paused();
+        if let Ok(mut m) = self.prefetches.lock() {
+            for (_, t) in m.drain() {
+                t.cancel();
+            }
+        }
+        if let Ok(mut d) = self.durations.write() {
+            d.clear();
         }
         let ids: Vec<usize> = self
             .session
@@ -831,6 +956,97 @@ impl TorrentEngine for RqbitEngine {
 
     fn server_url(&self) -> &str {
         &self.server_url
+    }
+
+    fn set_stream_duration(&self, id: &str, duration_secs: f64) {
+        if !duration_secs.is_finite() || duration_secs < 1.0 {
+            return;
+        }
+        if let Ok(key) = Self::parse_id(id)
+            && let Ok(mut d) = self.durations.write()
+        {
+            d.insert(key, duration_secs);
+        }
+    }
+
+    fn prefetch_stream(
+        &self,
+        id: &str,
+        expected_duration_secs: Option<f64>,
+    ) -> Result<(), TorrentError> {
+        self.ensure_network()?;
+        let (torrent_id, _) = Self::parse_id(id)?;
+        let (handle, file) = self.handle(id)?;
+        let file_len = handle
+            .with_metadata(|m| m.file_infos.get(file).map(|f| f.len))?
+            .ok_or_else(|| TorrentError::UnknownStream(id.into()))?;
+        let bytes = prefetch_bytes(file_len, expected_duration_secs);
+        let token = CancellationToken::new();
+        if let Ok(mut m) = self.prefetches.lock()
+            && let Some(old) = m.insert(torrent_id, token.clone())
+        {
+            old.cancel();
+        }
+        let session = Arc::clone(&self.session);
+        let readers = Arc::clone(&self.readers);
+        let queued = Arc::clone(&self.queued_downloads);
+        let prefetches = Arc::clone(&self.prefetches);
+        let ks = Arc::clone(&self.kill_switch);
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            let read = async {
+                let mut s = Arc::clone(&handle).stream(file)?;
+                let mut buf = vec![0u8; 256 * 1024];
+                let mut left = bytes;
+                while left > 0 {
+                    let want = usize::try_from(left).unwrap_or(buf.len()).min(buf.len());
+                    let n = s.read(&mut buf[..want]).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    left = left.saturating_sub(n as u64);
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let outcome = tokio::select! {
+                _ = token.cancelled() => return,
+                r = tokio::time::timeout(PREFETCH_TIMEOUT, read) => r,
+            };
+            match outcome {
+                Ok(Ok(())) => {
+                    tracing::info!(%id, mib = bytes / (1024 * 1024), "next episode prefetched");
+                }
+                Ok(Err(e)) => tracing::debug!(%id, error = %e, "prefetch stopped"),
+                Err(_) => tracing::info!(%id, "prefetch timed out"),
+            }
+            if let Ok(mut m) = prefetches.lock()
+                && !token.is_cancelled()
+            {
+                m.remove(&torrent_id);
+            }
+            let in_use = readers
+                .lock()
+                .map(|m| m.get(&torrent_id).copied().unwrap_or(0) > 0)
+                .unwrap_or(true);
+            let is_queued = queued
+                .read()
+                .map(|q| q.contains(&torrent_id))
+                .unwrap_or(true);
+            // Pause the rest so it doesn't compete with the episode still playing;
+            // starting the stream for real resumes it.
+            if !in_use && !is_queued && !ks.is_tripped() && !token.is_cancelled() {
+                let _ = session.pause(&handle).await;
+            }
+        });
+        Ok(())
+    }
+
+    fn set_kill_switch(&self, interface: Option<String>) {
+        self.kill_switch.set_interface(interface);
+    }
+
+    fn kill_switch_status(&self) -> KillSwitchStatus {
+        self.kill_switch.status()
     }
 }
 

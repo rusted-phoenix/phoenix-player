@@ -93,6 +93,7 @@ class _EpisodeTile extends StatelessWidget {
                   source: best,
                   season: episode.season,
                   episode: episode.episode,
+                  alternatives: episode.sources,
                 ),
               ),
     );

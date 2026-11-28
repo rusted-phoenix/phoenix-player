@@ -15,6 +15,7 @@ import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
+import '../../../ui/desktop/details_common.dart' show safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
@@ -24,9 +25,15 @@ import '../../browse/application/library_providers.dart';
 import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
+import '../../sources/presentation/sources_section.dart' show friendlySourceError;
+import '../application/source_fallback.dart';
+import '../application/stall_monitor.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
+
+/// Seconds before the end of an episode when the next one starts prefetching.
+const int kPreloadNextEpisodeSecs = 180;
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -43,6 +50,7 @@ class PlayRequest {
     this.fileIndex,
     this.initialCastDevice,
     this.nextQueue = const [],
+    this.alternatives = const [],
   });
 
   final String title;
@@ -56,6 +64,24 @@ class PlayRequest {
   final int? fileIndex;
   final CastDeviceItem? initialCastDevice;
   final List<PlayRequest> nextQueue;
+
+  /// Other torrents for the same title/episode, offered when this one stalls.
+  final List<SourceItem> alternatives;
+
+  /// The same title/episode from another torrent (stall → switch source).
+  PlayRequest withSource(SourceItem other, {int? resumePositionSecs}) => PlayRequest(
+        title: title,
+        source: other,
+        season: season,
+        episode: episode,
+        imdbId: imdbId,
+        mediaSnapshot: mediaSnapshot,
+        resumePositionSecs: resumePositionSecs,
+        fallbackDurationSecs: fallbackDurationSecs,
+        fileIndex: other.fileIndex,
+        nextQueue: nextQueue,
+        alternatives: alternatives,
+      );
 
   /// Lowercase BitTorrent info-hash extracted from [source.magnet], if present.
   String? get infoHash => extractInfoHash(source.magnet);
@@ -191,6 +217,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   SubtitleTrack? _lastSubTrack;
   SubtitleItem? _lastOnlineSub;
 
+  // Stall detection / switch source + VPN kill switch state
+  final StallMonitor _stall = StallMonitor();
+  StallReason? _stallReason;
+  final Set<String> _triedSources = {};
+  Timer? _openingTimer;
+  bool _killSwitchTripped = false;
+  String? _killSwitchInterface;
+
   // Next-episode preload & countdown card state
   StreamInfo? _preloadedNextInfo;
   String? _preloadingNextMagnet;
@@ -302,8 +336,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _scheduleHideControls();
   }
 
-  Future<void> _start(PlayRequest req, {StreamInfo? preloaded}) async {
+  Future<void> _start(PlayRequest req) async {
     _didResumeSeek = false;
+    _stall.reset();
+    _stallReason = null;
+    _openingTimer?.cancel();
+    _openingTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tickOpening(req));
     _streamFinalized = false;
     _lastPlaybackWasExternal = false;
     _savedExternalOnce = false;
@@ -330,14 +368,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       unawaited(_fetchOnlineSubtitles(req));
     }
     try {
-      final info = preloaded ??
-          await stream.startStream(
-            magnet: req.source.magnet,
-            fileHint: req.source.fileHint,
-            season: req.season,
-            episode: req.episode,
-            fileIndex: req.fileIndex ?? req.source.fileIndex,
-          );
+      // Also for a preloaded next episode: the engine reuses the torrent and resumes
+      // it if the prefetch paused it.
+      final info = await stream.startStream(
+        magnet: req.source.magnet,
+        fileHint: req.source.fileHint,
+        season: req.season,
+        episode: req.episode,
+        fileIndex: req.fileIndex ?? req.source.fileIndex,
+      );
+      if (req == _active) _openingTimer?.cancel();
       if (_disposed || _closing || req != _active) {
         if (!_streamTorrentInUse(info.id)) {
           await stream.stopStream(id: info.id, deleteFiles: !_keepCacheAfterPlayback);
@@ -362,8 +402,80 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         }
       }
     } catch (e) {
-      if (!_disposed && !_closing && req == _active) setState(() => _error = '$e');
+      if (!_disposed && !_closing && req == _active) {
+        _openingTimer?.cancel();
+        _refreshKillSwitch();
+        setState(() {
+          // Strip Rust error chains / backtraces (e.g. the VPN kill switch refusal).
+          _error = friendlySourceError(e);
+          // Couldn't open this torrent at all: offer another one right away.
+          if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
+        });
+      }
     }
+  }
+
+  /// One second of opening the torrent (metadata, first peers) without a stream yet.
+  void _tickOpening(PlayRequest req) {
+    if (_disposed || _closing || req != _active || _info != null || _error != null) {
+      _openingTimer?.cancel();
+      return;
+    }
+    _refreshKillSwitch();
+    final reason = _stall.tickOpening(blocked: _killSwitchTripped);
+    // Also rebuild while the card is up so its seconds counter moves.
+    if ((reason != _stallReason || reason != null) && mounted) {
+      setState(() => _stallReason = reason);
+    }
+  }
+
+  void _refreshKillSwitch() {
+    try {
+      final ks = stream.killSwitchStatus();
+      _killSwitchInterface = ks.watchedInterface;
+      if (ks.tripped != _killSwitchTripped && mounted && !_disposed) {
+        setState(() => _killSwitchTripped = ks.tripped);
+      }
+    } catch (_) {}
+  }
+
+  /// Best other torrent for what is playing, or `null`.
+  SourceItem? get _fallbackSource => pickFallbackSource(
+        current: _active.source,
+        alternatives: _active.alternatives,
+        tried: _triedSources,
+        pick: safePickBestSource,
+      );
+
+  /// Replaces the stalled torrent with [alt], resuming at the current position.
+  Future<void> _switchSource(SourceItem alt) async {
+    if (_disposed || _closing) return;
+    final cur = _active;
+    _triedSources.add(sourceKey(cur.source));
+    final pos = _player.state.position.inSeconds;
+    final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
+    final next = cur.withSource(alt, resumePositionSecs: resume);
+    final oldId = _info?.id;
+    if (_scrobbling) _scrobble('pause');
+    _poll?.cancel();
+    _progressNotifier.value = null;
+    setState(() {
+      _active = next;
+      _info = null;
+      _error = null;
+      _stallReason = null;
+      _nextCountdownSecs = null;
+    });
+    await _player.stop();
+    if (oldId != null && !_streamTorrentInUse(oldId)) {
+      await _finalizeStream(oldId);
+      if (mounted) {
+        ref.invalidate(cachedTorrentHashesProvider);
+        ref.invalidate(cacheStatsProvider);
+      }
+    }
+    _showOsd('Trying ${alt.quality} · ${alt.seeds} seeds');
+    await _start(next);
   }
 
   /// Auto-selects subtitles in strict priority order:
@@ -854,6 +966,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onDuration(Duration dur) {
     if (dur.inSeconds <= 0) return;
+    final streamId = _info?.id;
+    if (streamId != null) {
+      try {
+        stream.setStreamDuration(id: streamId, durationSecs: dur.inMilliseconds / 1000.0);
+      } catch (_) {}
+    }
     if (_mediaOpened && !_mediaTracksReady) {
       unawaited(_refreshTrackFacts(fileLoaded: true));
     }
@@ -948,6 +1066,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         return;
       }
       _preloadedNextInfo = info;
+      // Fetch its first ~45 s, then let the engine pause it so it doesn't compete
+      // with the rest of this episode. Episodes run about as long as this one.
+      final dur = _player.state.duration.inSeconds;
+      unawaited(
+        stream
+            .prefetchStream(id: info.id, expectedDurationSecs: dur > 0 ? dur.toDouble() : null)
+            .catchError((Object e) => debugPrint('prefetch failed: $e')),
+      );
     } catch (_) {}
   }
 
@@ -997,7 +1123,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ref.invalidate(cacheStatsProvider);
       }
     }
-    await _start(next, preloaded: preloaded);
+    await _start(next);
   }
 
   String _mpvLangCodes(String label) => switch (label.toLowerCase()) {
@@ -1089,21 +1215,47 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
     _ticks++;
-    if (_controlsVisible || _castSession != null || _drawerOpen) {
-      try {
-        final p = stream.streamProgress(id: id);
-        if (!_disposed && mounted) _progressNotifier.value = p;
-      } catch (_) {}
+    StreamProgress? progress;
+    try {
+      progress = stream.streamProgress(id: id);
+    } catch (_) {}
+    if (progress != null &&
+        (_controlsVisible || _castSession != null || _drawerOpen) &&
+        !_disposed &&
+        mounted) {
+      _progressNotifier.value = progress;
     }
-    // Next-episode preloading + countdown card during the final 60 seconds.
+    _refreshKillSwitch();
+    if (progress != null && _castSession == null) {
+      final state = _player.state;
+      final reason = _stall.tick(
+        downloaded: progress.downloaded,
+        size: progress.size,
+        peersLive: progress.peersLive,
+        waiting: state.buffering || state.duration == Duration.zero,
+        // Checking existing data, or paused on purpose, isn't a stall.
+        blocked: _killSwitchTripped ||
+            progress.state == 'initializing' ||
+            progress.state == 'paused',
+      );
+      // Also rebuild while the card is up so its seconds counter moves.
+      if ((reason != _stallReason || reason != null) && mounted) {
+        setState(() => _stallReason = reason);
+      }
+    }
+    // Next-episode preloading a few minutes before the end + countdown card in the final 60 s.
     if (_active.nextQueue.isNotEmpty && _castSession == null && !_nextCountdownDismissed) {
       final dur = _player.state.duration.inSeconds;
       final pos = _player.state.position.inSeconds;
       final remaining = dur - pos;
+      if (_autoPlayNextEpisode &&
+          dur > 90 &&
+          pos > 30 &&
+          remaining <= kPreloadNextEpisodeSecs &&
+          remaining > 0) {
+        unawaited(_preloadNextEpisode(_active.nextQueue.first));
+      }
       if (dur > 90 && pos > 30 && remaining <= 60 && remaining > 0) {
-        if (_autoPlayNextEpisode) {
-          unawaited(_preloadNextEpisode(_active.nextQueue.first));
-        }
         if (mounted && _nextCountdownSecs != remaining) {
           setState(() => _nextCountdownSecs = remaining);
         }
@@ -1164,6 +1316,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _closing = true;
     _persistProgress();
     _poll?.cancel();
+    _openingTimer?.cancel();
     if (_castSession != null) {
       _castSession = null;
       try {
@@ -1387,6 +1540,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _disposed = true;
     _closing = true;
     _poll?.cancel();
+    _openingTimer?.cancel();
     _hideControlsTimer?.cancel();
     _osdTimer?.cancel();
     _singleTapTimer?.cancel();
@@ -1503,6 +1657,40 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               // Initial peer connection / error overlay
               if (_info == null || _error != null)
                 Positioned.fill(child: _StartingOverlay(title: _active.title, error: _error)),
+
+              // VPN kill switch holding torrents paused
+              if (_killSwitchTripped)
+                Positioned(
+                  top: 60 + MediaQuery.viewPaddingOf(context).top,
+                  left: 16,
+                  right: 16,
+                  child: Center(
+                    child: _PlayerNotice(
+                      icon: Icons.vpn_lock_rounded,
+                      message: '${_killSwitchInterface ?? 'The VPN'} is down: torrents are '
+                          "paused until it's back.",
+                    ),
+                  ),
+                ),
+
+              // Stalled stream: offer the next-best torrent for the same title/episode
+              if (_stallReason != null && !_killSwitchTripped && _castSession == null)
+                Positioned(
+                  left: 24 + MediaQuery.viewPaddingOf(context).left,
+                  bottom: (showChrome ? 104 : 28) + MediaQuery.viewPaddingOf(context).bottom,
+                  child: _StallCard(
+                    reason: _stallReason!,
+                    opening: _info == null,
+                    failed: _error != null,
+                    noDataSecs: _info == null ? _stall.openingSecs : _stall.noDataSecs,
+                    fallback: _fallbackSource,
+                    onSwitch: (alt) => unawaited(_switchSource(alt)),
+                    onDismiss: () => setState(() {
+                      _stall.dismiss();
+                      _stallReason = null;
+                    }),
+                  ),
+                ),
 
               // Active Cast / External Player remote overlay
               if (_castSession != null && _info != null)
@@ -2914,6 +3102,142 @@ class _VideoOutputNotice extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Small top banner (VPN kill switch).
+class _PlayerNotice extends StatelessWidget {
+  const _PlayerNotice({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xEE14151B),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: PhoenixColors.accent.withValues(alpha: 0.6)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: PhoenixColors.accent, size: 18),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  message,
+                  style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "This torrent is stuck" card with the next-best source.
+class _StallCard extends StatelessWidget {
+  const _StallCard({
+    required this.reason,
+    required this.opening,
+    required this.failed,
+    required this.noDataSecs,
+    required this.fallback,
+    required this.onSwitch,
+    required this.onDismiss,
+  });
+
+  final StallReason reason;
+  final bool opening;
+  final bool failed;
+  final int noDataSecs;
+  final SourceItem? fallback;
+  final ValueChanged<SourceItem> onSwitch;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final String headline;
+    if (failed) {
+      headline = "COULDN'T OPEN THIS TORRENT";
+    } else if (opening) {
+      headline = 'STILL LOOKING FOR PEERS · ${noDataSecs}S';
+    } else if (reason == StallReason.noPeers) {
+      headline = 'NO PEERS · NO DATA FOR ${noDataSecs}S';
+    } else {
+      headline = 'STALLED · NO DATA FOR ${noDataSecs}S';
+    }
+    final alt = fallback;
+    final altLabel = alt == null
+        ? 'No other source for this title.'
+        : [
+            alt.quality,
+            '${alt.seeds} seeds',
+            if (alt.sizeBytes != null && alt.sizeBytes! > 0) formatBytes(alt.sizeBytes!.toDouble()),
+            if (alt.provider != null && alt.provider!.isNotEmpty) alt.provider!,
+          ].join(' · ');
+    return Container(
+      width: 340,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xEC0C0D12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: PhoenixColors.borderMedium),
+        boxShadow: const [
+          BoxShadow(color: Color(0x99000000), blurRadius: 28, offset: Offset(0, 10)),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            headline,
+            style: const TextStyle(
+              color: PhoenixColors.accent,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            alt == null ? altLabel : 'Try another source: $altLabel',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (alt != null) ...[
+                FilledButton.icon(
+                  onPressed: () => onSwitch(alt),
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                  label: const Text('Switch source'),
+                  style: phoenixAccentButtonStyle(height: 34),
+                ),
+                const SizedBox(width: 8),
+              ],
+              TextButton(
+                onPressed: onDismiss,
+                style: phoenixTextButtonStyle(height: 34),
+                child: Text(failed ? 'Dismiss' : 'Keep waiting'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

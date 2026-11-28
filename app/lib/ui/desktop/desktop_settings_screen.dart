@@ -11,6 +11,8 @@ import '../../features/details/presentation/source_picker.dart' show formatBytes
 import '../../features/sources/presentation/sources_section.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/store.dart' as store;
+import '../../src/rust/api/stream.dart' as stream_api;
+import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
@@ -346,6 +348,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 if (v != null) notifier.setUploadLimitKbps(v);
                               },
                             ),
+                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                            _KillSwitchRow(
+                              selected: settings.killSwitchInterface,
+                              onChanged: notifier.setKillSwitchInterface,
+                            ),
                           ],
                         ),
                         const SizedBox(height: 28),
@@ -596,6 +603,94 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// VPN kill switch: pick the VPN's network interface; shows whether it is up.
+class _KillSwitchRow extends StatefulWidget {
+  const _KillSwitchRow({required this.selected, required this.onChanged});
+
+  final String? selected;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  State<_KillSwitchRow> createState() => _KillSwitchRowState();
+}
+
+class _KillSwitchRowState extends State<_KillSwitchRow> {
+  List<NetInterfaceItem> _ifaces = const [];
+  bool _tripped = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _refresh() {
+    try {
+      final ifaces = stream_api.listNetworkInterfaces();
+      final tripped = stream_api.killSwitchStatus().tripped;
+      if (mounted) {
+        setState(() {
+          _ifaces = ifaces;
+          _tripped = tripped;
+        });
+      }
+    } catch (_) {}
+  }
+
+  NetInterfaceItem? _find(String name) {
+    for (final i in _ifaces) {
+      if (i.name.toLowerCase() == name.toLowerCase()) return i;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final options = <String>['', ..._ifaces.map((i) => i.name)];
+    if (selected != null && _find(selected) == null) options.add(selected);
+    final current = selected != null && options.contains(selected) ? selected : '';
+    final watched = selected == null ? null : _find(selected);
+    final up = watched != null && watched.isUp && watched.addresses.isNotEmpty;
+    final String subtitle;
+    if (selected == null) {
+      subtitle = "Pick your VPN's network adapter: if it drops, every torrent pauses "
+          "until it's back. Doesn't force traffic through the VPN.";
+    } else if (_tripped || !up) {
+      subtitle = '$selected is down: all torrents are paused until it reconnects';
+    } else {
+      subtitle = 'Watching $selected (${watched.addresses.first}): torrents run while it is up';
+    }
+    String label(String name) {
+      if (name.isEmpty) return 'Off';
+      final i = _find(name);
+      if (i == null) return '$name (not connected)';
+      if (!i.isUp || i.addresses.isEmpty) return '$name (down)';
+      return '$name (${i.addresses.first})';
+    }
+
+    return _SettingDropdownRow<String>(
+      label: 'VPN kill switch',
+      subtitle: subtitle,
+      value: current,
+      options: options,
+      itemLabel: label,
+      onChanged: (v) {
+        widget.onChanged(v == null || v.isEmpty ? null : v);
+        Future<void>.delayed(const Duration(milliseconds: 1200), _refresh);
+      },
     );
   }
 }

@@ -113,6 +113,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
     let (down_bps, up_bps) = compute_rate_limits(&settings);
+    let kill_switch_interface = settings.kill_switch_interface.clone();
     let make_cfg = |dir: PathBuf| {
         let mut cfg = EngineConfig::new(dir);
         cfg.download_limit_bps = down_bps;
@@ -181,7 +182,10 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         torrent_cache_dir,
         subtitle_cache_dir,
     });
-    let _ = state().map(|s| s.engine.set_rate_limits(down_bps, up_bps));
+    let _ = state().map(|s| {
+        s.engine.set_kill_switch(kill_switch_interface);
+        s.engine.set_rate_limits(down_bps, up_bps);
+    });
     super::accounts::restore_opensubtitles_session();
     Ok(())
 }

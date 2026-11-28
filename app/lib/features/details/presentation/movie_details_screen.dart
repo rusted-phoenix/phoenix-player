@@ -85,7 +85,11 @@ class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
                         ? null
                         : () => context.push(
                               '/player',
-                              extra: PlayRequest(title: m.title, source: _source!),
+                              extra: PlayRequest(
+                                title: m.title,
+                                source: _source!,
+                                alternatives: widget.movie.sources,
+                              ),
                             ),
                   ),
                 ),

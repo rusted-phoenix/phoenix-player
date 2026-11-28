@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -176,6 +176,28 @@ class GenreItem {
           count == other.count;
 }
 
+/// VPN kill switch state.
+class KillSwitchStatusItem {
+  /// Watched interface (`None` = off).
+  final String? watchedInterface;
+
+  /// The interface is down; torrents are held paused.
+  final bool tripped;
+
+  const KillSwitchStatusItem({this.watchedInterface, required this.tripped});
+
+  @override
+  int get hashCode => watchedInterface.hashCode ^ tripped.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KillSwitchStatusItem &&
+          runtimeType == other.runtimeType &&
+          watchedInterface == other.watchedInterface &&
+          tripped == other.tripped;
+}
+
 /// Summary of an active/paused torrent in Downloads.
 class ManagedTorrentItem {
   final int torrentId;
@@ -310,6 +332,31 @@ class MovieItem {
           poster == other.poster &&
           fanart == other.fanart &&
           sources == other.sources;
+}
+
+/// A network interface the VPN kill switch can watch.
+class NetInterfaceItem {
+  final String name;
+  final List<String> addresses;
+  final bool isUp;
+
+  const NetInterfaceItem({
+    required this.name,
+    required this.addresses,
+    required this.isUp,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ addresses.hashCode ^ isUp.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NetInterfaceItem &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          addresses == other.addresses &&
+          isUp == other.isUp;
 }
 
 /// A show with episodes.
@@ -630,6 +677,9 @@ class StoredSettingsItem {
   /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
   final String? customCatalogAddon;
 
+  /// VPN kill switch interface name (`None` = off).
+  final String? killSwitchInterface;
+
   const StoredSettingsItem({
     required this.defaultQualityHeight,
     required this.startFullscreen,
@@ -654,6 +704,7 @@ class StoredSettingsItem {
     required this.streamAddons,
     required this.subtitleAddons,
     this.customCatalogAddon,
+    this.killSwitchInterface,
   });
 
   @override
@@ -680,7 +731,8 @@ class StoredSettingsItem {
       windowMaximized.hashCode ^
       streamAddons.hashCode ^
       subtitleAddons.hashCode ^
-      customCatalogAddon.hashCode;
+      customCatalogAddon.hashCode ^
+      killSwitchInterface.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -709,7 +761,8 @@ class StoredSettingsItem {
           windowMaximized == other.windowMaximized &&
           streamAddons == other.streamAddons &&
           subtitleAddons == other.subtitleAddons &&
-          customCatalogAddon == other.customCatalogAddon;
+          customCatalogAddon == other.customCatalogAddon &&
+          killSwitchInterface == other.killSwitchInterface;
 }
 
 /// A started stream.

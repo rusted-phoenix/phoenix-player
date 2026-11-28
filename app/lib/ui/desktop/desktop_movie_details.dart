@@ -97,6 +97,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
             : null,
         fileIndex: src.fileIndex,
         initialCastDevice: castDevice,
+        alternatives: allSources,
       );
     }
 

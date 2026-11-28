@@ -656,6 +656,7 @@ class AppSettings {
     this.streamAddons = const [],
     this.subtitleAddons = const [kDefaultSubtitleAddon],
     this.customCatalogAddon,
+    this.killSwitchInterface,
   });
 
   final int defaultQualityHeight;
@@ -701,6 +702,9 @@ class AppSettings {
   /// Optional custom Stremio catalog addon URL (`null` = Cinemeta default).
   final String? customCatalogAddon;
 
+  /// VPN kill switch: network interface to watch (`null` = off).
+  final String? killSwitchInterface;
+
   /// Whether at least one stream addon is configured.
   bool get hasConfiguredStreamSources => streamAddons.isNotEmpty;
 
@@ -728,6 +732,7 @@ class AppSettings {
     List<String>? streamAddons,
     List<String>? subtitleAddons,
     String? Function()? customCatalogAddon,
+    String? Function()? killSwitchInterface,
   }) {
     return AppSettings(
       defaultQualityHeight: defaultQualityHeight ?? this.defaultQualityHeight,
@@ -756,6 +761,8 @@ class AppSettings {
       subtitleAddons: subtitleAddons ?? this.subtitleAddons,
       customCatalogAddon:
           customCatalogAddon != null ? customCatalogAddon() : this.customCatalogAddon,
+      killSwitchInterface:
+          killSwitchInterface != null ? killSwitchInterface() : this.killSwitchInterface,
     );
   }
 
@@ -783,6 +790,7 @@ class AppSettings {
         streamAddons: streamAddons,
         subtitleAddons: subtitleAddons,
         customCatalogAddon: customCatalogAddon,
+        killSwitchInterface: killSwitchInterface,
       );
 
   static AppSettings fromStored(StoredSettingsItem s) => AppSettings(
@@ -809,6 +817,7 @@ class AppSettings {
         streamAddons: List<String>.unmodifiable(s.streamAddons),
         subtitleAddons: List<String>.unmodifiable(s.subtitleAddons),
         customCatalogAddon: s.customCatalogAddon,
+        killSwitchInterface: s.killSwitchInterface,
       );
 }
 
@@ -870,6 +879,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setSubtitleColor(String hex) => _update(state.copyWith(subtitleColor: hex));
   void setSubtitleBackground(String style) => _update(state.copyWith(subtitleBackground: style));
   void setAudioPassthrough(bool v) => _update(state.copyWith(audioPassthrough: v));
+
+  /// Sets the VPN kill switch interface (`null` or empty = off). Applied live.
+  void setKillSwitchInterface(String? name) {
+    final clean = name?.trim();
+    _update(state.copyWith(
+      killSwitchInterface: () => (clean == null || clean.isEmpty) ? null : clean,
+    ));
+  }
 
   void setCustomCatalogAddon(String? url) {
     final cleaned = url?.trim();

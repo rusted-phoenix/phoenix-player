@@ -26,6 +26,7 @@ async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
+if-addrs = "0.14"
 librqbit = { version = "8.1", default-features = false, features = ["rust-tls"] }
 rand = "0.9"
 regex = "1"

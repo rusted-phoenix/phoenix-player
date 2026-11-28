@@ -2,7 +2,8 @@
 
 use super::app::{run, state};
 use super::types::{
-    ManagedTorrentItem, StreamInfo, StreamProgress, TorrentFileItem, TorrentListingItem,
+    KillSwitchStatusItem, ManagedTorrentItem, NetInterfaceItem, StreamInfo, StreamProgress,
+    TorrentFileItem, TorrentListingItem,
 };
 use anyhow::{Context, Result};
 use phoenix_core::FileHint;
@@ -142,6 +143,44 @@ pub fn stream_progress(id: String) -> Result<StreamProgress> {
         peers_live: s.peers_live,
         peers_seen: s.peers_seen,
         error: s.error,
+    })
+}
+
+/// Reports the playing video's duration so read-ahead is sized by its bitrate.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_stream_duration(id: String, duration_secs: f64) -> Result<()> {
+    state()?.engine.set_stream_duration(&id, duration_secs);
+    Ok(())
+}
+
+/// Fetches the first ~45 s of an opened stream in the background (next-episode
+/// prefetch), then pauses its torrent again unless it is being played.
+/// `expected_duration_secs` (e.g. the current episode's) estimates its bitrate.
+pub async fn prefetch_stream(id: String, expected_duration_secs: Option<f64>) -> Result<()> {
+    let engine = state()?.engine.clone();
+    run(async move { Ok(engine.prefetch_stream(&id, expected_duration_secs)?) }).await
+}
+
+/// Network interfaces the VPN kill switch can watch.
+#[flutter_rust_bridge::frb(sync)]
+pub fn list_network_interfaces() -> Vec<NetInterfaceItem> {
+    phoenix_torrent::list_network_interfaces()
+        .into_iter()
+        .map(|i| NetInterfaceItem {
+            name: i.name,
+            addresses: i.addresses,
+            is_up: i.is_up,
+        })
+        .collect()
+}
+
+/// Current VPN kill switch state (cheap; the player polls it each second).
+#[flutter_rust_bridge::frb(sync)]
+pub fn kill_switch_status() -> Result<KillSwitchStatusItem> {
+    let s = state()?.engine.kill_switch_status();
+    Ok(KillSwitchStatusItem {
+        watched_interface: s.interface,
+        tripped: s.tripped,
     })
 }
 

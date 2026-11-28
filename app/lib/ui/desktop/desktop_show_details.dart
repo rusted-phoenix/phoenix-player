@@ -227,6 +227,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
             imdbId: show.imdbId,
             mediaSnapshot: snapshot,
             nextQueue: List.unmodifiable(requests),
+            alternatives: ep.sources,
           ),
         );
       }
@@ -246,6 +247,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
         fileIndex: src.fileIndex,
         initialCastDevice: castDevice,
         nextQueue: nextQueue(),
+        alternatives: allSources,
       );
     }
 

@@ -57,6 +57,32 @@ Future<String> queueDownload({
 StreamProgress streamProgress({required String id}) =>
     RustLib.instance.api.crateApiStreamStreamProgress(id: id);
 
+/// Reports the playing video's duration so read-ahead is sized by its bitrate.
+void setStreamDuration({required String id, required double durationSecs}) =>
+    RustLib.instance.api.crateApiStreamSetStreamDuration(
+      id: id,
+      durationSecs: durationSecs,
+    );
+
+/// Fetches the first ~45 s of an opened stream in the background (next-episode
+/// prefetch), then pauses its torrent again unless it is being played.
+/// `expected_duration_secs` (e.g. the current episode's) estimates its bitrate.
+Future<void> prefetchStream({
+  required String id,
+  double? expectedDurationSecs,
+}) => RustLib.instance.api.crateApiStreamPrefetchStream(
+  id: id,
+  expectedDurationSecs: expectedDurationSecs,
+);
+
+/// Network interfaces the VPN kill switch can watch.
+List<NetInterfaceItem> listNetworkInterfaces() =>
+    RustLib.instance.api.crateApiStreamListNetworkInterfaces();
+
+/// Current VPN kill switch state (cheap; the player polls it each second).
+KillSwitchStatusItem killSwitchStatus() =>
+    RustLib.instance.api.crateApiStreamKillSwitchStatus();
+
 /// Stops a stream. `delete_files` removes its downloaded data.
 Future<void> stopStream({required String id, required bool deleteFiles}) =>
     RustLib.instance.api.crateApiStreamStopStream(

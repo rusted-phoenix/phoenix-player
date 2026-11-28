@@ -9,7 +9,9 @@
 //! (e.g. libtorrent), implement the trait; nothing else changes.
 
 mod engine;
+mod netguard;
 mod range;
+mod readahead;
 mod rqbit;
 mod server;
 
@@ -17,5 +19,6 @@ pub use engine::{
     ManagedTorrentSummary, StreamHandle, StreamState, StreamStats, TorrentEngine, TorrentError,
     TorrentInput, TorrentListing,
 };
+pub use netguard::{KillSwitchStatus, NetInterface, list_network_interfaces};
 pub use range::{ByteRange, parse_range};
 pub use rqbit::{EngineConfig, RqbitEngine, local_lan_ipv4, rewrite_url_for_lan};

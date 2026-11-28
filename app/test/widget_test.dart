@@ -11,6 +11,8 @@ import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/details/presentation/source_picker.dart';
 import 'package:phoenix/features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import 'package:phoenix/features/downloads/application/drop_providers.dart';
+import 'package:phoenix/features/player/application/source_fallback.dart';
+import 'package:phoenix/features/player/application/stall_monitor.dart';
 import 'package:phoenix/features/player/application/stream_ids.dart';
 import 'package:phoenix/features/player/application/subtitle_selection.dart';
 import 'package:phoenix/features/player/application/track_labels.dart';
@@ -115,6 +117,123 @@ void main() {
       expect(sharesTorrentWith('3/0', ['3/1']), isTrue);
       expect(sharesTorrentWith('3/0', [null, '4/0']), isFalse);
       expect(sharesTorrentWith('31/0', ['3/0']), isFalse);
+    });
+
+    test('stall monitor reports a stall only while the player waits without new data', () {
+      final m = StallMonitor(noDataLimitSecs: 3, openingLimitSecs: 2);
+      StallReason? tick(int bytes, {bool waiting = true, int peers = 4, bool blocked = false}) =>
+          m.tick(downloaded: bytes, size: 1000, peersLive: peers, waiting: waiting, blocked: blocked);
+      // Data flowing: never a stall.
+      for (var b = 10; b < 60; b += 10) {
+        expect(tick(b), isNull);
+      }
+      // No new bytes, but playing from the buffer: leave it alone.
+      expect(tick(50, waiting: false), isNull);
+      expect(tick(50, waiting: false), isNull);
+      expect(tick(50, waiting: false), isNull);
+      // Buffering with no data for >= 3 s: stall (peers connected → noData).
+      expect(tick(50), StallReason.noData);
+      expect(tick(50, peers: 0), StallReason.noPeers);
+      // "Keep waiting" silences it until data flows again.
+      m.dismiss();
+      expect(tick(50), isNull);
+      expect(tick(60), isNull);
+      for (var i = 0; i < 2; i++) {
+        expect(tick(60), isNull);
+      }
+      expect(tick(60), StallReason.noData);
+      // VPN kill switch holding torrents paused is not a stall.
+      expect(tick(60, blocked: true), isNull);
+      expect(tick(60), isNull);
+      // A finished file never stalls.
+      for (var i = 0; i < 5; i++) {
+        expect(tick(1000), isNull);
+      }
+      // Opening: stall after the opening limit, unless blocked.
+      m.reset();
+      expect(m.tickOpening(), isNull);
+      expect(m.tickOpening(), StallReason.noPeers);
+      expect(m.tickOpening(blocked: true), isNull);
+      expect(m.openingSecs, 0);
+    });
+
+    test('fallback source skips the current and tried torrents and dead swarms', () {
+      const dead = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:3333333333333333333333333333333333333333',
+        quality: '1080p',
+        height: 1080,
+        seeds: 0,
+        peers: 0,
+      );
+      const uhd = SourceItem(
+        magnet: 'magnet:?xt=urn:btih:4444444444444444444444444444444444444444',
+        quality: '2160p',
+        height: 2160,
+        seeds: 900,
+        peers: 50,
+      );
+      final calls = <(List<SourceItem>, int)>[];
+      SourceItem? pick(List<SourceItem> pool, int maxHeight) {
+        calls.add((pool, maxHeight));
+        final under = pool.where((s) => s.height <= maxHeight).toList()
+          ..sort((a, b) => b.seeds.compareTo(a.seeds));
+        return under.isNotEmpty ? under.first : pool.first;
+      }
+
+      final all = [_sampleSource1080, _sampleSource720, dead, uhd, _sampleSource720];
+      // Playing the 1080p: the 720p is the best live source no higher than 1080p.
+      expect(
+        pickFallbackSource(current: _sampleSource1080, alternatives: all, tried: {}, pick: pick),
+        _sampleSource720,
+      );
+      expect(calls.last.$2, 1080);
+      // Dead and duplicate torrents never reach the ranking.
+      expect(calls.last.$1, [_sampleSource720, uhd]);
+      // After the 720p failed too, only the 4K is left.
+      expect(
+        pickFallbackSource(
+          current: _sampleSource1080,
+          alternatives: all,
+          tried: {sourceKey(_sampleSource720)},
+          pick: pick,
+        ),
+        uhd,
+      );
+      // Nothing left.
+      expect(
+        pickFallbackSource(
+          current: _sampleSource1080,
+          alternatives: [_sampleSource1080],
+          tried: {},
+          pick: pick,
+        ),
+        isNull,
+      );
+    });
+
+    test('PlayRequest.withSource keeps the title, episode and queue', () {
+      const next = PlayRequest(title: 'Next', source: _sampleSource720, season: 1, episode: 3);
+      const req = PlayRequest(
+        title: 'Show · S01E02',
+        source: _sampleSource1080,
+        season: 1,
+        episode: 2,
+        imdbId: 'tt0000001',
+        fileIndex: 4,
+        nextQueue: [next],
+        alternatives: [_sampleSource1080, _sampleSource720],
+      );
+      final swapped = req.withSource(_sampleSource720, resumePositionSecs: 600);
+      expect(swapped.source, _sampleSource720);
+      expect(swapped.title, req.title);
+      expect(swapped.season, 1);
+      expect(swapped.episode, 2);
+      expect(swapped.resumePositionSecs, 600);
+      // The old torrent's file index must not carry over to another torrent.
+      expect(swapped.fileIndex, isNull);
+      expect(swapped.nextQueue, [next]);
+      expect(swapped.alternatives, req.alternatives);
+      expect(swapped.progressKey, 'tt0000001:S01E02#$_hash720');
     });
 
     test('formatTimestamp and PlayRequest.progressKey scope movie & episode keys per torrent', () {

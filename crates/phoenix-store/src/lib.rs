@@ -85,6 +85,9 @@ pub struct StoredSettings {
     pub subtitle_addons: Vec<String>,
     /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
     pub custom_catalog_addon: Option<String>,
+    /// VPN kill switch: network interface to watch (`None` = off). While it is down
+    /// every torrent is paused.
+    pub kill_switch_interface: Option<String>,
 }
 
 impl Default for StoredSettings {
@@ -113,6 +116,7 @@ impl Default for StoredSettings {
             stream_addons: Vec::new(),
             subtitle_addons: default_subtitle_addons(),
             custom_catalog_addon: None,
+            kill_switch_interface: None,
         }
     }
 }
@@ -1055,6 +1059,7 @@ mod tests {
                 stream_addons: vec!["https://stream.example.test".into()],
                 subtitle_addons: vec!["https://subs.example.test".into()],
                 custom_catalog_addon: Some("https://catalog.example.test".into()),
+                kill_switch_interface: Some("wg0".into()),
             };
             store.save_settings(s.clone()).unwrap();
             assert!(store.toggle_favorite(sample_movie("tt0468569")).unwrap());
@@ -1074,6 +1079,7 @@ mod tests {
             loaded.custom_catalog_addon.as_deref(),
             Some("https://catalog.example.test")
         );
+        assert_eq!(loaded.kill_switch_interface.as_deref(), Some("wg0"));
         assert_eq!(loaded.subtitle_color, "#F5D76E");
         assert_eq!(loaded.subtitle_background, "box");
         assert!(loaded.audio_passthrough);
@@ -1308,6 +1314,7 @@ mod tests {
         assert!(parsed.stream_addons.is_empty());
         assert_eq!(parsed.subtitle_addons, vec![DEFAULT_SUBTITLE_ADDON]);
         assert!(parsed.custom_catalog_addon.is_none());
+        assert!(parsed.kill_switch_interface.is_none());
 
         // State files from older versions carried source kinds that were removed;
         // they must still load (the extra keys are ignored and dropped on save).

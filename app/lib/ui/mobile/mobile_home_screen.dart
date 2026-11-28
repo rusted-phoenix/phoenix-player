@@ -433,6 +433,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                                       : null,
                                   resumePositionSecs: canResume ? resumeSecs : null,
                                   fileIndex: best.fileIndex,
+                                  alternatives: movie.sources,
                                 ),
                               ),
                       ),

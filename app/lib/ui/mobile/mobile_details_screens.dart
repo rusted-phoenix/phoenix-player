@@ -97,6 +97,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
             resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
             fallbackDurationSecs: (m.runtimeMinutes ?? 0) > 0 ? m.runtimeMinutes! * 60 : null,
             fileIndex: src.fileIndex,
+            alternatives: allSources,
           ),
         ),
       );
@@ -557,6 +558,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
             imdbId: show.imdbId,
             mediaSnapshot: snapshot,
             nextQueue: List.unmodifiable(requests),
+            alternatives: next.sources,
           ),
         );
       }
@@ -575,6 +577,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
         resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
         fileIndex: src.fileIndex,
         nextQueue: nextQueue(),
+        alternatives: allSources,
       );
       final router = GoRouter.of(context);
       Navigator.of(context).pop();

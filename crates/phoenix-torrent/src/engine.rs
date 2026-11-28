@@ -1,5 +1,6 @@
 //! Engine-independent streaming and torrent-management API.
 
+use crate::netguard::KillSwitchStatus;
 use async_trait::async_trait;
 use phoenix_core::{FileEntry, FileHint};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,9 @@ pub enum TorrentError {
     /// The torrent contains no playable video file.
     #[error("torrent has no video file")]
     NoVideoFile,
+    /// The VPN kill switch is holding torrents paused (its interface is down).
+    #[error("VPN interface \"{0}\" is down: torrents stay paused until it is back")]
+    KillSwitch(String),
     /// Unknown stream or torrent id.
     #[error("unknown stream {0}")]
     UnknownStream(String),
@@ -211,4 +215,25 @@ pub trait TorrentEngine: Send + Sync {
 
     /// Base URL of the local stream server (`http://127.0.0.1:PORT`).
     fn server_url(&self) -> &str;
+
+    /// Tells the engine how long stream `id`'s video is, so read-ahead can be sized by
+    /// bitrate (until then a 90-minute runtime is assumed).
+    fn set_stream_duration(&self, id: &str, duration_secs: f64);
+
+    /// Fetches the first ~45 s of stream `id` in the background (next-episode prefetch),
+    /// using `expected_duration_secs` to estimate its bitrate. Afterwards the torrent is
+    /// paused again unless something is streaming from it or it is a queued download;
+    /// [`TorrentEngine::start_stream_input`] resumes it.
+    fn prefetch_stream(
+        &self,
+        id: &str,
+        expected_duration_secs: Option<f64>,
+    ) -> Result<(), TorrentError>;
+
+    /// Watches `interface` (`None` = off): while it is down every torrent is paused and
+    /// new streams are refused; torrents paused this way resume when it is back.
+    fn set_kill_switch(&self, interface: Option<String>);
+
+    /// Current kill switch state.
+    fn kill_switch_status(&self) -> KillSwitchStatus;
 }

@@ -9,6 +9,7 @@
 //! - `GET /s/{secret}/health` health check.
 
 use crate::range::parse_range;
+use crate::readahead::{DurationMap, ReadAheadStream};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -19,8 +20,10 @@ use axum::serve::ListenerExt;
 use librqbit::Session;
 use librqbit::api::TorrentIdOrHash;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, RwLock};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, ReadBuf};
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
@@ -38,6 +41,60 @@ pub(crate) struct ServerState {
     pub(crate) subtitles: Arc<RwLock<HashMap<String, String>>>,
     /// Per-session 128-bit hex capability token required in stream & subtitle URLs.
     pub(crate) token: Arc<str>,
+    /// Video durations reported by the player (sizes the read-ahead window).
+    pub(crate) durations: DurationMap,
+    /// Open HTTP stream readers per torrent id.
+    pub(crate) readers: ReaderCounts,
+}
+
+/// Number of HTTP stream responses currently reading each torrent (by torrent id).
+pub(crate) type ReaderCounts = Arc<Mutex<HashMap<usize, usize>>>;
+
+/// Counts one open reader for a torrent while alive.
+struct ReaderGuard {
+    counts: ReaderCounts,
+    torrent: usize,
+}
+
+impl ReaderGuard {
+    fn new(counts: &ReaderCounts, torrent: usize) -> Self {
+        if let Ok(mut m) = counts.lock() {
+            *m.entry(torrent).or_default() += 1;
+        }
+        Self {
+            counts: Arc::clone(counts),
+            torrent,
+        }
+    }
+}
+
+impl Drop for ReaderGuard {
+    fn drop(&mut self) {
+        if let Ok(mut m) = self.counts.lock()
+            && let Some(n) = m.get_mut(&self.torrent)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.torrent);
+            }
+        }
+    }
+}
+
+/// A reader that keeps a [`ReaderGuard`] alive for as long as the response body.
+struct Counted<R> {
+    inner: R,
+    _guard: ReaderGuard,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Counted<R> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
+    }
 }
 
 /// Constant-time byte-slice comparison for capability tokens.
@@ -287,14 +344,40 @@ async fn stream_file(
             return plain(StatusCode::INTERNAL_SERVER_ERROR, "seek failed");
         }
     }
+    let piece_len = handle
+        .with_metadata(|m| u64::from(m.lengths.default_piece_length()))
+        .unwrap_or(0);
+    let shadow_handle = Arc::clone(&handle);
+    let speed_handle = Arc::clone(&handle);
+    let reader = ReadAheadStream::new(
+        stream,
+        start,
+        meta_len,
+        piece_len,
+        (torrent, file),
+        Arc::clone(&state.durations),
+        Box::new(move || Arc::clone(&shadow_handle).stream(file)),
+        Box::new(move || {
+            speed_handle
+                .stats()
+                .live
+                .as_ref()
+                .map(|l| l.download_speed.mbps * 1024.0 * 1024.0)
+                .unwrap_or(0.0)
+        }),
+    );
+    let counted = Counted {
+        inner: reader.take(count),
+        _guard: ReaderGuard::new(&state.readers, torrent),
+    };
     let buf_cap = usize::try_from(count).map_or(CHUNK, |n| n.clamp(1, CHUNK));
-    let body = Body::from_stream(ReaderStream::with_capacity(stream.take(count), buf_cap));
+    let body = Body::from_stream(ReaderStream::with_capacity(counted, buf_cap));
     (status, out, body).into_response()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{constant_time_eq, mime_for};
+    use super::{ReaderCounts, ReaderGuard, constant_time_eq, mime_for};
 
     #[test]
     fn mime_types() {
@@ -302,6 +385,19 @@ mod tests {
         assert_eq!(mime_for("x.mp4"), "video/mp4");
         assert_eq!(mime_for("sub.vtt"), "text/vtt; charset=utf-8");
         assert_eq!(mime_for("noext"), "application/octet-stream");
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn reader_guards_count_open_readers_per_torrent() {
+        let counts = ReaderCounts::default();
+        let a = ReaderGuard::new(&counts, 7);
+        let b = ReaderGuard::new(&counts, 7);
+        assert_eq!(counts.lock().expect("lock").get(&7), Some(&2));
+        drop(a);
+        assert_eq!(counts.lock().expect("lock").get(&7), Some(&1));
+        drop(b);
+        assert!(counts.lock().expect("lock").is_empty());
     }
 
     #[test]

@@ -282,6 +282,25 @@ pub struct StoredSettingsItem {
     pub subtitle_addons: Vec<String>,
     /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
     pub custom_catalog_addon: Option<String>,
+    /// VPN kill switch interface name (`None` = off).
+    pub kill_switch_interface: Option<String>,
+}
+
+/// A network interface the VPN kill switch can watch.
+#[derive(Debug, Clone)]
+pub struct NetInterfaceItem {
+    pub name: String,
+    pub addresses: Vec<String>,
+    pub is_up: bool,
+}
+
+/// VPN kill switch state.
+#[derive(Debug, Clone)]
+pub struct KillSwitchStatusItem {
+    /// Watched interface (`None` = off).
+    pub watched_interface: Option<String>,
+    /// The interface is down; torrents are held paused.
+    pub tripped: bool,
 }
 
 /// Metadata parsed from a Stremio addon `/manifest.json`.
@@ -338,6 +357,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
             custom_catalog_addon: s.custom_catalog_addon,
+            kill_switch_interface: s.kill_switch_interface,
         }
     }
 }
@@ -368,6 +388,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
             custom_catalog_addon: s.custom_catalog_addon,
+            kill_switch_interface: s.kill_switch_interface,
         }
     }
 }
