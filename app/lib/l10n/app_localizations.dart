@@ -1,0 +1,3548 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_de.dart';
+import 'app_localizations_en.dart';
+import 'app_localizations_es.dart';
+import 'app_localizations_fr.dart';
+import 'app_localizations_it.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('de'),
+    Locale('en'),
+    Locale('es'),
+    Locale('fr'),
+    Locale('it'),
+  ];
+
+  /// Title of a stream started with --play and no --title
+  ///
+  /// In en, this message translates to:
+  /// **'Command-line stream'**
+  String get commandLineStream;
+
+  /// No description provided for @startupStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting Phoenix Player…'**
+  String get startupStarting;
+
+  /// No description provided for @startupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup failed'**
+  String get startupFailed;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
+
+  /// No description provided for @navHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get navHome;
+
+  /// No description provided for @navMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies'**
+  String get navMovies;
+
+  /// No description provided for @navSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get navSeries;
+
+  /// No description provided for @navFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorites'**
+  String get navFavorites;
+
+  /// No description provided for @navWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get navWatched;
+
+  /// No description provided for @shellShortcutsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcuts (?)'**
+  String get shellShortcutsTooltip;
+
+  /// No description provided for @shellDownloadsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads & Magnet'**
+  String get shellDownloadsTooltip;
+
+  /// No description provided for @shellSettingsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings (Ctrl+,)'**
+  String get shellSettingsTooltip;
+
+  /// Filter option: no genre / every type
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get filterAll;
+
+  /// No description provided for @genre.
+  ///
+  /// In en, this message translates to:
+  /// **'Genre'**
+  String get genre;
+
+  /// No description provided for @sortBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get sortBy;
+
+  /// No description provided for @sort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get sort;
+
+  /// No description provided for @searchTitlesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search titles…'**
+  String get searchTitlesHint;
+
+  /// No description provided for @clearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get clearSearch;
+
+  /// No description provided for @sortTrending.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending'**
+  String get sortTrending;
+
+  /// No description provided for @sortPopular.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular'**
+  String get sortPopular;
+
+  /// No description provided for @sortLastAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Last added'**
+  String get sortLastAdded;
+
+  /// No description provided for @sortYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get sortYear;
+
+  /// No description provided for @sortTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get sortTitle;
+
+  /// No description provided for @sortRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Rating'**
+  String get sortRating;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Action'**
+  String get genreAction;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Adventure'**
+  String get genreAdventure;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Animation'**
+  String get genreAnimation;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Biography'**
+  String get genreBiography;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Comedy'**
+  String get genreComedy;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Crime'**
+  String get genreCrime;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Documentary'**
+  String get genreDocumentary;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Drama'**
+  String get genreDrama;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Family'**
+  String get genreFamily;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Fantasy'**
+  String get genreFantasy;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get genreHistory;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Horror'**
+  String get genreHorror;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Mystery'**
+  String get genreMystery;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Romance'**
+  String get genreRomance;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Sci-Fi'**
+  String get genreSciFi;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Sport'**
+  String get genreSport;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Thriller'**
+  String get genreThriller;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'War'**
+  String get genreWar;
+
+  /// Catalog genre name
+  ///
+  /// In en, this message translates to:
+  /// **'Western'**
+  String get genreWestern;
+
+  /// No description provided for @couldNotLoadTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load {title}: {error}'**
+  String couldNotLoadTitle(String title, String error);
+
+  /// No description provided for @searchHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Search: \"{query}\"'**
+  String searchHeading(String query);
+
+  /// No description provided for @nothingFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found'**
+  String get nothingFound;
+
+  /// No description provided for @seasonCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 season} other{{count} seasons}}'**
+  String seasonCount(int count);
+
+  /// No description provided for @librarySortRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently added'**
+  String get librarySortRecent;
+
+  /// No description provided for @librarySortTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title A–Z'**
+  String get librarySortTitle;
+
+  /// No description provided for @librarySortRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest rated'**
+  String get librarySortRating;
+
+  /// No description provided for @libraryEmptyWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'No watched titles yet'**
+  String get libraryEmptyWatched;
+
+  /// No description provided for @libraryEmptyFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'No favorites yet'**
+  String get libraryEmptyFavorites;
+
+  /// No description provided for @libraryEmptyWatchedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark any movie or series as watched to track your history.'**
+  String get libraryEmptyWatchedHint;
+
+  /// No description provided for @libraryEmptyFavoritesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add any movie or series to Favorites to keep it in your library.'**
+  String get libraryEmptyFavoritesHint;
+
+  /// No description provided for @library.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get library;
+
+  /// No description provided for @filterAllCount.
+  ///
+  /// In en, this message translates to:
+  /// **'All ({count})'**
+  String filterAllCount(int count);
+
+  /// No description provided for @filterMoviesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies ({count})'**
+  String filterMoviesCount(int count);
+
+  /// No description provided for @filterSeriesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Series ({count})'**
+  String filterSeriesCount(int count);
+
+  /// No description provided for @sortLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort library'**
+  String get sortLibrary;
+
+  /// No description provided for @sortValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort: {value}'**
+  String sortValue(String value);
+
+  /// No description provided for @libraryNoMoviesIn.
+  ///
+  /// In en, this message translates to:
+  /// **'No movies in {library} yet.'**
+  String libraryNoMoviesIn(String library);
+
+  /// No description provided for @libraryNoSeriesIn.
+  ///
+  /// In en, this message translates to:
+  /// **'No series in {library} yet.'**
+  String libraryNoSeriesIn(String library);
+
+  /// No description provided for @searchMoviesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search movies'**
+  String get searchMoviesHint;
+
+  /// No description provided for @searchSeriesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search series'**
+  String get searchSeriesHint;
+
+  /// No description provided for @nothingFoundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another search or genre.'**
+  String get nothingFoundHint;
+
+  /// No description provided for @mobileLibraryEmptyWatchedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles you finish, or mark with the eye button, show up here.'**
+  String get mobileLibraryEmptyWatchedHint;
+
+  /// No description provided for @mobileLibraryEmptyFavoritesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on a movie or series to keep it here.'**
+  String get mobileLibraryEmptyFavoritesHint;
+
+  /// No description provided for @runtimeMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String runtimeMinutes(int minutes);
+
+  /// No description provided for @director.
+  ///
+  /// In en, this message translates to:
+  /// **'Director'**
+  String get director;
+
+  /// No description provided for @findingStreams.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding streams…'**
+  String get findingStreams;
+
+  /// No description provided for @resumeAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume ({time})'**
+  String resumeAt(String time);
+
+  /// No description provided for @watchNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Now'**
+  String get watchNow;
+
+  /// No description provided for @startOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Start over'**
+  String get startOver;
+
+  /// No description provided for @download.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get download;
+
+  /// Button: cast to a TV
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get cast;
+
+  /// No description provided for @trailer.
+  ///
+  /// In en, this message translates to:
+  /// **'Trailer'**
+  String get trailer;
+
+  /// No description provided for @inFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'In Favorites'**
+  String get inFavorites;
+
+  /// No description provided for @addToFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to Favorites'**
+  String get addToFavorites;
+
+  /// State: this title was watched
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get watched;
+
+  /// No description provided for @markWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark watched'**
+  String get markWatched;
+
+  /// No description provided for @markUnwatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark unwatched'**
+  String get markUnwatched;
+
+  /// No description provided for @removeFavorite.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove favorite'**
+  String get removeFavorite;
+
+  /// No description provided for @back.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get back;
+
+  /// No description provided for @windowMinimize.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get windowMinimize;
+
+  /// Window button: un-maximize
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get windowRestore;
+
+  /// No description provided for @windowMaximize.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximize'**
+  String get windowMaximize;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+
+  /// No description provided for @choosePlayerTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose player (Built-in / VLC / mpv)'**
+  String get choosePlayerTooltip;
+
+  /// No description provided for @playbackEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback engine'**
+  String get playbackEngine;
+
+  /// No description provided for @builtInPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in Player (libmpv)'**
+  String get builtInPlayer;
+
+  /// No description provided for @noExternalPlayers.
+  ///
+  /// In en, this message translates to:
+  /// **'No external players (VLC / mpv) detected'**
+  String get noExternalPlayers;
+
+  /// No description provided for @loadErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load this'**
+  String get loadErrorTitle;
+
+  /// No description provided for @loadErrorMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your internet connection and try again.'**
+  String get loadErrorMessage;
+
+  /// No description provided for @castKindDlna.
+  ///
+  /// In en, this message translates to:
+  /// **'DLNA / Smart TV'**
+  String get castKindDlna;
+
+  /// No description provided for @castToTv.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to TV'**
+  String get castToTv;
+
+  /// No description provided for @rescanNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan network'**
+  String get rescanNetwork;
+
+  /// No description provided for @castScanning.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning Wi-Fi for Chromecasts and DLNA Smart TVs…'**
+  String get castScanning;
+
+  /// No description provided for @castNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No Cast TVs or Chromecasts found'**
+  String get castNoneFound;
+
+  /// No description provided for @castNoneFoundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Make sure your Chromecast or DLNA Smart TV is powered on and connected to the same local network.'**
+  String get castNoneFoundHint;
+
+  /// No description provided for @addingToDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding to Downloads…'**
+  String get addingToDownloads;
+
+  /// Used when a download has no name
+  ///
+  /// In en, this message translates to:
+  /// **'torrent'**
+  String get torrentFallbackName;
+
+  /// No description provided for @downloadingName.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading \"{name}\"'**
+  String downloadingName(String name);
+
+  /// No description provided for @downloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads'**
+  String get downloads;
+
+  /// No description provided for @couldNotStartDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start download: {error}'**
+  String couldNotStartDownload(String error);
+
+  /// No description provided for @starring.
+  ///
+  /// In en, this message translates to:
+  /// **'Starring'**
+  String get starring;
+
+  /// No description provided for @openOnImdb.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on IMDb ({id})'**
+  String openOnImdb(String id);
+
+  /// No description provided for @sourcesEyebrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Streams · resumable first, then by peers'**
+  String get sourcesEyebrow;
+
+  /// No description provided for @availableSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Available Sources ({count})'**
+  String availableSources(int count);
+
+  /// No description provided for @searchingProviders.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching configured providers…'**
+  String get searchingProviders;
+
+  /// No description provided for @searchingTorrentProviders.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching configured torrent providers…'**
+  String get searchingTorrentProviders;
+
+  /// No description provided for @noSourcesConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'No stream sources configured yet'**
+  String get noSourcesConfigured;
+
+  /// No description provided for @noSourcesConfiguredHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Stremio addon in Settings, or drag a .torrent file onto the window.'**
+  String get noSourcesConfiguredHint;
+
+  /// No description provided for @configureSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure Sources'**
+  String get configureSources;
+
+  /// No description provided for @noSourcesFoundCooling.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrent sources found yet for this title. Rate-limited or cooling down: {hosts}. Try again shortly, use a VPN, or add another provider in Settings.'**
+  String noSourcesFoundCooling(String hosts);
+
+  /// No description provided for @noSourcesFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrent sources found yet for this title.'**
+  String get noSourcesFound;
+
+  /// Badge: torrent already on disk
+  ///
+  /// In en, this message translates to:
+  /// **'Cached'**
+  String get cachedBadge;
+
+  /// No description provided for @selectedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected'**
+  String get selectedBadge;
+
+  /// No description provided for @seedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 seed} other{{count} seeds}}'**
+  String seedCount(int count);
+
+  /// No description provided for @magnetCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Magnet copied'**
+  String get magnetCopied;
+
+  /// No description provided for @copyMagnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy magnet link'**
+  String get copyMagnet;
+
+  /// No description provided for @similarTitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Similar titles'**
+  String get similarTitles;
+
+  /// No description provided for @moreLikeThis.
+  ///
+  /// In en, this message translates to:
+  /// **'More Like This'**
+  String get moreLikeThis;
+
+  /// No description provided for @resumeEpisodeAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume {code} ({time})'**
+  String resumeEpisodeAt(String code, String time);
+
+  /// No description provided for @playEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Play {code}'**
+  String playEpisode(String code);
+
+  /// No description provided for @creator.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator'**
+  String get creator;
+
+  /// No description provided for @noEpisodesYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No episodes yet'**
+  String get noEpisodesYet;
+
+  /// No description provided for @episodesEyebrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes · {count}'**
+  String episodesEyebrow(int count);
+
+  /// No description provided for @episodesEyebrowWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes · {count}  ·  {watched} watched'**
+  String episodesEyebrowWatched(int count, int watched);
+
+  /// Season 0 of a show
+  ///
+  /// In en, this message translates to:
+  /// **'Specials'**
+  String get specials;
+
+  /// No description provided for @seasonNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Season {number}'**
+  String seasonNumber(int number);
+
+  /// No description provided for @seasonWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Season watched ✓'**
+  String get seasonWatched;
+
+  /// No description provided for @markSeasonWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark season watched'**
+  String get markSeasonWatched;
+
+  /// No description provided for @airedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Aired {date}'**
+  String airedOn(String date);
+
+  /// No description provided for @episodeNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Episode {number}'**
+  String episodeNumber(int number);
+
+  /// No description provided for @noEpisodeOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'No episode overview available.'**
+  String get noEpisodeOverview;
+
+  /// No description provided for @markEpisodeUnwatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark episode unwatched'**
+  String get markEpisodeUnwatched;
+
+  /// No description provided for @markEpisodeWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark episode watched'**
+  String get markEpisodeWatched;
+
+  /// No description provided for @showStatusEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Ended'**
+  String get showStatusEnded;
+
+  /// No description provided for @showStatusContinuing.
+  ///
+  /// In en, this message translates to:
+  /// **'Continuing'**
+  String get showStatusContinuing;
+
+  /// No description provided for @showStatusCanceled.
+  ///
+  /// In en, this message translates to:
+  /// **'Canceled'**
+  String get showStatusCanceled;
+
+  /// No description provided for @showStatusInProduction.
+  ///
+  /// In en, this message translates to:
+  /// **'In Production'**
+  String get showStatusInProduction;
+
+  /// No description provided for @homeKickerFeatured.
+  ///
+  /// In en, this message translates to:
+  /// **'Featured'**
+  String get homeKickerFeatured;
+
+  /// No description provided for @homeSpotlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Spotlight'**
+  String get homeSpotlight;
+
+  /// No description provided for @homeSpotlightCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} trending'**
+  String homeSpotlightCount(int count);
+
+  /// No description provided for @homeKickerOnAir.
+  ///
+  /// In en, this message translates to:
+  /// **'On air'**
+  String get homeKickerOnAir;
+
+  /// No description provided for @homeTrendingSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending Series'**
+  String get homeTrendingSeries;
+
+  /// No description provided for @homeKickerForYou.
+  ///
+  /// In en, this message translates to:
+  /// **'For you'**
+  String get homeKickerForYou;
+
+  /// No description provided for @homeTopPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Picks for You'**
+  String get homeTopPicks;
+
+  /// No description provided for @homeKickerJustReleased.
+  ///
+  /// In en, this message translates to:
+  /// **'Just released'**
+  String get homeKickerJustReleased;
+
+  /// No description provided for @homeNewReleases.
+  ///
+  /// In en, this message translates to:
+  /// **'New Releases'**
+  String get homeNewReleases;
+
+  /// No description provided for @homeKickerMoreLikeIt.
+  ///
+  /// In en, this message translates to:
+  /// **'More like it'**
+  String get homeKickerMoreLikeIt;
+
+  /// No description provided for @homeBecauseYouWatchedPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Because you watched…'**
+  String get homeBecauseYouWatchedPlaceholder;
+
+  /// No description provided for @becauseYouWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Because you watched {title}'**
+  String becauseYouWatched(String title);
+
+  /// No description provided for @homeSeriesForYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Series Picked for You'**
+  String get homeSeriesForYou;
+
+  /// No description provided for @homeKickerAllTimeGreats.
+  ///
+  /// In en, this message translates to:
+  /// **'All-time greats'**
+  String get homeKickerAllTimeGreats;
+
+  /// No description provided for @homeTopRated.
+  ///
+  /// In en, this message translates to:
+  /// **'Top Rated on IMDb'**
+  String get homeTopRated;
+
+  /// No description provided for @homeNumberOneTrending.
+  ///
+  /// In en, this message translates to:
+  /// **'#1 trending'**
+  String get homeNumberOneTrending;
+
+  /// No description provided for @homeKickerCharts.
+  ///
+  /// In en, this message translates to:
+  /// **'Charts'**
+  String get homeKickerCharts;
+
+  /// No description provided for @homeTopTen.
+  ///
+  /// In en, this message translates to:
+  /// **'Top 10 Right Now'**
+  String get homeTopTen;
+
+  /// No description provided for @homeKickerResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get homeKickerResume;
+
+  /// No description provided for @homeContinueWatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue Watching'**
+  String get homeContinueWatching;
+
+  /// No description provided for @openDetailsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Open details & torrents'**
+  String get openDetailsTooltip;
+
+  /// No description provided for @removeFromContinueWatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from Continue Watching'**
+  String get removeFromContinueWatching;
+
+  /// Recommendation reason: by this director/creator
+  ///
+  /// In en, this message translates to:
+  /// **'From {name}'**
+  String reasonFrom(String name);
+
+  /// Recommendation reason: stars this actor
+  ///
+  /// In en, this message translates to:
+  /// **'With {name}'**
+  String reasonStarring(String name);
+
+  /// No description provided for @settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settings;
+
+  /// No description provided for @resume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get resume;
+
+  /// No description provided for @details.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get details;
+
+  /// No description provided for @noStreamsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No streams found'**
+  String get noStreamsFound;
+
+  /// No description provided for @resumeTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume {time}'**
+  String resumeTime(String time);
+
+  /// No description provided for @watchNowQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Now · {quality}'**
+  String watchNowQuality(String quality);
+
+  /// No description provided for @couldNotLoadSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load this series.'**
+  String get couldNotLoadSeries;
+
+  /// No description provided for @resumeEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume {code}'**
+  String resumeEpisode(String code);
+
+  /// No description provided for @episodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Episodes'**
+  String get episodes;
+
+  /// No description provided for @noEpisodesThisSeason.
+  ///
+  /// In en, this message translates to:
+  /// **'No episodes listed for this season yet.'**
+  String get noEpisodesThisSeason;
+
+  /// No description provided for @playEpisodeQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Play {code} · {quality}'**
+  String playEpisodeQuality(String code, String quality);
+
+  /// No description provided for @sources.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources'**
+  String get sources;
+
+  /// No description provided for @noSourcesConfiguredMobileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a Stremio addon in Settings.'**
+  String get noSourcesConfiguredMobileHint;
+
+  /// No description provided for @noTorrentsCooling.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrents found yet. Rate-limited or cooling down: {hosts}.'**
+  String noTorrentsCooling(String hosts);
+
+  /// No description provided for @noTorrentsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrents found for this title yet.'**
+  String get noTorrentsFound;
+
+  /// No description provided for @showAllSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all {count} sources'**
+  String showAllSources(int count);
+
+  /// No description provided for @peerCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 peer} other{{count} peers}}'**
+  String peerCount(int count);
+
+  /// Resume position, e.g. "at 12:30"
+  ///
+  /// In en, this message translates to:
+  /// **'at {time}'**
+  String atTime(String time);
+
+  /// File dialog filter name
+  ///
+  /// In en, this message translates to:
+  /// **'Torrent files'**
+  String get torrentFilesType;
+
+  /// No description provided for @couldNotOpenFileDialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open file dialog: {error}'**
+  String couldNotOpenFileDialog(String error);
+
+  /// No description provided for @customStream.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Stream'**
+  String get customStream;
+
+  /// No description provided for @queuedForDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued \"{name}\" for download'**
+  String queuedForDownload(String name);
+
+  /// No description provided for @downloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Download failed: {error}'**
+  String downloadFailed(String error);
+
+  /// No description provided for @downloadsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads & Custom Torrents'**
+  String get downloadsTitle;
+
+  /// No description provided for @streamMagnetOrTorrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Stream magnet or .torrent file'**
+  String get streamMagnetOrTorrent;
+
+  /// No description provided for @magnetInputHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a magnet:? link or full path to a .torrent file…'**
+  String get magnetInputHint;
+
+  /// No description provided for @browseTorrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse .torrent'**
+  String get browseTorrent;
+
+  /// No description provided for @paste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get paste;
+
+  /// No description provided for @resolving.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolving…'**
+  String get resolving;
+
+  /// No description provided for @inspectFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspect Files'**
+  String get inspectFiles;
+
+  /// No description provided for @streamNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Stream Now'**
+  String get streamNow;
+
+  /// No description provided for @dropTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip: drag and drop any .torrent file anywhere onto the window to inspect and stream it.'**
+  String get dropTip;
+
+  /// No description provided for @filesInTorrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Files in torrent'**
+  String get filesInTorrent;
+
+  /// No description provided for @fileCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file} other{{count} files}}'**
+  String fileCount(int count);
+
+  /// No description provided for @play.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get play;
+
+  /// No description provided for @activeDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Active downloads ({count})'**
+  String activeDownloads(int count);
+
+  /// No description provided for @openCacheFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Cache Folder'**
+  String get openCacheFolder;
+
+  /// No description provided for @noActiveTorrents.
+  ///
+  /// In en, this message translates to:
+  /// **'No active torrents in the session'**
+  String get noActiveTorrents;
+
+  /// No description provided for @noActiveTorrentsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Streams stay here while playing or when \"Keep downloaded files\" is enabled in Settings.'**
+  String get noActiveTorrentsHint;
+
+  /// No description provided for @pause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get pause;
+
+  /// No description provided for @removeKeepFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from list (keep files)'**
+  String get removeKeepFiles;
+
+  /// No description provided for @deleteTorrentAndFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete torrent and files'**
+  String get deleteTorrentAndFiles;
+
+  /// No description provided for @peersLiveSeen.
+  ///
+  /// In en, this message translates to:
+  /// **'{live}/{seen} peers'**
+  String peersLiveSeen(int live, int seen);
+
+  /// Short state badge, keep it short and upper case
+  ///
+  /// In en, this message translates to:
+  /// **'LIVE'**
+  String get torrentStateLive;
+
+  /// Short state badge
+  ///
+  /// In en, this message translates to:
+  /// **'PAUSED'**
+  String get torrentStatePaused;
+
+  /// Short state badge
+  ///
+  /// In en, this message translates to:
+  /// **'ERROR'**
+  String get torrentStateError;
+
+  /// Short state badge: starting up
+  ///
+  /// In en, this message translates to:
+  /// **'INIT'**
+  String get torrentStateInit;
+
+  /// No description provided for @dropSubtitleNeedsVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a video first, then drop a subtitle file (.srt, .vtt, .ass) onto the player.'**
+  String get dropSubtitleNeedsVideo;
+
+  /// No description provided for @dropUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop a .torrent file to open it, or a subtitle file while watching.'**
+  String get dropUnsupported;
+
+  /// No description provided for @dropTorrentOrSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop .torrent or subtitle file'**
+  String get dropTorrentOrSubtitle;
+
+  /// No description provided for @dropTorrentToOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop .torrent file to open'**
+  String get dropTorrentToOpen;
+
+  /// No description provided for @dropTorrentOrSubtitleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files open in Downloads.'**
+  String get dropTorrentOrSubtitleHint;
+
+  /// No description provided for @dropTorrentToOpenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Files inside the torrent will open in Downloads ready to stream.'**
+  String get dropTorrentToOpenHint;
+
+  /// Name of the mouse back button
+  ///
+  /// In en, this message translates to:
+  /// **'Mouse Back'**
+  String get keyMouseBack;
+
+  /// Keyboard key name
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl'**
+  String get keyCtrl;
+
+  /// Keyboard key name
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get keySpace;
+
+  /// Keyboard key name
+  ///
+  /// In en, this message translates to:
+  /// **'Shift'**
+  String get keyShift;
+
+  /// No description provided for @keyDragDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag & Drop'**
+  String get keyDragDrop;
+
+  /// No description provided for @shortcutBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back or close panel / dialog'**
+  String get shortcutBack;
+
+  /// No description provided for @shortcutMouseBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigate back to previous screen'**
+  String get shortcutMouseBack;
+
+  /// No description provided for @shortcutSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search Movies or Series'**
+  String get shortcutSearch;
+
+  /// No description provided for @shortcutSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings'**
+  String get shortcutSettings;
+
+  /// No description provided for @shortcutToggleHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle this shortcuts reference'**
+  String get shortcutToggleHelp;
+
+  /// No description provided for @shortcutPlayPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Play / Pause'**
+  String get shortcutPlayPause;
+
+  /// No description provided for @shortcutSeek10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek backward / forward 10 seconds'**
+  String get shortcutSeek10s;
+
+  /// No description provided for @shortcutSeek1m.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek backward / forward 1 minute'**
+  String get shortcutSeek1m;
+
+  /// No description provided for @shortcutSeek10m.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek backward / forward 10 minutes'**
+  String get shortcutSeek10m;
+
+  /// No description provided for @shortcutVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume up / down (or scroll wheel)'**
+  String get shortcutVolume;
+
+  /// No description provided for @shortcutMute.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute / Unmute'**
+  String get shortcutMute;
+
+  /// No description provided for @shortcutFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle fullscreen (or double-click video)'**
+  String get shortcutFullscreen;
+
+  /// No description provided for @shortcutCrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle video crop-to-fill / fit'**
+  String get shortcutCrop;
+
+  /// No description provided for @shortcutSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback speed slower / 1× / faster'**
+  String get shortcutSpeed;
+
+  /// No description provided for @shortcutSubtitlesToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick-toggle subtitles on / off'**
+  String get shortcutSubtitlesToggle;
+
+  /// No description provided for @shortcutSubtitleSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle timing sync −0.5s / +0.5s'**
+  String get shortcutSubtitleSync;
+
+  /// No description provided for @shortcutDragDrop.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop .srt / .vtt / .ass onto player, or .torrent anywhere'**
+  String get shortcutDragDrop;
+
+  /// No description provided for @shortcutsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard & Mouse Shortcuts'**
+  String get shortcutsTitle;
+
+  /// No description provided for @closeEsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Close (Esc)'**
+  String get closeEsc;
+
+  /// No description provided for @shortcutsNavigation.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation'**
+  String get shortcutsNavigation;
+
+  /// No description provided for @shortcutsVideoPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Video player'**
+  String get shortcutsVideoPlayer;
+
+  /// No description provided for @shortcutsSubtitlesTorrents.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles & torrents'**
+  String get shortcutsSubtitlesTorrents;
+
+  /// No description provided for @sourceKindStremio.
+  ///
+  /// In en, this message translates to:
+  /// **'Stremio Addon'**
+  String get sourceKindStremio;
+
+  /// No description provided for @sourceKindSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Stremio Subtitles'**
+  String get sourceKindSubtitles;
+
+  /// No description provided for @sourceKindStremioHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{url} or {scheme}'**
+  String sourceKindStremioHint(String url, String scheme);
+
+  /// No description provided for @enterProviderUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a provider URL first.'**
+  String get enterProviderUrl;
+
+  /// Addon capability
+  ///
+  /// In en, this message translates to:
+  /// **'Stream'**
+  String get addonRoleStream;
+
+  /// Addon capability
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles'**
+  String get addonRoleSubtitles;
+
+  /// Addon capability
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get addonRoleCatalog;
+
+  /// No description provided for @addedAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Added \"{name}\" ({roles})'**
+  String addedAddon(String name, String roles);
+
+  /// No description provided for @addedSubtitleAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Added Stremio subtitle addon'**
+  String get addedSubtitleAddon;
+
+  /// No description provided for @copiedSourcesJson.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied sources JSON configuration to clipboard.'**
+  String get copiedSourcesJson;
+
+  /// No description provided for @importSourcesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Import Sources JSON or URL'**
+  String get importSourcesTitle;
+
+  /// No description provided for @importSourcesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste either a raw JSON configuration or an https:// URL pointing to a data-only sources JSON bundle.'**
+  String get importSourcesHint;
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @import.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get import;
+
+  /// No description provided for @catalogReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to default Cinemeta catalog.'**
+  String get catalogReset;
+
+  /// No description provided for @notACatalogAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Not a Stremio catalog addon (no catalog resource in /manifest.json).'**
+  String get notACatalogAddon;
+
+  /// No description provided for @catalogSwitched.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog switched to \"{name}\".'**
+  String catalogSwitched(String name);
+
+  /// No description provided for @catalogVerifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify Stremio catalog manifest ({error}).'**
+  String catalogVerifyFailed(String error);
+
+  /// No description provided for @badgeStremioStream.
+  ///
+  /// In en, this message translates to:
+  /// **'Stremio Stream'**
+  String get badgeStremioStream;
+
+  /// No description provided for @streamAddonsActive.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 stream addon active} other{{count} stream addons active}}'**
+  String streamAddonsActive(int count);
+
+  /// No description provided for @noStreamAddons.
+  ///
+  /// In en, this message translates to:
+  /// **'No stream addons yet. Add an addon URL or import a JSON config below.'**
+  String get noStreamAddons;
+
+  /// No description provided for @streamAddons.
+  ///
+  /// In en, this message translates to:
+  /// **'Stream Addons'**
+  String get streamAddons;
+
+  /// No description provided for @noBuiltInSourcesNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player comes with no stream sources. Add Stremio addons you trust; requests go straight from your device. Only stream content you have the rights to.'**
+  String get noBuiltInSourcesNotice;
+
+  /// No description provided for @add.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get add;
+
+  /// No description provided for @importJsonUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Import JSON / URL'**
+  String get importJsonUrl;
+
+  /// No description provided for @exportConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Export Config'**
+  String get exportConfig;
+
+  /// No description provided for @catalogAddonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata Catalog Addon (Optional)'**
+  String get catalogAddonTitle;
+
+  /// No description provided for @catalogAddonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Defaults to Cinemeta (v3-cinemeta.strem.io). Leave blank for default or enter a Stremio catalog addon URL.'**
+  String get catalogAddonHint;
+
+  /// No description provided for @catalogAddonPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {url}'**
+  String catalogAddonPlaceholder(String url);
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @reset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get reset;
+
+  /// No description provided for @removeSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove source'**
+  String get removeSource;
+
+  /// No description provided for @errorNoManifest.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP 404 Not Found — no Stremio /manifest.json at that URL'**
+  String get errorNoManifest;
+
+  /// No description provided for @operationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Operation failed.'**
+  String get operationFailed;
+
+  /// No description provided for @importNothingNew.
+  ///
+  /// In en, this message translates to:
+  /// **'All entries from this configuration were already installed.'**
+  String get importNothingNew;
+
+  /// No description provided for @importedSources.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Imported 1 source.} other{Imported {count} sources.}}'**
+  String importedSources(int count);
+
+  /// No description provided for @importedSourcesAndCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Updated the catalog.} =1{Imported 1 source and updated the catalog.} other{Imported {count} sources and updated the catalog.}}'**
+  String importedSourcesAndCatalog(int count);
+
+  /// No description provided for @syncFavoritesImported.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} favorites imported'**
+  String syncFavoritesImported(int count);
+
+  /// No description provided for @syncMoviesImported.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} movies imported'**
+  String syncMoviesImported(int count);
+
+  /// No description provided for @syncEpisodesImported.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes imported'**
+  String syncEpisodesImported(int count);
+
+  /// No description provided for @syncFavoritesSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} favorites sent'**
+  String syncFavoritesSent(int count);
+
+  /// No description provided for @syncMoviesSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} movies sent'**
+  String syncMoviesSent(int count);
+
+  /// No description provided for @syncEpisodesSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} episodes sent'**
+  String syncEpisodesSent(int count);
+
+  /// No description provided for @syncAlreadyInSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Already in sync'**
+  String get syncAlreadyInSync;
+
+  /// No description provided for @syncSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced: {parts}'**
+  String syncSummary(String parts);
+
+  /// No description provided for @errorTraktClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt rejected that Client ID. Check your Trakt Client ID in Settings → Accounts.'**
+  String get errorTraktClientId;
+
+  /// No description provided for @errorOsLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong username, password, or API key.'**
+  String get errorOsLogin;
+
+  /// No description provided for @errorOsApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenSubtitles.com rejected that API key (HTTP 403). Check your consumer API key.'**
+  String get errorOsApiKey;
+
+  /// Where credentials are stored (Android)
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix\'s private app storage'**
+  String get secretStoreAndroid;
+
+  /// Where credentials are stored (desktop/iOS)
+  ///
+  /// In en, this message translates to:
+  /// **'your OS keychain'**
+  String get secretStoreKeychain;
+
+  /// No description provided for @enterTraktClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your Trakt Client ID.'**
+  String get enterTraktClientId;
+
+  /// No description provided for @traktClientIdSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt Client ID saved to {store}'**
+  String traktClientIdSaved(String store);
+
+  /// No description provided for @couldNotSaveClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save Client ID: {error}'**
+  String couldNotSaveClientId(String error);
+
+  /// No description provided for @traktClientIdRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed saved Trakt Client ID'**
+  String get traktClientIdRemoved;
+
+  /// No description provided for @couldNotClearClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not clear Client ID: {error}'**
+  String couldNotClearClientId(String error);
+
+  /// No description provided for @syncFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync failed: {error}'**
+  String syncFailed(String error);
+
+  /// No description provided for @traktDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected from Trakt'**
+  String get traktDisconnected;
+
+  /// No description provided for @disconnectFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect failed: {error}'**
+  String disconnectFailed(String error);
+
+  /// No description provided for @copiedRedirectUri.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied redirect URI: {uri}'**
+  String copiedRedirectUri(String uri);
+
+  /// No description provided for @statusChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get statusChecking;
+
+  /// No description provided for @statusUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get statusUnavailable;
+
+  /// No description provided for @connectedAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected as {name}'**
+  String connectedAs(String name);
+
+  /// No description provided for @traktUser.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt user'**
+  String get traktUser;
+
+  /// No description provided for @readyToConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to connect'**
+  String get readyToConnect;
+
+  /// No description provided for @notSetUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set up'**
+  String get notSetUp;
+
+  /// No description provided for @traktDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Scrobbles what you watch, and keeps Favorites ↔ your Trakt watchlist and Watched movies & episodes ↔ your Trakt history in sync (additive, nothing is deleted).'**
+  String get traktDescription;
+
+  /// No description provided for @syncNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync now'**
+  String get syncNow;
+
+  /// No description provided for @disconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get disconnect;
+
+  /// No description provided for @connectTrakt.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Trakt'**
+  String get connectTrakt;
+
+  /// No description provided for @editClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Client ID'**
+  String get editClientId;
+
+  /// No description provided for @traktSetupHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a free Trakt OAuth app (PKCE — no Client Secret needed) and paste your Client ID below. Redirect URI: {uri}. Stored securely in {store}.'**
+  String traktSetupHint(String uri, String store);
+
+  /// No description provided for @createTraktApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Trakt app'**
+  String get createTraktApp;
+
+  /// No description provided for @copyRedirectUri.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Redirect URI'**
+  String get copyRedirectUri;
+
+  /// No description provided for @clientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Client ID'**
+  String get clientId;
+
+  /// No description provided for @saveAndConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Save & Connect'**
+  String get saveAndConnect;
+
+  /// No description provided for @saveClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Client ID'**
+  String get saveClientId;
+
+  /// No description provided for @clearSavedId.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear saved ID'**
+  String get clearSavedId;
+
+  /// No description provided for @traktSignInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt sign-in failed.'**
+  String get traktSignInFailed;
+
+  /// No description provided for @traktCompleting.
+  ///
+  /// In en, this message translates to:
+  /// **'Completing Trakt sign-in…'**
+  String get traktCompleting;
+
+  /// No description provided for @traktApproveInBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve Phoenix Player in your browser to finish signing in.'**
+  String get traktApproveInBrowser;
+
+  /// No description provided for @traktExchangingToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Exchanging PKCE token with Trakt…'**
+  String get traktExchangingToken;
+
+  /// No description provided for @traktWaitingForBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for browser approval…'**
+  String get traktWaitingForBrowser;
+
+  /// No description provided for @openBrowserAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Open browser again'**
+  String get openBrowserAgain;
+
+  /// No description provided for @enterOsApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your OpenSubtitles.com API key (free at opensubtitles.com/consumers).'**
+  String get enterOsApiKey;
+
+  /// No description provided for @osApiKeySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved API key — guest fallback active (~5/day, last resort)'**
+  String get osApiKeySaved;
+
+  /// No description provided for @couldNotSaveApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save API key: {error}'**
+  String couldNotSaveApiKey(String error);
+
+  /// No description provided for @enterOsLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your OpenSubtitles.com username and password.'**
+  String get enterOsLogin;
+
+  /// No description provided for @signInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in failed: {error}'**
+  String signInFailed(String error);
+
+  /// No description provided for @signOutFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-out failed: {error}'**
+  String signOutFailed(String error);
+
+  /// No description provided for @osApiKeyRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed saved OpenSubtitles.com API key'**
+  String get osApiKeyRemoved;
+
+  /// No description provided for @couldNotClearKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not clear key: {error}'**
+  String couldNotClearKey(String error);
+
+  /// No description provided for @osDownloadsLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{remaining} of {allowed} downloads left today'**
+  String osDownloadsLeft(int remaining, int allowed);
+
+  /// No description provided for @osDownloadsPerDay.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} downloads/day'**
+  String osDownloadsPerDay(int count);
+
+  /// No description provided for @osGuestActive.
+  ///
+  /// In en, this message translates to:
+  /// **'API key active (guest)'**
+  String get osGuestActive;
+
+  /// No description provided for @osGuestActivePerDay.
+  ///
+  /// In en, this message translates to:
+  /// **'API key active (guest · ~{count}/day)'**
+  String osGuestActivePerDay(int count);
+
+  /// No description provided for @signedInAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in as {name}'**
+  String signedInAs(String name);
+
+  /// No description provided for @osOptionalKeyless.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional · keyless subtitles active'**
+  String get osOptionalKeyless;
+
+  /// No description provided for @osApiKeyHintSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'API Key (saved — leave blank to keep)'**
+  String get osApiKeyHintSaved;
+
+  /// No description provided for @osApiKeyHintBuildDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'API Key (optional — using build default)'**
+  String get osApiKeyHintBuildDefault;
+
+  /// No description provided for @osApiKeyHintGet.
+  ///
+  /// In en, this message translates to:
+  /// **'API Key (from opensubtitles.com/consumers)'**
+  String get osApiKeyHintGet;
+
+  /// No description provided for @osDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional last resort — embedded subtitles and the keyless Stremio mirror (no daily limit) are always used first. Save an API key alone for guest fallback (~5/day), or sign in for ~20/day free (more with VIP). Stored securely in {store}.'**
+  String osDescription(String store);
+
+  /// No description provided for @username.
+  ///
+  /// In en, this message translates to:
+  /// **'Username'**
+  String get username;
+
+  /// No description provided for @password.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get password;
+
+  /// No description provided for @showApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Show API key'**
+  String get showApiKey;
+
+  /// No description provided for @hideApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide API key'**
+  String get hideApiKey;
+
+  /// No description provided for @signIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get signIn;
+
+  /// No description provided for @saveKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Save key'**
+  String get saveKey;
+
+  /// No description provided for @getFreeApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Get free API key'**
+  String get getFreeApiKey;
+
+  /// No description provided for @createAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Create an account'**
+  String get createAccount;
+
+  /// No description provided for @forgetApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget saved API key'**
+  String get forgetApiKey;
+
+  /// No description provided for @signOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get signOut;
+
+  /// No description provided for @colorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get colorWhite;
+
+  /// No description provided for @colorWarmYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Warm Yellow'**
+  String get colorWarmYellow;
+
+  /// No description provided for @colorSoftCyan.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft Cyan'**
+  String get colorSoftCyan;
+
+  /// No description provided for @colorLightGrey.
+  ///
+  /// In en, this message translates to:
+  /// **'Light Grey'**
+  String get colorLightGrey;
+
+  /// No description provided for @subtitleStyleOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'Crisp Outline'**
+  String get subtitleStyleOutline;
+
+  /// No description provided for @subtitleStyleBox.
+  ///
+  /// In en, this message translates to:
+  /// **'Opaque Box'**
+  String get subtitleStyleBox;
+
+  /// No description provided for @subtitleStyleShadow.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimal Shadow'**
+  String get subtitleStyleShadow;
+
+  /// No description provided for @off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get off;
+
+  /// No description provided for @selectCacheFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Cache Folder'**
+  String get selectCacheFolder;
+
+  /// No description provided for @cacheDirSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved — restart app to switch cache folder'**
+  String get cacheDirSaved;
+
+  /// No description provided for @couldNotOpenFolderPicker.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open folder picker: {error}'**
+  String couldNotOpenFolderPicker(String error);
+
+  /// No description provided for @cacheCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Cleared {size}'**
+  String cacheCleared(String size);
+
+  /// No description provided for @cacheAlreadyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache is already empty'**
+  String get cacheAlreadyEmpty;
+
+  /// No description provided for @clearCacheFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to clear cache: {error}'**
+  String clearCacheFailed(String error);
+
+  /// No description provided for @settingsSourcesAddons.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources & Addons'**
+  String get settingsSourcesAddons;
+
+  /// No description provided for @settingsAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts'**
+  String get settingsAccounts;
+
+  /// No description provided for @settingsLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get settingsLanguage;
+
+  /// No description provided for @appLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'App language'**
+  String get appLanguage;
+
+  /// No description provided for @appLanguageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Language of menus, buttons and messages'**
+  String get appLanguageSubtitle;
+
+  /// No description provided for @systemDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'System default'**
+  String get systemDefault;
+
+  /// No description provided for @defaultLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Language'**
+  String get defaultLanguage;
+
+  /// No description provided for @defaultLanguageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred metadata and audio language'**
+  String get defaultLanguageSubtitle;
+
+  /// No description provided for @settingsSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles'**
+  String get settingsSubtitles;
+
+  /// No description provided for @defaultSubtitleLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Subtitle Language'**
+  String get defaultSubtitleLanguage;
+
+  /// No description provided for @defaultSubtitleLanguageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefers embedded subtitles, then keyless Stremio mirror, then OpenSubtitles.com as last resort'**
+  String get defaultSubtitleLanguageSubtitle;
+
+  /// No description provided for @subtitleSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle Size'**
+  String get subtitleSize;
+
+  /// No description provided for @subtitleSizeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Default text scale inside the player'**
+  String get subtitleSizeSubtitle;
+
+  /// No description provided for @sizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small ({percent}%)'**
+  String sizeSmall(int percent);
+
+  /// No description provided for @sizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large ({percent}%)'**
+  String sizeLarge(int percent);
+
+  /// No description provided for @sizeExtraLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra Large ({percent}%)'**
+  String sizeExtraLarge(int percent);
+
+  /// No description provided for @sizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium ({percent}%)'**
+  String sizeMedium(int percent);
+
+  /// No description provided for @subtitleColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle Color'**
+  String get subtitleColor;
+
+  /// No description provided for @subtitleColorSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Foreground text color for rendered subtitles'**
+  String get subtitleColorSubtitle;
+
+  /// No description provided for @subtitleStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle Style'**
+  String get subtitleStyle;
+
+  /// No description provided for @subtitleStyleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Outline or dark backdrop behind subtitle text'**
+  String get subtitleStyleSubtitle;
+
+  /// No description provided for @settingsPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get settingsPlayback;
+
+  /// No description provided for @preferredQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred quality'**
+  String get preferredQuality;
+
+  /// No description provided for @preferredQualitySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources open filtered to this quality (or the closest lower one); Watch Now never auto-picks above it'**
+  String get preferredQualitySubtitle;
+
+  /// No description provided for @startFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Start in fullscreen'**
+  String get startFullscreen;
+
+  /// No description provided for @startFullscreenSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter fullscreen automatically when playback begins'**
+  String get startFullscreenSubtitle;
+
+  /// No description provided for @downloadNextEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Download next episode in advance'**
+  String get downloadNextEpisode;
+
+  /// No description provided for @downloadNextEpisodeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Once an episode is fully downloaded, start downloading the next one so it\'s ready when you press Play next'**
+  String get downloadNextEpisodeSubtitle;
+
+  /// No description provided for @audioPassthrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio passthrough (HDMI / Optical)'**
+  String get audioPassthrough;
+
+  /// No description provided for @audioPassthroughSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send raw AC3 / E-AC3 / DTS / TrueHD bitstreams to an external surround receiver'**
+  String get audioPassthroughSubtitle;
+
+  /// No description provided for @compatibilityVideoMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility video mode'**
+  String get compatibilityVideoMode;
+
+  /// No description provided for @compatibilityVideoModeDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Use if a video shows black, frozen or wrong colors. Renders on the CPU, max 1080p. Applies to the next video.'**
+  String get compatibilityVideoModeDesktop;
+
+  /// No description provided for @compatibilityVideoModeMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Use if a video stays black. The phone\'s video decoder draws it directly; subtitles aren\'t shown in this mode. Applies to the next video.'**
+  String get compatibilityVideoModeMobile;
+
+  /// No description provided for @settingsBandwidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Bandwidth & Seeding'**
+  String get settingsBandwidth;
+
+  /// No description provided for @allowSeeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow seeding while streaming'**
+  String get allowSeeding;
+
+  /// No description provided for @allowSeedingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Share downloaded pieces with peers (turn off to cap upload to minimal handshake traffic)'**
+  String get allowSeedingSubtitle;
+
+  /// No description provided for @downloadSpeedLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Speed Limit'**
+  String get downloadSpeedLimit;
+
+  /// No description provided for @downloadSpeedLimitSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied immediately to the active torrent session'**
+  String get downloadSpeedLimitSubtitle;
+
+  /// No description provided for @unlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlimited'**
+  String get unlimited;
+
+  /// No description provided for @uploadSpeedLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Upload Speed Limit'**
+  String get uploadSpeedLimit;
+
+  /// No description provided for @uploadSpeedLimitSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum upload bandwidth when seeding is enabled'**
+  String get uploadSpeedLimitSubtitle;
+
+  /// No description provided for @settingsStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage & Cache'**
+  String get settingsStorage;
+
+  /// No description provided for @keepDownloadedFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep downloaded files after playback'**
+  String get keepDownloadedFiles;
+
+  /// No description provided for @keepDownloadedFilesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: deletes video files on exit to save disk space (per-torrent Resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.'**
+  String get keepDownloadedFilesSubtitle;
+
+  /// No description provided for @customCacheDir.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Cache Directory'**
+  String get customCacheDir;
+
+  /// No description provided for @customCacheDirSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty for default cache folder (takes effect on next restart)'**
+  String get customCacheDirSubtitle;
+
+  /// No description provided for @customCacheDirHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Default app cache directory'**
+  String get customCacheDirHint;
+
+  /// No description provided for @browse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse…'**
+  String get browse;
+
+  /// No description provided for @cacheDirReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to default — restart to apply'**
+  String get cacheDirReset;
+
+  /// No description provided for @torrentCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Torrent Cache'**
+  String get torrentCache;
+
+  /// No description provided for @calculatingDiskUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculating disk usage…'**
+  String get calculatingDiskUsage;
+
+  /// No description provided for @couldNotOpenFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open folder: {error}'**
+  String couldNotOpenFolder(String error);
+
+  /// No description provided for @openFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Folder'**
+  String get openFolder;
+
+  /// No description provided for @clearing.
+  ///
+  /// In en, this message translates to:
+  /// **'Clearing…'**
+  String get clearing;
+
+  /// No description provided for @clearCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear Cache'**
+  String get clearCache;
+
+  /// No description provided for @settingsEngineShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine & Shortcuts'**
+  String get settingsEngineShortcuts;
+
+  /// No description provided for @settingsEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine'**
+  String get settingsEngine;
+
+  /// No description provided for @engineDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player streams through a native Rust BitTorrent engine (librqbit) over local HTTP directly into libmpv (media_kit) for full HEVC, 10-bit HDR, MKV, AC3/DTS, and embedded subtitle support with instant seeking.'**
+  String get engineDescription;
+
+  /// No description provided for @shortcutsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Press ? anywhere in the app to view navigation, player, and subtitle keys'**
+  String get shortcutsSubtitle;
+
+  /// No description provided for @viewShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'View Shortcuts'**
+  String get viewShortcuts;
+
+  /// No description provided for @killSwitchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick your VPN\'s network adapter: if it drops, every torrent pauses until it\'s back. Doesn\'t force traffic through the VPN.'**
+  String get killSwitchHint;
+
+  /// No description provided for @killSwitchDown.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is down: all torrents are paused until it reconnects'**
+  String killSwitchDown(String name);
+
+  /// No description provided for @killSwitchWatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Watching {name} ({address}): torrents run while it is up'**
+  String killSwitchWatching(String name, String address);
+
+  /// No description provided for @interfaceNotConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} (not connected)'**
+  String interfaceNotConnected(String name);
+
+  /// No description provided for @interfaceDown.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} (down)'**
+  String interfaceDown(String name);
+
+  /// No description provided for @killSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN kill switch'**
+  String get killSwitch;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get langEnglish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'French'**
+  String get langFrench;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Spanish'**
+  String get langSpanish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'German'**
+  String get langGerman;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Italian'**
+  String get langItalian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Portuguese'**
+  String get langPortuguese;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Portuguese (BR)'**
+  String get langPortugueseBr;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Russian'**
+  String get langRussian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Ukrainian'**
+  String get langUkrainian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Georgian'**
+  String get langGeorgian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Japanese'**
+  String get langJapanese;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Korean'**
+  String get langKorean;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Chinese'**
+  String get langChinese;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Arabic'**
+  String get langArabic;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Hindi'**
+  String get langHindi;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Dutch'**
+  String get langDutch;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Swedish'**
+  String get langSwedish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Norwegian'**
+  String get langNorwegian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Danish'**
+  String get langDanish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Finnish'**
+  String get langFinnish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Polish'**
+  String get langPolish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Turkish'**
+  String get langTurkish;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Greek'**
+  String get langGreek;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Hebrew'**
+  String get langHebrew;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Czech'**
+  String get langCzech;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Slovak'**
+  String get langSlovak;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Hungarian'**
+  String get langHungarian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Romanian'**
+  String get langRomanian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Bulgarian'**
+  String get langBulgarian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Croatian'**
+  String get langCroatian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Serbian'**
+  String get langSerbian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Slovenian'**
+  String get langSlovenian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Estonian'**
+  String get langEstonian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Latvian'**
+  String get langLatvian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Lithuanian'**
+  String get langLithuanian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Persian'**
+  String get langPersian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Thai'**
+  String get langThai;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Vietnamese'**
+  String get langVietnamese;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Indonesian'**
+  String get langIndonesian;
+
+  /// Language name
+  ///
+  /// In en, this message translates to:
+  /// **'Malay'**
+  String get langMalay;
+
+  /// No description provided for @localSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Local subtitle'**
+  String get localSubtitle;
+
+  /// No description provided for @osdSubtitleLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle loaded: {name}'**
+  String osdSubtitleLoaded(String name);
+
+  /// No description provided for @osdSubtitleLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load subtitle'**
+  String get osdSubtitleLoadFailed;
+
+  /// No description provided for @osdTryingSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Trying {quality} · {seeds}'**
+  String osdTryingSource(String quality, String seeds);
+
+  /// No description provided for @osdSubtitlesLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles: {language}'**
+  String osdSubtitlesLanguage(String language);
+
+  /// No description provided for @osdSubtitleDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle download failed'**
+  String get osdSubtitleDownloadFailed;
+
+  /// No description provided for @osdSubtitleSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle sync: {offset}s'**
+  String osdSubtitleSync(String offset);
+
+  /// No description provided for @osdSubtitleSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle size: {percent}%'**
+  String osdSubtitleSize(int percent);
+
+  /// No description provided for @osdSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed {speed}'**
+  String osdSpeed(String speed);
+
+  /// No description provided for @osdCropToFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop to fill'**
+  String get osdCropToFill;
+
+  /// No description provided for @osdFitToScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit to screen'**
+  String get osdFitToScreen;
+
+  /// No description provided for @osdSubtitlesOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles off'**
+  String get osdSubtitlesOff;
+
+  /// No description provided for @osdSubtitlesOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles on'**
+  String get osdSubtitlesOn;
+
+  /// No description provided for @osdNoSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'No subtitles available'**
+  String get osdNoSubtitles;
+
+  /// No description provided for @osdFullscreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Fullscreen'**
+  String get osdFullscreen;
+
+  /// No description provided for @osdWindowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Windowed'**
+  String get osdWindowed;
+
+  /// No description provided for @osdOpeningAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening {player} at {time}'**
+  String osdOpeningAt(String player, String time);
+
+  /// No description provided for @osdOpeningIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening in {player}'**
+  String osdOpeningIn(String player);
+
+  /// No description provided for @castingTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting to {device}'**
+  String castingTo(String device);
+
+  /// No description provided for @osdCastFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast failed: {error}'**
+  String osdCastFailed(String error);
+
+  /// No description provided for @osdRemoteError.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote error: {error}'**
+  String osdRemoteError(String error);
+
+  /// No description provided for @osdCastSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast seek {time}'**
+  String osdCastSeek(String time);
+
+  /// No description provided for @osdSeekError.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek error: {error}'**
+  String osdSeekError(String error);
+
+  /// No description provided for @osdResumedLocalAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Resumed local playback at {time}'**
+  String osdResumedLocalAt(String time);
+
+  /// No description provided for @osdResumedLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Resumed local playback'**
+  String get osdResumedLocal;
+
+  /// No description provided for @osdResumedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Resumed at {time}'**
+  String osdResumedAt(String time);
+
+  /// No description provided for @osdVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume {percent}%'**
+  String osdVolume(int percent);
+
+  /// No description provided for @osdPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get osdPaused;
+
+  /// No description provided for @osdPlaying.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing'**
+  String get osdPlaying;
+
+  /// No description provided for @osdMuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted'**
+  String get osdMuted;
+
+  /// No description provided for @playerVpnDownNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is down: torrents are paused until it\'s back.'**
+  String playerVpnDownNamed(String name);
+
+  /// No description provided for @playerVpnDown.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN is down: torrents are paused until it\'s back.'**
+  String get playerVpnDown;
+
+  /// No description provided for @videoDecodeUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can\'t decode this video\'s format. Audio keeps playing. Try another source (an H.264 / x264 one plays almost everywhere).'**
+  String get videoDecodeUnsupported;
+
+  /// No description provided for @videoDriverUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'The video can\'t be shown with this device\'s graphics driver. Audio keeps playing. Turn on Settings → Compatibility video mode, then play again.'**
+  String get videoDriverUnsupported;
+
+  /// No description provided for @backEsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Back (Esc)'**
+  String get backEsc;
+
+  /// No description provided for @nextEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Next Episode'**
+  String get nextEpisode;
+
+  /// No description provided for @pauseSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause (Space)'**
+  String get pauseSpace;
+
+  /// No description provided for @playSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Play (Space)'**
+  String get playSpace;
+
+  /// No description provided for @back10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Back 10s (←)'**
+  String get back10s;
+
+  /// No description provided for @forward10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 10s (→)'**
+  String get forward10s;
+
+  /// No description provided for @muteM.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute (M)'**
+  String get muteM;
+
+  /// No description provided for @playbackSpeedTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback speed (J / K / L)'**
+  String get playbackSpeedTooltip;
+
+  /// No description provided for @fitToScreenC.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit to screen (C)'**
+  String get fitToScreenC;
+
+  /// No description provided for @cropToFillC.
+  ///
+  /// In en, this message translates to:
+  /// **'Crop to fill (C)'**
+  String get cropToFillC;
+
+  /// No description provided for @audioAndSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio & Subtitles'**
+  String get audioAndSubtitles;
+
+  /// No description provided for @castToTvTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to TV (Chromecast / DLNA)'**
+  String get castToTvTooltip;
+
+  /// No description provided for @exitFullscreenF.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit fullscreen (F)'**
+  String get exitFullscreenF;
+
+  /// No description provided for @fullscreenF.
+  ///
+  /// In en, this message translates to:
+  /// **'Fullscreen (F)'**
+  String get fullscreenF;
+
+  /// No description provided for @audio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get audio;
+
+  /// Subtitle timing tab
+  ///
+  /// In en, this message translates to:
+  /// **'Sync'**
+  String get sync;
+
+  /// No description provided for @defaultAudioOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Default audio track only'**
+  String get defaultAudioOnly;
+
+  /// No description provided for @embeddedInFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Embedded in file'**
+  String get embeddedInFile;
+
+  /// No description provided for @noBuiltInSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'This file has no built-in subtitles'**
+  String get noBuiltInSubtitles;
+
+  /// No description provided for @opensubtitlesOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenSubtitles online'**
+  String get opensubtitlesOnline;
+
+  /// No description provided for @reloadOnlineSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload online subtitles'**
+  String get reloadOnlineSubtitles;
+
+  /// No description provided for @couldNotLoadSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load subtitles: {error}'**
+  String couldNotLoadSubtitles(String error);
+
+  /// No description provided for @noOnlineSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'No online subtitles found for this title.'**
+  String get noOnlineSubtitles;
+
+  /// No description provided for @subtitleTimingOffset.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle timing offset'**
+  String get subtitleTimingOffset;
+
+  /// No description provided for @resetTiming.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset timing (G / H keys)'**
+  String get resetTiming;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @stallCouldNotOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open this torrent'**
+  String get stallCouldNotOpen;
+
+  /// No description provided for @stallLookingForPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'Still looking for peers · {seconds}s'**
+  String stallLookingForPeers(int seconds);
+
+  /// No description provided for @stallNoPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'No peers · no data for {seconds}s'**
+  String stallNoPeers(int seconds);
+
+  /// No description provided for @stallNoData.
+  ///
+  /// In en, this message translates to:
+  /// **'Stalled · no data for {seconds}s'**
+  String stallNoData(int seconds);
+
+  /// No description provided for @stallNoOtherSource.
+  ///
+  /// In en, this message translates to:
+  /// **'No other source for this title.'**
+  String get stallNoOtherSource;
+
+  /// No description provided for @tryAnotherSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another source: {source}'**
+  String tryAnotherSource(String source);
+
+  /// No description provided for @switchSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch source'**
+  String get switchSource;
+
+  /// No description provided for @keepWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep waiting'**
+  String get keepWaiting;
+
+  /// No description provided for @upNextDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded · plays instantly'**
+  String get upNextDownloaded;
+
+  /// No description provided for @upNextDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading · {percent}%'**
+  String upNextDownloading(int percent);
+
+  /// No description provided for @upNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Up next'**
+  String get upNext;
+
+  /// No description provided for @playNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Play next'**
+  String get playNext;
+
+  /// No description provided for @connectingToPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to peers…'**
+  String get connectingToPeers;
+
+  /// No description provided for @checkingPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking {percent}%'**
+  String checkingPercent(int percent);
+
+  /// No description provided for @playingIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing in {player}'**
+  String playingIn(String player);
+
+  /// No description provided for @externalPlayerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing {player} automatically saves your Continue Watching progress, stops the stream, and closes this screen.'**
+  String externalPlayerHint(String player);
+
+  /// No description provided for @castServingHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Torrent stream is being served over your local Wi-Fi network.'**
+  String get castServingHint;
+
+  /// No description provided for @continueWatchingSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue Watching synced'**
+  String get continueWatchingSynced;
+
+  /// No description provided for @back30s.
+  ///
+  /// In en, this message translates to:
+  /// **'Back 30s'**
+  String get back30s;
+
+  /// No description provided for @forward30s.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 30s'**
+  String get forward30s;
+
+  /// No description provided for @switchToBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch back to built-in player'**
+  String get switchToBuiltIn;
+
+  /// No description provided for @stopCasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Casting'**
+  String get stopCasting;
+
+  /// No description provided for @trackNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Track {number}'**
+  String trackNumber(int number);
+
+  /// No description provided for @audioStereo.
+  ///
+  /// In en, this message translates to:
+  /// **'Stereo'**
+  String get audioStereo;
+
+  /// No description provided for @audioMono.
+  ///
+  /// In en, this message translates to:
+  /// **'Mono'**
+  String get audioMono;
+
+  /// No description provided for @audioChannels.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ch'**
+  String audioChannels(int count);
+
+  /// No description provided for @addToFavoritesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to favorites'**
+  String get addToFavoritesTooltip;
+
+  /// No description provided for @markAsNotWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as not watched'**
+  String get markAsNotWatched;
+
+  /// No description provided for @markAsWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as watched'**
+  String get markAsWatched;
+
+  /// No description provided for @removeFromFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from Favorites'**
+  String get removeFromFavorites;
+
+  /// Label before the list of actors
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get castLabel;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['de', 'en', 'es', 'fr', 'it'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'de':
+      return AppLocalizationsDe();
+    case 'en':
+      return AppLocalizationsEn();
+    case 'es':
+      return AppLocalizationsEs();
+    case 'fr':
+      return AppLocalizationsFr();
+    case 'it':
+      return AppLocalizationsIt();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

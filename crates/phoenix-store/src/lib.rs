@@ -89,6 +89,8 @@ pub struct StoredSettings {
     /// VPN kill switch: network interface to watch (`None` = off). While it is down
     /// every torrent is paused.
     pub kill_switch_interface: Option<String>,
+    /// App interface language code (`"en"`, `"de"`, …); `None` follows the OS locale.
+    pub ui_language: Option<String>,
 }
 
 impl Default for StoredSettings {
@@ -118,6 +120,7 @@ impl Default for StoredSettings {
             subtitle_addons: default_subtitle_addons(),
             custom_catalog_addon: None,
             kill_switch_interface: None,
+            ui_language: None,
         }
     }
 }
@@ -1061,6 +1064,7 @@ mod tests {
                 subtitle_addons: vec!["https://subs.example.test".into()],
                 custom_catalog_addon: Some("https://catalog.example.test".into()),
                 kill_switch_interface: Some("wg0".into()),
+                ui_language: Some("de".into()),
             };
             store.save_settings(s.clone()).unwrap();
             assert!(store.toggle_favorite(sample_movie("tt0468569")).unwrap());
@@ -1081,6 +1085,7 @@ mod tests {
             Some("https://catalog.example.test")
         );
         assert_eq!(loaded.kill_switch_interface.as_deref(), Some("wg0"));
+        assert_eq!(loaded.ui_language.as_deref(), Some("de"));
         assert_eq!(loaded.subtitle_color, "#F5D76E");
         assert_eq!(loaded.subtitle_background, "box");
         assert!(loaded.audio_passthrough);
@@ -1316,6 +1321,7 @@ mod tests {
         assert_eq!(parsed.subtitle_addons, vec![DEFAULT_SUBTITLE_ADDON]);
         assert!(parsed.custom_catalog_addon.is_none());
         assert!(parsed.kill_switch_interface.is_none());
+        assert!(parsed.ui_language.is_none());
 
         // State files from older versions carried source kinds that were removed;
         // they must still load (the extra keys are ignored and dropped on save).

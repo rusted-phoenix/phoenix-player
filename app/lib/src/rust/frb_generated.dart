@@ -3118,11 +3118,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecommendedMovie dco_decode_recommended_movie(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RecommendedMovie(
       movie: dco_decode_movie_item(arr[0]),
       reason: dco_decode_String(arr[1]),
+      reasonKind: dco_decode_String(arr[2]),
+      reasonValues: dco_decode_list_String(arr[3]),
     );
   }
 
@@ -3130,11 +3132,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecommendedShow dco_decode_recommended_show(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RecommendedShow(
       show_: dco_decode_show_item(arr[0]),
       reason: dco_decode_String(arr[1]),
+      reasonKind: dco_decode_String(arr[2]),
+      reasonValues: dco_decode_list_String(arr[3]),
     );
   }
 
@@ -3249,8 +3253,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StoredSettingsItem dco_decode_stored_settings_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 24)
-      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
+    if (arr.length != 25)
+      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
     return StoredSettingsItem(
       defaultQualityHeight: dco_decode_u_32(arr[0]),
       startFullscreen: dco_decode_bool(arr[1]),
@@ -3276,6 +3280,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       subtitleAddons: dco_decode_list_String(arr[21]),
       customCatalogAddon: dco_decode_opt_String(arr[22]),
       killSwitchInterface: dco_decode_opt_String(arr[23]),
+      uiLanguage: dco_decode_opt_String(arr[24]),
     );
   }
 
@@ -4139,7 +4144,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_movie = sse_decode_movie_item(deserializer);
     var var_reason = sse_decode_String(deserializer);
-    return RecommendedMovie(movie: var_movie, reason: var_reason);
+    var var_reasonKind = sse_decode_String(deserializer);
+    var var_reasonValues = sse_decode_list_String(deserializer);
+    return RecommendedMovie(
+      movie: var_movie,
+      reason: var_reason,
+      reasonKind: var_reasonKind,
+      reasonValues: var_reasonValues,
+    );
   }
 
   @protected
@@ -4147,7 +4159,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_show_ = sse_decode_show_item(deserializer);
     var var_reason = sse_decode_String(deserializer);
-    return RecommendedShow(show_: var_show_, reason: var_reason);
+    var var_reasonKind = sse_decode_String(deserializer);
+    var var_reasonValues = sse_decode_list_String(deserializer);
+    return RecommendedShow(
+      show_: var_show_,
+      reason: var_reason,
+      reasonKind: var_reasonKind,
+      reasonValues: var_reasonValues,
+    );
   }
 
   @protected
@@ -4314,6 +4333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_subtitleAddons = sse_decode_list_String(deserializer);
     var var_customCatalogAddon = sse_decode_opt_String(deserializer);
     var var_killSwitchInterface = sse_decode_opt_String(deserializer);
+    var var_uiLanguage = sse_decode_opt_String(deserializer);
     return StoredSettingsItem(
       defaultQualityHeight: var_defaultQualityHeight,
       startFullscreen: var_startFullscreen,
@@ -4339,6 +4359,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       subtitleAddons: var_subtitleAddons,
       customCatalogAddon: var_customCatalogAddon,
       killSwitchInterface: var_killSwitchInterface,
+      uiLanguage: var_uiLanguage,
     );
   }
 
@@ -5168,6 +5189,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_movie_item(self.movie, serializer);
     sse_encode_String(self.reason, serializer);
+    sse_encode_String(self.reasonKind, serializer);
+    sse_encode_list_String(self.reasonValues, serializer);
   }
 
   @protected
@@ -5178,6 +5201,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_show_item(self.show_, serializer);
     sse_encode_String(self.reason, serializer);
+    sse_encode_String(self.reasonKind, serializer);
+    sse_encode_list_String(self.reasonValues, serializer);
   }
 
   @protected
@@ -5296,6 +5321,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.subtitleAddons, serializer);
     sse_encode_opt_String(self.customCatalogAddon, serializer);
     sse_encode_opt_String(self.killSwitchInterface, serializer);
+    sse_encode_opt_String(self.uiLanguage, serializer);
   }
 
   @protected

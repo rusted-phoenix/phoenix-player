@@ -10,6 +10,7 @@ import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
+import '../../l10n/l10n.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
 /// Continue Watching, personal "Top Picks for You" (movies & series, learned
@@ -43,7 +44,7 @@ class DesktopHomeScreen extends ConsumerWidget {
             Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13)),
             const SizedBox(height: 16),
             PhoenixGoldButton(
-              label: 'Retry',
+              label: context.l10n.retry,
               icon: Icons.refresh_rounded,
               onPressed: () => ref.invalidate(homeFeedProvider),
             ),
@@ -55,10 +56,10 @@ class DesktopHomeScreen extends ConsumerWidget {
         children: [
           if (data.spotlight.isNotEmpty) ...[
             _EditorialSectionHeader(
-              kicker: 'FEATURED',
-              title: 'Spotlight',
+              kicker: context.l10n.homeKickerFeatured,
+              title: context.l10n.homeSpotlight,
               trailing: Text(
-                '${data.spotlight.length} trending',
+                context.l10n.homeSpotlightCount(data.spotlight.length),
                 style: const TextStyle(
                   color: PhoenixColors.textDim,
                   fontSize: 12,
@@ -89,8 +90,8 @@ class DesktopHomeScreen extends ConsumerWidget {
           if (data.trendingShows.isNotEmpty)
             Consumer(
               builder: (_, ref, _) => _HorizontalShowRow(
-                kicker: 'ON AIR',
-                title: 'Trending Series',
+                kicker: context.l10n.homeKickerOnAir,
+                title: context.l10n.homeTrendingSeries,
                 shows: data.trendingShows,
                 library: ref.watch(libraryProvider),
                 ref: ref,
@@ -193,14 +194,14 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouMovies,
-      kicker: 'FOR YOU',
-      title: 'Top Picks for You',
+      kicker: context.l10n.homeKickerForYou,
+      title: context.l10n.homeTopPicks,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
-        kicker: 'FOR YOU',
-        title: 'Top Picks for You',
+        kicker: context.l10n.homeKickerForYou,
+        title: context.l10n.homeTopPicks,
         movies: [for (final r in d) r.movie],
-        subtitles: [for (final r in d) r.reason],
+        subtitles: [for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason)],
         library: library,
         posterOnly: false,
         ref: ref,
@@ -218,12 +219,12 @@ class _HomeNewReleasesSection extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: newReleases,
-      kicker: 'JUST RELEASED',
-      title: 'New Releases',
+      kicker: context.l10n.homeKickerJustReleased,
+      title: context.l10n.homeNewReleases,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
-        kicker: 'JUST RELEASED',
-        title: 'New Releases',
+        kicker: context.l10n.homeKickerJustReleased,
+        title: context.l10n.homeNewReleases,
         movies: d,
         library: library,
         posterOnly: false,
@@ -244,21 +245,21 @@ class _HomeBecauseYouWatchedSection extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot<BecauseYouWatchedRail?>(
       value: because,
-      kicker: 'MORE LIKE IT',
-      title: 'Because you watched…',
+      kicker: context.l10n.homeKickerMoreLikeIt,
+      title: context.l10n.homeBecauseYouWatchedPlaceholder,
       isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
       build: (d) => d!.movies.isNotEmpty
           ? _HorizontalMovieRow(
-              kicker: 'MORE LIKE IT',
-              title: 'Because you watched ${d.anchorTitle}',
+              kicker: context.l10n.homeKickerMoreLikeIt,
+              title: context.l10n.becauseYouWatched(d.anchorTitle),
               movies: d.movies,
               library: library,
               posterOnly: false,
               ref: ref,
             )
           : _HorizontalShowRow(
-              kicker: 'MORE LIKE IT',
-              title: 'Because you watched ${d.anchorTitle}',
+              kicker: context.l10n.homeKickerMoreLikeIt,
+              title: context.l10n.becauseYouWatched(d.anchorTitle),
               shows: d.shows,
               library: library,
               ref: ref,
@@ -278,14 +279,14 @@ class _HomeForYouShowsSection extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouShows,
-      kicker: 'FOR YOU',
-      title: 'Series Picked for You',
+      kicker: context.l10n.homeKickerForYou,
+      title: context.l10n.homeSeriesForYou,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalShowRow(
-        kicker: 'FOR YOU',
-        title: 'Series Picked for You',
+        kicker: context.l10n.homeKickerForYou,
+        title: context.l10n.homeSeriesForYou,
         shows: [for (final r in d) r.show_],
-        subtitles: [for (final r in d) r.reason],
+        subtitles: [for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason)],
         library: library,
         ref: ref,
       ),
@@ -302,12 +303,12 @@ class _HomeTopRatedSection extends ConsumerWidget {
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: topRated,
-      kicker: 'ALL-TIME GREATS',
-      title: 'Top Rated on IMDb',
+      kicker: context.l10n.homeKickerAllTimeGreats,
+      title: context.l10n.homeTopRated,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
-        kicker: 'ALL-TIME GREATS',
-        title: 'Top Rated on IMDb',
+        kicker: context.l10n.homeKickerAllTimeGreats,
+        title: context.l10n.homeTopRated,
         movies: d,
         library: library,
         posterOnly: false,
@@ -337,7 +338,7 @@ class _EditorialSectionHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              kicker,
+              kicker.toUpperCase(),
               style: const TextStyle(
                 color: PhoenixColors.accent,
                 fontSize: 10.5,
@@ -465,7 +466,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
     final art = m.fanart ?? m.poster;
     final meta = [
       if (m.year != null) '${m.year}',
-      if (m.genres.isNotEmpty) m.genres.take(2).join(' · '),
+      if (m.genres.isNotEmpty) m.genres.take(2).map((g) => genreLabel(context.l10n, g)).join(' · '),
     ].join('  ·  ');
 
     return TiltCard3D(
@@ -519,8 +520,8 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: const Color(0x24FFFFFF)),
                   ),
-                  child: const Text(
-                    '#1 TRENDING',
+                  child: Text(
+                    context.l10n.homeNumberOneTrending.toUpperCase(),
                     style: TextStyle(
                       color: PhoenixColors.textPrimary,
                       fontSize: 10.5,
@@ -816,8 +817,8 @@ class _TopTenRowState extends State<_TopTenRow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _EditorialSectionHeader(
-          kicker: 'CHARTS',
-          title: 'Top 10 Right Now',
+          kicker: context.l10n.homeKickerCharts,
+          title: context.l10n.homeTopTen,
           trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
         ),
         const SizedBox(height: 14),
@@ -1047,7 +1048,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   ? custom[i]
                   : [
                       if (s.year != null) '${s.year}',
-                      '${s.numSeasons} ${s.numSeasons == 1 ? 'season' : 'seasons'}',
+                      context.l10n.seasonCount(s.numSeasons),
                     ].join(' · ');
               return SizedBox(
                 width: 166,
@@ -1126,7 +1127,10 @@ class _ContinueWatchingRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _EditorialSectionHeader(kicker: 'RESUME', title: 'Continue Watching'),
+        _EditorialSectionHeader(
+          kicker: context.l10n.homeKickerResume,
+          title: context.l10n.homeContinueWatching,
+        ),
         const SizedBox(height: 14),
         SizedBox(
           height: 162,
@@ -1226,7 +1230,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Tooltip(
-                          message: 'Open details & torrents',
+                          message: context.l10n.openDetailsTooltip,
                           child: GestureDetector(
                             onTap: widget.onOpenDetails,
                             child: Container(
@@ -1247,7 +1251,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         ),
                         const SizedBox(width: 6),
                         Tooltip(
-                          message: 'Remove from Continue Watching',
+                          message: context.l10n.removeFromContinueWatching,
                           child: GestureDetector(
                             onTap: widget.onDismiss,
                             child: Container(

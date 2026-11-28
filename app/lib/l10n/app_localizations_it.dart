@@ -1,0 +1,2055 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Italian (`it`).
+class AppLocalizationsIt extends AppLocalizations {
+  AppLocalizationsIt([String locale = 'it']) : super(locale);
+
+  @override
+  String get commandLineStream => 'Stream da riga di comando';
+
+  @override
+  String get startupStarting => 'Avvio di Phoenix Player…';
+
+  @override
+  String get startupFailed => 'Avvio non riuscito';
+
+  @override
+  String get retry => 'Riprova';
+
+  @override
+  String get navHome => 'Home';
+
+  @override
+  String get navMovies => 'Film';
+
+  @override
+  String get navSeries => 'Serie TV';
+
+  @override
+  String get navFavorites => 'Preferiti';
+
+  @override
+  String get navWatched => 'Visti';
+
+  @override
+  String get shellShortcutsTooltip => 'Scorciatoie da tastiera (?)';
+
+  @override
+  String get shellDownloadsTooltip => 'Download e magnet';
+
+  @override
+  String get shellSettingsTooltip => 'Impostazioni (Ctrl+,)';
+
+  @override
+  String get filterAll => 'Tutti';
+
+  @override
+  String get genre => 'Genere';
+
+  @override
+  String get sortBy => 'Ordina per';
+
+  @override
+  String get sort => 'Ordine';
+
+  @override
+  String get searchTitlesHint => 'Cerca titoli…';
+
+  @override
+  String get clearSearch => 'Cancella ricerca';
+
+  @override
+  String get sortTrending => 'Di tendenza';
+
+  @override
+  String get sortPopular => 'Popolari';
+
+  @override
+  String get sortLastAdded => 'Aggiunti di recente';
+
+  @override
+  String get sortYear => 'Anno';
+
+  @override
+  String get sortTitle => 'Titolo';
+
+  @override
+  String get sortRating => 'Valutazione';
+
+  @override
+  String get genreAction => 'Azione';
+
+  @override
+  String get genreAdventure => 'Avventura';
+
+  @override
+  String get genreAnimation => 'Animazione';
+
+  @override
+  String get genreBiography => 'Biografico';
+
+  @override
+  String get genreComedy => 'Commedia';
+
+  @override
+  String get genreCrime => 'Crimine';
+
+  @override
+  String get genreDocumentary => 'Documentario';
+
+  @override
+  String get genreDrama => 'Drammatico';
+
+  @override
+  String get genreFamily => 'Famiglia';
+
+  @override
+  String get genreFantasy => 'Fantasy';
+
+  @override
+  String get genreHistory => 'Storico';
+
+  @override
+  String get genreHorror => 'Horror';
+
+  @override
+  String get genreMystery => 'Mistero';
+
+  @override
+  String get genreRomance => 'Romantico';
+
+  @override
+  String get genreSciFi => 'Fantascienza';
+
+  @override
+  String get genreSport => 'Sport';
+
+  @override
+  String get genreThriller => 'Thriller';
+
+  @override
+  String get genreWar => 'Guerra';
+
+  @override
+  String get genreWestern => 'Western';
+
+  @override
+  String couldNotLoadTitle(String title, String error) {
+    return 'Impossibile caricare $title: $error';
+  }
+
+  @override
+  String searchHeading(String query) {
+    return 'Ricerca: «$query»';
+  }
+
+  @override
+  String get nothingFound => 'Nessun risultato';
+
+  @override
+  String seasonCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count stagioni',
+      one: '1 stagione',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get librarySortRecent => 'Aggiunti di recente';
+
+  @override
+  String get librarySortTitle => 'Titolo A–Z';
+
+  @override
+  String get librarySortRating => 'Più votati';
+
+  @override
+  String get libraryEmptyWatched => 'Ancora nessun titolo visto';
+
+  @override
+  String get libraryEmptyFavorites => 'Ancora nessun preferito';
+
+  @override
+  String get libraryEmptyWatchedHint =>
+      'Segna un film o una serie come visto per tenere traccia della tua cronologia.';
+
+  @override
+  String get libraryEmptyFavoritesHint =>
+      'Aggiungi un film o una serie ai Preferiti per tenerli nella tua libreria.';
+
+  @override
+  String get library => 'Libreria';
+
+  @override
+  String filterAllCount(int count) {
+    return 'Tutti ($count)';
+  }
+
+  @override
+  String filterMoviesCount(int count) {
+    return 'Film ($count)';
+  }
+
+  @override
+  String filterSeriesCount(int count) {
+    return 'Serie TV ($count)';
+  }
+
+  @override
+  String get sortLibrary => 'Ordina libreria';
+
+  @override
+  String sortValue(String value) {
+    return 'Ordine: $value';
+  }
+
+  @override
+  String libraryNoMoviesIn(String library) {
+    return 'Ancora nessun film in $library.';
+  }
+
+  @override
+  String libraryNoSeriesIn(String library) {
+    return 'Ancora nessuna serie in $library.';
+  }
+
+  @override
+  String get searchMoviesHint => 'Cerca film';
+
+  @override
+  String get searchSeriesHint => 'Cerca serie TV';
+
+  @override
+  String get nothingFoundHint => 'Prova un\'altra ricerca o un altro genere.';
+
+  @override
+  String get mobileLibraryEmptyWatchedHint =>
+      'I titoli che finisci, o che segni con l\'occhio, compaiono qui.';
+
+  @override
+  String get mobileLibraryEmptyFavoritesHint =>
+      'Tocca il cuore su un film o una serie per tenerli qui.';
+
+  @override
+  String runtimeMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get director => 'Regia';
+
+  @override
+  String get findingStreams => 'Ricerca stream…';
+
+  @override
+  String resumeAt(String time) {
+    return 'Riprendi ($time)';
+  }
+
+  @override
+  String get watchNow => 'Guarda ora';
+
+  @override
+  String get startOver => 'Dall\'inizio';
+
+  @override
+  String get download => 'Scarica';
+
+  @override
+  String get cast => 'Trasmetti';
+
+  @override
+  String get trailer => 'Trailer';
+
+  @override
+  String get inFavorites => 'Nei Preferiti';
+
+  @override
+  String get addToFavorites => 'Aggiungi ai Preferiti';
+
+  @override
+  String get watched => 'Visto';
+
+  @override
+  String get markWatched => 'Segna come visto';
+
+  @override
+  String get markUnwatched => 'Segna come non visto';
+
+  @override
+  String get removeFavorite => 'Rimuovi dai preferiti';
+
+  @override
+  String get back => 'Indietro';
+
+  @override
+  String get windowMinimize => 'Riduci a icona';
+
+  @override
+  String get windowRestore => 'Ripristina';
+
+  @override
+  String get windowMaximize => 'Ingrandisci';
+
+  @override
+  String get close => 'Chiudi';
+
+  @override
+  String get choosePlayerTooltip => 'Scegli il player (integrato / VLC / mpv)';
+
+  @override
+  String get playbackEngine => 'Riproduzione';
+
+  @override
+  String get builtInPlayer => 'Player integrato (libmpv)';
+
+  @override
+  String get noExternalPlayers => 'Nessun player esterno (VLC / mpv) rilevato';
+
+  @override
+  String get loadErrorTitle => 'Impossibile caricare';
+
+  @override
+  String get loadErrorMessage =>
+      'Controlla la connessione a internet e riprova.';
+
+  @override
+  String get castKindDlna => 'DLNA / Smart TV';
+
+  @override
+  String get castToTv => 'Trasmetti alla TV';
+
+  @override
+  String get rescanNetwork => 'Cerca di nuovo nella rete';
+
+  @override
+  String get castScanning => 'Ricerca di Chromecast e Smart TV DLNA nel Wi-Fi…';
+
+  @override
+  String get castNoneFound => 'Nessuna TV Cast o Chromecast trovata';
+
+  @override
+  String get castNoneFoundHint =>
+      'Assicurati che il Chromecast o la Smart TV DLNA siano accesi e collegati alla stessa rete locale.';
+
+  @override
+  String get addingToDownloads => 'Aggiunta ai download…';
+
+  @override
+  String get torrentFallbackName => 'torrent';
+
+  @override
+  String downloadingName(String name) {
+    return 'Download di «$name»';
+  }
+
+  @override
+  String get downloads => 'Download';
+
+  @override
+  String couldNotStartDownload(String error) {
+    return 'Impossibile avviare il download: $error';
+  }
+
+  @override
+  String get starring => 'Con';
+
+  @override
+  String openOnImdb(String id) {
+    return 'Apri su IMDb ($id)';
+  }
+
+  @override
+  String get sourcesEyebrow =>
+      'Stream · prima quelli ripristinabili, poi per peer';
+
+  @override
+  String availableSources(int count) {
+    return 'Fonti disponibili ($count)';
+  }
+
+  @override
+  String get searchingProviders => 'Ricerca nei provider configurati…';
+
+  @override
+  String get searchingTorrentProviders =>
+      'Ricerca nei provider di torrent configurati…';
+
+  @override
+  String get noSourcesConfigured => 'Nessuna fonte di stream configurata';
+
+  @override
+  String get noSourcesConfiguredHint =>
+      'Aggiungi un addon Stremio nelle Impostazioni, oppure trascina un file .torrent nella finestra.';
+
+  @override
+  String get configureSources => 'Configura fonti';
+
+  @override
+  String noSourcesFoundCooling(String hosts) {
+    return 'Nessuna fonte torrent trovata per questo titolo. Limitati o in pausa: $hosts. Riprova tra poco, usa una VPN o aggiungi un altro provider nelle Impostazioni.';
+  }
+
+  @override
+  String get noSourcesFound =>
+      'Nessuna fonte torrent trovata per questo titolo.';
+
+  @override
+  String get cachedBadge => 'In cache';
+
+  @override
+  String get selectedBadge => 'Selezionato';
+
+  @override
+  String seedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count seed',
+      one: '1 seed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get magnetCopied => 'Magnet copiato';
+
+  @override
+  String get copyMagnet => 'Copia link magnet';
+
+  @override
+  String get similarTitles => 'Titoli simili';
+
+  @override
+  String get moreLikeThis => 'Altri simili';
+
+  @override
+  String resumeEpisodeAt(String code, String time) {
+    return 'Riprendi $code ($time)';
+  }
+
+  @override
+  String playEpisode(String code) {
+    return 'Riproduci $code';
+  }
+
+  @override
+  String get creator => 'Ideatore';
+
+  @override
+  String get noEpisodesYet => 'Ancora nessun episodio';
+
+  @override
+  String episodesEyebrow(int count) {
+    return 'Episodi · $count';
+  }
+
+  @override
+  String episodesEyebrowWatched(int count, int watched) {
+    return 'Episodi · $count  ·  $watched visti';
+  }
+
+  @override
+  String get specials => 'Speciali';
+
+  @override
+  String seasonNumber(int number) {
+    return 'Stagione $number';
+  }
+
+  @override
+  String get seasonWatched => 'Stagione vista ✓';
+
+  @override
+  String get markSeasonWatched => 'Segna stagione come vista';
+
+  @override
+  String airedOn(String date) {
+    return 'Trasmesso il $date';
+  }
+
+  @override
+  String episodeNumber(int number) {
+    return 'Episodio $number';
+  }
+
+  @override
+  String get noEpisodeOverview =>
+      'Nessuna trama disponibile per questo episodio.';
+
+  @override
+  String get markEpisodeUnwatched => 'Segna episodio come non visto';
+
+  @override
+  String get markEpisodeWatched => 'Segna episodio come visto';
+
+  @override
+  String get showStatusEnded => 'Conclusa';
+
+  @override
+  String get showStatusContinuing => 'In corso';
+
+  @override
+  String get showStatusCanceled => 'Cancellata';
+
+  @override
+  String get showStatusInProduction => 'In produzione';
+
+  @override
+  String get homeKickerFeatured => 'In evidenza';
+
+  @override
+  String get homeSpotlight => 'Sotto i riflettori';
+
+  @override
+  String homeSpotlightCount(int count) {
+    return '$count di tendenza';
+  }
+
+  @override
+  String get homeKickerOnAir => 'In onda';
+
+  @override
+  String get homeTrendingSeries => 'Serie di tendenza';
+
+  @override
+  String get homeKickerForYou => 'Per te';
+
+  @override
+  String get homeTopPicks => 'I consigli per te';
+
+  @override
+  String get homeKickerJustReleased => 'Appena usciti';
+
+  @override
+  String get homeNewReleases => 'Nuove uscite';
+
+  @override
+  String get homeKickerMoreLikeIt => 'Altri simili';
+
+  @override
+  String get homeBecauseYouWatchedPlaceholder => 'Perché hai guardato…';
+
+  @override
+  String becauseYouWatched(String title) {
+    return 'Perché hai guardato $title';
+  }
+
+  @override
+  String get homeSeriesForYou => 'Serie scelte per te';
+
+  @override
+  String get homeKickerAllTimeGreats => 'Grandi classici';
+
+  @override
+  String get homeTopRated => 'I più votati su IMDb';
+
+  @override
+  String get homeNumberOneTrending => 'N. 1 di tendenza';
+
+  @override
+  String get homeKickerCharts => 'Classifiche';
+
+  @override
+  String get homeTopTen => 'Top 10 del momento';
+
+  @override
+  String get homeKickerResume => 'Riprendi';
+
+  @override
+  String get homeContinueWatching => 'Continua a guardare';
+
+  @override
+  String get openDetailsTooltip => 'Apri dettagli e torrent';
+
+  @override
+  String get removeFromContinueWatching => 'Rimuovi da Continua a guardare';
+
+  @override
+  String reasonFrom(String name) {
+    return 'Di $name';
+  }
+
+  @override
+  String reasonStarring(String name) {
+    return 'Con $name';
+  }
+
+  @override
+  String get settings => 'Impostazioni';
+
+  @override
+  String get resume => 'Riprendi';
+
+  @override
+  String get details => 'Dettagli';
+
+  @override
+  String get noStreamsFound => 'Nessuno stream trovato';
+
+  @override
+  String resumeTime(String time) {
+    return 'Riprendi $time';
+  }
+
+  @override
+  String watchNowQuality(String quality) {
+    return 'Guarda ora · $quality';
+  }
+
+  @override
+  String get couldNotLoadSeries => 'Impossibile caricare questa serie.';
+
+  @override
+  String resumeEpisode(String code) {
+    return 'Riprendi $code';
+  }
+
+  @override
+  String get episodes => 'Episodi';
+
+  @override
+  String get noEpisodesThisSeason =>
+      'Ancora nessun episodio per questa stagione.';
+
+  @override
+  String playEpisodeQuality(String code, String quality) {
+    return 'Riproduci $code · $quality';
+  }
+
+  @override
+  String get sources => 'Fonti';
+
+  @override
+  String get noSourcesConfiguredMobileHint =>
+      'Aggiungi un addon Stremio nelle Impostazioni.';
+
+  @override
+  String noTorrentsCooling(String hosts) {
+    return 'Ancora nessun torrent trovato. Limitati o in pausa: $hosts.';
+  }
+
+  @override
+  String get noTorrentsFound =>
+      'Ancora nessun torrent trovato per questo titolo.';
+
+  @override
+  String showAllSources(int count) {
+    return 'Mostra tutte le $count fonti';
+  }
+
+  @override
+  String peerCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count peer',
+      one: '1 peer',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String atTime(String time) {
+    return 'a $time';
+  }
+
+  @override
+  String get torrentFilesType => 'File torrent';
+
+  @override
+  String couldNotOpenFileDialog(String error) {
+    return 'Impossibile aprire la selezione file: $error';
+  }
+
+  @override
+  String get customStream => 'Stream personalizzato';
+
+  @override
+  String queuedForDownload(String name) {
+    return '«$name» in coda per il download';
+  }
+
+  @override
+  String downloadFailed(String error) {
+    return 'Download non riuscito: $error';
+  }
+
+  @override
+  String get downloadsTitle => 'Download e torrent personalizzati';
+
+  @override
+  String get streamMagnetOrTorrent => 'Riproduci magnet o file .torrent';
+
+  @override
+  String get magnetInputHint =>
+      'Incolla un link magnet:? o il percorso completo di un file .torrent…';
+
+  @override
+  String get browseTorrent => 'Scegli .torrent';
+
+  @override
+  String get paste => 'Incolla';
+
+  @override
+  String get resolving => 'Risoluzione…';
+
+  @override
+  String get inspectFiles => 'Mostra file';
+
+  @override
+  String get streamNow => 'Riproduci ora';
+
+  @override
+  String get dropTip =>
+      'Suggerimento: trascina un file .torrent in qualsiasi punto della finestra per vederne il contenuto e riprodurlo.';
+
+  @override
+  String get filesInTorrent => 'File nel torrent';
+
+  @override
+  String fileCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count file',
+      one: '1 file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get play => 'Riproduci';
+
+  @override
+  String activeDownloads(int count) {
+    return 'Download attivi ($count)';
+  }
+
+  @override
+  String get openCacheFolder => 'Apri cartella cache';
+
+  @override
+  String get noActiveTorrents => 'Nessun torrent attivo nella sessione';
+
+  @override
+  String get noActiveTorrentsHint =>
+      'Gli stream restano qui durante la riproduzione o se nelle Impostazioni è attivo «Conserva i file scaricati».';
+
+  @override
+  String get pause => 'Pausa';
+
+  @override
+  String get removeKeepFiles => 'Rimuovi dall\'elenco (conserva i file)';
+
+  @override
+  String get deleteTorrentAndFiles => 'Elimina torrent e file';
+
+  @override
+  String peersLiveSeen(int live, int seen) {
+    return '$live/$seen peer';
+  }
+
+  @override
+  String get torrentStateLive => 'ATTIVO';
+
+  @override
+  String get torrentStatePaused => 'IN PAUSA';
+
+  @override
+  String get torrentStateError => 'ERRORE';
+
+  @override
+  String get torrentStateInit => 'AVVIO';
+
+  @override
+  String get dropSubtitleNeedsVideo =>
+      'Avvia prima un video, poi trascina un file di sottotitoli (.srt, .vtt, .ass) sul player.';
+
+  @override
+  String get dropUnsupported =>
+      'Trascina un file .torrent per aprirlo, oppure un file di sottotitoli durante la visione.';
+
+  @override
+  String get dropTorrentOrSubtitle =>
+      'Rilascia un .torrent o un file di sottotitoli';
+
+  @override
+  String get dropTorrentToOpen => 'Rilascia un file .torrent per aprirlo';
+
+  @override
+  String get dropTorrentOrSubtitleHint =>
+      'I sottotitoli (.srt, .vtt, .ass) vengono caricati direttamente nel player; i file .torrent si aprono in Download.';
+
+  @override
+  String get dropTorrentToOpenHint =>
+      'I file del torrent si apriranno in Download, pronti da riprodurre.';
+
+  @override
+  String get keyMouseBack => 'Tasto Indietro del mouse';
+
+  @override
+  String get keyCtrl => 'Ctrl';
+
+  @override
+  String get keySpace => 'Spazio';
+
+  @override
+  String get keyShift => 'Maiusc';
+
+  @override
+  String get keyDragDrop => 'Trascina e rilascia';
+
+  @override
+  String get shortcutBack => 'Torna indietro o chiudi pannello / finestra';
+
+  @override
+  String get shortcutMouseBack => 'Torna alla schermata precedente';
+
+  @override
+  String get shortcutSearch => 'Cerca film o serie TV';
+
+  @override
+  String get shortcutSettings => 'Apri le Impostazioni';
+
+  @override
+  String get shortcutToggleHelp =>
+      'Mostra / nascondi questo elenco di scorciatoie';
+
+  @override
+  String get shortcutPlayPause => 'Riproduci / Pausa';
+
+  @override
+  String get shortcutSeek10s => 'Indietro / avanti di 10 secondi';
+
+  @override
+  String get shortcutSeek1m => 'Indietro / avanti di 1 minuto';
+
+  @override
+  String get shortcutSeek10m => 'Indietro / avanti di 10 minuti';
+
+  @override
+  String get shortcutVolume => 'Alza / abbassa il volume (o rotellina)';
+
+  @override
+  String get shortcutMute => 'Disattiva / riattiva audio';
+
+  @override
+  String get shortcutFullscreen => 'Schermo intero (o doppio clic sul video)';
+
+  @override
+  String get shortcutCrop => 'Riempi lo schermo / adatta il video';
+
+  @override
+  String get shortcutSpeed => 'Velocità più lenta / 1× / più veloce';
+
+  @override
+  String get shortcutSubtitlesToggle =>
+      'Attiva / disattiva rapidamente i sottotitoli';
+
+  @override
+  String get shortcutSubtitleSync => 'Sincronizza sottotitoli −0,5 s / +0,5 s';
+
+  @override
+  String get shortcutDragDrop =>
+      'Rilascia .srt / .vtt / .ass sul player, o .torrent ovunque';
+
+  @override
+  String get shortcutsTitle => 'Scorciatoie da tastiera e mouse';
+
+  @override
+  String get closeEsc => 'Chiudi (Esc)';
+
+  @override
+  String get shortcutsNavigation => 'Navigazione';
+
+  @override
+  String get shortcutsVideoPlayer => 'Player video';
+
+  @override
+  String get shortcutsSubtitlesTorrents => 'Sottotitoli e torrent';
+
+  @override
+  String get sourceKindStremio => 'Addon Stremio';
+
+  @override
+  String get sourceKindSubtitles => 'Sottotitoli Stremio';
+
+  @override
+  String sourceKindStremioHint(String url, String scheme) {
+    return '$url o $scheme';
+  }
+
+  @override
+  String get enterProviderUrl => 'Inserisci prima l\'URL di un provider.';
+
+  @override
+  String get addonRoleStream => 'Stream';
+
+  @override
+  String get addonRoleSubtitles => 'Sottotitoli';
+
+  @override
+  String get addonRoleCatalog => 'Catalogo';
+
+  @override
+  String addedAddon(String name, String roles) {
+    return 'Aggiunto «$name» ($roles)';
+  }
+
+  @override
+  String get addedSubtitleAddon => 'Addon di sottotitoli Stremio aggiunto';
+
+  @override
+  String get copiedSourcesJson =>
+      'Configurazione delle fonti (JSON) copiata negli appunti.';
+
+  @override
+  String get importSourcesTitle => 'Importa fonti da JSON o URL';
+
+  @override
+  String get importSourcesHint =>
+      'Incolla una configurazione JSON oppure un URL https:// che punta a un file JSON di fonti (solo dati).';
+
+  @override
+  String get cancel => 'Annulla';
+
+  @override
+  String get import => 'Importa';
+
+  @override
+  String get catalogReset => 'Ripristinato il catalogo predefinito Cinemeta.';
+
+  @override
+  String get notACatalogAddon =>
+      'Non è un addon di catalogo Stremio (nessuna risorsa catalogo in /manifest.json).';
+
+  @override
+  String catalogSwitched(String name) {
+    return 'Catalogo cambiato in «$name».';
+  }
+
+  @override
+  String catalogVerifyFailed(String error) {
+    return 'Impossibile verificare il manifest del catalogo Stremio ($error).';
+  }
+
+  @override
+  String get badgeStremioStream => 'Stream Stremio';
+
+  @override
+  String streamAddonsActive(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count addon di stream attivi',
+      one: '1 addon di stream attivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noStreamAddons =>
+      'Ancora nessun addon di stream. Aggiungi l\'URL di un addon o importa una configurazione JSON qui sotto.';
+
+  @override
+  String get streamAddons => 'Addon di stream';
+
+  @override
+  String get noBuiltInSourcesNotice =>
+      'Phoenix Player non include fonti di stream. Aggiungi addon Stremio di cui ti fidi; le richieste partono direttamente dal tuo dispositivo. Riproduci solo contenuti di cui hai i diritti.';
+
+  @override
+  String get add => 'Aggiungi';
+
+  @override
+  String get importJsonUrl => 'Importa JSON / URL';
+
+  @override
+  String get exportConfig => 'Esporta configurazione';
+
+  @override
+  String get catalogAddonTitle => 'Addon di catalogo metadati (facoltativo)';
+
+  @override
+  String get catalogAddonHint =>
+      'Predefinito: Cinemeta (v3-cinemeta.strem.io). Lascia vuoto per il predefinito o inserisci l\'URL di un addon di catalogo Stremio.';
+
+  @override
+  String catalogAddonPlaceholder(String url) {
+    return 'Predefinito: $url';
+  }
+
+  @override
+  String get save => 'Salva';
+
+  @override
+  String get reset => 'Ripristina';
+
+  @override
+  String get removeSource => 'Rimuovi fonte';
+
+  @override
+  String get errorNoManifest =>
+      'HTTP 404 Not Found: nessun /manifest.json di Stremio a quell\'URL';
+
+  @override
+  String get operationFailed => 'Operazione non riuscita.';
+
+  @override
+  String get importNothingNew =>
+      'Tutte le voci di questa configurazione erano già installate.';
+
+  @override
+  String importedSources(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fonti importate.',
+      one: '1 fonte importata.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importedSourcesAndCatalog(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fonti importate e catalogo aggiornato.',
+      one: '1 fonte importata e catalogo aggiornato.',
+      zero: 'Catalogo aggiornato.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncFavoritesImported(int count) {
+    return '$count preferiti importati';
+  }
+
+  @override
+  String syncMoviesImported(int count) {
+    return '$count film importati';
+  }
+
+  @override
+  String syncEpisodesImported(int count) {
+    return '$count episodi importati';
+  }
+
+  @override
+  String syncFavoritesSent(int count) {
+    return '$count preferiti inviati';
+  }
+
+  @override
+  String syncMoviesSent(int count) {
+    return '$count film inviati';
+  }
+
+  @override
+  String syncEpisodesSent(int count) {
+    return '$count episodi inviati';
+  }
+
+  @override
+  String get syncAlreadyInSync => 'Già sincronizzato';
+
+  @override
+  String syncSummary(String parts) {
+    return 'Sincronizzato: $parts';
+  }
+
+  @override
+  String get errorTraktClientId =>
+      'Trakt ha rifiutato quel Client ID. Controlla il tuo Client ID Trakt in Impostazioni → Account.';
+
+  @override
+  String get errorOsLogin => 'Nome utente, password o chiave API errati.';
+
+  @override
+  String get errorOsApiKey =>
+      'OpenSubtitles.com ha rifiutato quella chiave API (HTTP 403). Controlla la tua chiave API consumer.';
+
+  @override
+  String get secretStoreAndroid => 'lo spazio privato dell\'app Phoenix';
+
+  @override
+  String get secretStoreKeychain => 'il portachiavi del sistema';
+
+  @override
+  String get enterTraktClientId => 'Inserisci il tuo Client ID Trakt.';
+
+  @override
+  String traktClientIdSaved(String store) {
+    return 'Client ID Trakt salvato in $store';
+  }
+
+  @override
+  String couldNotSaveClientId(String error) {
+    return 'Impossibile salvare il Client ID: $error';
+  }
+
+  @override
+  String get traktClientIdRemoved => 'Client ID Trakt salvato rimosso';
+
+  @override
+  String couldNotClearClientId(String error) {
+    return 'Impossibile rimuovere il Client ID: $error';
+  }
+
+  @override
+  String syncFailed(String error) {
+    return 'Sincronizzazione non riuscita: $error';
+  }
+
+  @override
+  String get traktDisconnected => 'Disconnesso da Trakt';
+
+  @override
+  String disconnectFailed(String error) {
+    return 'Disconnessione non riuscita: $error';
+  }
+
+  @override
+  String copiedRedirectUri(String uri) {
+    return 'URI di reindirizzamento copiato: $uri';
+  }
+
+  @override
+  String get statusChecking => 'Verifica in corso…';
+
+  @override
+  String get statusUnavailable => 'Non disponibile';
+
+  @override
+  String connectedAs(String name) {
+    return 'Connesso come $name';
+  }
+
+  @override
+  String get traktUser => 'utente Trakt';
+
+  @override
+  String get readyToConnect => 'Pronto per la connessione';
+
+  @override
+  String get notSetUp => 'Non configurato';
+
+  @override
+  String get traktDescription =>
+      'Registra ciò che guardi e mantiene sincronizzati i Preferiti ↔ la tua watchlist Trakt e i film e gli episodi visti ↔ la tua cronologia Trakt (solo aggiunte, nulla viene eliminato).';
+
+  @override
+  String get syncNow => 'Sincronizza ora';
+
+  @override
+  String get disconnect => 'Disconnetti';
+
+  @override
+  String get connectTrakt => 'Connetti Trakt';
+
+  @override
+  String get editClientId => 'Modifica Client ID';
+
+  @override
+  String traktSetupHint(String uri, String store) {
+    return 'Crea un\'app OAuth Trakt gratuita (PKCE, nessun Client Secret necessario) e incolla qui sotto il tuo Client ID. URI di reindirizzamento: $uri. Salvato in modo sicuro in $store.';
+  }
+
+  @override
+  String get createTraktApp => 'Crea app Trakt';
+
+  @override
+  String get copyRedirectUri => 'Copia URI di reindirizzamento';
+
+  @override
+  String get clientId => 'Client ID';
+
+  @override
+  String get saveAndConnect => 'Salva e connetti';
+
+  @override
+  String get saveClientId => 'Salva Client ID';
+
+  @override
+  String get clearSavedId => 'Rimuovi ID salvato';
+
+  @override
+  String get traktSignInFailed => 'Accesso a Trakt non riuscito.';
+
+  @override
+  String get traktCompleting => 'Completamento dell\'accesso a Trakt…';
+
+  @override
+  String get traktApproveInBrowser =>
+      'Autorizza Phoenix Player nel browser per completare l\'accesso.';
+
+  @override
+  String get traktExchangingToken => 'Scambio del token PKCE con Trakt…';
+
+  @override
+  String get traktWaitingForBrowser =>
+      'In attesa dell\'autorizzazione nel browser…';
+
+  @override
+  String get openBrowserAgain => 'Riapri il browser';
+
+  @override
+  String get enterOsApiKey =>
+      'Inserisci la tua chiave API di OpenSubtitles.com (gratuita su opensubtitles.com/consumers).';
+
+  @override
+  String get osApiKeySaved =>
+      'Chiave API salvata: modalità ospite attiva come ultima risorsa (~5/giorno)';
+
+  @override
+  String couldNotSaveApiKey(String error) {
+    return 'Impossibile salvare la chiave API: $error';
+  }
+
+  @override
+  String get enterOsLogin =>
+      'Inserisci nome utente e password di OpenSubtitles.com.';
+
+  @override
+  String signInFailed(String error) {
+    return 'Accesso non riuscito: $error';
+  }
+
+  @override
+  String signOutFailed(String error) {
+    return 'Uscita non riuscita: $error';
+  }
+
+  @override
+  String get osApiKeyRemoved =>
+      'Chiave API di OpenSubtitles.com salvata rimossa';
+
+  @override
+  String couldNotClearKey(String error) {
+    return 'Impossibile rimuovere la chiave: $error';
+  }
+
+  @override
+  String osDownloadsLeft(int remaining, int allowed) {
+    return 'Ancora $remaining download su $allowed oggi';
+  }
+
+  @override
+  String osDownloadsPerDay(int count) {
+    return '$count download/giorno';
+  }
+
+  @override
+  String get osGuestActive => 'Chiave API attiva (ospite)';
+
+  @override
+  String osGuestActivePerDay(int count) {
+    return 'Chiave API attiva (ospite · ~$count/giorno)';
+  }
+
+  @override
+  String signedInAs(String name) {
+    return 'Accesso eseguito come $name';
+  }
+
+  @override
+  String get osOptionalKeyless =>
+      'Facoltativo · sottotitoli senza chiave attivi';
+
+  @override
+  String get osApiKeyHintSaved =>
+      'Chiave API (salvata: lascia vuoto per mantenerla)';
+
+  @override
+  String get osApiKeyHintBuildDefault =>
+      'Chiave API (facoltativa: si usa quella della build)';
+
+  @override
+  String get osApiKeyHintGet => 'Chiave API (da opensubtitles.com/consumers)';
+
+  @override
+  String osDescription(String store) {
+    return 'Ultima risorsa facoltativa: i sottotitoli integrati e il mirror Stremio senza chiave (senza limite giornaliero) vengono sempre usati per primi. Salva solo una chiave API per la modalità ospite (~5/giorno) oppure accedi per ~20/giorno gratis (di più con VIP). Salvato in modo sicuro in $store.';
+  }
+
+  @override
+  String get username => 'Nome utente';
+
+  @override
+  String get password => 'Password';
+
+  @override
+  String get showApiKey => 'Mostra chiave API';
+
+  @override
+  String get hideApiKey => 'Nascondi chiave API';
+
+  @override
+  String get signIn => 'Accedi';
+
+  @override
+  String get saveKey => 'Salva chiave';
+
+  @override
+  String get getFreeApiKey => 'Ottieni una chiave API gratuita';
+
+  @override
+  String get createAccount => 'Crea un account';
+
+  @override
+  String get forgetApiKey => 'Dimentica la chiave API salvata';
+
+  @override
+  String get signOut => 'Esci';
+
+  @override
+  String get colorWhite => 'Bianco';
+
+  @override
+  String get colorWarmYellow => 'Giallo caldo';
+
+  @override
+  String get colorSoftCyan => 'Ciano tenue';
+
+  @override
+  String get colorLightGrey => 'Grigio chiaro';
+
+  @override
+  String get subtitleStyleOutline => 'Contorno nitido';
+
+  @override
+  String get subtitleStyleBox => 'Riquadro opaco';
+
+  @override
+  String get subtitleStyleShadow => 'Ombra leggera';
+
+  @override
+  String get off => 'Disattivati';
+
+  @override
+  String get selectCacheFolder => 'Scegli cartella cache';
+
+  @override
+  String get cacheDirSaved =>
+      'Salvato: riavvia l\'app per cambiare la cartella della cache';
+
+  @override
+  String couldNotOpenFolderPicker(String error) {
+    return 'Impossibile aprire la selezione cartella: $error';
+  }
+
+  @override
+  String cacheCleared(String size) {
+    return 'Liberati $size';
+  }
+
+  @override
+  String get cacheAlreadyEmpty => 'La cache è già vuota';
+
+  @override
+  String clearCacheFailed(String error) {
+    return 'Impossibile svuotare la cache: $error';
+  }
+
+  @override
+  String get settingsSourcesAddons => 'Fonti e addon';
+
+  @override
+  String get settingsAccounts => 'Account';
+
+  @override
+  String get settingsLanguage => 'Lingua';
+
+  @override
+  String get appLanguage => 'Lingua dell\'app';
+
+  @override
+  String get appLanguageSubtitle => 'Lingua di menu, pulsanti e messaggi';
+
+  @override
+  String get systemDefault => 'Predefinita di sistema';
+
+  @override
+  String get defaultLanguage => 'Lingua predefinita';
+
+  @override
+  String get defaultLanguageSubtitle => 'Lingua preferita per metadati e audio';
+
+  @override
+  String get settingsSubtitles => 'Sottotitoli';
+
+  @override
+  String get defaultSubtitleLanguage => 'Lingua predefinita dei sottotitoli';
+
+  @override
+  String get defaultSubtitleLanguageSubtitle =>
+      'Preferisce i sottotitoli integrati, poi il mirror Stremio senza chiave e, come ultima risorsa, OpenSubtitles.com';
+
+  @override
+  String get subtitleSize => 'Dimensione sottotitoli';
+
+  @override
+  String get subtitleSizeSubtitle =>
+      'Dimensione predefinita del testo nel player';
+
+  @override
+  String sizeSmall(int percent) {
+    return 'Piccola ($percent%)';
+  }
+
+  @override
+  String sizeLarge(int percent) {
+    return 'Grande ($percent%)';
+  }
+
+  @override
+  String sizeExtraLarge(int percent) {
+    return 'Molto grande ($percent%)';
+  }
+
+  @override
+  String sizeMedium(int percent) {
+    return 'Media ($percent%)';
+  }
+
+  @override
+  String get subtitleColor => 'Colore sottotitoli';
+
+  @override
+  String get subtitleColorSubtitle =>
+      'Colore del testo dei sottotitoli visualizzati';
+
+  @override
+  String get subtitleStyle => 'Stile sottotitoli';
+
+  @override
+  String get subtitleStyleSubtitle => 'Contorno o sfondo scuro dietro il testo';
+
+  @override
+  String get settingsPlayback => 'Riproduzione';
+
+  @override
+  String get preferredQuality => 'Qualità preferita';
+
+  @override
+  String get preferredQualitySubtitle =>
+      'Le fonti si aprono filtrate su questa qualità (o la più vicina inferiore); Guarda ora non sceglie mai automaticamente una qualità superiore';
+
+  @override
+  String get startFullscreen => 'Avvia a schermo intero';
+
+  @override
+  String get startFullscreenSubtitle =>
+      'Passa automaticamente a schermo intero all\'inizio della riproduzione';
+
+  @override
+  String get downloadNextEpisode =>
+      'Scarica in anticipo l\'episodio successivo';
+
+  @override
+  String get downloadNextEpisodeSubtitle =>
+      'Quando un episodio è scaricato del tutto, inizia a scaricare il successivo, così è pronto quando premi Riproduci il prossimo';
+
+  @override
+  String get audioPassthrough => 'Audio passthrough (HDMI / ottico)';
+
+  @override
+  String get audioPassthroughSubtitle =>
+      'Invia i flussi AC3 / E-AC3 / DTS / TrueHD non elaborati a un ricevitore surround esterno';
+
+  @override
+  String get compatibilityVideoMode => 'Modalità video compatibile';
+
+  @override
+  String get compatibilityVideoModeDesktop =>
+      'Usala se un video appare nero, bloccato o con colori sbagliati. Rendering sulla CPU, max 1080p. Si applica al video successivo.';
+
+  @override
+  String get compatibilityVideoModeMobile =>
+      'Usala se un video resta nero. Il decoder video del telefono lo disegna direttamente; in questa modalità i sottotitoli non vengono mostrati. Si applica al video successivo.';
+
+  @override
+  String get settingsBandwidth => 'Banda e seeding';
+
+  @override
+  String get allowSeeding => 'Consenti il seeding durante lo streaming';
+
+  @override
+  String get allowSeedingSubtitle =>
+      'Condividi con i peer i pezzi scaricati (disattiva per limitare l\'upload al traffico minimo di handshake)';
+
+  @override
+  String get downloadSpeedLimit => 'Limite di download';
+
+  @override
+  String get downloadSpeedLimitSubtitle =>
+      'Applicato subito alla sessione torrent attiva';
+
+  @override
+  String get unlimited => 'Illimitato';
+
+  @override
+  String get uploadSpeedLimit => 'Limite di upload';
+
+  @override
+  String get uploadSpeedLimitSubtitle =>
+      'Banda massima di upload quando il seeding è attivo';
+
+  @override
+  String get settingsStorage => 'Spazio e cache';
+
+  @override
+  String get keepDownloadedFiles =>
+      'Conserva i file scaricati dopo la riproduzione';
+
+  @override
+  String get keepDownloadedFilesSubtitle =>
+      'Disattivato: elimina i video all\'uscita per risparmiare spazio (la posizione di ripresa di ogni torrent resta memorizzata e la riproduzione riparte da lì). Attivato: mantiene i pezzi su disco per riprendere subito quel torrent.';
+
+  @override
+  String get customCacheDir => 'Cartella cache personalizzata';
+
+  @override
+  String get customCacheDirSubtitle =>
+      'Lascia vuoto per la cartella cache predefinita (effettivo al prossimo riavvio)';
+
+  @override
+  String get customCacheDirHint => 'Cartella cache predefinita dell\'app';
+
+  @override
+  String get browse => 'Sfoglia…';
+
+  @override
+  String get cacheDirReset =>
+      'Ripristinato il predefinito: riavvia per applicare';
+
+  @override
+  String get torrentCache => 'Cache dei torrent';
+
+  @override
+  String get calculatingDiskUsage => 'Calcolo dello spazio occupato…';
+
+  @override
+  String couldNotOpenFolder(String error) {
+    return 'Impossibile aprire la cartella: $error';
+  }
+
+  @override
+  String get openFolder => 'Apri cartella';
+
+  @override
+  String get clearing => 'Svuotamento…';
+
+  @override
+  String get clearCache => 'Svuota cache';
+
+  @override
+  String get settingsEngineShortcuts => 'Motore e scorciatoie';
+
+  @override
+  String get settingsEngine => 'Motore';
+
+  @override
+  String get engineDescription =>
+      'Phoenix Player riproduce tramite un motore BitTorrent nativo in Rust (librqbit) via HTTP locale direttamente in libmpv (media_kit), con pieno supporto a HEVC, HDR a 10 bit, MKV, AC3/DTS e sottotitoli integrati, e salti istantanei.';
+
+  @override
+  String get shortcutsSubtitle =>
+      'Premi ? in qualsiasi punto dell\'app per vedere i tasti di navigazione, player e sottotitoli';
+
+  @override
+  String get viewShortcuts => 'Mostra scorciatoie';
+
+  @override
+  String get killSwitchHint =>
+      'Scegli la scheda di rete della tua VPN: se cade, ogni torrent va in pausa finché non torna. Non forza il traffico attraverso la VPN.';
+
+  @override
+  String killSwitchDown(String name) {
+    return '$name non è connessa: tutti i torrent sono in pausa finché non si riconnette';
+  }
+
+  @override
+  String killSwitchWatching(String name, String address) {
+    return 'Controllo di $name ($address): i torrent funzionano finché è connessa';
+  }
+
+  @override
+  String interfaceNotConnected(String name) {
+    return '$name (non connessa)';
+  }
+
+  @override
+  String interfaceDown(String name) {
+    return '$name (disconnessa)';
+  }
+
+  @override
+  String get killSwitch => 'Kill switch VPN';
+
+  @override
+  String get langEnglish => 'Inglese';
+
+  @override
+  String get langFrench => 'Francese';
+
+  @override
+  String get langSpanish => 'Spagnolo';
+
+  @override
+  String get langGerman => 'Tedesco';
+
+  @override
+  String get langItalian => 'Italiano';
+
+  @override
+  String get langPortuguese => 'Portoghese';
+
+  @override
+  String get langPortugueseBr => 'Portoghese (BR)';
+
+  @override
+  String get langRussian => 'Russo';
+
+  @override
+  String get langUkrainian => 'Ucraino';
+
+  @override
+  String get langGeorgian => 'Georgiano';
+
+  @override
+  String get langJapanese => 'Giapponese';
+
+  @override
+  String get langKorean => 'Coreano';
+
+  @override
+  String get langChinese => 'Cinese';
+
+  @override
+  String get langArabic => 'Arabo';
+
+  @override
+  String get langHindi => 'Hindi';
+
+  @override
+  String get langDutch => 'Olandese';
+
+  @override
+  String get langSwedish => 'Svedese';
+
+  @override
+  String get langNorwegian => 'Norvegese';
+
+  @override
+  String get langDanish => 'Danese';
+
+  @override
+  String get langFinnish => 'Finlandese';
+
+  @override
+  String get langPolish => 'Polacco';
+
+  @override
+  String get langTurkish => 'Turco';
+
+  @override
+  String get langGreek => 'Greco';
+
+  @override
+  String get langHebrew => 'Ebraico';
+
+  @override
+  String get langCzech => 'Ceco';
+
+  @override
+  String get langSlovak => 'Slovacco';
+
+  @override
+  String get langHungarian => 'Ungherese';
+
+  @override
+  String get langRomanian => 'Rumeno';
+
+  @override
+  String get langBulgarian => 'Bulgaro';
+
+  @override
+  String get langCroatian => 'Croato';
+
+  @override
+  String get langSerbian => 'Serbo';
+
+  @override
+  String get langSlovenian => 'Sloveno';
+
+  @override
+  String get langEstonian => 'Estone';
+
+  @override
+  String get langLatvian => 'Lettone';
+
+  @override
+  String get langLithuanian => 'Lituano';
+
+  @override
+  String get langPersian => 'Persiano';
+
+  @override
+  String get langThai => 'Thailandese';
+
+  @override
+  String get langVietnamese => 'Vietnamita';
+
+  @override
+  String get langIndonesian => 'Indonesiano';
+
+  @override
+  String get langMalay => 'Malese';
+
+  @override
+  String get localSubtitle => 'Sottotitolo locale';
+
+  @override
+  String osdSubtitleLoaded(String name) {
+    return 'Sottotitolo caricato: $name';
+  }
+
+  @override
+  String get osdSubtitleLoadFailed => 'Impossibile caricare il sottotitolo';
+
+  @override
+  String osdTryingSource(String quality, String seeds) {
+    return 'Provo $quality · $seeds';
+  }
+
+  @override
+  String osdSubtitlesLanguage(String language) {
+    return 'Sottotitoli: $language';
+  }
+
+  @override
+  String get osdSubtitleDownloadFailed =>
+      'Download del sottotitolo non riuscito';
+
+  @override
+  String osdSubtitleSync(String offset) {
+    return 'Sincronizzazione sottotitoli: $offset s';
+  }
+
+  @override
+  String osdSubtitleSize(int percent) {
+    return 'Dimensione sottotitoli: $percent%';
+  }
+
+  @override
+  String osdSpeed(String speed) {
+    return 'Velocità $speed';
+  }
+
+  @override
+  String get osdCropToFill => 'Riempi lo schermo';
+
+  @override
+  String get osdFitToScreen => 'Adatta allo schermo';
+
+  @override
+  String get osdSubtitlesOff => 'Sottotitoli disattivati';
+
+  @override
+  String get osdSubtitlesOn => 'Sottotitoli attivati';
+
+  @override
+  String get osdNoSubtitles => 'Nessun sottotitolo disponibile';
+
+  @override
+  String get osdFullscreen => 'Schermo intero';
+
+  @override
+  String get osdWindowed => 'Finestra';
+
+  @override
+  String osdOpeningAt(String player, String time) {
+    return 'Apertura di $player a $time';
+  }
+
+  @override
+  String osdOpeningIn(String player) {
+    return 'Apertura in $player';
+  }
+
+  @override
+  String castingTo(String device) {
+    return 'Trasmissione su $device';
+  }
+
+  @override
+  String osdCastFailed(String error) {
+    return 'Trasmissione non riuscita: $error';
+  }
+
+  @override
+  String osdRemoteError(String error) {
+    return 'Errore del dispositivo: $error';
+  }
+
+  @override
+  String osdCastSeek(String time) {
+    return 'Salto a $time';
+  }
+
+  @override
+  String osdSeekError(String error) {
+    return 'Errore durante il salto: $error';
+  }
+
+  @override
+  String osdResumedLocalAt(String time) {
+    return 'Riproduzione locale ripresa a $time';
+  }
+
+  @override
+  String get osdResumedLocal => 'Riproduzione locale ripresa';
+
+  @override
+  String osdResumedAt(String time) {
+    return 'Ripreso a $time';
+  }
+
+  @override
+  String osdVolume(int percent) {
+    return 'Volume $percent%';
+  }
+
+  @override
+  String get osdPaused => 'In pausa';
+
+  @override
+  String get osdPlaying => 'In riproduzione';
+
+  @override
+  String get osdMuted => 'Audio disattivato';
+
+  @override
+  String playerVpnDownNamed(String name) {
+    return '$name non è connessa: i torrent sono in pausa finché non torna.';
+  }
+
+  @override
+  String get playerVpnDown =>
+      'La VPN non è connessa: i torrent sono in pausa finché non torna.';
+
+  @override
+  String get videoDecodeUnsupported =>
+      'Questo dispositivo non può decodificare il formato di questo video. L\'audio continua. Prova un\'altra fonte (una H.264 / x264 funziona quasi ovunque).';
+
+  @override
+  String get videoDriverUnsupported =>
+      'Il video non può essere mostrato con il driver grafico di questo dispositivo. L\'audio continua. Attiva Impostazioni → Modalità video compatibile e riproduci di nuovo.';
+
+  @override
+  String get backEsc => 'Indietro (Esc)';
+
+  @override
+  String get nextEpisode => 'Episodio successivo';
+
+  @override
+  String get pauseSpace => 'Pausa (Spazio)';
+
+  @override
+  String get playSpace => 'Riproduci (Spazio)';
+
+  @override
+  String get back10s => 'Indietro 10 s (←)';
+
+  @override
+  String get forward10s => 'Avanti 10 s (→)';
+
+  @override
+  String get muteM => 'Disattiva audio (M)';
+
+  @override
+  String get playbackSpeedTooltip => 'Velocità di riproduzione (J / K / L)';
+
+  @override
+  String get fitToScreenC => 'Adatta allo schermo (C)';
+
+  @override
+  String get cropToFillC => 'Riempi lo schermo (C)';
+
+  @override
+  String get audioAndSubtitles => 'Audio e sottotitoli';
+
+  @override
+  String get castToTvTooltip => 'Trasmetti alla TV (Chromecast / DLNA)';
+
+  @override
+  String get exitFullscreenF => 'Esci da schermo intero (F)';
+
+  @override
+  String get fullscreenF => 'Schermo intero (F)';
+
+  @override
+  String get audio => 'Audio';
+
+  @override
+  String get sync => 'Sincronia';
+
+  @override
+  String get defaultAudioOnly => 'Solo la traccia audio predefinita';
+
+  @override
+  String get embeddedInFile => 'Inclusi nel file';
+
+  @override
+  String get noBuiltInSubtitles => 'Questo file non ha sottotitoli integrati';
+
+  @override
+  String get opensubtitlesOnline => 'OpenSubtitles online';
+
+  @override
+  String get reloadOnlineSubtitles => 'Ricarica sottotitoli online';
+
+  @override
+  String couldNotLoadSubtitles(String error) {
+    return 'Impossibile caricare i sottotitoli: $error';
+  }
+
+  @override
+  String get noOnlineSubtitles =>
+      'Nessun sottotitolo online trovato per questo titolo.';
+
+  @override
+  String get subtitleTimingOffset => 'Ritardo dei sottotitoli';
+
+  @override
+  String get resetTiming => 'Ripristina sincronia (tasti G / H)';
+
+  @override
+  String get dismiss => 'Ignora';
+
+  @override
+  String get stallCouldNotOpen => 'Impossibile aprire questo torrent';
+
+  @override
+  String stallLookingForPeers(int seconds) {
+    return 'Ancora in cerca di peer · $seconds s';
+  }
+
+  @override
+  String stallNoPeers(int seconds) {
+    return 'Nessun peer · nessun dato da $seconds s';
+  }
+
+  @override
+  String stallNoData(int seconds) {
+    return 'Bloccato · nessun dato da $seconds s';
+  }
+
+  @override
+  String get stallNoOtherSource => 'Nessun\'altra fonte per questo titolo.';
+
+  @override
+  String tryAnotherSource(String source) {
+    return 'Prova un\'altra fonte: $source';
+  }
+
+  @override
+  String get switchSource => 'Cambia fonte';
+
+  @override
+  String get keepWaiting => 'Continua ad aspettare';
+
+  @override
+  String get upNextDownloaded => 'Scaricato · parte subito';
+
+  @override
+  String upNextDownloading(int percent) {
+    return 'Download · $percent%';
+  }
+
+  @override
+  String get upNext => 'Prossimo';
+
+  @override
+  String get playNext => 'Riproduci il prossimo';
+
+  @override
+  String get connectingToPeers => 'Connessione ai peer…';
+
+  @override
+  String checkingPercent(int percent) {
+    return 'Verifica $percent%';
+  }
+
+  @override
+  String playingIn(String player) {
+    return 'In riproduzione su $player';
+  }
+
+  @override
+  String externalPlayerHint(String player) {
+    return 'Chiudendo $player il progresso in Continua a guardare viene salvato, lo stream si interrompe e questa schermata si chiude.';
+  }
+
+  @override
+  String get castServingHint =>
+      'Lo stream del torrent viene servito sulla tua rete Wi-Fi locale.';
+
+  @override
+  String get continueWatchingSynced => 'Continua a guardare sincronizzato';
+
+  @override
+  String get back30s => 'Indietro 30 s';
+
+  @override
+  String get forward30s => 'Avanti 30 s';
+
+  @override
+  String get switchToBuiltIn => 'Torna al player integrato';
+
+  @override
+  String get stopCasting => 'Interrompi trasmissione';
+
+  @override
+  String trackNumber(int number) {
+    return 'Traccia $number';
+  }
+
+  @override
+  String get audioStereo => 'Stereo';
+
+  @override
+  String get audioMono => 'Mono';
+
+  @override
+  String audioChannels(int count) {
+    return '$count canali';
+  }
+
+  @override
+  String get addToFavoritesTooltip => 'Aggiungi ai preferiti';
+
+  @override
+  String get markAsNotWatched => 'Segna come non visto';
+
+  @override
+  String get markAsWatched => 'Segna come visto';
+
+  @override
+  String get removeFromFavorites => 'Rimuovi dai Preferiti';
+
+  @override
+  String get castLabel => 'Cast';
+}

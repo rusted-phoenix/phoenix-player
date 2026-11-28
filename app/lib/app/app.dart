@@ -8,6 +8,7 @@ import '../features/browse/application/browse_providers.dart';
 import '../features/browse/application/library_providers.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
+import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
 import '../src/rust/api/types.dart';
 import '../ui/desktop/desktop_browse_screen.dart';
@@ -227,7 +228,7 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
   final magnet = valueOf('--play');
   if (magnet == null) return null;
   return PlayRequest(
-    title: valueOf('--title') ?? 'Command-line stream',
+    title: valueOf('--title') ?? currentL10n.commandLineStream,
     source: SourceItem(magnet: magnet, quality: 'auto', height: 0, seeds: 0, peers: 0),
     imdbId: parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']),
   );
@@ -286,10 +287,21 @@ class PhoenixApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(_routerProvider);
+    final uiLanguage = ref.watch(settingsProvider.select((s) => s.uiLanguage));
+    final locale = resolveUiLocale(
+      uiLanguage,
+      WidgetsBinding.instance.platformDispatcher.locales,
+    );
+    // Code without a BuildContext (providers, OSD text) reads currentL10n; set it
+    // before the tree below rebuilds with the new locale.
+    currentL10n = lookupAppLocalizations(locale);
     return MaterialApp.router(
       title: 'Phoenix Player',
       debugShowCheckedModeBanner: false,
       theme: phoenixTheme(),
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: phoenixLocalizationsDelegates,
       routerConfig: router,
       builder: (_, child) => DesktopDropHost(
         router: router,

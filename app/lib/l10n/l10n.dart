@@ -1,0 +1,153 @@
+/// UI translations: `context.l10n.someKey` in widgets, [currentL10n] elsewhere.
+///
+/// Strings live in `lib/l10n/app_*.arb` (`app_en.arb` is the template);
+/// `flutter pub get` regenerates `app_localizations*.dart` (see `l10n.yaml`).
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'app_localizations.dart';
+
+export 'app_localizations.dart';
+
+/// Interface languages offered in Settings, in picker order: (code, native name).
+/// Native names are not translated, so people can always find their own language.
+const kUiLanguages = <(String, String)>[
+  ('en', 'English'),
+  ('de', 'Deutsch'),
+  ('es', 'Español'),
+  ('fr', 'Français'),
+  ('it', 'Italiano'),
+];
+
+/// Delegates for `MaterialApp.localizationsDelegates`: the app's strings plus the
+/// `material_ui` / `cupertino_ui` / widgets built-ins (dialog buttons, tooltips).
+const List<LocalizationsDelegate<dynamic>> phoenixLocalizationsDelegates = [
+  AppLocalizations.delegate,
+  ...GlobalMaterialLocalizations.delegates,
+];
+
+/// Picks the interface locale: the saved [uiLanguage] when it is supported,
+/// otherwise the first supported OS locale in [systemLocales], else English.
+Locale resolveUiLocale(String? uiLanguage, List<Locale> systemLocales) {
+  bool supported(String? code) =>
+      code != null && AppLocalizations.supportedLocales.any((l) => l.languageCode == code);
+  final saved = uiLanguage?.trim().toLowerCase();
+  if (supported(saved)) return Locale(saved!);
+  for (final l in systemLocales) {
+    if (supported(l.languageCode)) return Locale(l.languageCode);
+  }
+  return const Locale('en');
+}
+
+/// Strings for code without a [BuildContext] (providers, error mappers, player
+/// OSD). [PhoenixApp] keeps it in step with the active locale.
+AppLocalizations currentL10n = lookupAppLocalizations(const Locale('en'));
+
+/// Translated name for a catalog genre (Cinemeta's English names, any case);
+/// unknown genres from custom catalogs are returned capitalized as they are.
+String genreLabel(AppLocalizations l, String genre) {
+  return switch (genre.trim().toLowerCase()) {
+    'action' => l.genreAction,
+    'adventure' => l.genreAdventure,
+    'animation' => l.genreAnimation,
+    'biography' => l.genreBiography,
+    'comedy' => l.genreComedy,
+    'crime' => l.genreCrime,
+    'documentary' => l.genreDocumentary,
+    'drama' => l.genreDrama,
+    'family' => l.genreFamily,
+    'fantasy' => l.genreFantasy,
+    'history' => l.genreHistory,
+    'horror' => l.genreHorror,
+    'mystery' => l.genreMystery,
+    'romance' => l.genreRomance,
+    'sci-fi' || 'science fiction' || 'scifi' => l.genreSciFi,
+    'sport' || 'sports' => l.genreSport,
+    'thriller' => l.genreThriller,
+    'war' => l.genreWar,
+    'western' => l.genreWestern,
+    _ => genre.isEmpty ? genre : '${genre[0].toUpperCase()}${genre.substring(1)}',
+  };
+}
+
+/// Translated show status badge for the catalog's English values
+/// (`Ended`, `Continuing`, …); anything else is shown as it is.
+String showStatusLabel(AppLocalizations l, String status) {
+  return switch (status.trim().toLowerCase()) {
+    'ended' => l.showStatusEnded,
+    'continuing' || 'returning series' => l.showStatusContinuing,
+    'canceled' || 'cancelled' => l.showStatusCanceled,
+    'in production' => l.showStatusInProduction,
+    _ => status,
+  };
+}
+
+/// Translated "why this pick" line for a personal recommendation. [kind] and
+/// [values] come from the bridge (`because_you_watched` / `from` / `starring` /
+/// `genres`); [fallback] is Rust's English label for unknown kinds.
+String pickReasonLabel(AppLocalizations l, String kind, List<String> values, String fallback) {
+  final first = values.isEmpty ? '' : values.first;
+  return switch (kind) {
+    'because_you_watched' when first.isNotEmpty => l.becauseYouWatched(first),
+    'from' when first.isNotEmpty => l.reasonFrom(first),
+    'starring' when first.isNotEmpty => l.reasonStarring(first),
+    'genres' when values.isNotEmpty => values.map((g) => genreLabel(l, g)).join(' · '),
+    _ => fallback,
+  };
+}
+
+/// Translated language name for the English names used across the app
+/// (`'German'`, `'Portuguese (BR)'`, …, see `track_labels.dart`); anything
+/// unknown (an upper-cased ISO code) is returned as it is.
+String languageLabel(AppLocalizations l, String englishName) {
+  return switch (englishName.trim().toLowerCase()) {
+    'english' => l.langEnglish,
+    'french' => l.langFrench,
+    'spanish' => l.langSpanish,
+    'german' => l.langGerman,
+    'italian' => l.langItalian,
+    'portuguese' => l.langPortuguese,
+    'portuguese (br)' => l.langPortugueseBr,
+    'russian' => l.langRussian,
+    'ukrainian' => l.langUkrainian,
+    'georgian' => l.langGeorgian,
+    'japanese' => l.langJapanese,
+    'korean' => l.langKorean,
+    'chinese' => l.langChinese,
+    'arabic' => l.langArabic,
+    'hindi' => l.langHindi,
+    'dutch' => l.langDutch,
+    'swedish' => l.langSwedish,
+    'norwegian' => l.langNorwegian,
+    'danish' => l.langDanish,
+    'finnish' => l.langFinnish,
+    'polish' => l.langPolish,
+    'turkish' => l.langTurkish,
+    'greek' => l.langGreek,
+    'hebrew' => l.langHebrew,
+    'czech' => l.langCzech,
+    'slovak' => l.langSlovak,
+    'hungarian' => l.langHungarian,
+    'romanian' => l.langRomanian,
+    'bulgarian' => l.langBulgarian,
+    'croatian' => l.langCroatian,
+    'serbian' => l.langSerbian,
+    'slovenian' => l.langSlovenian,
+    'estonian' => l.langEstonian,
+    'latvian' => l.langLatvian,
+    'lithuanian' => l.langLithuanian,
+    'persian' => l.langPersian,
+    'thai' => l.langThai,
+    'vietnamese' => l.langVietnamese,
+    'indonesian' => l.langIndonesian,
+    'malay' => l.langMalay,
+    _ => englishName,
+  };
+}
+
+/// `context.l10n` shorthand for [AppLocalizations.of].
+extension L10nContext on BuildContext {
+  /// The active [AppLocalizations].
+  AppLocalizations get l10n => AppLocalizations.of(this);
+}

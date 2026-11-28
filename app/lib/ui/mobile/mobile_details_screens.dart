@@ -21,6 +21,7 @@ import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
 import 'mobile_widgets.dart';
+import '../../l10n/l10n.dart';
 
 /// How many sources the lists show before "Show all".
 const _collapsedSourceCount = 8;
@@ -102,13 +103,14 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
       );
     }
 
+    final l = context.l10n;
     final playLabel = searching
-        ? 'Finding streams…'
+        ? l.findingStreams
         : selected == null
-        ? 'No streams found'
+        ? l.noStreamsFound
         : canResume
-        ? 'Resume ${formatTimestamp(resumeSecs)}'
-        : 'Watch Now · ${selected.quality}';
+        ? l.resumeTime(formatTimestamp(resumeSecs))
+        : l.watchNowQuality(selected.quality);
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
@@ -127,7 +129,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                     meta: [
                       if (m.year != null) '${m.year}',
                       if (m.runtimeMinutes != null && m.runtimeMinutes! > 0)
-                        '${m.runtimeMinutes} min',
+                        l.runtimeMinutes(m.runtimeMinutes!),
                       if (m.certification != null && m.certification!.isNotEmpty) m.certification!,
                       if (m.rating != null) '★ ${m.rating!.toStringAsFixed(1)}',
                     ],
@@ -167,13 +169,13 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                         if (selected != null && canResume)
                           MobilePillButton(
                             icon: Icons.replay_rounded,
-                            label: 'Start over',
+                            label: l.startOver,
                             onTap: () => play(selected, resume: false),
                           ),
                         if (_hasTrailer(m.trailer))
                           MobilePillButton(
                             icon: Icons.smart_display_outlined,
-                            label: 'Trailer',
+                            label: l.trailer,
                             onTap: () => unawaited(openExternalLink(m.trailer!)),
                           ),
                       ],
@@ -190,7 +192,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                       ),
                     ),
                   ],
-                  _CreditsLine(label: 'Director', people: m.directors, cast: m.cast),
+                  _CreditsLine(label: l.director, people: m.directors, cast: m.cast),
                   const SizedBox(height: 24),
                   _SourcesSection(
                     allSources: allSources,
@@ -211,7 +213,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                   if (similar.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     _PosterRail(
-                      title: 'More Like This',
+                      title: context.l10n.moreLikeThis,
                       items: [
                         for (final s in similar)
                           (
@@ -339,8 +341,9 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                 meta: [
                   if (show.year != null) '${show.year}',
                   if (regularSeasons > 0)
-                    '$regularSeasons ${regularSeasons == 1 ? 'season' : 'seasons'}',
-                  if (d?.status != null && d!.status!.isNotEmpty) d.status!,
+                    context.l10n.seasonCount(regularSeasons),
+                  if (d?.status != null && d!.status!.isNotEmpty)
+                    showStatusLabel(context.l10n, d.status!),
                   if (show.rating != null) '★ ${show.rating!.toStringAsFixed(1)}',
                 ],
                 genres: d?.genres ?? const [],
@@ -365,13 +368,13 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     children: [
-                      const Text(
-                        "Couldn't load this series.",
+                      Text(
+                        context.l10n.couldNotLoadSeries,
                         style: TextStyle(color: PhoenixColors.textSecondary),
                       ),
                       const SizedBox(height: 12),
                       PhoenixGoldButton(
-                        label: 'Retry',
+                        label: context.l10n.retry,
                         icon: Icons.refresh_rounded,
                         onPressed: () => ref.invalidate(showDetailProvider(show.imdbId)),
                       ),
@@ -397,8 +400,8 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                           label:
                               upNextProgress != null &&
                                   upNextProgress.positionSecs >= kMinResumeSecs
-                              ? 'Resume ${episodeCode(upNext.season, upNext.episode)}'
-                              : 'Play ${episodeCode(upNext.season, upNext.episode)}',
+                              ? context.l10n.resumeEpisode(episodeCode(upNext.season, upNext.episode))
+                              : context.l10n.playEpisode(episodeCode(upNext.season, upNext.episode)),
                           icon: Icons.play_arrow_rounded,
                           onPressed: () => openEpisode(upNext),
                         ),
@@ -414,16 +417,16 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                         ),
                       ),
                     ],
-                    _CreditsLine(label: 'Creator', people: d.creators, cast: d.cast),
+                    _CreditsLine(label: context.l10n.creator, people: d.creators, cast: d.cast),
                     const SizedBox(height: 18),
-                    const MobileSectionTitle('Episodes'),
+                    MobileSectionTitle(context.l10n.episodes),
                     const SizedBox(height: 12),
                     if (seasons.isNotEmpty)
                       MobileChipStrip(
                         children: [
                           for (final s in seasons)
                             MobileChip(
-                              label: s == 0 ? 'Specials' : 'Season $s',
+                              label: s == 0 ? context.l10n.specials : context.l10n.seasonNumber(s),
                               active: s == season,
                               onTap: () => setState(() => _season = s),
                             ),
@@ -431,10 +434,10 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                       ),
                     const SizedBox(height: 14),
                     if (episodes.isEmpty)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: 24),
                         child: Text(
-                          'No episodes listed for this season yet.',
+                          context.l10n.noEpisodesThisSeason,
                           style: TextStyle(color: PhoenixColors.textMuted),
                         ),
                       ),
@@ -452,7 +455,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                     if (similar.isNotEmpty) ...[
                       const SizedBox(height: 24),
                       _PosterRail(
-                        title: 'More Like This',
+                        title: context.l10n.moreLikeThis,
                         items: [
                           for (final s in similar)
                             (
@@ -557,13 +560,14 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
       unawaited(router.push('/player', extra: request));
     }
 
+    final l = context.l10n;
     final playLabel = searching
-        ? 'Finding streams…'
+        ? l.findingStreams
         : selected == null
-        ? 'No streams found'
+        ? l.noStreamsFound
         : canResume
-        ? 'Resume ${formatTimestamp(resumeSecs)}'
-        : 'Play $code · ${selected.quality}';
+        ? l.resumeTime(formatTimestamp(resumeSecs))
+        : l.playEpisodeQuality(code, selected.quality);
 
     return DraggableScrollableSheet(
       expand: false,
@@ -602,7 +606,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              ep.title.isEmpty ? 'Episode ${ep.episode}' : ep.title,
+              ep.title.isEmpty ? l.episodeNumber(ep.episode) : ep.title,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 20,
@@ -636,7 +640,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
                 alignment: Alignment.centerLeft,
                 child: MobilePillButton(
                   icon: Icons.replay_rounded,
-                  label: 'Start over',
+                  label: l.startOver,
                   onTap: () => play(selected, resume: false),
                 ),
               ),
@@ -729,14 +733,14 @@ class _MobileHero extends StatelessWidget {
                 const Spacer(),
                 MobileRoundButton(
                   icon: isWatched ? Icons.visibility_rounded : Icons.visibility_outlined,
-                  tooltip: isWatched ? 'Mark as not watched' : 'Mark as watched',
+                  tooltip: isWatched ? context.l10n.markAsNotWatched : context.l10n.markAsWatched,
                   color: isWatched ? PhoenixColors.accent : Colors.white,
                   onTap: onToggleWatched,
                 ),
                 const SizedBox(width: 8),
                 MobileRoundButton(
                   icon: isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  tooltip: isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+                  tooltip: isFavorite ? context.l10n.removeFromFavorites : context.l10n.addToFavorites,
                   color: isFavorite ? PhoenixColors.favorite : Colors.white,
                   onTap: onToggleFavorite,
                 ),
@@ -752,7 +756,7 @@ class _MobileHero extends StatelessWidget {
               children: [
                 if (genres.isNotEmpty)
                   Text(
-                    genres.take(3).map((g) => g.toUpperCase()).join('  ·  '),
+                    genres.take(3).map((g) => genreLabel(context.l10n, g).toUpperCase()).join('  ·  '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -826,7 +830,7 @@ class _CreditsLine extends StatelessWidget {
             Text.rich(
               TextSpan(
                 children: [
-                  const TextSpan(text: 'Cast  ', style: labelStyle),
+                  TextSpan(text: '${context.l10n.castLabel}  ', style: labelStyle),
                   TextSpan(text: cast.take(4).join(', '), style: valueStyle),
                 ],
               ),
@@ -881,7 +885,7 @@ class _SourcesSection extends ConsumerWidget {
           children: [
             Expanded(
               child: MobileSectionTitle(
-                'Sources',
+                context.l10n.sources,
                 trailing: allSources.isEmpty
                     ? null
                     : Text(
@@ -902,7 +906,11 @@ class _SourcesSection extends ConsumerWidget {
         if (qualities.length > 1) ...[
           MobileChipStrip(
             children: [
-              MobileChip(label: 'All', active: activeFilter == null, onTap: () => onFilter(null)),
+              MobileChip(
+                label: context.l10n.filterAll,
+                active: activeFilter == null,
+                onTap: () => onFilter(null),
+              ),
               for (final q in qualities)
                 MobileChip(label: q, active: activeFilter == q, onTap: () => onFilter(q)),
             ],
@@ -920,8 +928,8 @@ class _SourcesSection extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'No stream sources configured yet',
+                Text(
+                  context.l10n.noSourcesConfigured,
                   style: TextStyle(
                     color: PhoenixColors.textPrimary,
                     fontSize: 13.5,
@@ -929,15 +937,15 @@ class _SourcesSection extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Add a Stremio addon in Settings.',
+                Text(
+                  context.l10n.noSourcesConfiguredMobileHint,
                   style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
                 ),
                 const SizedBox(height: 10),
                 FilledButton(
                   onPressed: () => unawaited(context.push('/settings')),
                   style: phoenixAccentButtonStyle(),
-                  child: const Text('Configure Sources'),
+                  child: Text(context.l10n.configureSources),
                 ),
               ],
             ),
@@ -947,16 +955,16 @@ class _SourcesSection extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
               coolingHosts.isNotEmpty
-                  ? 'No torrents found yet. Rate-limited or cooling down: ${coolingHosts.join(', ')}.'
-                  : 'No torrents found for this title yet.',
+                  ? context.l10n.noTorrentsCooling(coolingHosts.join(', '))
+                  : context.l10n.noTorrentsFound,
               style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13, height: 1.4),
             ),
           ),
         if (allSources.isEmpty && loading)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'Searching configured torrent providers…',
+              context.l10n.searchingTorrentProviders,
               style: TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
             ),
           ),
@@ -971,7 +979,7 @@ class _SourcesSection extends ConsumerWidget {
           TextButton(
             onPressed: onShowAll,
             style: TextButton.styleFrom(foregroundColor: PhoenixColors.accent),
-            child: Text('Show all ${visible.length} sources'),
+            child: Text(context.l10n.showAllSources(visible.length)),
           ),
       ],
     );
@@ -1007,8 +1015,8 @@ class _SourceTile extends StatelessWidget {
       if (s.provider != null && s.provider!.isNotEmpty) s.provider!,
     ].join('  ·  ');
     final stats = [
-      '${s.seeds} seeds',
-      '${s.peers} peers',
+      context.l10n.seedCount(s.seeds),
+      context.l10n.peerCount(s.peers),
       if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
     ].join('  ·  ');
     return Padding(
@@ -1051,7 +1059,7 @@ class _SourceTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        resumable ? '$stats  ·  at ${formatTimestamp(p.positionSecs)}' : stats,
+                        resumable ? '$stats  ·  ${context.l10n.atTime(formatTimestamp(p.positionSecs))}' : stats,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1144,7 +1152,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$code · ${episode.title.isEmpty ? 'Episode ${episode.episode}' : episode.title}',
+                            '$code · ${episode.title.isEmpty ? context.l10n.episodeNumber(episode.episode) : episode.title}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1166,7 +1174,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: watched ? 'Mark unwatched' : 'Mark watched',
+                      tooltip: watched ? context.l10n.markUnwatched : context.l10n.markWatched,
                       onPressed: onToggleWatched,
                       icon: Icon(
                         watched ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,

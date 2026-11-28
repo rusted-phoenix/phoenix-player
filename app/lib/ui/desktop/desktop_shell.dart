@@ -11,6 +11,7 @@ import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
 /// Active callback set by [DesktopShell] so `Ctrl+F` focuses the catalog search bar.
 VoidCallback? activeDesktopSearchFocusHandler;
@@ -120,11 +121,11 @@ class _TopNavBar extends ConsumerWidget {
   final ValueChanged<int>? onSelectBranch;
 
   static const _tabs = [
-    (path: '/home', label: 'Home'),
-    (path: '/movies', label: 'Movies'),
-    (path: '/shows', label: 'Series'),
-    (path: '/favorites', label: 'Favorites'),
-    (path: '/watched', label: 'Watched'),
+    (path: '/home', label: _navHome),
+    (path: '/movies', label: _navMovies),
+    (path: '/shows', label: _navSeries),
+    (path: '/favorites', label: _navFavorites),
+    (path: '/watched', label: _navWatched),
   ];
 
   @override
@@ -198,7 +199,7 @@ class _TopNavBar extends ConsumerWidget {
                       // Architectural text tabs with crisp underline indicator
                       for (var i = 0; i < _tabs.length; i++)
                         _NavTab(
-                          label: _tabs[i].label,
+                          label: _tabs[i].label(context.l10n),
                           active: location == _tabs[i].path ||
                               location.startsWith('${_tabs[i].path}/'),
                           onTap: () => onSelectBranch != null
@@ -246,21 +247,21 @@ class _TopNavBar extends ConsumerWidget {
               const SizedBox(width: 8),
               _HeaderIconTrigger(
                 icon: Icons.keyboard_alt_outlined,
-                tooltip: 'Keyboard shortcuts (?)',
+                tooltip: context.l10n.shellShortcutsTooltip,
                 active: false,
                 onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
               ),
               const SizedBox(width: 4),
               _HeaderIconTrigger(
                 icon: Icons.downloading_rounded,
-                tooltip: 'Downloads & Magnet',
+                tooltip: context.l10n.shellDownloadsTooltip,
                 active: location == '/downloads',
                 onTap: () => context.push('/downloads'),
               ),
               const SizedBox(width: 4),
               _HeaderIconTrigger(
                 icon: Icons.tune_rounded,
-                tooltip: 'Settings (Ctrl+,)',
+                tooltip: context.l10n.shellSettingsTooltip,
                 active: location == '/settings',
                 onTap: () => context.push('/settings'),
               ),
@@ -339,6 +340,12 @@ class _NavTabState extends State<_NavTab> {
   }
 }
 
+String _navHome(AppLocalizations l) => l.navHome;
+String _navMovies(AppLocalizations l) => l.navMovies;
+String _navSeries(AppLocalizations l) => l.navSeries;
+String _navFavorites(AppLocalizations l) => l.navFavorites;
+String _navWatched(AppLocalizations l) => l.navWatched;
+
 class _GenreGhostMenu extends StatelessWidget {
   const _GenreGhostMenu({
     required this.genres,
@@ -350,18 +357,18 @@ class _GenreGhostMenu extends StatelessWidget {
   final String? selectedKey;
   final ValueChanged<String?> onSelected;
 
-  String get _selectedLabel {
-    if (selectedKey == null) return 'All';
+  String _selectedLabel(AppLocalizations l) {
+    if (selectedKey == null) return l.filterAll;
     for (final g in genres) {
-      if (g.key == selectedKey) return g.title;
+      if (g.key == selectedKey) return genreLabel(l, g.title);
     }
-    return selectedKey!;
+    return genreLabel(l, selectedKey!);
   }
 
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
-      tooltip: 'Genre',
+      tooltip: context.l10n.genre,
       offset: const Offset(0, 38),
       onSelected: (v) => onSelected(v == '__all__' ? null : v),
       itemBuilder: (_) => [
@@ -372,7 +379,7 @@ class _GenreGhostMenu extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'All',
+                context.l10n.filterAll,
                 style: TextStyle(
                   fontSize: 13,
                   color: selectedKey == null ? PhoenixColors.accent : PhoenixColors.textPrimary,
@@ -394,7 +401,7 @@ class _GenreGhostMenu extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  g.title,
+                  genreLabel(context.l10n, g.title),
                   style: TextStyle(
                     fontSize: 13,
                     color: selectedKey == g.key ? PhoenixColors.accent : PhoenixColors.textPrimary,
@@ -419,7 +426,7 @@ class _GenreGhostMenu extends StatelessWidget {
             ),
           ),
       ],
-      child: _GhostDropdownLabel(prefix: 'Genre', value: _selectedLabel),
+      child: _GhostDropdownLabel(prefix: context.l10n.genre, value: _selectedLabel(context.l10n)),
     );
   }
 }
@@ -433,7 +440,7 @@ class _SortGhostMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<SortBy>(
-      tooltip: 'Sort by',
+      tooltip: context.l10n.sortBy,
       offset: const Offset(0, 38),
       initialValue: selected,
       onSelected: onSelected,
@@ -443,7 +450,7 @@ class _SortGhostMenu extends StatelessWidget {
             value: s,
             height: 36,
             child: Text(
-              sortLabel(s),
+              sortLabel(context.l10n, s),
               style: TextStyle(
                 fontSize: 13,
                 color: selected == s ? PhoenixColors.accent : PhoenixColors.textPrimary,
@@ -452,7 +459,7 @@ class _SortGhostMenu extends StatelessWidget {
             ),
           ),
       ],
-      child: _GhostDropdownLabel(prefix: 'Sort', value: sortLabel(selected)),
+      child: _GhostDropdownLabel(prefix: context.l10n.sort, value: sortLabel(context.l10n, selected)),
     );
   }
 }
@@ -594,9 +601,9 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               textInputAction: TextInputAction.search,
               onChanged: (_) => setState(() {}),
               onSubmitted: widget.onSubmitted,
-              decoration: const InputDecoration(
-                hintText: 'Search titles…',
-                hintStyle: TextStyle(color: PhoenixColors.textDim, fontSize: 12.5),
+              decoration: InputDecoration(
+                hintText: context.l10n.searchTitlesHint,
+                hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: 12.5),
                 border: InputBorder.none,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
@@ -608,9 +615,9 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
                 onTap: widget.onClear,
-                child: const Tooltip(
-                  message: 'Clear search',
-                  child: Padding(
+                child: Tooltip(
+                  message: context.l10n.clearSearch,
+                  child: const Padding(
                     padding: EdgeInsets.only(left: 4),
                     child: Icon(Icons.close_rounded, size: 13, color: PhoenixColors.textMuted),
                   ),

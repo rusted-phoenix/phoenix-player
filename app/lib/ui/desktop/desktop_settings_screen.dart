@@ -17,6 +17,7 @@ import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
 const _subtitleLanguageOptions = <(String, String)>[
   ('', 'Off'),
@@ -37,18 +38,18 @@ const _subtitleLanguageOptions = <(String, String)>[
   ('zh', 'Chinese'),
 ];
 
-const _subtitleColorOptions = <(String, String)>[
-  ('#FFFFFF', 'White'),
-  ('#F5D76E', 'Warm Yellow'),
-  ('#7CE0FF', 'Soft Cyan'),
-  ('#D0D5DF', 'Light Grey'),
-];
+List<(String, String)> _subtitleColorOptions(AppLocalizations l) => [
+      ('#FFFFFF', l.colorWhite),
+      ('#F5D76E', l.colorWarmYellow),
+      ('#7CE0FF', l.colorSoftCyan),
+      ('#D0D5DF', l.colorLightGrey),
+    ];
 
-const _subtitleBgOptions = <(String, String)>[
-  ('outline', 'Crisp Outline'),
-  ('box', 'Opaque Box'),
-  ('none', 'Minimal Shadow'),
-];
+List<(String, String)> _subtitleBgOptions(AppLocalizations l) => [
+      ('outline', l.subtitleStyleOutline),
+      ('box', l.subtitleStyleBox),
+      ('none', l.subtitleStyleShadow),
+    ];
 
 /// Minimalist Cinema Noir Settings screen backed by `phoenix-store` persistence
 /// and real torrent cache inspection & cleanup.
@@ -84,22 +85,24 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
+    final l = context.l10n;
     try {
       final initial = _cacheDirCtrl.text.trim();
       final picked = await getDirectoryPath(
         initialDirectory: initial.isEmpty ? null : initial,
-        confirmButtonText: 'Select Cache Folder',
+        confirmButtonText: l.selectCacheFolder,
       );
       if (picked == null || picked.trim().isEmpty || !mounted) return;
       _cacheDirCtrl.text = picked.trim();
       notifier.setCustomCacheDir(picked.trim());
-      setState(() => _cacheDirNotice = 'Saved — restart app to switch cache folder');
+      setState(() => _cacheDirNotice = l.cacheDirSaved);
     } catch (e) {
-      if (mounted) setState(() => _cacheDirNotice = 'Could not open folder picker: $e');
+      if (mounted) setState(() => _cacheDirNotice = l.couldNotOpenFolderPicker('$e'));
     }
   }
 
   Future<void> _clearCache() async {
+    final l = context.l10n;
     setState(() {
       _clearing = true;
       _clearNotice = null;
@@ -111,12 +114,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (mounted) {
         setState(() {
           _clearNotice = freed > 0
-              ? 'Cleared ${formatBytes(freed.toDouble())}'
-              : 'Cache is already empty';
+              ? l.cacheCleared(formatBytes(freed.toDouble()))
+              : l.cacheAlreadyEmpty;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _clearNotice = 'Failed to clear cache: $e');
+      if (mounted) setState(() => _clearNotice = l.clearCacheFailed('$e'));
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -124,6 +127,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final cacheStats = ref.watch(cacheStatsProvider);
@@ -145,7 +149,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
           children: [
             Column(
               children: [
-                DesktopDetailTopBar(title: 'Settings', onBack: () => context.pop()),
+                DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
                 const Divider(height: 1, color: PhoenixColors.borderSubtle),
                 Expanded(
               child: SingleChildScrollView(
@@ -156,21 +160,36 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _GroupHeader(title: 'Sources & Addons'),
+                        _GroupHeader(title: l.settingsSourcesAddons),
                         const SourcesSettingsSection(),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Accounts'),
+                        _GroupHeader(title: l.settingsAccounts),
                         const AccountsSettingsSection(),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Language'),
+                        _GroupHeader(title: l.settingsLanguage),
                         _SettingsContainer(
                           children: [
                             _SettingDropdownRow<String>(
-                              label: 'Default Language',
-                              subtitle: 'Preferred metadata and audio language',
+                              label: l.appLanguage,
+                              subtitle: l.appLanguageSubtitle,
+                              value: kUiLanguages.any((o) => o.$1 == settings.uiLanguage)
+                                  ? settings.uiLanguage!
+                                  : '',
+                              options: ['', for (final o in kUiLanguages) o.$1],
+                              itemLabel: (code) => code.isEmpty
+                                  ? l.systemDefault
+                                  : kUiLanguages.firstWhere((o) => o.$1 == code).$2,
+                              onChanged: (v) {
+                                if (v != null) notifier.setUiLanguage(v.isEmpty ? null : v);
+                              },
+                            ),
+                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                            _SettingDropdownRow<String>(
+                              label: l.defaultLanguage,
+                              subtitle: l.defaultLanguageSubtitle,
                               value: settings.language,
                               options: const ['English', 'Spanish', 'French', 'German', 'Italian'],
-                              itemLabel: (v) => v,
+                              itemLabel: (v) => languageLabel(l, v),
                               onChanged: (v) {
                                 if (v != null) notifier.setLanguage(v);
                               },
@@ -178,21 +197,26 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Subtitles'),
+                        _GroupHeader(title: l.settingsSubtitles),
                         _SettingsContainer(
                           children: [
                             _SettingDropdownRow<String>(
-                              label: 'Default Subtitle Language',
+                              label: l.defaultSubtitleLanguage,
                               subtitle:
-                                  'Prefers embedded subtitles, then keyless Stremio mirror, then OpenSubtitles.com as last resort',
+                                  l.defaultSubtitleLanguageSubtitle,
                               value: _subtitleLanguageOptions.any(
                                       (o) => o.$1 == (settings.defaultSubtitleLanguage ?? ''))
                                   ? (settings.defaultSubtitleLanguage ?? '')
                                   : '',
                               options: [for (final o in _subtitleLanguageOptions) o.$1],
-                              itemLabel: (code) => _subtitleLanguageOptions
-                                  .firstWhere((o) => o.$1 == code, orElse: () => ('', 'Off'))
-                                  .$2,
+                              itemLabel: (code) => code.isEmpty
+                                  ? l.off
+                                  : languageLabel(
+                                      l,
+                                      _subtitleLanguageOptions
+                                          .firstWhere((o) => o.$1 == code, orElse: () => ('', ''))
+                                          .$2,
+                                    ),
                               onChanged: (v) {
                                 if (v != null) {
                                   notifier.setDefaultSubtitleLanguage(v.isEmpty ? null : v);
@@ -201,17 +225,17 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingDropdownRow<int>(
-                              label: 'Subtitle Size',
-                              subtitle: 'Default text scale inside the player',
+                              label: l.subtitleSize,
+                              subtitle: l.subtitleSizeSubtitle,
                               value: const [75, 100, 125, 150].contains(settings.subtitleScalePct)
                                   ? settings.subtitleScalePct
                                   : 100,
                               options: const [75, 100, 125, 150],
                               itemLabel: (pct) => switch (pct) {
-                                75 => 'Small (75%)',
-                                125 => 'Large (125%)',
-                                150 => 'Extra Large (150%)',
-                                _ => 'Medium (100%)',
+                                75 => l.sizeSmall(75),
+                                125 => l.sizeLarge(125),
+                                150 => l.sizeExtraLarge(150),
+                                _ => l.sizeMedium(100),
                               },
                               onChanged: (v) {
                                 if (v != null) notifier.setSubtitleScalePct(v);
@@ -219,15 +243,15 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingDropdownRow<String>(
-                              label: 'Subtitle Color',
-                              subtitle: 'Foreground text color for rendered subtitles',
-                              value: _subtitleColorOptions
+                              label: l.subtitleColor,
+                              subtitle: l.subtitleColorSubtitle,
+                              value: _subtitleColorOptions(l)
                                       .any((o) => o.$1 == settings.subtitleColor)
                                   ? settings.subtitleColor
                                   : '#FFFFFF',
-                              options: [for (final o in _subtitleColorOptions) o.$1],
-                              itemLabel: (hex) => _subtitleColorOptions
-                                  .firstWhere((o) => o.$1 == hex, orElse: () => ('#FFFFFF', 'White'))
+                              options: [for (final o in _subtitleColorOptions(l)) o.$1],
+                              itemLabel: (hex) => _subtitleColorOptions(l)
+                                  .firstWhere((o) => o.$1 == hex, orElse: () => ('#FFFFFF', l.colorWhite))
                                   .$2,
                               onChanged: (v) {
                                 if (v != null) notifier.setSubtitleColor(v);
@@ -235,17 +259,17 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingDropdownRow<String>(
-                              label: 'Subtitle Style',
-                              subtitle: 'Outline or dark backdrop behind subtitle text',
-                              value: _subtitleBgOptions
+                              label: l.subtitleStyle,
+                              subtitle: l.subtitleStyleSubtitle,
+                              value: _subtitleBgOptions(l)
                                       .any((o) => o.$1 == settings.subtitleBackground)
                                   ? settings.subtitleBackground
                                   : 'outline',
-                              options: [for (final o in _subtitleBgOptions) o.$1],
-                              itemLabel: (id) => _subtitleBgOptions
+                              options: [for (final o in _subtitleBgOptions(l)) o.$1],
+                              itemLabel: (id) => _subtitleBgOptions(l)
                                   .firstWhere(
                                     (o) => o.$1 == id,
-                                    orElse: () => ('outline', 'Crisp Outline'),
+                                    orElse: () => ('outline', l.subtitleStyleOutline),
                                   )
                                   .$2,
                               onChanged: (v) {
@@ -255,13 +279,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Playback'),
+                        _GroupHeader(title: l.settingsPlayback),
                         _SettingsContainer(
                           children: [
                             _SettingDropdownRow<int>(
-                              label: 'Preferred quality',
-                              subtitle:
-                                  'Sources open filtered to this quality (or the closest lower one); Watch Now never auto-picks above it',
+                              label: l.preferredQuality,
+                              subtitle: l.preferredQualitySubtitle,
                               value: settings.defaultQualityHeight,
                               options: const [720, 1080, 2160],
                               itemLabel: (h) => '${h}p',
@@ -272,76 +295,76 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             if (desktop) ...[
                               const Divider(height: 1, color: PhoenixColors.borderSubtle),
                               _SettingToggleRow(
-                                label: 'Start in fullscreen',
-                                subtitle: 'Enter fullscreen automatically when playback begins',
+                                label: l.startFullscreen,
+                                subtitle: l.startFullscreenSubtitle,
                                 value: settings.startFullscreen,
                                 onChanged: notifier.setStartFullscreen,
                               ),
                             ],
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingToggleRow(
-                              label: 'Download next episode in advance',
+                              label: l.downloadNextEpisode,
                               subtitle:
-                                  "Once an episode is fully downloaded, start downloading the next one so it's ready when you press Play next",
+                                  l.downloadNextEpisodeSubtitle,
                               value: settings.downloadNextEpisode,
                               onChanged: notifier.setDownloadNextEpisode,
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingToggleRow(
-                              label: 'Audio passthrough (HDMI / Optical)',
+                              label: l.audioPassthrough,
                               subtitle:
-                                  'Send raw AC3 / E-AC3 / DTS / TrueHD bitstreams to an external surround receiver',
+                                  l.audioPassthroughSubtitle,
                               value: settings.audioPassthrough,
                               onChanged: notifier.setAudioPassthrough,
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingToggleRow(
-                              label: 'Compatibility video mode',
+                              label: l.compatibilityVideoMode,
                               subtitle: desktop
-                                  ? 'Use if a video shows black, frozen or wrong colors. Renders on the CPU, max 1080p. Applies to the next video.'
-                                  : "Use if a video stays black. The phone's video decoder draws it directly; subtitles aren't shown in this mode. Applies to the next video.",
+                                  ? l.compatibilityVideoModeDesktop
+                                  : l.compatibilityVideoModeMobile,
                               value: settings.softwareVideoRendering,
                               onChanged: notifier.setSoftwareVideoRendering,
                             ),
                           ],
                         ),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Bandwidth & Seeding'),
+                        _GroupHeader(title: l.settingsBandwidth),
                         _SettingsContainer(
                           children: [
                             _SettingToggleRow(
-                              label: 'Allow seeding while streaming',
+                              label: l.allowSeeding,
                               subtitle:
-                                  'Share downloaded pieces with peers (turn off to cap upload to minimal handshake traffic)',
+                                  l.allowSeedingSubtitle,
                               value: settings.seedingEnabled,
                               onChanged: notifier.setSeedingEnabled,
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingDropdownRow<int>(
-                              label: 'Download Speed Limit',
-                              subtitle: 'Applied immediately to the active torrent session',
+                              label: l.downloadSpeedLimit,
+                              subtitle: l.downloadSpeedLimitSubtitle,
                               value: const [0, 2048, 5120, 10240, 25600]
                                       .contains(settings.downloadLimitKbps)
                                   ? settings.downloadLimitKbps
                                   : 0,
                               options: const [0, 2048, 5120, 10240, 25600],
                               itemLabel: (k) =>
-                                  k == 0 ? 'Unlimited' : '${(k / 1024).toStringAsFixed(0)} MB/s',
+                                  k == 0 ? l.unlimited : '${(k / 1024).toStringAsFixed(0)} MB/s',
                               onChanged: (v) {
                                 if (v != null) notifier.setDownloadLimitKbps(v);
                               },
                             ),
                             const Divider(height: 1, color: PhoenixColors.borderSubtle),
                             _SettingDropdownRow<int>(
-                              label: 'Upload Speed Limit',
-                              subtitle: 'Maximum upload bandwidth when seeding is enabled',
+                              label: l.uploadSpeedLimit,
+                              subtitle: l.uploadSpeedLimitSubtitle,
                               value: const [0, 256, 512, 1024, 5120]
                                       .contains(settings.uploadLimitKbps)
                                   ? settings.uploadLimitKbps
                                   : 0,
                               options: const [0, 256, 512, 1024, 5120],
                               itemLabel: (k) => k == 0
-                                  ? 'Unlimited'
+                                  ? l.unlimited
                                   : k >= 1024
                                       ? '${(k / 1024).toStringAsFixed(0)} MB/s'
                                       : '$k KB/s',
@@ -357,13 +380,13 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 28),
-                        const _GroupHeader(title: 'Storage & Cache'),
+                        _GroupHeader(title: l.settingsStorage),
                         _SettingsContainer(
                           children: [
                             _SettingToggleRow(
-                              label: 'Keep downloaded files after playback',
+                              label: l.keepDownloadedFiles,
                               subtitle:
-                                  'Off: deletes video files on exit to save disk space (per-torrent Resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.',
+                                  l.keepDownloadedFilesSubtitle,
                               value: settings.keepCacheAfterPlayback,
                               onChanged: notifier.setKeepCache,
                             ),
@@ -373,8 +396,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Custom Cache Directory',
+                                  Text(
+                                    l.customCacheDir,
                                     style: TextStyle(
                                       color: PhoenixColors.textPrimary,
                                       fontSize: 13.5,
@@ -382,8 +405,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 3),
-                                  const Text(
-                                    'Leave empty for default cache folder (takes effect on next restart)',
+                                  Text(
+                                    l.customCacheDirSubtitle,
                                     style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                                   ),
                                   const SizedBox(height: 10),
@@ -393,7 +416,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                       Expanded(
                                         child: PhoenixTextField(
                                           controller: _cacheDirCtrl,
-                                          hintText: 'Default app cache directory',
+                                          hintText: l.customCacheDirHint,
                                           fontSize: 12.5,
                                           fillColor: const Color(0x88070709),
                                           borderColor: PhoenixColors.borderSubtle,
@@ -404,7 +427,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                       OutlinedButton(
                                         onPressed: () => _browseCacheDir(notifier),
                                         style: phoenixOutlinedButtonStyle(),
-                                        child: const Text('Browse…'),
+                                        child: Text(l.browse),
                                       ),
                                       const SizedBox(width: 6),
                                       OutlinedButton(
@@ -412,11 +435,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                           notifier.setCustomCacheDir(_cacheDirCtrl.text);
                                           setState(
                                             () => _cacheDirNotice =
-                                                'Saved — restart app to switch cache folder',
+                                                l.cacheDirSaved,
                                           );
                                         },
                                         style: phoenixOutlinedButtonStyle(),
-                                        child: const Text('Save'),
+                                        child: Text(l.save),
                                       ),
                                       if (settings.customCacheDir != null) ...[
                                         const SizedBox(width: 6),
@@ -429,10 +452,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                             notifier.setCustomCacheDir(null);
                                             setState(
                                               () => _cacheDirNotice =
-                                                  'Reset to default — restart to apply',
+                                                  l.cacheDirReset,
                                             );
                                           },
-                                          child: const Text('Reset'),
+                                          child: Text(l.reset),
                                         ),
                                       ],
                                     ],
@@ -459,8 +482,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        const Text(
-                                          'Torrent Cache',
+                                        Text(
+                                          l.torrentCache,
                                           style: TextStyle(
                                             color: PhoenixColors.textPrimary,
                                             fontSize: 13.5,
@@ -469,13 +492,13 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                         ),
                                         const SizedBox(height: 3),
                                         cacheStats.when(
-                                          loading: () => const Text(
-                                            'Calculating disk usage…',
+                                          loading: () => Text(
+                                            l.calculatingDiskUsage,
                                             style: TextStyle(
                                                 color: PhoenixColors.textMuted, fontSize: 12),
                                           ),
-                                          error: (_, _) => const Text(
-                                            'Unavailable',
+                                          error: (_, _) => Text(
+                                            l.statusUnavailable,
                                             style: TextStyle(
                                                 color: PhoenixColors.textMuted, fontSize: 12),
                                           ),
@@ -512,12 +535,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                         rust_app.openCacheDir();
                                       } catch (e) {
                                         if (mounted) {
-                                          setState(() => _clearNotice = 'Could not open folder: $e');
+                                          setState(() => _clearNotice = l.couldNotOpenFolder('$e'));
                                         }
                                       }
                                     },
                                     icon: const Icon(Icons.folder_open_rounded, size: 15),
-                                    label: const Text('Open Folder'),
+                                    label: Text(l.openFolder),
                                     style: phoenixOutlinedButtonStyle(),
                                   ),
                                   const SizedBox(width: 8),
@@ -525,7 +548,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                   OutlinedButton(
                                     onPressed: _clearing ? null : _clearCache,
                                     style: phoenixOutlinedButtonStyle(),
-                                    child: Text(_clearing ? 'Clearing…' : 'Clear Cache'),
+                                    child: Text(_clearing ? l.clearing : l.clearCache),
                                   ),
                                 ],
                               ),
@@ -533,16 +556,13 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 28),
-                        _GroupHeader(title: desktop ? 'Engine & Shortcuts' : 'Engine'),
+                        _GroupHeader(title: desktop ? l.settingsEngineShortcuts : l.settingsEngine),
                         _SettingsContainer(
                           children: [
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.all(18),
                               child: Text(
-                                'Phoenix Player streams through a native Rust BitTorrent '
-                                'engine (librqbit) over local HTTP directly into libmpv (media_kit) '
-                                'for full HEVC, 10-bit HDR, MKV, AC3/DTS, and embedded subtitle '
-                                'support with instant seeking.',
+                                l.engineDescription,
                                 style: TextStyle(
                                   color: PhoenixColors.textSecondary,
                                   fontSize: 13,
@@ -555,12 +575,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
                               child: Row(
                                 children: [
-                                  const Expanded(
+                                  Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Keyboard & Mouse Shortcuts',
+                                          l.shortcutsTitle,
                                           style: TextStyle(
                                             color: PhoenixColors.textPrimary,
                                             fontSize: 13.5,
@@ -569,7 +589,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                         ),
                                         SizedBox(height: 2),
                                         Text(
-                                          'Press ? anywhere in the app to view navigation, player, and subtitle keys',
+                                          l.shortcutsSubtitle,
                                           style: TextStyle(
                                             color: PhoenixColors.textMuted,
                                             fontSize: 12,
@@ -583,7 +603,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     onPressed: () =>
                                         unawaited(showKeyboardShortcutsDialog(context)),
                                     icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
-                                    label: const Text('View Shortcuts'),
+                                    label: Text(l.viewShortcuts),
                                     style: phoenixOutlinedButtonStyle(),
                                   ),
                                 ],
@@ -665,25 +685,25 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
     final current = selected != null && options.contains(selected) ? selected : '';
     final watched = selected == null ? null : _find(selected);
     final up = watched != null && watched.isUp && watched.addresses.isNotEmpty;
+    final l = context.l10n;
     final String subtitle;
     if (selected == null) {
-      subtitle = "Pick your VPN's network adapter: if it drops, every torrent pauses "
-          "until it's back. Doesn't force traffic through the VPN.";
+      subtitle = l.killSwitchHint;
     } else if (_tripped || !up) {
-      subtitle = '$selected is down: all torrents are paused until it reconnects';
+      subtitle = l.killSwitchDown(selected);
     } else {
-      subtitle = 'Watching $selected (${watched.addresses.first}): torrents run while it is up';
+      subtitle = l.killSwitchWatching(selected, watched.addresses.first);
     }
     String label(String name) {
-      if (name.isEmpty) return 'Off';
+      if (name.isEmpty) return l.off;
       final i = _find(name);
-      if (i == null) return '$name (not connected)';
-      if (!i.isUp || i.addresses.isEmpty) return '$name (down)';
+      if (i == null) return l.interfaceNotConnected(name);
+      if (!i.isUp || i.addresses.isEmpty) return l.interfaceDown(name);
       return '$name (${i.addresses.first})';
     }
 
     return _SettingDropdownRow<String>(
-      label: 'VPN kill switch',
+      label: l.killSwitch,
       subtitle: subtitle,
       value: current,
       options: options,

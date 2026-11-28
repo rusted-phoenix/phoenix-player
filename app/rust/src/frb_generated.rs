@@ -3513,9 +3513,13 @@ impl SseDecode for crate::api::discover::RecommendedMovie {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_movie = <crate::api::types::MovieItem>::sse_decode(deserializer);
         let mut var_reason = <String>::sse_decode(deserializer);
+        let mut var_reasonKind = <String>::sse_decode(deserializer);
+        let mut var_reasonValues = <Vec<String>>::sse_decode(deserializer);
         return crate::api::discover::RecommendedMovie {
             movie: var_movie,
             reason: var_reason,
+            reason_kind: var_reasonKind,
+            reason_values: var_reasonValues,
         };
     }
 }
@@ -3525,9 +3529,13 @@ impl SseDecode for crate::api::discover::RecommendedShow {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_show_ = <crate::api::types::ShowItem>::sse_decode(deserializer);
         let mut var_reason = <String>::sse_decode(deserializer);
+        let mut var_reasonKind = <String>::sse_decode(deserializer);
+        let mut var_reasonValues = <Vec<String>>::sse_decode(deserializer);
         return crate::api::discover::RecommendedShow {
             show: var_show_,
             reason: var_reason,
+            reason_kind: var_reasonKind,
+            reason_values: var_reasonValues,
         };
     }
 }
@@ -3705,6 +3713,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
         let mut var_subtitleAddons = <Vec<String>>::sse_decode(deserializer);
         let mut var_customCatalogAddon = <Option<String>>::sse_decode(deserializer);
         let mut var_killSwitchInterface = <Option<String>>::sse_decode(deserializer);
+        let mut var_uiLanguage = <Option<String>>::sse_decode(deserializer);
         return crate::api::types::StoredSettingsItem {
             default_quality_height: var_defaultQualityHeight,
             start_fullscreen: var_startFullscreen,
@@ -3730,6 +3739,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
             subtitle_addons: var_subtitleAddons,
             custom_catalog_addon: var_customCatalogAddon,
             kill_switch_interface: var_killSwitchInterface,
+            ui_language: var_uiLanguage,
         };
     }
 }
@@ -4402,6 +4412,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::discover::RecommendedMovie {
         [
             self.movie.into_into_dart().into_dart(),
             self.reason.into_into_dart().into_dart(),
+            self.reason_kind.into_into_dart().into_dart(),
+            self.reason_values.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4423,6 +4435,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::discover::RecommendedShow {
         [
             self.show.into_into_dart().into_dart(),
             self.reason.into_into_dart().into_dart(),
+            self.reason_kind.into_into_dart().into_dart(),
+            self.reason_values.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4632,6 +4646,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::StoredSettingsItem {
             self.subtitle_addons.into_into_dart().into_dart(),
             self.custom_catalog_addon.into_into_dart().into_dart(),
             self.kill_switch_interface.into_into_dart().into_dart(),
+            self.ui_language.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5347,6 +5362,8 @@ impl SseEncode for crate::api::discover::RecommendedMovie {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::types::MovieItem>::sse_encode(self.movie, serializer);
         <String>::sse_encode(self.reason, serializer);
+        <String>::sse_encode(self.reason_kind, serializer);
+        <Vec<String>>::sse_encode(self.reason_values, serializer);
     }
 }
 
@@ -5355,6 +5372,8 @@ impl SseEncode for crate::api::discover::RecommendedShow {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::types::ShowItem>::sse_encode(self.show, serializer);
         <String>::sse_encode(self.reason, serializer);
+        <String>::sse_encode(self.reason_kind, serializer);
+        <Vec<String>>::sse_encode(self.reason_values, serializer);
     }
 }
 
@@ -5482,6 +5501,7 @@ impl SseEncode for crate::api::types::StoredSettingsItem {
         <Vec<String>>::sse_encode(self.subtitle_addons, serializer);
         <Option<String>>::sse_encode(self.custom_catalog_addon, serializer);
         <Option<String>>::sse_encode(self.kill_switch_interface, serializer);
+        <Option<String>>::sse_encode(self.ui_language, serializer);
     }
 }
 

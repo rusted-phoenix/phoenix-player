@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
+import '../../l10n/l10n.dart';
 
 /// Split Watch Now button:
 /// - Left side: primary white CTA (`Watch Now` / `Resume` / `Watch in VLC`)
@@ -89,7 +90,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
           ),
           // Right player selector chevron
           PopupMenuButton<String>(
-            tooltip: 'Choose player (Built-in / VLC / mpv)',
+            tooltip: context.l10n.choosePlayerTooltip,
             offset: const Offset(0, 42),
             color: const Color(0xFF14151B),
             onSelected: (id) {
@@ -102,11 +103,11 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 enabled: false,
                 height: 28,
                 child: Text(
-                  'PLAYBACK ENGINE',
+                  context.l10n.playbackEngine.toUpperCase(),
                   style: TextStyle(
                     color: PhoenixColors.textDim,
                     fontSize: 10.5,
@@ -133,8 +134,8 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                       color: PhoenixColors.textPrimary,
                     ),
                     const SizedBox(width: 8),
-                    const Text(
-                      'Built-in Player (libmpv)',
+                    Text(
+                      context.l10n.builtInPlayer,
                       style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
                     ),
                   ],
@@ -168,11 +169,11 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                   ),
                 ),
               if (players.isEmpty)
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   enabled: false,
                   height: 34,
                   child: Text(
-                    'No external players (VLC / mpv) detected',
+                    context.l10n.noExternalPlayers,
                     style: TextStyle(color: PhoenixColors.textDim, fontSize: 12),
                   ),
                 ),

@@ -682,6 +682,9 @@ class StoredSettingsItem {
   /// VPN kill switch interface name (`None` = off).
   final String? killSwitchInterface;
 
+  /// App interface language code (`None` = follow the OS locale).
+  final String? uiLanguage;
+
   const StoredSettingsItem({
     required this.defaultQualityHeight,
     required this.startFullscreen,
@@ -707,6 +710,7 @@ class StoredSettingsItem {
     required this.subtitleAddons,
     this.customCatalogAddon,
     this.killSwitchInterface,
+    this.uiLanguage,
   });
 
   @override
@@ -734,7 +738,8 @@ class StoredSettingsItem {
       streamAddons.hashCode ^
       subtitleAddons.hashCode ^
       customCatalogAddon.hashCode ^
-      killSwitchInterface.hashCode;
+      killSwitchInterface.hashCode ^
+      uiLanguage.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -764,7 +769,8 @@ class StoredSettingsItem {
           streamAddons == other.streamAddons &&
           subtitleAddons == other.subtitleAddons &&
           customCatalogAddon == other.customCatalogAddon &&
-          killSwitchInterface == other.killSwitchInterface;
+          killSwitchInterface == other.killSwitchInterface &&
+          uiLanguage == other.uiLanguage;
 }
 
 /// A started stream.

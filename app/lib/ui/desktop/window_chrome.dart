@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_widgets.dart' show MobilePageTitle, MobileRoundButton;
 import '../theme/phoenix_theme.dart';
+import '../../l10n/l10n.dart';
 
 /// Validated desktop window bounds ready to restore on startup.
 typedef WindowBounds = ({double? x, double? y, double width, double height, bool maximized});
@@ -147,15 +148,18 @@ class DesktopDetailTopBar extends StatelessWidget {
     super.key,
     required this.onBack,
     this.title,
-    this.backLabel = 'Back',
+    this.backLabel,
   });
 
   final VoidCallback onBack;
   final String? title;
-  final String backLabel;
+
+  /// Back control label (defaults to the translated "Back").
+  final String? backLabel;
 
   @override
   Widget build(BuildContext context) {
+    final backLabel = this.backLabel ?? context.l10n.back;
     if (!isDesktopHost) {
       // Phones: edge-to-edge, so sit below the status bar / notch, and use the
       // same round back button + page title as the other phone screens.
@@ -330,13 +334,13 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
       children: [
         _WinCaptionButton(
           kind: _CaptionGlyph.minimize,
-          tooltip: 'Minimize',
+          tooltip: context.l10n.windowMinimize,
           onTap: () => _window?.minimize(),
         ),
         MaximizeButtonArea(
           child: _WinCaptionButton(
             kind: _maximized ? _CaptionGlyph.restore : _CaptionGlyph.maximize,
-            tooltip: _maximized ? 'Restore' : 'Maximize',
+            tooltip: _maximized ? context.l10n.windowRestore : context.l10n.windowMaximize,
             onTap: () {
               final w = _window;
               if (w == null) return;
@@ -350,7 +354,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
         ),
         _WinCaptionButton(
           kind: _CaptionGlyph.close,
-          tooltip: 'Close',
+          tooltip: context.l10n.close,
           isClose: true,
           onTap: () => _window?.close(),
         ),

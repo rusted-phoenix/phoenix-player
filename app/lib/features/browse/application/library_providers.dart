@@ -11,6 +11,7 @@ import '../../../src/rust/api/types.dart';
 import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import 'browse_providers.dart';
+import '../../../l10n/l10n.dart';
 
 /// Platform UI mode: dedicated widescreen desktop UX vs iOS-first Liquid Glass mobile UX.
 enum UiMode { desktop, mobile }
@@ -657,6 +658,7 @@ class AppSettings {
     this.subtitleAddons = const [kDefaultSubtitleAddon],
     this.customCatalogAddon,
     this.killSwitchInterface,
+    this.uiLanguage,
   });
 
   final int defaultQualityHeight;
@@ -706,6 +708,9 @@ class AppSettings {
   /// VPN kill switch: network interface to watch (`null` = off).
   final String? killSwitchInterface;
 
+  /// App interface language code (`'en'`, `'de'`, …; `null` = follow the OS).
+  final String? uiLanguage;
+
   /// Whether at least one stream addon is configured.
   bool get hasConfiguredStreamSources => streamAddons.isNotEmpty;
 
@@ -734,6 +739,7 @@ class AppSettings {
     List<String>? subtitleAddons,
     String? Function()? customCatalogAddon,
     String? Function()? killSwitchInterface,
+    String? Function()? uiLanguage,
   }) {
     return AppSettings(
       defaultQualityHeight: defaultQualityHeight ?? this.defaultQualityHeight,
@@ -764,6 +770,7 @@ class AppSettings {
           customCatalogAddon != null ? customCatalogAddon() : this.customCatalogAddon,
       killSwitchInterface:
           killSwitchInterface != null ? killSwitchInterface() : this.killSwitchInterface,
+      uiLanguage: uiLanguage != null ? uiLanguage() : this.uiLanguage,
     );
   }
 
@@ -792,6 +799,7 @@ class AppSettings {
         subtitleAddons: subtitleAddons,
         customCatalogAddon: customCatalogAddon,
         killSwitchInterface: killSwitchInterface,
+        uiLanguage: uiLanguage,
       );
 
   static AppSettings fromStored(StoredSettingsItem s) => AppSettings(
@@ -819,6 +827,7 @@ class AppSettings {
         subtitleAddons: List<String>.unmodifiable(s.subtitleAddons),
         customCatalogAddon: s.customCatalogAddon,
         killSwitchInterface: s.killSwitchInterface,
+        uiLanguage: s.uiLanguage,
       );
 }
 
@@ -870,6 +879,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setDownloadNextEpisode(bool v) => _update(state.copyWith(downloadNextEpisode: v));
   void setKeepCache(bool v) => _update(state.copyWith(keepCacheAfterPlayback: v));
   void setLanguage(String v) => _update(state.copyWith(language: v));
+  /// Sets the app interface language (`null` = follow the OS locale).
+  void setUiLanguage(String? code) => _update(state.copyWith(uiLanguage: () => code));
   void setDownloadLimitKbps(int kbps) => _update(state.copyWith(downloadLimitKbps: kbps));
   void setUploadLimitKbps(int kbps) => _update(state.copyWith(uploadLimitKbps: kbps));
   void setSeedingEnabled(bool v) => _update(state.copyWith(seedingEnabled: v));
@@ -964,11 +975,11 @@ String formatTimestamp(int seconds) {
 }
 
 /// Human-readable sort label shared across desktop and mobile.
-String sortLabel(SortBy s) => switch (s) {
-      SortBy.trending => 'Trending',
-      SortBy.popularity => 'Popular',
-      SortBy.lastAdded => 'Last added',
-      SortBy.year => 'Year',
-      SortBy.title => 'Title',
-      SortBy.rating => 'Rating',
+String sortLabel(AppLocalizations l, SortBy s) => switch (s) {
+      SortBy.trending => l.sortTrending,
+      SortBy.popularity => l.sortPopular,
+      SortBy.lastAdded => l.sortLastAdded,
+      SortBy.year => l.sortYear,
+      SortBy.title => l.sortTitle,
+      SortBy.rating => l.sortRating,
     };

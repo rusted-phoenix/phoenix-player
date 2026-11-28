@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
@@ -13,17 +14,17 @@ import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
 /// `S03E01` code for an episode.
 String episodeCode(int season, int episode) =>
     'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 
-/// `Sep 2, 2022` for a Unix-seconds air date, or null.
+/// `Sep 2, 2022` (in the active UI language) for a Unix-seconds air date, or null.
 String? formatAirDate(int? unixSecs) {
   if (unixSecs == null || unixSecs <= 0) return null;
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   final d = DateTime.fromMillisecondsSinceEpoch(unixSecs * 1000, isUtc: true);
-  return '${months[d.month - 1]} ${d.day}, ${d.year}';
+  return DateFormat.yMMMd(currentL10n.localeName).format(d);
 }
 
 /// Picks the initial season & episode when opening a show:
@@ -229,13 +230,14 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final similarAsync = ref.watch(similarShowsProvider(show.imdbId));
     final similar = similarAsync.value ?? const <ShowItem>[];
     final showRail = similar.isNotEmpty || similarAsync.isLoading;
+    final l = context.l10n;
     final playLabel = d == null || loadingSources
-        ? 'Finding streams…'
+        ? l.findingStreams
         : code == null
-            ? 'Watch Now'
+            ? l.watchNow
             : canResume
-                ? 'Resume $code (${formatTimestamp(resumeSecs)})'
-                : 'Play $code';
+                ? l.resumeEpisodeAt(code, formatTimestamp(resumeSecs))
+                : l.playEpisode(code);
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
@@ -251,16 +253,14 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                   poster: show.poster,
                   title: show.title,
                   fallbackIcon: Icons.tv_rounded,
-                  eyebrow: d?.genres.take(3).map((g) => g.toUpperCase()).join('  ·  '),
+                  eyebrow: d?.genres.take(3).map((g) => genreLabel(l, g).toUpperCase()).join('  ·  '),
                   meta: DetailsMetaLine(
                     items: [
                       if (show.year != null) DetailsMetaLine.text('${show.year}'),
                       if (seasons.where((s) => s > 0).isNotEmpty)
-                        DetailsMetaLine.text(
-                          '${seasons.where((s) => s > 0).length} '
-                          '${seasons.where((s) => s > 0).length == 1 ? 'season' : 'seasons'}',
-                        ),
-                      if (d?.status != null && d!.status!.isNotEmpty) DetailsMetaLine.badge(d.status!),
+                        DetailsMetaLine.text(l.seasonCount(seasons.where((s) => s > 0).length)),
+                      if (d?.status != null && d!.status!.isNotEmpty)
+                        DetailsMetaLine.badge(showStatusLabel(l, d.status!)),
                       if (d?.network != null && d!.network!.isNotEmpty) DetailsMetaLine.text(d.network!),
                       if (show.rating != null) DetailsMetaLine.rating(show.rating!),
                       if (show.imdbId.startsWith('tt')) DetailsMetaLine.imdbLink(show.imdbId),
@@ -269,7 +269,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                   synopsis: d?.synopsis ?? '',
                   credits: d != null && (d.creators.isNotEmpty || d.cast.isNotEmpty)
                       ? DetailsCreditsLine(
-                          directorLabel: 'Creator',
+                          directorLabel: l.creator,
                           directors: d.creators,
                           cast: d.cast,
                         )
@@ -287,7 +287,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     if (selected != null && canResume)
                       GhostActionButton(
                         icon: Icons.replay_rounded,
-                        label: 'Start over',
+                        label: l.startOver,
                         onTap: () {
                           final ext = ref.read(selectedExternalPlayerProvider);
                           context.push(
@@ -299,7 +299,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     if (selected != null && activeEp != null)
                       GhostActionButton(
                         icon: Icons.download_rounded,
-                        label: 'Download',
+                        label: l.download,
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
@@ -314,7 +314,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     if (selected != null && activeEp != null)
                       GhostActionButton(
                         icon: Icons.cast_rounded,
-                        label: 'Cast',
+                        label: l.cast,
                         onTap: () async {
                           final picked = await showCastPickerDialog(context);
                           if (picked != null && context.mounted) {
@@ -328,7 +328,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     GhostActionButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                       iconColor: isFav ? PhoenixColors.favorite : null,
-                      label: isFav ? 'In Favorites' : 'Add to Favorites',
+                      label: isFav ? l.inFavorites : l.addToFavorites,
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleFavorite(LibraryEntry.show(show)),
@@ -336,7 +336,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     GhostActionButton(
                       icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
                       iconColor: isWatched ? PhoenixColors.accent : null,
-                      label: isWatched ? 'Watched' : 'Mark watched',
+                      label: isWatched ? l.watched : l.markWatched,
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleWatched(LibraryEntry.show(show)),
@@ -363,16 +363,16 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary)),
                           const SizedBox(height: 12),
                           PhoenixGoldButton(
-                            label: 'Retry',
+                            label: l.retry,
                             onPressed: () => ref.invalidate(showDetailProvider(show.imdbId)),
                           ),
                         ],
                       ),
                     ),
                     data: (_) => seasons.isEmpty
-                        ? const _SectionPlaceholder(
+                        ? _SectionPlaceholder(
                             child: Text(
-                              'No episodes yet',
+                              l.noEpisodesYet,
                               style: TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
                             ),
                           )
@@ -572,15 +572,17 @@ class _EpisodesSection extends StatelessWidget {
     final watchedCount = episodes.where(isWatched).length;
     final watchedFrac = episodes.isEmpty ? 0.0 : watchedCount / episodes.length;
     final allSeasonWatched = episodes.isNotEmpty && watchedCount == episodes.length;
-    final eyebrow = watchedCount > 0
-        ? 'EPISODES · ${episodes.length}  ·  $watchedCount WATCHED'
-        : 'EPISODES · ${episodes.length}';
+    final l = context.l10n;
+    final eyebrow = (watchedCount > 0
+            ? l.episodesEyebrowWatched(episodes.length, watchedCount)
+            : l.episodesEyebrow(episodes.length))
+        .toUpperCase();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DetailsSectionHeader(
           eyebrow: eyebrow,
-          title: season == 0 ? 'Specials' : 'Season $season',
+          title: season == 0 ? l.specials : l.seasonNumber(season),
           trailing: Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -588,7 +590,7 @@ class _EpisodesSection extends StatelessWidget {
             children: [
               if (episodes.isNotEmpty)
                 FilterPill(
-                  label: allSeasonWatched ? 'Season watched ✓' : 'Mark season watched',
+                  label: allSeasonWatched ? l.seasonWatched : l.markSeasonWatched,
                   active: allSeasonWatched,
                   activeColor: PhoenixColors.healthyGreen,
                   onTap: () => onSetSeasonWatched(!allSeasonWatched),
@@ -596,7 +598,7 @@ class _EpisodesSection extends StatelessWidget {
               if (seasons.length > 1)
                 for (final s in seasons)
                   FilterPill(
-                    label: s == 0 ? 'Specials' : 'Season $s',
+                    label: s == 0 ? l.specials : l.seasonNumber(s),
                     active: s == season,
                     trailingIcon: isSeasonFullyWatched(s) ? Icons.check_circle_rounded : null,
                     trailingIconColor: PhoenixColors.healthyGreen,
@@ -669,7 +671,7 @@ class _EpisodesSection extends StatelessWidget {
                                   child: Text(
                                     [
                                       episodeCode(ep.season, ep.episode),
-                                      if (aired != null) 'AIRED ${aired.toUpperCase()}',
+                                      if (aired != null) l.airedOn(aired).toUpperCase(),
                                     ].join('  ·  '),
                                     style: detailsEyebrowStyle,
                                   ),
@@ -683,7 +685,7 @@ class _EpisodesSection extends StatelessWidget {
                             ),
                             const SizedBox(height: 7),
                             Text(
-                              ep.title.isEmpty ? 'Episode ${ep.episode}' : ep.title,
+                              ep.title.isEmpty ? l.episodeNumber(ep.episode) : ep.title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -699,7 +701,7 @@ class _EpisodesSection extends StatelessWidget {
                               child: SingleChildScrollView(
                                 child: Text(
                                   ep.overview.isEmpty
-                                      ? 'No episode overview available.'
+                                      ? l.noEpisodeOverview
                                       : ep.overview,
                                   style: const TextStyle(
                                     color: Color(0xD6E2E5EC),
@@ -748,7 +750,7 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
     final watched = widget.watched;
     final showPill = watched || widget.showUnwatchedLabel;
     return Tooltip(
-      message: watched ? 'Mark episode unwatched' : 'Mark episode watched',
+      message: watched ? context.l10n.markEpisodeUnwatched : context.l10n.markEpisodeWatched,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -790,7 +792,7 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
                 if (showPill) ...[
                   const SizedBox(width: 4),
                   Text(
-                    watched ? 'Watched' : 'Mark watched',
+                    watched ? context.l10n.watched : context.l10n.markWatched,
                     style: TextStyle(
                       color: watched
                           ? const Color(0xFF4ADE80)
@@ -896,7 +898,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  e.title.isEmpty ? 'Episode ${e.episode}' : e.title,
+                  e.title.isEmpty ? context.l10n.episodeNumber(e.episode) : e.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

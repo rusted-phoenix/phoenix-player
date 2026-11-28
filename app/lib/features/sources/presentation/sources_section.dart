@@ -8,14 +8,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/library_providers.dart';
+import '../../../l10n/l10n.dart';
 
 enum _SourceKind {
-  stremio('Stremio Addon', 'https://addon.example/manifest.json or stremio://…'),
-  subtitle('Stremio Subtitles', 'https://subtitles-addon.example/manifest.json');
+  stremio,
+  subtitle;
 
-  const _SourceKind(this.label, this.hint);
-  final String label;
-  final String hint;
+  String label(AppLocalizations l) => switch (this) {
+        stremio => l.sourceKindStremio,
+        subtitle => l.sourceKindSubtitles,
+      };
+
+  String hint(AppLocalizations l) => switch (this) {
+        stremio => l.sourceKindStremioHint('https://addon.example/manifest.json', 'stremio://…'),
+        subtitle => 'https://subtitles-addon.example/manifest.json',
+      };
 }
 
 /// Settings → Sources & Addons: user-configured Stremio stream/subtitle/catalog
@@ -55,9 +62,10 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _addSource() async {
+    final l = context.l10n;
     final raw = _urlCtrl.text.trim();
     if (raw.isEmpty) {
-      _setNotice('Enter a provider URL first.', error: true);
+      _setNotice(l.enterProviderUrl, error: true);
       return;
     }
     final notifier = ref.read(settingsProvider.notifier);
@@ -73,29 +81,29 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           final roles = <String>[];
           if (info.hasStream) {
             notifier.addStreamAddon(info.baseUrl);
-            roles.add('Stream');
+            roles.add(l.addonRoleStream);
           }
           if (info.hasSubtitles) {
             notifier.addSubtitleAddon(info.baseUrl);
-            roles.add('Subtitles');
+            roles.add(l.addonRoleSubtitles);
           }
           if (info.hasCatalog && !info.hasStream && !info.hasSubtitles) {
             notifier.setCustomCatalogAddon(info.baseUrl);
             _catalogCtrl.text = info.baseUrl;
-            roles.add('Catalog');
+            roles.add(l.addonRoleCatalog);
           }
           if (roles.isEmpty) {
             // Fallback: manifest didn't declare standard resources; still add as stream addon.
             notifier.addStreamAddon(info.baseUrl);
-            roles.add('Stream');
+            roles.add(l.addonRoleStream);
           }
           _urlCtrl.clear();
-          _setNotice('Added "${info.name}" (${roles.join(', ')})');
+          _setNotice(l.addedAddon(info.name, roles.join(', ')));
         case _SourceKind.subtitle:
           final norm = sources_api.normalizeCustomSourceUrl(kind: 'subtitle', url: raw);
           notifier.addSubtitleAddon(norm);
           _urlCtrl.clear();
-          _setNotice('Added Stremio subtitle addon');
+          _setNotice(l.addedSubtitleAddon);
       }
     } catch (e) {
       _setNotice(friendlySourceError(e), error: true);
@@ -105,10 +113,11 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _exportJson() async {
+    final l = context.l10n;
     try {
       final json = sources_api.exportSourcesJson();
       await Clipboard.setData(ClipboardData(text: json));
-      _setNotice('Copied sources JSON configuration to clipboard.');
+      _setNotice(l.copiedSourcesJson);
     } catch (e) {
       _setNotice(friendlySourceError(e), error: true);
     }
@@ -128,8 +137,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
             borderRadius: BorderRadius.circular(14),
             side: const BorderSide(color: PhoenixColors.borderMedium),
           ),
-          title: const Text(
-            'Import Sources JSON or URL',
+          title: Text(
+            context.l10n.importSourcesTitle,
             style: TextStyle(
               color: PhoenixColors.textPrimary,
               fontSize: 16,
@@ -142,8 +151,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Paste either a raw JSON configuration or an https:// URL pointing to a data-only sources JSON bundle.',
+                Text(
+                  context.l10n.importSourcesHint,
                   style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.45),
                 ),
                 const SizedBox(height: 12),
@@ -190,7 +199,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
             TextButton(
               onPressed: importing ? null : () => Navigator.of(dialogCtx).pop(),
               style: phoenixTextButtonStyle(),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               onPressed: importing
@@ -206,7 +215,14 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                             .read(settingsProvider.notifier)
                             .reload(includeCatalog: res.catalogUpdated);
                         if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop(res.message);
+                          final added = res.streamAddonsAdded + res.subtitleAddonsAdded;
+                          Navigator.of(dialogCtx).pop(
+                            added == 0 && !res.catalogUpdated
+                                ? dialogCtx.l10n.importNothingNew
+                                : res.catalogUpdated
+                                    ? dialogCtx.l10n.importedSourcesAndCatalog(added)
+                                    : dialogCtx.l10n.importedSources(added),
+                          );
                         }
                       } catch (e) {
                         setDialogState(() {
@@ -222,7 +238,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('Import'),
+                  : Text(context.l10n.import),
             ),
           ],
         ),
@@ -242,7 +258,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
     if (raw.isEmpty) {
       notifier.setCustomCatalogAddon(null);
       setState(() {
-        _catalogNotice = 'Reset to default Cinemeta catalog.';
+        _catalogNotice = context.l10n.catalogReset;
         _catalogNoticeError = false;
       });
       return;
@@ -257,8 +273,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       if (!info.hasCatalog) {
         if (!mounted) return;
         setState(() {
-          _catalogNotice =
-              'Not a Stremio catalog addon (no catalog resource in /manifest.json).';
+          _catalogNotice = context.l10n.notACatalogAddon;
           _catalogNoticeError = true;
         });
         return;
@@ -267,14 +282,13 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       notifier.setCustomCatalogAddon(info.baseUrl);
       if (!mounted) return;
       setState(() {
-        _catalogNotice = 'Catalog switched to "${info.name}".';
+        _catalogNotice = context.l10n.catalogSwitched(info.name);
         _catalogNoticeError = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _catalogNotice =
-            'Could not verify Stremio catalog manifest (${friendlySourceError(e)}).';
+        _catalogNotice = context.l10n.catalogVerifyFailed(friendlySourceError(e));
         _catalogNoticeError = true;
       });
     } finally {
@@ -294,14 +308,14 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
     final installed = <_InstalledSource>[
       for (final u in settings.streamAddons)
         _InstalledSource(
-          badge: 'Stremio Stream',
+          badge: context.l10n.badgeStremioStream,
           badgeColor: PhoenixColors.accent,
           url: u,
           onRemove: () => notifier.removeStreamAddon(u),
         ),
       for (final u in settings.subtitleAddons)
         _InstalledSource(
-          badge: 'Stremio Subtitles',
+          badge: context.l10n.sourceKindSubtitles,
           badgeColor: PhoenixColors.healthyGreen,
           url: u,
           onRemove: () => notifier.removeSubtitleAddon(u),
@@ -310,8 +324,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
 
     final streamCount = settings.streamAddons.length;
     final statusText = streamCount > 0
-        ? '$streamCount stream ${streamCount == 1 ? 'addon' : 'addons'} active'
-        : 'No stream addons yet. Add an addon URL or import a JSON config below.';
+        ? context.l10n.streamAddonsActive(streamCount)
+        : context.l10n.noStreamAddons;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,8 +357,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Stream Addons',
+                        Text(
+                          context.l10n.streamAddons,
                           style: TextStyle(
                             color: PhoenixColors.textPrimary,
                             fontSize: 14,
@@ -383,8 +397,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                 ],
               ),
               const SizedBox(height: 14),
-              const Text(
-                'Phoenix Player comes with no stream sources. Add Stremio addons you trust; requests go straight from your device. Only stream content you have the rights to.',
+              Text(
+                context.l10n.noBuiltInSourcesNotice,
                 style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.45),
               ),
               const SizedBox(height: 14),
@@ -411,7 +425,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                         ),
                         items: [
                           for (final k in _SourceKind.values)
-                            DropdownMenuItem(value: k, child: Text(k.label)),
+                            DropdownMenuItem(value: k, child: Text(k.label(context.l10n))),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _kind = v);
@@ -421,7 +435,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   );
                   final urlField = PhoenixTextField(
                     controller: _urlCtrl,
-                    hintText: _kind.hint,
+                    hintText: _kind.hint(context.l10n),
                     onSubmitted: (_) => unawaited(_addSource()),
                   );
                   final addBtn = FilledButton(
@@ -433,7 +447,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Text('Add'),
+                        : Text(context.l10n.add),
                   );
 
                   if (wide) {
@@ -500,13 +514,13 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     onPressed: _openImportDialog,
                     style: phoenixOutlinedButtonStyle(),
                     icon: const Icon(Icons.file_download_outlined, size: 15),
-                    label: const Text('Import JSON / URL'),
+                    label: Text(context.l10n.importJsonUrl),
                   ),
                   OutlinedButton.icon(
                     onPressed: _exportJson,
                     style: phoenixOutlinedButtonStyle(),
                     icon: const Icon(Icons.copy_all_rounded, size: 15),
-                    label: const Text('Export Config'),
+                    label: Text(context.l10n.exportConfig),
                   ),
                 ],
               ),
@@ -524,8 +538,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Metadata Catalog Addon (Optional)',
+              Text(
+                context.l10n.catalogAddonTitle,
                 style: TextStyle(
                   color: PhoenixColors.textPrimary,
                   fontSize: 13.5,
@@ -533,8 +547,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                 ),
               ),
               const SizedBox(height: 2),
-              const Text(
-                'Defaults to Cinemeta (v3-cinemeta.strem.io). Leave blank for default or enter a Stremio catalog addon URL.',
+              Text(
+                context.l10n.catalogAddonHint,
                 style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -543,7 +557,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   Expanded(
                     child: PhoenixTextField(
                       controller: _catalogCtrl,
-                      hintText: 'Default: https://v3-cinemeta.strem.io',
+                      hintText: context.l10n.catalogAddonPlaceholder('https://v3-cinemeta.strem.io'),
                       onSubmitted: (_) => unawaited(_saveCatalogAddon()),
                     ),
                   ),
@@ -560,7 +574,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                               color: PhoenixColors.textPrimary,
                             ),
                           )
-                        : const Text('Save'),
+                        : Text(context.l10n.save),
                   ),
                   if (settings.customCatalogAddon != null) ...[
                     const SizedBox(width: 6),
@@ -572,7 +586,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                               unawaited(_saveCatalogAddon());
                             },
                       style: phoenixTextButtonStyle(),
-                      child: const Text('Reset'),
+                      child: Text(context.l10n.reset),
                     ),
                   ],
                 ],
@@ -647,7 +661,7 @@ class _InstalledSourceRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           IconButton(
-            tooltip: 'Remove source',
+            tooltip: context.l10n.removeSource,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 30, height: 30),
             visualDensity: VisualDensity.compact,
@@ -676,7 +690,7 @@ String friendlySourceError(Object err) {
       .replaceFirst(RegExp(r'^invalid source query:\s*', caseSensitive: false), '')
       .trim();
   if (msg.contains('404 Not Found')) {
-    return 'HTTP 404 Not Found — no Stremio /manifest.json at that URL';
+    return currentL10n.errorNoManifest;
   }
-  return msg.isEmpty ? 'Operation failed.' : msg;
+  return msg.isEmpty ? currentL10n.operationFailed : msg;
 }

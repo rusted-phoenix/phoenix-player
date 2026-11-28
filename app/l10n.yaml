@@ -1,0 +1,9 @@
+# UI translations: edit lib/l10n/app_en.arb (the template) and the other app_*.arb files;
+# `flutter pub get` / `flutter run` regenerate lib/l10n/app_localizations*.dart.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: false
+required-resource-attributes: false
+untranslated-messages-file: build/l10n_untranslated.json

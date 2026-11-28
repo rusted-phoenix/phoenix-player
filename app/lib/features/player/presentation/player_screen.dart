@@ -33,6 +33,7 @@ import '../application/stall_monitor.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
+import '../../../l10n/l10n.dart';
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -246,7 +247,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final clean = path.trim();
     if (clean.isEmpty) return;
     final parts = clean.split(RegExp(r'[/\\]'));
-    final label = parts.isNotEmpty && parts.last.isNotEmpty ? parts.last : 'Local subtitle';
+    final label = parts.isNotEmpty && parts.last.isNotEmpty ? parts.last : currentL10n.localSubtitle;
     try {
       final track = SubtitleTrack.uri(clean, title: label);
       await _player.setSubtitleTrack(track);
@@ -258,11 +259,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _activeOnlineSubId = null;
           _activeOnlineSubPath = clean;
         });
-        _showOsd('Subtitle loaded: $label');
+        _showOsd(currentL10n.osdSubtitleLoaded(label));
       }
     } catch (e) {
       if (!_disposed && mounted) {
-        _showOsd('Could not load subtitle');
+        _showOsd(currentL10n.osdSubtitleLoadFailed);
       }
     }
   }
@@ -479,7 +480,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ref.invalidate(cacheStatsProvider);
       }
     }
-    _showOsd('Trying ${alt.quality} · ${alt.seeds} seeds');
+    _showOsd(currentL10n.osdTryingSource(alt.quality, currentL10n.seedCount(alt.seeds)));
     await _start(next);
   }
 
@@ -499,7 +500,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _autoSubApplied = true;
       _lastSubTrack = embedded;
       unawaited(_player.setSubtitleTrack(embedded));
-      _showOsd('Subtitles: ${languageName(pref) ?? pref}');
+      _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, languageName(pref) ?? pref)));
       return;
     }
     // Never fall back to online subtitles until mpv has opened the file and
@@ -685,12 +686,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _activeOnlineSubPath = localPath;
         _downloadingSubId = null;
       });
-      _showOsd('Subtitles: ${item.languageName}');
+      _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, item.languageName)));
       return true;
     } catch (e) {
       if (mounted) {
         setState(() => _downloadingSubId = null);
-        if (userInitiated) _showOsd('Subtitle download failed');
+        if (userInitiated) _showOsd(currentL10n.osdSubtitleDownloadFailed);
       }
       return false;
     } finally {
@@ -708,7 +709,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       await platform.setProperty('sub-delay', clamped.toStringAsFixed(1));
     }
     final sign = clamped > 0 ? '+' : '';
-    _showOsd('Subtitle sync: $sign${clamped.toStringAsFixed(1)}s');
+    _showOsd(currentL10n.osdSubtitleSync('$sign${clamped.toStringAsFixed(1)}'));
   }
 
   Future<void> _setSubScale(double scale) async {
@@ -722,7 +723,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ref.read(settingsProvider.notifier).setSubtitleScalePct((scale * 100).round());
       } catch (_) {}
     }
-    _showOsd('Subtitle size: ${(scale * 100).round()}%');
+    _showOsd(currentL10n.osdSubtitleSize((scale * 100).round()));
   }
 
   Future<void> _setPlaybackRate(double rate) async {
@@ -732,13 +733,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final label = clamped == clamped.roundToDouble()
         ? '${clamped.toInt()}×'
         : '${clamped.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
-    _showOsd('Speed $label');
+    _showOsd(currentL10n.osdSpeed(label));
     _showControls();
   }
 
   void _toggleCropToFill() {
     setState(() => _cropToFill = !_cropToFill);
-    _showOsd(_cropToFill ? 'Crop to fill' : 'Fit to screen');
+    _showOsd(_cropToFill ? currentL10n.osdCropToFill : currentL10n.osdFitToScreen);
     _showControls();
     _focusNode.requestFocus();
   }
@@ -763,14 +764,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _userPickedSubtitle = true;
       setState(() => _activeOnlineSubId = null);
       unawaited(_player.setSubtitleTrack(SubtitleTrack.no()));
-      _showOsd('Subtitles off');
+      _showOsd(currentL10n.osdSubtitlesOff);
     } else {
       if (_lastOnlineSub != null) {
         unawaited(_selectOnlineSubtitle(_lastOnlineSub!));
       } else if (_lastSubTrack != null && _lastSubTrack!.id != 'no') {
         _userPickedSubtitle = true;
         unawaited(_player.setSubtitleTrack(_lastSubTrack!));
-        _showOsd('Subtitles on');
+        _showOsd(currentL10n.osdSubtitlesOn);
       } else {
         final pick = pickQuickToggleSubtitle(
           allSubtitleTracks: _player.state.tracks.subtitle,
@@ -782,11 +783,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _userPickedSubtitle = true;
           _lastSubTrack = pick.embedded;
           unawaited(_player.setSubtitleTrack(pick.embedded!));
-          _showOsd('Subtitles on');
+          _showOsd(currentL10n.osdSubtitlesOn);
         } else if (pick.online != null) {
           unawaited(_selectOnlineSubtitle(pick.online!));
         } else {
-          _showOsd('No subtitles available');
+          _showOsd(currentL10n.osdNoSubtitles);
         }
       }
     }
@@ -799,7 +800,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     setDesktopFullScreen(target);
     final actual = isDesktopFullScreen();
     setState(() => _isFullScreen = actual);
-    _showOsd(actual ? 'Fullscreen' : 'Windowed');
+    _showOsd(actual ? currentL10n.osdFullscreen : currentL10n.osdWindowed);
     _focusNode.requestFocus();
   }
 
@@ -852,16 +853,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         });
         _showOsd(
           isExternal && resumeSecs != null
-              ? 'Opening ${device.name} at ${formatTimestamp(resumeSecs)}'
+              ? currentL10n.osdOpeningAt(device.name, formatTimestamp(resumeSecs))
               : isExternal
-                  ? 'Opening in ${device.name}'
-                  : 'Casting to ${device.name}',
+                  ? currentL10n.osdOpeningIn(device.name)
+                  : currentL10n.castingTo(device.name),
         );
       }
     } catch (e) {
       if (!_disposed && mounted) {
         setState(() => _castBusy = false);
-        _showOsd('Cast failed: $e');
+        _showOsd(currentL10n.osdCastFailed('$e'));
       }
     }
   }
@@ -888,7 +889,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         });
       }
     } catch (e) {
-      _showOsd('Remote error: $e');
+      _showOsd(currentL10n.osdRemoteError('$e'));
     }
   }
 
@@ -899,9 +900,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     try {
       await cast_api.castSeek(positionSecs: next);
       _castPositionSecs = next;
-      _showOsd('Cast seek ${formatTimestamp(next.round())}');
+      _showOsd(currentL10n.osdCastSeek(formatTimestamp(next.round())));
     } catch (e) {
-      _showOsd('Seek error: $e');
+      _showOsd(currentL10n.osdSeekError('$e'));
     }
   }
 
@@ -938,8 +939,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
       _showOsd(
         resumeAt != null && resumeAt >= kMinResumeSecs
-            ? 'Resumed local playback at ${formatTimestamp(resumeAt)}'
-            : 'Resumed local playback',
+            ? currentL10n.osdResumedLocalAt(formatTimestamp(resumeAt))
+            : currentL10n.osdResumedLocal,
       );
     }
   }
@@ -986,7 +987,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (resume != null && resume >= kMinResumeSecs && dur.inSeconds > resume + 15) {
       _didResumeSeek = true;
       unawaited(_player.seek(Duration(seconds: resume)));
-      _showOsd('Resumed at ${formatTimestamp(resume)}');
+      _showOsd(currentL10n.osdResumedAt(formatTimestamp(resume)));
     } else {
       _didResumeSeek = true;
     }
@@ -1487,7 +1488,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final vol = (_player.state.volume + delta).clamp(0.0, 100.0);
     if (vol > 0) _lastNonZeroVolume = vol;
     unawaited(_player.setVolume(vol));
-    _showOsd('Volume ${vol.round()}%');
+    _showOsd(currentL10n.osdVolume(vol.round()));
     _showControls();
   }
 
@@ -1498,7 +1499,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (key == LogicalKeyboardKey.space) {
       unawaited(_player.playOrPause());
-      _showOsd(_player.state.playing ? 'Paused' : 'Playing');
+      _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
       _showControls();
       return KeyEventResult.handled;
     }
@@ -1514,14 +1515,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final vol = (_player.state.volume + 10).clamp(0.0, 100.0);
       _lastNonZeroVolume = vol > 0 ? vol : _lastNonZeroVolume;
       unawaited(_player.setVolume(vol));
-      _showOsd('Volume ${vol.round()}%');
+      _showOsd(currentL10n.osdVolume(vol.round()));
       _showControls();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
       final vol = (_player.state.volume - 10).clamp(0.0, 100.0);
       unawaited(_player.setVolume(vol));
-      _showOsd('Volume ${vol.round()}%');
+      _showOsd(currentL10n.osdVolume(vol.round()));
       _showControls();
       return KeyEventResult.handled;
     }
@@ -1529,11 +1530,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (_player.state.volume > 0) {
         _lastNonZeroVolume = _player.state.volume;
         unawaited(_player.setVolume(0));
-        _showOsd('Muted');
+        _showOsd(currentL10n.osdMuted);
       } else {
         final restored = _lastNonZeroVolume > 0 ? _lastNonZeroVolume : 100.0;
         unawaited(_player.setVolume(restored));
-        _showOsd('Volume ${restored.round()}%');
+        _showOsd(currentL10n.osdVolume(restored.round()));
       }
       _showControls();
       return KeyEventResult.handled;
@@ -1727,8 +1728,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   child: Center(
                     child: _PlayerNotice(
                       icon: Icons.vpn_lock_rounded,
-                      message: '${_killSwitchInterface ?? 'The VPN'} is down: torrents are '
-                          "paused until it's back.",
+                      message: _killSwitchInterface != null
+                          ? context.l10n.playerVpnDownNamed(_killSwitchInterface!)
+                          : context.l10n.playerVpnDown,
                     ),
                   ),
                 ),
@@ -1773,12 +1775,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   child: Center(
                     child: _VideoOutputNotice(
                       message: _directVideo
-                          ? "This device can't decode this video's format. Audio keeps "
-                              'playing. Try another source (an H.264 / x264 one plays almost '
-                              'everywhere).'
-                          : "The video can't be shown with this device's graphics driver. "
-                              'Audio keeps playing. Turn on Settings → Compatibility video '
-                              'mode, then play again.',
+                          ? context.l10n.videoDecodeUnsupported
+                          : context.l10n.videoDriverUnsupported,
                       onDismiss: () => setState(() => _videoOutputNoticeDismissed = true),
                     ),
                   ),
@@ -1835,7 +1833,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               SizedBox(width: 12 + macOsTrafficLightInset),
                               _PlayerIconButton(
                                 icon: Icons.arrow_back_rounded,
-                                tooltip: 'Back (Esc)',
+                                tooltip: context.l10n.backEsc,
                                 onTap: () => unawaited(_closePlayer()),
                               ),
                               const SizedBox(width: 10),
@@ -1856,7 +1854,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   padding: const EdgeInsets.only(right: 10),
                                   child: _PlayerPillButton(
                                     icon: Icons.skip_next_rounded,
-                                    label: 'Next Episode',
+                                    label: context.l10n.nextEpisode,
                                     highlight: true,
                                     onTap: _playNextEpisode,
                                   ),
@@ -2089,7 +2087,7 @@ class _BottomTransportBar extends StatelessWidget {
                       return _PlayerIconButton(
                         icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                         size: 24,
-                        tooltip: playing ? 'Pause (Space)' : 'Play (Space)',
+                        tooltip: playing ? context.l10n.pauseSpace : context.l10n.playSpace,
                         onTap: () {
                           unawaited(player.playOrPause());
                           onInteract();
@@ -2099,12 +2097,12 @@ class _BottomTransportBar extends StatelessWidget {
                   ),
                   _PlayerIconButton(
                     icon: Icons.replay_10_rounded,
-                    tooltip: 'Back 10s (←)',
+                    tooltip: context.l10n.back10s,
                     onTap: () => onSeekRelative(-10),
                   ),
                   _PlayerIconButton(
                     icon: Icons.forward_10_rounded,
-                    tooltip: 'Forward 10s (→)',
+                    tooltip: context.l10n.forward10s,
                     onTap: () => onSeekRelative(10),
                   ),
                   const SizedBox(width: 6),
@@ -2124,7 +2122,7 @@ class _BottomTransportBar extends StatelessWidget {
                                 : vol < 50
                                     ? Icons.volume_down_rounded
                                     : Icons.volume_up_rounded,
-                            tooltip: 'Mute (M)',
+                            tooltip: context.l10n.muteM,
                             onTap: () {
                               onToggleMute();
                               onInteract();
@@ -2195,7 +2193,7 @@ class _BottomTransportBar extends StatelessWidget {
                     ),
                   const Spacer(),
                   PopupMenuButton<double>(
-                    tooltip: 'Playback speed (J / K / L)',
+                    tooltip: context.l10n.playbackSpeedTooltip,
                     initialValue: playbackRate,
                     color: const Color(0xFF14151B),
                     onSelected: onChangePlaybackRate,
@@ -2251,13 +2249,13 @@ class _BottomTransportBar extends StatelessWidget {
                   _PlayerIconButton(
                     icon: cropToFill ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
                     size: 20,
-                    tooltip: cropToFill ? 'Fit to screen (C)' : 'Crop to fill (C)',
+                    tooltip: cropToFill ? context.l10n.fitToScreenC : context.l10n.cropToFillC,
                     onTap: onToggleCropToFill,
                   ),
                   const SizedBox(width: 8),
                   _PlayerPillButton(
                     icon: Icons.subtitles_outlined,
-                    label: 'Audio & Subtitles',
+                    label: context.l10n.audioAndSubtitles,
                     highlight: drawerOpen,
                     onTap: onToggleSubtitlesDrawer,
                   ),
@@ -2265,7 +2263,7 @@ class _BottomTransportBar extends StatelessWidget {
                   _PlayerIconButton(
                     icon: castActive ? Icons.cast_connected_rounded : Icons.cast_rounded,
                     size: 20,
-                    tooltip: 'Cast to TV (Chromecast / DLNA)',
+                    tooltip: context.l10n.castToTvTooltip,
                     onTap: onOpenCast,
                   ),
                   if (onToggleFullScreen != null) ...[
@@ -2275,7 +2273,7 @@ class _BottomTransportBar extends StatelessWidget {
                           ? Icons.fullscreen_exit_rounded
                           : Icons.fullscreen_rounded,
                       size: 22,
-                      tooltip: isFullScreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)',
+                      tooltip: isFullScreen ? context.l10n.exitFullscreenF : context.l10n.fullscreenF,
                       onTap: onToggleFullScreen!,
                     ),
                   ],
@@ -2545,11 +2543,11 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
             padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
             child: Row(
               children: [
-                _PanelTab(label: 'Subtitles', active: _tab == 0, onTap: () => setState(() => _tab = 0)),
+                _PanelTab(label: context.l10n.settingsSubtitles, active: _tab == 0, onTap: () => setState(() => _tab = 0)),
                 const SizedBox(width: 6),
-                _PanelTab(label: 'Audio', active: _tab == 1, onTap: () => setState(() => _tab = 1)),
+                _PanelTab(label: context.l10n.audio, active: _tab == 1, onTap: () => setState(() => _tab = 1)),
                 const SizedBox(width: 6),
-                _PanelTab(label: 'Sync', active: _tab == 2, onTap: () => setState(() => _tab = 2)),
+                _PanelTab(label: context.l10n.sync, active: _tab == 2, onTap: () => setState(() => _tab = 2)),
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 17, color: PhoenixColors.textMuted),
@@ -2580,9 +2578,9 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                     if (_tab == 1) {
                       final audios = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
                       if (audios.isEmpty) {
-                        return const Center(
+                        return Center(
                           child: Text(
-                            'Default audio track only',
+                            context.l10n.defaultAudioOnly,
                             style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
                           ),
                         );
@@ -2625,16 +2623,16 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                       padding: const EdgeInsets.all(8),
                       children: [
                         _TrackOptionRow(
-                          title: 'Off',
+                          title: context.l10n.off,
                           selected: activeSubId == 'no' && widget.activeOnlineId == null,
                           onTap: () => widget.onSelectEmbeddedSub(SubtitleTrack.no()),
                         ),
-                        const _PanelSectionLabel(label: 'EMBEDDED IN FILE'),
+                        _PanelSectionLabel(label: context.l10n.embeddedInFile.toUpperCase()),
                         if (embedded.isEmpty)
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.fromLTRB(12, 2, 12, 6),
                             child: Text(
-                              'This file has no built-in subtitles',
+                              context.l10n.noBuiltInSubtitles,
                               style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
                             ),
                           ),
@@ -2655,8 +2653,8 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                         if (widget.hasImdbId) ...[
                           Row(
                             children: [
-                              const Expanded(
-                                child: _PanelSectionLabel(label: 'OPENSUBTITLES ONLINE'),
+                              Expanded(
+                                child: _PanelSectionLabel(label: context.l10n.opensubtitlesOnline.toUpperCase()),
                               ),
                               IconButton(
                                 icon: const Icon(
@@ -2664,7 +2662,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                                   size: 15,
                                   color: PhoenixColors.textMuted,
                                 ),
-                                tooltip: 'Reload online subtitles',
+                                tooltip: context.l10n.reloadOnlineSubtitles,
                                 visualDensity: VisualDensity.compact,
                                 onPressed: widget.loadingOnline ? null : widget.onRefreshOnline,
                               ),
@@ -2688,15 +2686,15 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                             Padding(
                               padding: const EdgeInsets.all(12),
                               child: Text(
-                                'Could not load subtitles: ${widget.onlineError}',
+                                context.l10n.couldNotLoadSubtitles('${widget.onlineError}'),
                                 style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                               ),
                             )
                           else if (widget.onlineSubs.isEmpty)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.all(12),
                               child: Text(
-                                'No online subtitles found for this title.',
+                                context.l10n.noOnlineSubtitles,
                                 style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                               ),
                             )
@@ -2704,8 +2702,8 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                             for (final sub in widget.onlineSubs)
                               _TrackOptionRow(
                                 title: sub.source == 'opensubtitles-com'
-                                    ? '${sub.languageName} · OpenSubtitles.com'
-                                    : sub.languageName,
+                                    ? '${languageLabel(context.l10n, sub.languageName)} · OpenSubtitles.com'
+                                    : languageLabel(context.l10n, sub.languageName),
                                 subtitle: sub.releaseName ?? sub.filename,
                                 selected: widget.activeOnlineId == sub.id,
                                 loading: widget.downloadingId == sub.id,
@@ -2746,8 +2744,8 @@ class _SyncAndStyleTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'SUBTITLE TIMING OFFSET',
+          Text(
+            context.l10n.subtitleTimingOffset.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.textDim,
               fontSize: 10.5,
@@ -2781,8 +2779,8 @@ class _SyncAndStyleTab extends StatelessWidget {
           Center(
             child: TextButton(
               onPressed: delaySecs == 0 ? null : () => onChangeDelay(0),
-              child: const Text(
-                'Reset timing (G / H keys)',
+              child: Text(
+                context.l10n.resetTiming,
                 style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12),
               ),
             ),
@@ -2790,8 +2788,8 @@ class _SyncAndStyleTab extends StatelessWidget {
           const SizedBox(height: 18),
           const Divider(height: 1, color: PhoenixColors.borderSubtle),
           const SizedBox(height: 18),
-          const Text(
-            'SUBTITLE SIZE',
+          Text(
+            context.l10n.subtitleSize.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.textDim,
               fontSize: 10.5,
@@ -3154,7 +3152,7 @@ class _VideoOutputNotice extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Dismiss',
+                tooltip: context.l10n.dismiss,
                 onPressed: onDismiss,
                 icon: const Icon(Icons.close_rounded, color: PhoenixColors.textMuted, size: 20),
               ),
@@ -3226,22 +3224,23 @@ class _StallCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final String headline;
     if (failed) {
-      headline = "COULDN'T OPEN THIS TORRENT";
+      headline = l.stallCouldNotOpen.toUpperCase();
     } else if (opening) {
-      headline = 'STILL LOOKING FOR PEERS · ${noDataSecs}S';
+      headline = l.stallLookingForPeers(noDataSecs).toUpperCase();
     } else if (reason == StallReason.noPeers) {
-      headline = 'NO PEERS · NO DATA FOR ${noDataSecs}S';
+      headline = l.stallNoPeers(noDataSecs).toUpperCase();
     } else {
-      headline = 'STALLED · NO DATA FOR ${noDataSecs}S';
+      headline = l.stallNoData(noDataSecs).toUpperCase();
     }
     final alt = fallback;
     final altLabel = alt == null
-        ? 'No other source for this title.'
+        ? l.stallNoOtherSource
         : [
             alt.quality,
-            '${alt.seeds} seeds',
+            l.seedCount(alt.seeds),
             if (alt.sizeBytes != null && alt.sizeBytes! > 0) formatBytes(alt.sizeBytes!.toDouble()),
             if (alt.provider != null && alt.provider!.isNotEmpty) alt.provider!,
           ].join(' · ');
@@ -3272,7 +3271,7 @@ class _StallCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            alt == null ? altLabel : 'Try another source: $altLabel',
+            alt == null ? altLabel : l.tryAnotherSource(altLabel),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.35),
@@ -3284,7 +3283,7 @@ class _StallCard extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () => onSwitch(alt),
                   icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                  label: const Text('Switch source'),
+                  label: Text(l.switchSource),
                   style: phoenixAccentButtonStyle(height: 34),
                 ),
                 const SizedBox(width: 8),
@@ -3292,7 +3291,7 @@ class _StallCard extends StatelessWidget {
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
-                child: Text(failed ? 'Dismiss' : 'Keep waiting'),
+                child: Text(failed ? l.dismiss : l.keepWaiting),
               ),
             ],
           ),
@@ -3323,8 +3322,8 @@ class _UpNextCard extends StatelessWidget {
     final status = pct == null
         ? null
         : pct >= 1.0
-            ? 'Downloaded · plays instantly'
-            : 'Downloading · ${(pct * 100).toStringAsFixed(0)}%';
+            ? context.l10n.upNextDownloaded
+            : context.l10n.upNextDownloading((pct * 100).round());
     return Container(
       width: 320,
       padding: const EdgeInsets.all(16),
@@ -3340,8 +3339,8 @@ class _UpNextCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'UP NEXT',
+          Text(
+            context.l10n.upNext.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.accent,
               fontSize: 10.5,
@@ -3377,14 +3376,14 @@ class _UpNextCard extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onPlayNow,
                 icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                label: const Text('Play next'),
+                label: Text(context.l10n.playNext),
                 style: phoenixAccentButtonStyle(height: 34),
               ),
               const SizedBox(width: 8),
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
-                child: const Text('Dismiss'),
+                child: Text(context.l10n.dismiss),
               ),
             ],
           ),
@@ -3412,7 +3411,7 @@ class _StartingOverlay extends StatelessWidget {
             if (error != null) const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
             const SizedBox(height: 16),
             Text(
-              error ?? 'Connecting to peers…',
+              error ?? context.l10n.connectingToPeers,
               style: const TextStyle(color: Colors.white70),
               textAlign: TextAlign.center,
             ),
@@ -3432,9 +3431,9 @@ class _ProgressBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final pct = progress.size > 0 ? progress.downloaded / progress.size * 100 : 0;
     final label = progress.state == 'initializing'
-        ? 'Checking ${pct.toStringAsFixed(0)}%'
+        ? context.l10n.checkingPercent(pct.round())
         : '${pct.toStringAsFixed(0)}%  ·  ↓ ${formatBytes(progress.downloadBps)}/s  ·  '
-            '${progress.peersLive} peers';
+            '${context.l10n.peerCount(progress.peersLive)}';
     return Container(
       margin: const EdgeInsets.only(right: 10),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -3503,8 +3502,8 @@ class _CastRemoteOverlay extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 isExternal
-                    ? 'Playing in ${session.device.name}'
-                    : 'Casting to ${session.device.name}',
+                    ? context.l10n.playingIn(session.device.name)
+                    : context.l10n.castingTo(session.device.name),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,
@@ -3523,8 +3522,8 @@ class _CastRemoteOverlay extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 isExternal
-                    ? 'Closing ${session.device.name} automatically saves your Continue Watching progress, stops the stream, and closes this screen.'
-                    : 'Torrent stream is being served over your local Wi-Fi network.',
+                    ? context.l10n.externalPlayerHint(session.device.name)
+                    : context.l10n.castServingHint,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
               ),
@@ -3552,8 +3551,8 @@ class _CastRemoteOverlay extends StatelessWidget {
                         child: Text(
                           session.durationSecs != null && session.durationSecs! > 0
                               ? '${formatTimestamp(session.positionSecs ?? 0)} / '
-                                  '${formatTimestamp(session.durationSecs!)}  ·  Continue Watching synced'
-                              : '${formatTimestamp(session.positionSecs!)}  ·  Continue Watching synced',
+                                  '${formatTimestamp(session.durationSecs!)}  ·  ${context.l10n.continueWatchingSynced}'
+                              : '${formatTimestamp(session.positionSecs!)}  ·  ${context.l10n.continueWatchingSynced}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -3585,12 +3584,12 @@ class _CastRemoteOverlay extends StatelessWidget {
                     _PlayerIconButton(
                       icon: Icons.replay_30_rounded,
                       size: 24,
-                      tooltip: 'Back 30s',
+                      tooltip: context.l10n.back30s,
                       onTap: () => onSeekRelative(-30),
                     ),
                     const SizedBox(width: 14),
                     PhoenixGoldButton(
-                      label: session.playing ? 'Pause' : 'Resume',
+                      label: session.playing ? context.l10n.pause : context.l10n.resume,
                       icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       onPressed: onTogglePlayPause,
                     ),
@@ -3598,7 +3597,7 @@ class _CastRemoteOverlay extends StatelessWidget {
                     _PlayerIconButton(
                       icon: Icons.forward_30_rounded,
                       size: 24,
-                      tooltip: 'Forward 30s',
+                      tooltip: context.l10n.forward30s,
                       onTap: () => onSeekRelative(30),
                     ),
                   ],
@@ -3607,7 +3606,7 @@ class _CastRemoteOverlay extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onDisconnect,
                 icon: const Icon(Icons.close_rounded, size: 16),
-                label: Text(isExternal ? 'Switch back to built-in player' : 'Stop Casting'),
+                label: Text(isExternal ? context.l10n.switchToBuiltIn : context.l10n.stopCasting),
                 style: phoenixOutlinedButtonStyle(),
               ),
             ],

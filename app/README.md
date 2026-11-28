@@ -33,6 +33,7 @@ app/lib/
 - **Control sizing:** Desktop toolbar/form inputs, buttons, and Settings dropdowns use `PhoenixMetrics.controlHeight` (`36px`) via `PhoenixTextField`, `phoenixOutlinedButtonStyle()`, `phoenixAccentButtonStyle()`, `phoenixTextButtonStyle()`, and `PhoenixGoldButton(compact: true)`. Hero action buttons use `PhoenixMetrics.heroButtonHeight` (`38px`).
 - **Desktop root host:** `DesktopDropHost` wraps `MaterialApp.router` on desktop to handle `.torrent`/subtitle drag-and-drop, debounced window bounds persistence, Mouse Back button navigation, and global shortcuts (`Esc`, `Ctrl+F`, `Ctrl+,`, `?`).
 - **Riverpod 3.5 rule:** Never call `ref.read(...)` inside `State.dispose()` — cache settings in `initState()` or use plain Dart callbacks.
+- **Translations:** UI text lives in `lib/l10n/app_*.arb` (`app_en.arb` is the template; `de`, `es`, `fr`, `it` translations). Use `context.l10n.someKey` in widgets, add every new key to all five files, and run `flutter gen-l10n` (or `flutter pub get`) to regenerate `app_localizations*.dart`. Settings → Language → App language picks the language (default: the system language).
 - **Formatting:** Existing Dart files are formatted at ~100 columns; do **not** run default 80-col `dart format` across existing files.
 
 ## Common Commands

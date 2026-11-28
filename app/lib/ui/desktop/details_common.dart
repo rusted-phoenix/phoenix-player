@@ -14,6 +14,7 @@ import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
+import '../../l10n/l10n.dart';
 
 /// Queues a torrent source in Downloads for background download without
 /// opening the player, and displays a sleek Cinema Noir status toast.
@@ -25,15 +26,16 @@ Future<void> queueTorrentDownload(
   int? season,
   int? episode,
 }) async {
+  final l = context.l10n;
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger?.hideCurrentSnackBar();
   messenger?.showSnackBar(
-    const SnackBar(
+    SnackBar(
       duration: Duration(seconds: 2),
       backgroundColor: Color(0xFF151720),
       behavior: SnackBarBehavior.floating,
       content: Text(
-        'Adding to Downloads…',
+        l.addingToDownloads,
         style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
       ),
     ),
@@ -51,7 +53,7 @@ Future<void> queueTorrentDownload(
     if (!context.mounted) return;
     final display = name.trim().isNotEmpty
         ? name.trim()
-        : (fallbackTitle ?? source.title ?? 'torrent');
+        : (fallbackTitle ?? source.title ?? l.torrentFallbackName);
     final router = GoRouter.maybeOf(context);
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
@@ -61,14 +63,14 @@ Future<void> queueTorrentDownload(
           backgroundColor: const Color(0xFF151720),
           behavior: SnackBarBehavior.floating,
           content: Text(
-            'Downloading "$display"',
+            l.downloadingName(display),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
           ),
           action: router != null
               ? SnackBarAction(
-                  label: 'Downloads',
+                  label: l.downloads,
                   textColor: PhoenixColors.accent,
                   onPressed: () => unawaited(router.push('/downloads')),
                 )
@@ -85,7 +87,7 @@ Future<void> queueTorrentDownload(
           backgroundColor: const Color(0xFF281316),
           behavior: SnackBarBehavior.floating,
           content: Text(
-            'Could not start download: $e',
+            l.couldNotStartDownload('$e'),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
@@ -563,8 +565,8 @@ class DetailsCreditsLine extends StatelessWidget {
               style: TextStyle(color: PhoenixColors.textDim),
             ),
           if (actors.isNotEmpty) ...[
-            const TextSpan(
-              text: 'Starring  ',
+            TextSpan(
+              text: '${context.l10n.starring}  ',
               style: TextStyle(
                 color: PhoenixColors.textMuted,
                 fontWeight: FontWeight.w500,
@@ -598,7 +600,7 @@ class _ImdbLinkBadgeState extends State<_ImdbLinkBadge> {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Open on IMDb (${widget.imdbId})',
+      message: context.l10n.openOnImdb(widget.imdbId),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -740,15 +742,15 @@ class SourcesSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DetailsSectionHeader(
-          eyebrow: 'STREAMS · RESUMABLE FIRST, THEN BY PEERS',
-          title: 'Available Sources (${selection.visible.length})',
-          loadingText: loading ? 'Searching configured providers…' : null,
+          eyebrow: context.l10n.sourcesEyebrow.toUpperCase(),
+          title: context.l10n.availableSources(selection.visible.length),
+          loadingText: loading ? context.l10n.searchingProviders : null,
           trailing: qualities.length > 1
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FilterPill(
-                      label: 'All',
+                      label: context.l10n.filterAll,
                       active: selection.activeFilter == null,
                       onTap: () => onFilter(null),
                     ),
@@ -1018,7 +1020,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
           borderRadius: BorderRadius.circular(11),
           border: Border.all(color: PhoenixColors.borderSubtle),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
@@ -1028,7 +1030,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
             ),
             SizedBox(width: 12),
             Text(
-              'Searching configured torrent providers…',
+              context.l10n.searchingTorrentProviders,
               style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
             ),
           ],
@@ -1049,12 +1051,12 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
             children: [
               const Icon(Icons.extension_outlined, size: 22, color: PhoenixColors.accent),
               const SizedBox(width: 14),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'No stream sources configured yet',
+                      context.l10n.noSourcesConfigured,
                       style: TextStyle(
                         color: PhoenixColors.textPrimary,
                         fontSize: 13.5,
@@ -1063,7 +1065,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
                     ),
                     SizedBox(height: 3),
                     Text(
-                      'Add a Stremio addon in Settings, or drag a .torrent file onto the window.',
+                      context.l10n.noSourcesConfiguredHint,
                       style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
                     ),
                   ],
@@ -1074,7 +1076,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
                 FilledButton(
                   onPressed: widget.onConfigureSources,
                   style: phoenixAccentButtonStyle(),
-                  child: const Text('Configure Sources'),
+                  child: Text(context.l10n.configureSources),
                 ),
               ],
             ],
@@ -1083,8 +1085,8 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       }
 
       final hint = widget.coolingDownHosts.isNotEmpty
-          ? 'No torrent sources found yet for this title. Rate-limited or cooling down: ${widget.coolingDownHosts.join(', ')}. Try again shortly, use a VPN, or add another provider in Settings.'
-          : 'No torrent sources found yet for this title.';
+          ? context.l10n.noSourcesFoundCooling(widget.coolingDownHosts.join(', '))
+          : context.l10n.noSourcesFound;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         decoration: BoxDecoration(
@@ -1279,8 +1281,8 @@ class _TorrentRowState extends State<_TorrentRow> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0x504ADE80)),
                   ),
-                  child: const Text(
-                    'Cached',
+                  child: Text(
+                    context.l10n.cachedBadge,
                     style: TextStyle(
                       color: Color(0xFF4ADE80),
                       fontSize: 10.5,
@@ -1297,13 +1299,13 @@ class _TorrentRowState extends State<_TorrentRow> {
                     color: PhoenixColors.accent,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
                       SizedBox(width: 3),
                       Text(
-                        'Selected',
+                        context.l10n.selectedBadge,
                         style: TextStyle(
                           color: PhoenixColors.accentOn,
                           fontSize: 10.5,
@@ -1347,7 +1349,7 @@ class _TorrentRowState extends State<_TorrentRow> {
               SizedBox(
                 width: 84,
                 child: Text(
-                  s.peers > 0 ? '${s.seeds} / ${s.peers}' : '${s.seeds} seeds',
+                  s.peers > 0 ? '${s.seeds} / ${s.peers}' : context.l10n.seedCount(s.seeds),
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     color: PhoenixColors.textSecondary,
@@ -1386,7 +1388,7 @@ class _TorrentRowState extends State<_TorrentRow> {
               const SizedBox(width: 10),
               if (widget.onDownload != null)
                 Tooltip(
-                  message: 'Download',
+                  message: context.l10n.download,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onDownload,
@@ -1403,7 +1405,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   ),
                 ),
               Tooltip(
-                message: _copied ? 'Magnet copied' : 'Copy magnet link',
+                message: _copied ? context.l10n.magnetCopied : context.l10n.copyMagnet,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _copyMagnet,
@@ -1492,8 +1494,8 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DetailsSectionHeader(
-          eyebrow: 'SIMILAR TITLES',
-          title: 'More Like This',
+          eyebrow: context.l10n.similarTitles.toUpperCase(),
+          title: context.l10n.moreLikeThis,
           trailing: widget.titles.isEmpty
               ? null
               : Row(

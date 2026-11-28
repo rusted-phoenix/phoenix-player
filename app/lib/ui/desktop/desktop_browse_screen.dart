@@ -9,6 +9,7 @@ import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
+import '../../l10n/l10n.dart';
 
 /// Opens a persisted [LibraryEntry], fetching full live movie torrents when
 /// loaded from disk after an app restart.
@@ -30,7 +31,7 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load ${entry.title}: $e')),
+          SnackBar(content: Text(context.l10n.couldNotLoadTitle(entry.title, '$e'))),
         );
       }
     }
@@ -49,12 +50,13 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final query = filter.toQuery(kind);
     final page = ref.watch(browseProvider(query));
 
-    final kicker = kind == BrowseKind.movies ? 'MOVIES' : 'SERIES';
+    final l = context.l10n;
+    final kicker = (kind == BrowseKind.movies ? l.navMovies : l.navSeries).toUpperCase();
     final heading = filter.keywords.isNotEmpty
-        ? 'Search: "${filter.keywords}"'
+        ? l.searchHeading(filter.keywords)
         : filter.genre != null
-            ? '${filter.genre![0].toUpperCase()}${filter.genre!.substring(1)} · ${sortLabel(filter.sort)}'
-            : sortLabel(filter.sort);
+            ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
+            : sortLabel(l, filter.sort);
 
     bool onScroll(ScrollNotification n) {
       if (n.metrics.pixels > n.metrics.maxScrollExtent - 900) {
@@ -87,7 +89,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             PhoenixGoldButton(
-              label: 'Retry',
+              label: l.retry,
               icon: Icons.refresh_rounded,
               onPressed: () => ref.invalidate(browseProvider(query)),
             ),
@@ -95,10 +97,10 @@ class DesktopBrowseScreen extends ConsumerWidget {
         ),
       ),
       data: (p) => p.items.isEmpty
-          ? const Center(
+          ? Center(
               child: Text(
-                'Nothing found',
-                style: TextStyle(color: PhoenixColors.textMuted, fontSize: 14),
+                l.nothingFound,
+                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 14),
               ),
             )
           : NotificationListener<ScrollNotification>(
@@ -170,7 +172,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
           title: s.title,
           subtitle: [
             if (s.year != null) '${s.year}',
-            '${s.numSeasons} ${s.numSeasons == 1 ? 'season' : 'seasons'}',
+            context.l10n.seasonCount(s.numSeasons),
           ].join(' · '),
           poster: s.poster,
           rating: s.rating,
@@ -241,11 +243,11 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
   _LibraryKindFilter _filter = _LibraryKindFilter.all;
   _LibrarySort _sort = _LibrarySort.recent;
 
-  String _sortLabel(_LibrarySort s) => switch (s) {
-        _LibrarySort.recent => 'Recently added',
-        _LibrarySort.title => 'Title A–Z',
-        _LibrarySort.rating => 'Highest rated',
-        _LibrarySort.year => 'Year',
+  String _sortLabel(AppLocalizations l, _LibrarySort s) => switch (s) {
+        _LibrarySort.recent => l.librarySortRecent,
+        _LibrarySort.title => l.librarySortTitle,
+        _LibrarySort.rating => l.librarySortRating,
+        _LibrarySort.year => l.sortYear,
       };
 
   @override
@@ -254,7 +256,8 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
       libraryProvider.select((l) => widget.watched ? l.watched : l.favorites),
     );
     final all = collection.values.toList();
-    final title = widget.watched ? 'Watched' : 'Favorites';
+    final l = context.l10n;
+    final title = widget.watched ? l.navWatched : l.navFavorites;
 
     if (all.isEmpty) {
       return Center(
@@ -268,7 +271,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              widget.watched ? 'No watched titles yet' : 'No favorites yet',
+              widget.watched ? l.libraryEmptyWatched : l.libraryEmptyFavorites,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
                 fontSize: 16,
@@ -277,9 +280,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             ),
             const SizedBox(height: 5),
             Text(
-              widget.watched
-                  ? 'Mark any movie or series as watched to track your history.'
-                  : 'Add any movie or series to Favorites to keep it in your library.',
+              widget.watched ? l.libraryEmptyWatchedHint : l.libraryEmptyFavoritesHint,
               style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
             ),
           ],
@@ -319,9 +320,9 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'LIBRARY',
-                      style: TextStyle(
+                    Text(
+                      l.library.toUpperCase(),
+                      style: const TextStyle(
                         color: PhoenixColors.accent,
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
@@ -347,23 +348,23 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilterPill(
-                      label: 'All (${all.length})',
+                      label: l.filterAllCount(all.length),
                       active: _filter == _LibraryKindFilter.all,
                       onTap: () => setState(() => _filter = _LibraryKindFilter.all),
                     ),
                     FilterPill(
-                      label: 'Movies ($movieCount)',
+                      label: l.filterMoviesCount(movieCount),
                       active: _filter == _LibraryKindFilter.movies,
                       onTap: () => setState(() => _filter = _LibraryKindFilter.movies),
                     ),
                     FilterPill(
-                      label: 'Series ($showCount)',
+                      label: l.filterSeriesCount(showCount),
                       active: _filter == _LibraryKindFilter.series,
                       onTap: () => setState(() => _filter = _LibraryKindFilter.series),
                     ),
                     const SizedBox(width: 6),
                     PopupMenuButton<_LibrarySort>(
-                      tooltip: 'Sort library',
+                      tooltip: l.sortLibrary,
                       initialValue: _sort,
                       onSelected: (s) => setState(() => _sort = s),
                       itemBuilder: (_) => [
@@ -372,7 +373,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                             value: s,
                             height: 34,
                             child: Text(
-                              _sortLabel(s),
+                              _sortLabel(l, s),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: _sort == s
@@ -395,7 +396,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Sort: ${_sortLabel(_sort)}',
+                              l.sortValue(_sortLabel(l, _sort)),
                               style: const TextStyle(
                                 color: PhoenixColors.textSecondary,
                                 fontSize: 12,
@@ -422,7 +423,9 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             hasScrollBody: false,
             child: Center(
               child: Text(
-                'No ${_filter == _LibraryKindFilter.movies ? 'movies' : 'series'} in $title yet.',
+                _filter == _LibraryKindFilter.movies
+                    ? l.libraryNoMoviesIn(title)
+                    : l.libraryNoSeriesIn(title),
                 style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13.5),
               ),
             ),
@@ -444,7 +447,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                     ? (e.year?.toString() ?? '')
                     : [
                         if (e.year != null) '${e.year}',
-                        '${e.numSeasons} ${e.numSeasons == 1 ? 'season' : 'seasons'}',
+                        l.seasonCount(e.numSeasons),
                       ].join(' · ');
                 return _LibraryAwareMediaCard(
                   imdbId: e.id,

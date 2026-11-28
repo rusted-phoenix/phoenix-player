@@ -13,6 +13,7 @@ import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
 export 'details_common.dart'
     show defaultQualityFilter, mergeAndSortSources, pinResumableSources, safePickBestSource;
@@ -114,11 +115,11 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   heroArt: m.fanart ?? m.poster,
                   poster: m.poster,
                   title: m.title,
-                  eyebrow: m.genres.take(3).map((g) => g.toUpperCase()).join('  ·  '),
+                  eyebrow: m.genres.take(3).map((g) => genreLabel(context.l10n, g).toUpperCase()).join('  ·  '),
                   meta: DetailsMetaLine(
                     items: [
                       if (m.year != null) DetailsMetaLine.text('${m.year}'),
-                      if (m.runtimeMinutes != null) DetailsMetaLine.text('${m.runtimeMinutes} min'),
+                      if (m.runtimeMinutes != null) DetailsMetaLine.text(context.l10n.runtimeMinutes(m.runtimeMinutes!)),
                       if (m.certification != null && m.certification!.isNotEmpty)
                         DetailsMetaLine.badge(m.certification!),
                       if (m.rating != null) DetailsMetaLine.rating(m.rating!),
@@ -128,7 +129,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   synopsis: m.synopsis,
                   credits: (m.directors.isNotEmpty || m.cast.isNotEmpty)
                       ? DetailsCreditsLine(
-                          directorLabel: 'Director',
+                          directorLabel: context.l10n.director,
                           directors: m.directors,
                           cast: m.cast,
                         )
@@ -136,10 +137,10 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   actions: [
                     WatchNowSplitButton(
                       label: loadingSources
-                          ? 'Finding streams…'
+                          ? context.l10n.findingStreams
                           : resumeSecs != null && resumeSecs >= kMinResumeSecs
-                              ? 'Resume (${formatTimestamp(resumeSecs)})'
-                              : 'Watch Now',
+                              ? context.l10n.resumeAt(formatTimestamp(resumeSecs))
+                              : context.l10n.watchNow,
                       onPlay: selected == null
                           ? null
                           : (externalPlayer) => context.push(
@@ -150,7 +151,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     if (selected != null && resumeSecs != null && resumeSecs >= kMinResumeSecs)
                       GhostActionButton(
                         icon: Icons.replay_rounded,
-                        label: 'Start over',
+                        label: context.l10n.startOver,
                         onTap: () {
                           final ext = ref.read(selectedExternalPlayerProvider);
                           context.push(
@@ -162,7 +163,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     if (selected != null)
                       GhostActionButton(
                         icon: Icons.download_rounded,
-                        label: 'Download',
+                        label: context.l10n.download,
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
@@ -175,7 +176,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     if (selected != null)
                       GhostActionButton(
                         icon: Icons.cast_rounded,
-                        label: 'Cast',
+                        label: context.l10n.cast,
                         onTap: () async {
                           final picked = await showCastPickerDialog(context);
                           if (picked != null && context.mounted) {
@@ -189,13 +190,13 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     if (m.trailer != null && m.trailer!.trim().isNotEmpty)
                       GhostActionButton(
                         icon: Icons.smart_display_outlined,
-                        label: 'Trailer',
+                        label: context.l10n.trailer,
                         onTap: () => unawaited(openExternalLink(m.trailer!)),
                       ),
                     GhostActionButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                       iconColor: isFav ? PhoenixColors.favorite : null,
-                      label: isFav ? 'In Favorites' : 'Add to Favorites',
+                      label: isFav ? context.l10n.inFavorites : context.l10n.addToFavorites,
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleFavorite(LibraryEntry.movie(m)),
@@ -203,7 +204,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     GhostActionButton(
                       icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
                       iconColor: isWatched ? PhoenixColors.accent : null,
-                      label: isWatched ? 'Watched' : 'Mark watched',
+                      label: isWatched ? context.l10n.watched : context.l10n.markWatched,
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleWatched(LibraryEntry.movie(m)),

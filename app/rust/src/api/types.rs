@@ -285,6 +285,8 @@ pub struct StoredSettingsItem {
     pub custom_catalog_addon: Option<String>,
     /// VPN kill switch interface name (`None` = off).
     pub kill_switch_interface: Option<String>,
+    /// App interface language code (`None` = follow the OS locale).
+    pub ui_language: Option<String>,
 }
 
 /// A network interface the VPN kill switch can watch.
@@ -359,6 +361,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             subtitle_addons: s.subtitle_addons,
             custom_catalog_addon: s.custom_catalog_addon,
             kill_switch_interface: s.kill_switch_interface,
+            ui_language: s.ui_language,
         }
     }
 }
@@ -390,6 +393,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             subtitle_addons: s.subtitle_addons,
             custom_catalog_addon: s.custom_catalog_addon,
             kill_switch_interface: s.kill_switch_interface,
+            ui_language: s.ui_language,
         }
     }
 }

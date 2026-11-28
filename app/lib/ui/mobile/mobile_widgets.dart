@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_theme.dart';
+import '../../l10n/l10n.dart';
 
 /// Shared building blocks for the phone UI, so every screen uses the same
 /// chips, pills, round buttons, section titles and empty / error states.
@@ -228,7 +229,7 @@ class MobileBackButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MobileRoundButton(
       icon: Icons.chevron_left_rounded,
-      tooltip: 'Back',
+      tooltip: context.l10n.back,
       onTap: () => popOrGoHome(context),
     );
   }
@@ -320,9 +321,9 @@ class MobileLoadError extends StatelessWidget {
     debugPrint('Load failed: $error');
     return MobileStateMessage(
       icon: Icons.cloud_off_rounded,
-      title: "Couldn't load this",
-      message: 'Check your internet connection and try again.',
-      actionLabel: 'Retry',
+      title: context.l10n.loadErrorTitle,
+      message: context.l10n.loadErrorMessage,
+      actionLabel: context.l10n.retry,
       onAction: onRetry,
     );
   }

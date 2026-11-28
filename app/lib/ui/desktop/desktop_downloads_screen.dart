@@ -15,11 +15,13 @@ import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
-const _torrentTypeGroup = XTypeGroup(label: 'Torrent files', extensions: ['torrent']);
+XTypeGroup get _torrentTypeGroup =>
+    XTypeGroup(label: currentL10n.torrentFilesType, extensions: const ['torrent']);
 
 Future<String?> _openNativeTorrentDialog() async {
-  final file = await openFile(acceptedTypeGroups: const [_torrentTypeGroup]);
+  final file = await openFile(acceptedTypeGroups: [_torrentTypeGroup]);
   return file?.path;
 }
 
@@ -85,7 +87,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       await _inspectFiles();
     } catch (e) {
       if (mounted) {
-        setState(() => _inspectError = 'Could not open file dialog: $e');
+        setState(() => _inspectError = context.l10n.couldNotOpenFileDialog('$e'));
       }
     }
   }
@@ -175,7 +177,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     context.push(
       '/player',
       extra: PlayRequest(
-        title: title?.isNotEmpty == true ? title! : 'Custom Stream',
+        title: title?.isNotEmpty == true ? title! : context.l10n.customStream,
         source: SourceItem(
           magnet: raw,
           quality: 'Custom',
@@ -207,7 +209,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
             backgroundColor: const Color(0xFF151720),
             behavior: SnackBarBehavior.floating,
             content: Text(
-              'Queued "$name" for download',
+              context.l10n.queuedForDownload(name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
@@ -216,7 +218,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         );
     } catch (e) {
       if (mounted) {
-        setState(() => _inspectError = 'Download failed: $e');
+        setState(() => _inspectError = context.l10n.downloadFailed('$e'));
       }
     }
   }
@@ -267,7 +269,10 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       body: PhoenixBackdropCanvas(
         child: Column(
           children: [
-            DesktopDetailTopBar(title: 'Downloads & Custom Torrents', onBack: () => context.pop()),
+            DesktopDetailTopBar(
+              title: context.l10n.downloadsTitle,
+              onBack: () => context.pop(),
+            ),
             const Divider(height: 1, color: PhoenixColors.borderSubtle),
             Expanded(
               child: SingleChildScrollView(
@@ -278,7 +283,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _SectionLabel(title: 'STREAM MAGNET OR .TORRENT FILE'),
+                        _SectionLabel(title: context.l10n.streamMagnetOrTorrent.toUpperCase()),
                         Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
@@ -296,7 +301,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                     child: PhoenixTextField(
                                       controller: _inputCtrl,
                                       hintText:
-                                          'Paste a magnet:? link or full path to a .torrent file…',
+                                          context.l10n.magnetInputHint,
                                       fillColor: const Color(0x88070709),
                                       borderColor: PhoenixColors.borderSubtle,
                                       focusedBorderColor: PhoenixColors.borderStrong,
@@ -307,14 +312,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   OutlinedButton.icon(
                                     onPressed: _inspecting ? null : _browseTorrentFile,
                                     icon: const Icon(Icons.file_open_outlined, size: 15),
-                                    label: const Text('Browse .torrent'),
+                                    label: Text(context.l10n.browseTorrent),
                                     style: phoenixOutlinedButtonStyle(),
                                   ),
                                   const SizedBox(width: 8),
                                   OutlinedButton.icon(
                                     onPressed: _pasteClipboard,
                                     icon: const Icon(Icons.content_paste_rounded, size: 15),
-                                    label: const Text('Paste'),
+                                    label: Text(context.l10n.paste),
                                     style: phoenixOutlinedButtonStyle(),
                                   ),
                                   const SizedBox(width: 8),
@@ -330,12 +335,12 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                             ),
                                           )
                                         : const Icon(Icons.list_alt_rounded, size: 15),
-                                    label: Text(_inspecting ? 'Resolving…' : 'Inspect Files'),
+                                    label: Text(_inspecting ? context.l10n.resolving : context.l10n.inspectFiles),
                                     style: phoenixOutlinedButtonStyle(),
                                   ),
                                   const SizedBox(width: 8),
                                   PhoenixGoldButton(
-                                    label: 'Stream Now',
+                                    label: context.l10n.streamNow,
                                     icon: Icons.play_arrow_rounded,
                                     compact: true,
                                     onPressed: () => _playCustom(_inputCtrl.text),
@@ -343,7 +348,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              const Row(
+                              Row(
                                 children: [
                                   Icon(
                                     Icons.drag_indicator_rounded,
@@ -353,7 +358,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      'Tip: drag and drop any .torrent file anywhere onto the window to inspect and stream it.',
+                                      context.l10n.dropTip,
                                       style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                                     ),
                                   ),
@@ -374,7 +379,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        _listing!.name ?? 'Files in torrent',
+                                        _listing!.name ?? context.l10n.filesInTorrent,
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 14,
@@ -383,7 +388,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                       ),
                                     ),
                                     Text(
-                                      '${_listing!.files.length} files',
+                                      context.l10n.fileCount(_listing!.files.length),
                                       style: const TextStyle(
                                         color: PhoenixColors.textDim,
                                         fontSize: 12,
@@ -455,7 +460,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                                     fileIndex: f.index,
                                                   ),
                                                 ),
-                                                child: const Text('Download'),
+                                                child: Text(context.l10n.download),
                                               ),
                                               TextButton(
                                                 style: phoenixTextButtonStyle(
@@ -467,9 +472,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                                   title: f.path.split('/').last,
                                                   fileIndex: f.index,
                                                 ),
-                                                child: const Text(
-                                                  'Play',
-                                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                                child: Text(
+                                                  context.l10n.play,
+                                                  style: const TextStyle(fontWeight: FontWeight.w600),
                                                 ),
                                               ),
                                             ],
@@ -492,7 +497,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                               Padding(
                                 padding: const EdgeInsets.only(left: 2),
                                 child: Text(
-                                  'ACTIVE DOWNLOADS (${_torrents.length})',
+                                  context.l10n.activeDownloads(_torrents.length).toUpperCase(),
                                   style: const TextStyle(
                                     color: PhoenixColors.textMuted,
                                     fontSize: 11,
@@ -505,7 +510,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                               OutlinedButton.icon(
                                 onPressed: _openCacheFolder,
                                 icon: const Icon(Icons.folder_open_rounded, size: 14),
-                                label: const Text('Open Cache Folder'),
+                                label: Text(context.l10n.openCacheFolder),
                                 style: phoenixOutlinedButtonStyle(
                                   height: 30,
                                   foregroundColor: PhoenixColors.textSecondary,
@@ -524,7 +529,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                               borderRadius: BorderRadius.circular(11),
                               border: Border.all(color: PhoenixColors.borderSubtle),
                             ),
-                            child: const Column(
+                            child: Column(
                               children: [
                                 Icon(
                                   Icons.downloading_rounded,
@@ -533,7 +538,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                 ),
                                 SizedBox(height: 10),
                                 Text(
-                                  'No active torrents in the session',
+                                  context.l10n.noActiveTorrents,
                                   style: TextStyle(
                                     color: PhoenixColors.textSecondary,
                                     fontSize: 14,
@@ -542,7 +547,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                 ),
                                 SizedBox(height: 4),
                                 Text(
-                                  'Streams stay here while playing or when "Keep downloaded files" is enabled in Settings.',
+                                  context.l10n.noActiveTorrentsHint,
                                   style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
                                 ),
                               ],
@@ -589,7 +594,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                             ),
                                           ),
                                           IconButton(
-                                            tooltip: paused ? 'Resume' : 'Pause',
+                                            tooltip: paused ? context.l10n.resume : context.l10n.pause,
                                             icon: Icon(
                                               paused
                                                   ? Icons.play_arrow_rounded
@@ -600,7 +605,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                             onPressed: () => _togglePause(t),
                                           ),
                                           IconButton(
-                                            tooltip: 'Remove from list (keep files)',
+                                            tooltip: context.l10n.removeKeepFiles,
                                             icon: const Icon(
                                               Icons.close_rounded,
                                               size: 17,
@@ -609,7 +614,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                             onPressed: () => _remove(t, deleteFiles: false),
                                           ),
                                           IconButton(
-                                            tooltip: 'Delete torrent and files',
+                                            tooltip: context.l10n.deleteTorrentAndFiles,
                                             icon: const Icon(
                                               Icons.delete_outline_rounded,
                                               size: 17,
@@ -636,7 +641,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                         '${formatBytes(t.totalBytes.toDouble())}  ·  '
                                         '↓ ${formatBytes(t.downloadBps)}/s  ·  '
                                         '↑ ${formatBytes(t.uploadBps)}/s  ·  '
-                                        '${t.peersLive}/${t.peersSeen} peers',
+                                        '${context.l10n.peersLiveSeen(t.peersLive, t.peersSeen)}',
                                         style: const TextStyle(
                                           color: PhoenixColors.textMuted,
                                           fontSize: 12,
@@ -692,10 +697,10 @@ class _StatePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = switch (state) {
-      'live' => ('LIVE', PhoenixColors.accent),
-      'paused' => ('PAUSED', PhoenixColors.textMuted),
-      'error' => ('ERROR', Colors.redAccent),
-      _ => ('INIT', PhoenixColors.textSecondary),
+      'live' => (context.l10n.torrentStateLive, PhoenixColors.accent),
+      'paused' => (context.l10n.torrentStatePaused, PhoenixColors.textMuted),
+      'error' => (context.l10n.torrentStateError, Colors.redAccent),
+      _ => (context.l10n.torrentStateInit, PhoenixColors.textSecondary),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

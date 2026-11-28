@@ -6,6 +6,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show immutable, setEquals;
+import '../../../l10n/l10n.dart';
 
 /// Track facts read straight from mpv's `track-list` (media_kit's model lacks
 /// them): external subtitle ids, and the audio/subtitle ids mpv selected.
@@ -181,19 +182,19 @@ String? _codecName(String? codec) {
   return _codecNames[c] ?? c.toUpperCase();
 }
 
-String? _channelLayout(String? channels, int? count) {
+String? _channelLayout(AppLocalizations l, String? channels, int? count) {
   final c = channels?.trim().toLowerCase() ?? '';
   final m = RegExp(r'^(\d\.\d)').firstMatch(c);
   if (m != null) return m.group(1);
-  if (c == 'stereo') return 'Stereo';
-  if (c == 'mono') return 'Mono';
+  if (c == 'stereo') return l.audioStereo;
+  if (c == 'mono') return l.audioMono;
   return switch (count) {
     null || <= 0 => null,
-    1 => 'Mono',
-    2 => 'Stereo',
+    1 => l.audioMono,
+    2 => l.audioStereo,
     6 => '5.1',
     8 => '7.1',
-    _ => '$count ch',
+    _ => l.audioChannels(count),
   };
 }
 
@@ -209,17 +210,23 @@ String describeTrack({
   int? channelCount,
   bool isAudio = true,
 }) {
-  final lang = languageName(language);
+  final l = currentL10n;
+  final english = languageName(language);
+  final lang = english == null ? null : languageLabel(l, english);
   final t = title?.trim();
   final parts = <String>[
     ?lang,
-    if (t != null && t.isNotEmpty && t.toLowerCase() != lang?.toLowerCase()) t,
+    if (t != null &&
+        t.isNotEmpty &&
+        t.toLowerCase() != lang?.toLowerCase() &&
+        t.toLowerCase() != english?.toLowerCase())
+      t,
   ];
-  if (parts.isEmpty) parts.add('Track $number');
+  if (parts.isEmpty) parts.add(l.trackNumber(number));
   final codecName = _codecName(codec);
   if (codecName != null) parts.add(codecName);
   if (isAudio) {
-    final layout = _channelLayout(channels, channelCount);
+    final layout = _channelLayout(l, channels, channelCount);
     if (layout != null) parts.add(layout);
   }
   return parts.join(' · ');

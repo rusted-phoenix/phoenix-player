@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_theme.dart';
 import 'mobile_widgets.dart' show MobileAndroidNavScrim;
+import '../../l10n/l10n.dart';
 
 /// Height of the floating tab dock.
 const double kMobileDockHeight = 64;
@@ -38,11 +39,11 @@ class MobileLiquidGlassShell extends StatelessWidget {
   final Widget child;
 
   static const _tabs = [
-    (path: '/home', label: 'Home', icon: Icons.auto_awesome_rounded),
-    (path: '/movies', label: 'Movies', icon: Icons.movie_rounded),
-    (path: '/shows', label: 'Series', icon: Icons.live_tv_rounded),
+    (path: '/home', label: _tabHome, icon: Icons.auto_awesome_rounded),
+    (path: '/movies', label: _tabMovies, icon: Icons.movie_rounded),
+    (path: '/shows', label: _tabSeries, icon: Icons.live_tv_rounded),
     // Library = Favorites (heart on details) + Watched (eye), so not a bookmark icon.
-    (path: '/favorites', label: 'Library', icon: Icons.video_library_rounded),
+    (path: '/favorites', label: _tabLibrary, icon: Icons.video_library_rounded),
   ];
 
   int get _index {
@@ -92,7 +93,7 @@ class MobileLiquidGlassShell extends StatelessWidget {
 class _LiquidGlassDock extends StatelessWidget {
   const _LiquidGlassDock({required this.tabs, required this.activeIndex, required this.onSelect});
 
-  final List<({String path, String label, IconData icon})> tabs;
+  final List<({String path, String Function(AppLocalizations) label, IconData icon})> tabs;
   final int activeIndex;
   final ValueChanged<int> onSelect;
 
@@ -124,7 +125,7 @@ class _LiquidGlassDock extends StatelessWidget {
                   Expanded(
                     child: _LiquidGlassTab(
                       icon: tabs[i].icon,
-                      label: tabs[i].label,
+                      label: tabs[i].label(context.l10n),
                       selected: i == activeIndex,
                       onTap: () => onSelect(i),
                     ),
@@ -189,3 +190,8 @@ class _LiquidGlassTab extends StatelessWidget {
     );
   }
 }
+
+String _tabHome(AppLocalizations l) => l.navHome;
+String _tabMovies(AppLocalizations l) => l.navMovies;
+String _tabSeries(AppLocalizations l) => l.navSeries;
+String _tabLibrary(AppLocalizations l) => l.library;

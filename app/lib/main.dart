@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
 import 'features/downloads/application/drop_providers.dart';
+import 'l10n/l10n.dart';
 import 'src/rust/api/app.dart' as rust_app;
 import 'src/rust/frb_generated.dart';
 import 'ui/desktop/window_chrome.dart';
@@ -103,7 +104,10 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
       title: 'Phoenix Player',
       debugShowCheckedModeBanner: false,
       theme: phoenixTheme(),
-      home: Scaffold(
+      // The saved interface language is not loaded yet: follow the OS here.
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: phoenixLocalizationsDelegates,
+      home: Builder(builder: (context) => Scaffold(
         backgroundColor: PhoenixColors.bg,
         body: Column(
           children: [
@@ -164,13 +168,13 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Text(
-                            'Starting Phoenix Player…',
+                          Text(
+                            context.l10n.startupStarting,
                             style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13.5),
                           ),
                         ] else ...[
-                          const Text(
-                            'Startup failed',
+                          Text(
+                            context.l10n.startupFailed,
                             style: TextStyle(
                               color: PhoenixColors.textPrimary,
                               fontSize: 17,
@@ -189,7 +193,7 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
                           ),
                           const SizedBox(height: 18),
                           PhoenixGoldButton(
-                            label: 'Retry',
+                            label: context.l10n.retry,
                             icon: Icons.refresh_rounded,
                             onPressed: _boot,
                           ),
@@ -202,7 +206,7 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/types.dart';
 import '../../../ui/theme/phoenix_theme.dart';
+import '../../../l10n/l10n.dart';
 
 /// Shows a Cinema Noir network Cast dialog strictly for Chromecast and DLNA Smart TVs
 /// (external players like VLC/mpv live separately on the Watch Now split button).
@@ -61,7 +62,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
 
   String _kindLabel(String kind) => switch (kind) {
         'chromecast' => 'Chromecast',
-        _ => 'DLNA / Smart TV',
+        _ => context.l10n.castKindDlna,
       };
 
   @override
@@ -84,9 +85,9 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                 children: [
                   const Icon(Icons.cast_rounded, size: 19, color: PhoenixColors.accent),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Cast to TV',
+                      context.l10n.castToTv,
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 15.5,
@@ -95,7 +96,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Rescan network',
+                    tooltip: context.l10n.rescanNetwork,
                     onPressed: _scanning ? null : _scan,
                     icon: _scanning
                         ? const SizedBox(
@@ -113,7 +114,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                           ),
                   ),
                   IconButton(
-                    tooltip: 'Close',
+                    tooltip: context.l10n.close,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, size: 18, color: PhoenixColors.textMuted),
                   ),
@@ -123,7 +124,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
             const Divider(height: 1, color: PhoenixColors.borderSubtle),
             Flexible(
               child: _scanning && _devices.isEmpty
-                  ? const Padding(
+                  ? Padding(
                       padding: EdgeInsets.symmetric(vertical: 44, horizontal: 24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -138,7 +139,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                           ),
                           SizedBox(height: 14),
                           Text(
-                            'Scanning Wi-Fi for Chromecasts and DLNA Smart TVs…',
+                            context.l10n.castScanning,
                             textAlign: TextAlign.center,
                             style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
                           ),
@@ -154,7 +155,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                           ),
                         )
                       : _devices.isEmpty
-                          ? const Padding(
+                          ? Padding(
                               padding: EdgeInsets.symmetric(vertical: 38, horizontal: 24),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -166,7 +167,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                   ),
                                   SizedBox(height: 12),
                                   Text(
-                                    'No Cast TVs or Chromecasts found',
+                                    context.l10n.castNoneFound,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: PhoenixColors.textPrimary,
@@ -176,8 +177,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                   ),
                                   SizedBox(height: 6),
                                   Text(
-                                    'Make sure your Chromecast or DLNA Smart TV is powered on '
-                                    'and connected to the same local network.',
+                                    context.l10n.castNoneFoundHint,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: PhoenixColors.textMuted,

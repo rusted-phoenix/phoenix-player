@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_theme.dart';
+import '../../l10n/l10n.dart';
 
 /// Shows a Cinema Noir keyboard & mouse shortcuts cheatsheet modal.
 Future<void> showKeyboardShortcutsDialog(BuildContext context) {
@@ -14,31 +15,31 @@ Future<void> showKeyboardShortcutsDialog(BuildContext context) {
 class _KeyboardShortcutsDialog extends StatelessWidget {
   const _KeyboardShortcutsDialog();
 
-  static const _navigation = <(List<String>, String)>[
-    (['Esc'], 'Go back or close panel / dialog'),
-    (['Mouse Back'], 'Navigate back to previous screen'),
-    (['Ctrl', 'F'], 'Search Movies or Series'),
-    (['Ctrl', ','], 'Open Settings'),
-    (['?'], 'Toggle this shortcuts reference'),
-  ];
+  static List<(List<String>, String)> _navigation(AppLocalizations l) => [
+        (['Esc'], l.shortcutBack),
+        ([l.keyMouseBack], l.shortcutMouseBack),
+        ([l.keyCtrl, 'F'], l.shortcutSearch),
+        ([l.keyCtrl, ','], l.shortcutSettings),
+        (['?'], l.shortcutToggleHelp),
+      ];
 
-  static const _playback = <(List<String>, String)>[
-    (['Space'], 'Play / Pause'),
-    (['←', '→'], 'Seek backward / forward 10 seconds'),
-    (['Shift', '←/→'], 'Seek backward / forward 1 minute'),
-    (['Ctrl', '←/→'], 'Seek backward / forward 10 minutes'),
-    (['↑', '↓'], 'Volume up / down (or scroll wheel)'),
-    (['M'], 'Mute / Unmute'),
-    (['F'], 'Toggle fullscreen (or double-click video)'),
-    (['C'], 'Toggle video crop-to-fill / fit'),
-    (['J', 'K', 'L'], 'Playback speed slower / 1× / faster'),
-  ];
+  static List<(List<String>, String)> _playback(AppLocalizations l) => [
+        ([l.keySpace], l.shortcutPlayPause),
+        (['←', '→'], l.shortcutSeek10s),
+        ([l.keyShift, '←/→'], l.shortcutSeek1m),
+        ([l.keyCtrl, '←/→'], l.shortcutSeek10m),
+        (['↑', '↓'], l.shortcutVolume),
+        (['M'], l.shortcutMute),
+        (['F'], l.shortcutFullscreen),
+        (['C'], l.shortcutCrop),
+        (['J', 'K', 'L'], l.shortcutSpeed),
+      ];
 
-  static const _subtitles = <(List<String>, String)>[
-    (['V'], 'Quick-toggle subtitles on / off'),
-    (['G', 'H'], 'Subtitle timing sync −0.5s / +0.5s'),
-    (['Drag & Drop'], 'Drop .srt / .vtt / .ass onto player, or .torrent anywhere'),
-  ];
+  static List<(List<String>, String)> _subtitles(AppLocalizations l) => [
+        (['V'], l.shortcutSubtitlesToggle),
+        (['G', 'H'], l.shortcutSubtitleSync),
+        ([l.keyDragDrop], l.shortcutDragDrop),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -65,9 +66,9 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
                     color: PhoenixColors.accent,
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Keyboard & Mouse Shortcuts',
+                      context.l10n.shortcutsTitle,
                       style: TextStyle(
                         color: PhoenixColors.textPrimary,
                         fontSize: 16,
@@ -77,7 +78,7 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Close (Esc)',
+                    tooltip: context.l10n.closeEsc,
                     icon: const Icon(
                       Icons.close_rounded,
                       size: 18,
@@ -95,11 +96,20 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const _ShortcutGroup(title: 'NAVIGATION', rows: _navigation),
+                    _ShortcutGroup(
+                      title: context.l10n.shortcutsNavigation.toUpperCase(),
+                      rows: _navigation(context.l10n),
+                    ),
                     const SizedBox(height: 20),
-                    const _ShortcutGroup(title: 'VIDEO PLAYER', rows: _playback),
+                    _ShortcutGroup(
+                      title: context.l10n.shortcutsVideoPlayer.toUpperCase(),
+                      rows: _playback(context.l10n),
+                    ),
                     const SizedBox(height: 20),
-                    const _ShortcutGroup(title: 'SUBTITLES & TORRENTS', rows: _subtitles),
+                    _ShortcutGroup(
+                      title: context.l10n.shortcutsSubtitlesTorrents.toUpperCase(),
+                      rows: _subtitles(context.l10n),
+                    ),
                   ],
                 ),
               ),

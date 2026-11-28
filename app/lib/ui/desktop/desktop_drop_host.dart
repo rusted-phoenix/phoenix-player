@@ -14,6 +14,7 @@ import '../theme/phoenix_theme.dart';
 import 'desktop_shell.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
+import '../../l10n/l10n.dart';
 
 /// Root desktop window wrapper handling:
 /// - Window-level drag-and-drop (`.torrent` globally, subtitle files in player)
@@ -237,10 +238,10 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
         if (handler != null) {
           unawaited(handler(picked.path));
         } else {
-          _showToast('Start a video first, then drop a subtitle file (.srt, .vtt, .ass) onto the player.');
+          _showToast(context.l10n.dropSubtitleNeedsVideo);
         }
       case DroppedFileKind.unsupported:
-        _showToast('Drop a .torrent file to open it, or a subtitle file while watching.');
+        _showToast(context.l10n.dropUnsupported);
     }
   }
 
@@ -307,8 +308,8 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                         const SizedBox(height: 16),
                         Text(
                           playerActive
-                              ? 'Drop .torrent or subtitle file'
-                              : 'Drop .torrent file to open',
+                              ? context.l10n.dropTorrentOrSubtitle
+                              : context.l10n.dropTorrentToOpen,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: PhoenixColors.textPrimary,
@@ -320,8 +321,8 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                         const SizedBox(height: 6),
                         Text(
                           playerActive
-                              ? 'Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files open in Downloads.'
-                              : 'Files inside the torrent will open in Downloads ready to stream.',
+                              ? context.l10n.dropTorrentOrSubtitleHint
+                              : context.l10n.dropTorrentToOpenHint,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: PhoenixColors.textSecondary,

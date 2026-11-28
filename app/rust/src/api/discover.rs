@@ -6,7 +6,7 @@ use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
 use phoenix_catalog::Title;
 use phoenix_core::ContentKind;
-use phoenix_recommend::{HistoryEntry, Signals};
+use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{
     parse_episode_watched_key, AppStore, MediaKind, StoredMedia, TitleView, WatchProgress,
 };
@@ -20,14 +20,42 @@ const RAIL_LIMIT: usize = 20;
 #[derive(Debug, Clone)]
 pub struct RecommendedMovie {
     pub movie: MovieItem,
+    /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
     pub reason: String,
+    /// `because_you_watched`, `from`, `starring` or `genres`.
+    pub reason_kind: String,
+    /// Title, person, or the genres (English names) behind the reason.
+    pub reason_values: Vec<String>,
 }
 
 /// A personal series pick and why it was picked.
 #[derive(Debug, Clone)]
 pub struct RecommendedShow {
     pub show: ShowItem,
+    /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
     pub reason: String,
+    /// `because_you_watched`, `from`, `starring` or `genres`.
+    pub reason_kind: String,
+    /// Title, person, or the genres (English names) behind the reason.
+    pub reason_values: Vec<String>,
+}
+
+/// Stable id of a pick reason for the UI's translations.
+fn reason_kind(r: &Reason) -> &'static str {
+    match r {
+        Reason::BecauseYouWatched(_) => "because_you_watched",
+        Reason::From(_) => "from",
+        Reason::Starring(_) => "starring",
+        Reason::Genres(_) => "genres",
+    }
+}
+
+/// The names a pick reason refers to.
+fn reason_values(r: Reason) -> Vec<String> {
+    match r {
+        Reason::BecauseYouWatched(v) | Reason::From(v) | Reason::Starring(v) => vec![v],
+        Reason::Genres(g) => g,
+    }
 }
 
 /// "Because you watched X" rail (movies or shows, depending on X).
@@ -180,6 +208,8 @@ pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
                 Title::Movie(m) => Some(RecommendedMovie {
                     movie: m.into(),
                     reason: p.reason.label(),
+                    reason_kind: reason_kind(&p.reason).into(),
+                    reason_values: reason_values(p.reason),
                 }),
                 Title::Show(_) => None,
             })
@@ -203,6 +233,8 @@ pub async fn recommended_shows() -> Result<Vec<RecommendedShow>> {
                 Title::Show(s) => Some(RecommendedShow {
                     show: s.into(),
                     reason: p.reason.label(),
+                    reason_kind: reason_kind(&p.reason).into(),
+                    reason_values: reason_values(p.reason),
                 }),
                 Title::Movie(_) => None,
             })

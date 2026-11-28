@@ -12,6 +12,7 @@ import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
+import '../../l10n/l10n.dart';
 
 /// iOS-first Liquid Glass browse screen (Movies / Series) with floating glass
 /// search pill, sort selector, scrollable genre capsules, and 3-column poster grid.
@@ -59,15 +60,15 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
-                child: MobileSectionTitle('Sort by'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
+                child: MobileSectionTitle(context.l10n.sortBy),
               ),
               for (final s in SortBy.values)
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
                   title: Text(
-                    sortLabel(s),
+                    sortLabel(context.l10n, s),
                     style: TextStyle(
                       color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
                       fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
@@ -95,7 +96,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final query = filter.toQuery(widget.kind);
     final page = ref.watch(browseProvider(query));
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
-    final title = widget.kind == BrowseKind.movies ? 'Movies' : 'Series';
+    final l = context.l10n;
+    final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
 
     bool onScroll(ScrollNotification n) {
       if (n.metrics.pixels > n.metrics.maxScrollExtent - 700) {
@@ -118,7 +120,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 MobilePillButton(
                   icon: Icons.sort_rounded,
                   iconColor: PhoenixColors.accent,
-                  label: sortLabel(filter.sort),
+                  label: sortLabel(l, filter.sort),
                   onTap: () => _pickSort(filter.sort),
                 ),
               ],
@@ -128,7 +130,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: _MobileSearchBar(
               controller: _searchCtrl,
-              hintText: widget.kind == BrowseKind.movies ? 'Search movies' : 'Search series',
+              hintText: widget.kind == BrowseKind.movies ? l.searchMoviesHint : l.searchSeriesHint,
               showClear: filter.keywords.isNotEmpty || _searchCtrl.text.isNotEmpty,
               onChanged: (_) => setState(() {}),
               onSubmitted: (v) =>
@@ -145,13 +147,13 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
                 MobileChip(
-                  label: 'All',
+                  label: l.filterAll,
                   active: filter.genre == null,
                   onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setGenre(null),
                 ),
                 for (final g in genres)
                   MobileChip(
-                    label: g.title,
+                    label: genreLabel(l, g.title),
                     active: filter.genre == g.key,
                     onTap: () => ref
                         .read(browseFilterProvider(widget.kind).notifier)
@@ -168,10 +170,10 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               error: (e, _) =>
                   MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
               data: (p) => p.items.isEmpty
-                  ? const MobileStateMessage(
+                  ? MobileStateMessage(
                       icon: Icons.search_off_rounded,
-                      title: 'Nothing found',
-                      message: 'Try another search or genre.',
+                      title: l.nothingFound,
+                      message: l.nothingFoundHint,
                     )
                   : NotificationListener<ScrollNotification>(
                       onNotification: onScroll,
@@ -243,9 +245,9 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
-            child: MobilePageTitle('Library'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
+            child: MobilePageTitle(context.l10n.library),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
@@ -261,14 +263,14 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                   children: [
                     Expanded(
                       child: _SegmentButton(
-                        label: 'Favorites',
+                        label: context.l10n.navFavorites,
                         active: !_watched,
                         onTap: () => setState(() => _watched = false),
                       ),
                     ),
                     Expanded(
                       child: _SegmentButton(
-                        label: 'Watched',
+                        label: context.l10n.navWatched,
                         active: _watched,
                         onTap: () => setState(() => _watched = true),
                       ),
@@ -283,10 +285,12 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
             child: entries.isEmpty
                 ? MobileStateMessage(
                     icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
-                    title: _watched ? 'No watched titles yet' : 'No favorites yet',
+                    title: _watched
+                        ? context.l10n.libraryEmptyWatched
+                        : context.l10n.libraryEmptyFavorites,
                     message: _watched
-                        ? 'Titles you finish, or mark with the eye button, show up here.'
-                        : 'Tap the heart on a movie or series to keep it here.',
+                        ? context.l10n.mobileLibraryEmptyWatchedHint
+                        : context.l10n.mobileLibraryEmptyFavoritesHint,
                   )
                 : GridView.builder(
                     padding: EdgeInsets.fromLTRB(
@@ -404,7 +408,7 @@ class _MobileSearchBarState extends State<_MobileSearchBar> {
             ),
             if (widget.showClear)
               IconButton(
-                tooltip: 'Clear search',
+                tooltip: context.l10n.clearSearch,
                 icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
                 onPressed: widget.onClear,
               ),

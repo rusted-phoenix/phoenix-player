@@ -3,6 +3,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show
 
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../browse/application/library_providers.dart';
+import '../../../l10n/l10n.dart';
 
 /// Trakt connection status (configured in this build? signed in? username).
 final traktStatusProvider = FutureProvider<accounts.TraktStatusItem>(
@@ -38,15 +39,16 @@ final traktStartupSyncProvider = FutureProvider<accounts.TraktSyncReportItem?>((
 
 /// Human summary of a sync report.
 String describeTraktSync(accounts.TraktSyncReportItem r) {
+  final l = currentL10n;
   final parts = <String>[
-    if (r.importedBookmarks > 0) '${r.importedBookmarks} favorites imported',
-    if (r.importedWatched > 0) '${r.importedWatched} movies imported',
-    if (r.importedEpisodes > 0) '${r.importedEpisodes} episodes imported',
-    if (r.pushedBookmarks > 0) '${r.pushedBookmarks} favorites sent',
-    if (r.pushedWatched > 0) '${r.pushedWatched} movies sent',
-    if (r.pushedEpisodes > 0) '${r.pushedEpisodes} episodes sent',
+    if (r.importedBookmarks > 0) l.syncFavoritesImported(r.importedBookmarks),
+    if (r.importedWatched > 0) l.syncMoviesImported(r.importedWatched),
+    if (r.importedEpisodes > 0) l.syncEpisodesImported(r.importedEpisodes),
+    if (r.pushedBookmarks > 0) l.syncFavoritesSent(r.pushedBookmarks),
+    if (r.pushedWatched > 0) l.syncMoviesSent(r.pushedWatched),
+    if (r.pushedEpisodes > 0) l.syncEpisodesSent(r.pushedEpisodes),
   ];
-  return parts.isEmpty ? 'Already in sync' : 'Synced: ${parts.join(', ')}';
+  return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
 }
 
 /// Short, user-facing text for an account error (no Rust backtrace).
@@ -56,13 +58,13 @@ String friendlyAccountError(Object e) {
   if (trace >= 0) msg = msg.substring(0, trace);
   msg = msg.trim();
   if (msg.contains('invalid_client')) {
-    return 'Trakt rejected that Client ID. Check your Trakt Client ID in Settings → Accounts.';
+    return currentL10n.errorTraktClientId;
   }
   if (msg.contains('HTTP 401') && msg.contains('OpenSubtitles')) {
-    return 'Wrong username, password, or API key.';
+    return currentL10n.errorOsLogin;
   }
   if (msg.contains('HTTP 403') && msg.contains('OpenSubtitles')) {
-    return 'OpenSubtitles.com rejected that API key (HTTP 403). Check your consumer API key.';
+    return currentL10n.errorOsApiKey;
   }
   return msg;
 }

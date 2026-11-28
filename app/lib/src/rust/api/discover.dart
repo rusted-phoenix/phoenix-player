@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`
+// These functions are ignored because they are not marked as `pub`: `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.
@@ -68,12 +68,29 @@ class BecauseYouWatchedRail {
 /// A personal movie pick and why it was picked ("Because you watched Dune").
 class RecommendedMovie {
   final MovieItem movie;
+
+  /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
   final String reason;
 
-  const RecommendedMovie({required this.movie, required this.reason});
+  /// `because_you_watched`, `from`, `starring` or `genres`.
+  final String reasonKind;
+
+  /// Title, person, or the genres (English names) behind the reason.
+  final List<String> reasonValues;
+
+  const RecommendedMovie({
+    required this.movie,
+    required this.reason,
+    required this.reasonKind,
+    required this.reasonValues,
+  });
 
   @override
-  int get hashCode => movie.hashCode ^ reason.hashCode;
+  int get hashCode =>
+      movie.hashCode ^
+      reason.hashCode ^
+      reasonKind.hashCode ^
+      reasonValues.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -81,18 +98,37 @@ class RecommendedMovie {
       other is RecommendedMovie &&
           runtimeType == other.runtimeType &&
           movie == other.movie &&
-          reason == other.reason;
+          reason == other.reason &&
+          reasonKind == other.reasonKind &&
+          reasonValues == other.reasonValues;
 }
 
 /// A personal series pick and why it was picked.
 class RecommendedShow {
   final ShowItem show_;
+
+  /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
   final String reason;
 
-  const RecommendedShow({required this.show_, required this.reason});
+  /// `because_you_watched`, `from`, `starring` or `genres`.
+  final String reasonKind;
+
+  /// Title, person, or the genres (English names) behind the reason.
+  final List<String> reasonValues;
+
+  const RecommendedShow({
+    required this.show_,
+    required this.reason,
+    required this.reasonKind,
+    required this.reasonValues,
+  });
 
   @override
-  int get hashCode => show_.hashCode ^ reason.hashCode;
+  int get hashCode =>
+      show_.hashCode ^
+      reason.hashCode ^
+      reasonKind.hashCode ^
+      reasonValues.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -100,5 +136,7 @@ class RecommendedShow {
       other is RecommendedShow &&
           runtimeType == other.runtimeType &&
           show_ == other.show_ &&
-          reason == other.reason;
+          reason == other.reason &&
+          reasonKind == other.reasonKind &&
+          reasonValues == other.reasonValues;
 }

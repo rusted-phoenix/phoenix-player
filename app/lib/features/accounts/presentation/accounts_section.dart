@@ -10,6 +10,7 @@ import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../ui/mobile/mobile_platform.dart' show isMobileHost, openExternalLink;
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/accounts_providers.dart';
+import '../../../l10n/l10n.dart';
 
 const _traktAppsUrl = 'https://trakt.tv/oauth/applications';
 const _traktDesktopRedirectUri = 'http://127.0.0.1:43821/trakt/callback';
@@ -74,9 +75,8 @@ void _openUrl(String url) => unawaited(openExternalLink(url));
 
 /// Where account secrets are kept (see `phoenix-secrets`): Android has no
 /// keychain API we can reach from Rust, so it uses the app's private storage.
-String get _secretStoreName => !kIsWeb && Platform.isAndroid
-    ? "Phoenix's private app storage"
-    : 'your OS keychain';
+String _secretStoreName(AppLocalizations l) =>
+    !kIsWeb && Platform.isAndroid ? l.secretStoreAndroid : l.secretStoreKeychain;
 
 class _AccountHeader extends StatelessWidget {
   const _AccountHeader({required this.icon, required this.title, required this.status, this.ok});
@@ -226,7 +226,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
   Future<bool> _saveClientId() async {
     final id = _clientId.text.trim();
     if (id.isEmpty) {
-      setState(() => _notice = 'Enter your Trakt Client ID.');
+      setState(() => _notice = context.l10n.enterTraktClientId);
       return false;
     }
     setState(() {
@@ -240,12 +240,12 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       if (mounted) {
         setState(() {
           _editingKeys = false;
-          _notice = 'Trakt Client ID saved to $_secretStoreName';
+          _notice = context.l10n.traktClientIdSaved(_secretStoreName(context.l10n));
         });
       }
       return true;
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Could not save Client ID: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.couldNotSaveClientId(friendlyAccountError(e)));
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -270,11 +270,11 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       if (mounted) {
         setState(() {
           _editingKeys = false;
-          _notice = 'Removed saved Trakt Client ID';
+          _notice = context.l10n.traktClientIdRemoved;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Could not clear Client ID: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.couldNotClearClientId(friendlyAccountError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -299,7 +299,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       final report = await runTraktSync(ref);
       if (mounted) setState(() => _notice = describeTraktSync(report));
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Sync failed: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.syncFailed(friendlyAccountError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -309,9 +309,9 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     setState(() => _busy = true);
     try {
       await accounts.traktDisconnect();
-      if (mounted) setState(() => _notice = 'Disconnected from Trakt');
+      if (mounted) setState(() => _notice = context.l10n.traktDisconnected);
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Disconnect failed: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.disconnectFailed(friendlyAccountError(e)));
     } finally {
       ref.invalidate(traktStatusProvider);
       if (mounted) setState(() => _busy = false);
@@ -321,7 +321,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
   void _copyRedirectUri() {
     final uri = _traktRedirectUri;
     unawaited(Clipboard.setData(ClipboardData(text: uri)));
-    setState(() => _notice = 'Copied redirect URI: $uri');
+    setState(() => _notice = context.l10n.copiedRedirectUri(uri));
   }
 
   @override
@@ -333,15 +333,16 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     final customKeys = s?.customKeys ?? false;
     final showKeySetup = !status.isLoading && !connected && (!configured || _editingKeys);
 
+    final l = context.l10n;
     final statusText = status.isLoading
-        ? 'Checking…'
+        ? l.statusChecking
         : status.hasError
-            ? 'Unavailable'
+            ? l.statusUnavailable
             : connected
-                ? 'Connected as ${s!.username ?? 'Trakt user'}'
+                ? l.connectedAs(s!.username ?? l.traktUser)
                 : configured
-                    ? 'Ready to connect'
-                    : 'Not set up';
+                    ? l.readyToConnect
+                    : l.notSetUp;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -356,18 +357,17 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
             ok: connected ? true : (configured ? false : null),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Scrobbles what you watch, and keeps Favorites ↔ your Trakt watchlist and '
-            'Watched movies & episodes ↔ your Trakt history in sync (additive, nothing is deleted).',
+          Text(
+            l.traktDescription,
             style: _bodyStyle,
           ),
           if (connected) ...[
             const SizedBox(height: 14),
             Row(
               children: [
-                _SmallButton(label: 'Sync now', primary: true, busy: _busy, onPressed: _sync),
+                _SmallButton(label: l.syncNow, primary: true, busy: _busy, onPressed: _sync),
                 const SizedBox(width: 8),
-                _SmallButton(label: 'Disconnect', onPressed: _busy ? null : _disconnect),
+                _SmallButton(label: l.disconnect, onPressed: _busy ? null : _disconnect),
                 const SizedBox(width: 12),
                 if (_notice != null)
                   Expanded(
@@ -383,10 +383,10 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
             const SizedBox(height: 14),
             Row(
               children: [
-                _SmallButton(label: 'Connect Trakt', primary: true, busy: _busy, onPressed: _connect),
+                _SmallButton(label: l.connectTrakt, primary: true, busy: _busy, onPressed: _connect),
                 const SizedBox(width: 8),
                 _SmallButton(
-                  label: 'Edit Client ID',
+                  label: l.editClientId,
                   onPressed: _busy ? null : () => setState(() => _editingKeys = true),
                 ),
                 const SizedBox(width: 12),
@@ -413,9 +413,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Create a free Trakt OAuth app (PKCE — no Client Secret needed) and paste '
-                    'your Client ID below. Redirect URI: $_traktRedirectUri. '
-                    'Stored securely in $_secretStoreName.',
+                    l.traktSetupHint(_traktRedirectUri, _secretStoreName(l)),
                     style: _bodyStyle,
                   ),
                   const SizedBox(height: 8),
@@ -424,12 +422,12 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     runSpacing: 6,
                     children: [
                       _HelperLink(
-                        label: 'Create Trakt app',
+                        label: l.createTraktApp,
                         icon: Icons.open_in_new_rounded,
                         onTap: () => _openUrl(_traktAppsUrl),
                       ),
                       _HelperLink(
-                        label: 'Copy Redirect URI',
+                        label: l.copyRedirectUri,
                         icon: Icons.content_copy_rounded,
                         onTap: _copyRedirectUri,
                       ),
@@ -438,7 +436,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                   const SizedBox(height: 12),
                   PhoenixTextField(
                     controller: _clientId,
-                    hintText: 'Client ID',
+                    hintText: l.clientId,
                     onSubmitted: (_) => _saveAndConnect(),
                   ),
                   const SizedBox(height: 12),
@@ -448,13 +446,13 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       _SmallButton(
-                        label: 'Save & Connect',
+                        label: l.saveAndConnect,
                         primary: true,
                         busy: _busy,
                         onPressed: _saveAndConnect,
                       ),
                       _SmallButton(
-                        label: 'Save Client ID',
+                        label: l.saveClientId,
                         onPressed: _busy ? null : _saveClientId,
                       ),
                       if (configured)
@@ -466,13 +464,13 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                                     _editingKeys = false;
                                     _notice = null;
                                   }),
-                          child: const Text('Cancel'),
+                          child: Text(l.cancel),
                         ),
                       if (customKeys)
                         TextButton(
                           style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textMuted),
                           onPressed: _busy ? null : _clearClientId,
-                          child: const Text('Clear saved ID'),
+                          child: Text(l.clearSavedId),
                         ),
                     ],
                   ),
@@ -624,7 +622,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         Navigator.of(context).pop(false);
         return;
       }
-      setState(() => _error = e.message ?? 'Trakt sign-in failed.');
+      setState(() => _error = e.message ?? context.l10n.traktSignInFailed);
     } catch (e) {
       if (!mounted) return;
       final msg = friendlyAccountError(e);
@@ -661,7 +659,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: PhoenixColors.borderMedium),
       ),
-      title: const Text('Connect Trakt', style: _titleStyle),
+      title: Text(context.l10n.connectTrakt, style: _titleStyle),
       content: SizedBox(
         width: 380,
         child: _error != null
@@ -672,8 +670,8 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
                 children: [
                   Text(
                     _finishing
-                        ? 'Completing Trakt sign-in…'
-                        : 'Approve Phoenix Player in your browser to finish signing in.',
+                        ? context.l10n.traktCompleting
+                        : context.l10n.traktApproveInBrowser,
                     style: _bodyStyle,
                   ),
                   const SizedBox(height: 16),
@@ -691,8 +689,8 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
                       Expanded(
                         child: Text(
                           _finishing
-                              ? 'Exchanging PKCE token with Trakt…'
-                              : 'Waiting for browser approval…',
+                              ? context.l10n.traktExchangingToken
+                              : context.l10n.traktWaitingForBrowser,
                           style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                         ),
                       ),
@@ -705,13 +703,13 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         TextButton(
           style: phoenixTextButtonStyle(height: 34),
           onPressed: _cancel,
-          child: Text(_error != null ? 'Close' : 'Cancel'),
+          child: Text(_error != null ? context.l10n.close : context.l10n.cancel),
         ),
         if (url != null && _error == null && !_isIos && !_finishing)
           FilledButton(
             style: phoenixAccentButtonStyle(height: 34),
             onPressed: _openAgain,
-            child: const Text('Open browser again'),
+            child: Text(context.l10n.openBrowserAgain),
           ),
       ],
     );
@@ -756,7 +754,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     final enteredKey = _apiKey.text.trim();
     if (enteredKey.isEmpty) {
       setState(
-        () => _notice = 'Enter your OpenSubtitles.com API key (free at opensubtitles.com/consumers).',
+        () => _notice = context.l10n.enterOsApiKey,
       );
       return;
     }
@@ -769,10 +767,10 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
       _apiKey.clear();
       ref.invalidate(openSubtitlesStatusProvider);
       if (mounted) {
-        setState(() => _notice = 'Saved API key — guest fallback active (~5/day, last resort)');
+        setState(() => _notice = context.l10n.osApiKeySaved);
       }
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Could not save API key: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.couldNotSaveApiKey(friendlyAccountError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -783,13 +781,13 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     final pass = _pass.text;
     final enteredKey = _apiKey.text.trim();
     if (user.isEmpty || pass.isEmpty) {
-      setState(() => _notice = 'Enter your OpenSubtitles.com username and password.');
+      setState(() => _notice = context.l10n.enterOsLogin);
       return;
     }
     final hasKeyAlready = current?.configured ?? false;
     if (enteredKey.isEmpty && !hasKeyAlready) {
       setState(
-        () => _notice = 'Enter your OpenSubtitles.com API key (free at opensubtitles.com/consumers).',
+        () => _notice = context.l10n.enterOsApiKey,
       );
       return;
     }
@@ -807,7 +805,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
       _apiKey.clear();
       ref.invalidate(openSubtitlesStatusProvider);
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Sign-in failed: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.signInFailed(friendlyAccountError(e)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -818,7 +816,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     try {
       await accounts.opensubtitlesLogout();
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Sign-out failed: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.signOutFailed(friendlyAccountError(e)));
     } finally {
       ref.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
@@ -832,9 +830,9 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     });
     try {
       await accounts.opensubtitlesClearApiKey();
-      if (mounted) setState(() => _notice = 'Removed saved OpenSubtitles.com API key');
+      if (mounted) setState(() => _notice = context.l10n.osApiKeyRemoved);
     } catch (e) {
-      if (mounted) setState(() => _notice = 'Could not clear key: ${friendlyAccountError(e)}');
+      if (mounted) setState(() => _notice = context.l10n.couldNotClearKey(friendlyAccountError(e)));
     } finally {
       ref.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
@@ -850,34 +848,35 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     final signedIn = s?.signedIn ?? false;
     final customApiKey = s?.customApiKey ?? false;
     final hasBuildKey = s?.hasBuildKey ?? false;
+    final l = context.l10n;
     final quota = s == null
         ? ''
         : s.remainingDownloads != null
-            ? ' · ${s.remainingDownloads} of ${s.allowedDownloads} downloads left today'
+            ? ' · ${l.osDownloadsLeft(s.remainingDownloads!, s.allowedDownloads)}'
             : s.allowedDownloads > 0
-                ? ' · ${s.allowedDownloads} downloads/day'
+                ? ' · ${l.osDownloadsPerDay(s.allowedDownloads)}'
                 : '';
     final guestStatus = s == null
-        ? 'API key active (guest)'
+        ? l.osGuestActive
         : s.remainingDownloads != null
-            ? 'API key active (guest) · ${s.remainingDownloads} of ${s.allowedDownloads} downloads left today'
+            ? '${l.osGuestActive} · ${l.osDownloadsLeft(s.remainingDownloads!, s.allowedDownloads)}'
             : s.allowedDownloads > 0
-                ? 'API key active (guest · ~${s.allowedDownloads}/day)'
-                : 'API key active (guest)';
+                ? l.osGuestActivePerDay(s.allowedDownloads)
+                : l.osGuestActive;
     final statusText = initialLoading
-        ? 'Checking…'
+        ? l.statusChecking
         : status.hasError && !status.hasValue
-            ? 'Unavailable'
+            ? l.statusUnavailable
             : signedIn
-                ? 'Signed in as ${s!.username}${s.vip ? ' (VIP)' : ''}$quota'
+                ? '${l.signedInAs(s!.username ?? '')}${s.vip ? ' (VIP)' : ''}$quota'
                 : configured
                     ? guestStatus
-                    : 'Optional · keyless subtitles active';
+                    : l.osOptionalKeyless;
     final apiKeyHint = customApiKey
-        ? 'API Key (saved — leave blank to keep)'
+        ? l.osApiKeyHintSaved
         : hasBuildKey
-            ? 'API Key (optional — using build default)'
-            : 'API Key (from opensubtitles.com/consumers)';
+            ? l.osApiKeyHintBuildDefault
+            : l.osApiKeyHintGet;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -893,9 +892,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Optional last resort — embedded subtitles and the keyless Stremio mirror '
-            '(no daily limit) are always used first. Save an API key alone for guest fallback '
-            '(~5/day), or sign in for ~20/day free (more with VIP). Stored securely in $_secretStoreName.',
+            l.osDescription(_secretStoreName(l)),
             style: _bodyStyle,
           ),
           if (!initialLoading) ...[
@@ -907,14 +904,14 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                   Expanded(
                     child: PhoenixTextField(
                       controller: _user,
-                      hintText: 'Username',
+                      hintText: l.username,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: PhoenixTextField(
                       controller: _pass,
-                      hintText: 'Password',
+                      hintText: l.password,
                       obscureText: true,
                       onSubmitted: (_) => _login(s),
                     ),
@@ -929,8 +926,8 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                 onSubmitted: (_) => _login(s),
                 suffixIcon: _visibilityToggle(
                   visible: _showApiKey,
-                  showTooltip: 'Show API key',
-                  hideTooltip: 'Hide API key',
+                  showTooltip: l.showApiKey,
+                  hideTooltip: l.hideApiKey,
                   onPressed: () => setState(() => _showApiKey = !_showApiKey),
                 ),
               ),
@@ -941,13 +938,13 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _SmallButton(
-                    label: 'Sign in',
+                    label: l.signIn,
                     primary: true,
                     busy: _busy,
                     onPressed: () => _login(s),
                   ),
                   _SmallButton(
-                    label: 'Save key',
+                    label: l.saveKey,
                     busy: _busy,
                     onPressed: _saveApiKeyOnly,
                   ),
@@ -960,12 +957,12 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _HelperLink(
-                    label: 'Get free API key',
+                    label: l.getFreeApiKey,
                     icon: Icons.open_in_new_rounded,
                     onTap: () => _openUrl(_osConsumersUrl),
                   ),
                   _HelperLink(
-                    label: 'Create an account',
+                    label: l.createAccount,
                     icon: Icons.open_in_new_rounded,
                     onTap: () => _openUrl(_osSignUpUrl),
                   ),
@@ -974,8 +971,8 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                       cursor: SystemMouseCursors.click,
                       child: GestureDetector(
                         onTap: _busy ? null : _clearApiKey,
-                        child: const Text(
-                          'Forget saved API key',
+                        child: Text(
+                          l.forgetApiKey,
                           style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
                         ),
                       ),
@@ -985,7 +982,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
             ] else
               Row(
                 children: [
-                  _SmallButton(label: 'Sign out', busy: _busy, onPressed: _logout),
+                  _SmallButton(label: l.signOut, busy: _busy, onPressed: _logout),
                 ],
               ),
             if (_notice != null) ...[

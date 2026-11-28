@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +22,7 @@ import 'package:phoenix/features/player/application/subtitle_selection.dart';
 import 'package:phoenix/features/player/application/track_labels.dart';
 import 'package:phoenix/features/player/presentation/player_screen.dart';
 import 'package:phoenix/features/sources/presentation/sources_section.dart';
+import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/types.dart';
@@ -320,6 +324,8 @@ void main() {
       const videoKey = Key('video-slot');
       await tester.pumpWidget(
         const MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: PlayerStage(
               children: [
@@ -586,6 +592,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const DesktopShell(location: '/movies', child: Text('Grid')),
           ),
@@ -633,6 +641,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: DesktopHomeScreen()),
           ),
@@ -711,12 +721,22 @@ void main() {
             hasTasteHistoryProvider.overrideWithValue(true),
             recommendedMoviesProvider.overrideWith(
               (ref) async => const [
-                RecommendedMovie(movie: picked, reason: 'Because you watched Dune'),
+                RecommendedMovie(
+                  movie: picked,
+                  reason: 'Because you watched Dune',
+                  reasonKind: 'because_you_watched',
+                  reasonValues: ['Dune'],
+                ),
               ],
             ),
             recommendedShowsProvider.overrideWith(
               (ref) async => const [
-                RecommendedShow(show_: pickedShow, reason: 'From Denis Villeneuve'),
+                RecommendedShow(
+                  show_: pickedShow,
+                  reason: 'From Denis Villeneuve',
+                  reasonKind: 'from',
+                  reasonValues: ['Denis Villeneuve'],
+                ),
               ],
             ),
             becauseYouWatchedProvider.overrideWith(
@@ -731,6 +751,8 @@ void main() {
             topRatedMoviesProvider.overrideWith((ref) async => const [classic]),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: DesktopHomeScreen()),
           ),
@@ -771,6 +793,8 @@ void main() {
             topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: DesktopHomeScreen()),
           ),
@@ -802,6 +826,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: DesktopBrowseScreen(kind: BrowseKind.shows)),
           ),
@@ -830,6 +856,8 @@ void main() {
             movieSourcesProvider.overrideWith((ref, id) async => const []),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const DesktopMovieDetailsScreen(movie: _sampleMovie),
           ),
@@ -887,6 +915,8 @@ void main() {
             continueWatchingProvider.overrideWith(() => _FixedContinueWatching([savedOn720])),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const DesktopMovieDetailsScreen(movie: _sampleMovie),
           ),
@@ -966,6 +996,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const DesktopShowDetailsScreen(show: _sampleShow),
           ),
@@ -1034,6 +1066,8 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: DesktopLibraryScreen(watched: false)),
           ),
@@ -1067,6 +1101,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: DesktopDownloadsScreen(
               pickTorrentFile: () async => r'C:\Downloads\sample.torrent',
@@ -1122,6 +1158,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: phoenixTheme(),
           home: Builder(
             builder: (ctx) => Scaffold(
@@ -1174,6 +1212,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(
               body: SingleChildScrollView(child: AccountsSettingsSection()),
@@ -1322,6 +1362,8 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
           ),
@@ -1335,13 +1377,20 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: MaterialApp(theme: phoenixTheme(), home: const SizedBox.shrink()),
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const SizedBox.shrink(),
+          ),
         ),
       );
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
           ),
@@ -1375,6 +1424,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: SingleChildScrollView(child: AccountsSettingsSection())),
           ),
@@ -1418,6 +1469,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const DesktopSettingsScreen(),
           ),
@@ -1482,6 +1535,8 @@ void main() {
             }),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: Consumer(
               builder: (context, ref, _) {
@@ -1529,6 +1584,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: phoenixTheme(),
           home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
         ),
@@ -1559,6 +1616,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: MobileHomeScreen()),
           ),
@@ -1593,6 +1652,8 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: MobileBrowseScreen(kind: BrowseKind.movies)),
           ),
@@ -1621,6 +1682,8 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const MobileLiquidGlassShell(location: '/movies', child: Text('Browse')),
           ),
@@ -1651,6 +1714,8 @@ void main() {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         await tester.pumpWidget(
           MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
           ),
@@ -1708,12 +1773,22 @@ void main() {
               hasTasteHistoryProvider.overrideWithValue(true),
               recommendedMoviesProvider.overrideWith(
                 (ref) async => const [
-                  RecommendedMovie(movie: picked, reason: 'Because you watched Dune'),
+                  RecommendedMovie(
+                    movie: picked,
+                    reason: 'Because you watched Dune',
+                    reasonKind: 'because_you_watched',
+                    reasonValues: ['Dune'],
+                  ),
                 ],
               ),
               recommendedShowsProvider.overrideWith(
                 (ref) async => const [
-                  RecommendedShow(show_: pickedShow, reason: 'From Denis Villeneuve'),
+                  RecommendedShow(
+                    show_: pickedShow,
+                    reason: 'From Denis Villeneuve',
+                    reasonKind: 'from',
+                    reasonValues: ['Denis Villeneuve'],
+                  ),
                 ],
               ),
               becauseYouWatchedProvider.overrideWith(
@@ -1728,6 +1803,8 @@ void main() {
               topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
             ],
             child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
               theme: phoenixTheme(),
               home: const Scaffold(body: MobileHomeScreen()),
             ),
@@ -1766,6 +1843,8 @@ void main() {
             topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
           ],
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: MobileHomeScreen()),
           ),
@@ -1797,6 +1876,8 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(body: MobileLibraryScreen()),
           ),
@@ -1832,6 +1913,8 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: phoenixTheme(),
             home: const Scaffold(
               body: SingleChildScrollView(
@@ -1911,6 +1994,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: phoenixTheme(),
           home: Scaffold(
             body: TorrentSourcesList(
@@ -1946,6 +2031,90 @@ void main() {
         'AnyhowException(invalid source query: invalid addon URL: bad\n\nStack backtrace:\n  0: x)',
       );
       expect(generic, 'invalid addon URL: bad');
+    });
+  });
+
+  group('Translations (l10n)', () {
+    tearDown(() => currentL10n = lookupAppLocalizations(const Locale('en')));
+
+    test('resolveUiLocale prefers the saved language, then the OS, then English', () {
+      expect(resolveUiLocale('de', const [Locale('fr', 'FR')]), const Locale('de'));
+      expect(resolveUiLocale(null, const [Locale('fr', 'FR')]), const Locale('fr'));
+      expect(resolveUiLocale(null, const [Locale('ja'), Locale('it', 'IT')]), const Locale('it'));
+      expect(resolveUiLocale('xx', const [Locale('ja')]), const Locale('en'));
+      expect(resolveUiLocale(null, const []), const Locale('en'));
+    });
+
+    test('every translation has exactly the keys and placeholders of app_en.arb', () {
+      Map<String, dynamic> load(String lang) =>
+          jsonDecode(File('lib/l10n/app_$lang.arb').readAsStringSync()) as Map<String, dynamic>;
+      final en = load('en');
+      final keys = en.keys.where((k) => !k.startsWith('@')).toSet();
+      Set<String> names(String v) => RegExp(r'\{(\w+)[,}]')
+          .allMatches(v)
+          .map((m) => m.group(1)!)
+          .where((n) => !RegExp(r'^\d').hasMatch(n))
+          .toSet();
+      for (final (code, _) in kUiLanguages.where((l) => l.$1 != 'en')) {
+        final tr = load(code);
+        expect(tr.keys.where((k) => !k.startsWith('@')).toSet(), keys, reason: code);
+        for (final k in keys) {
+          expect(names(tr[k] as String), names(en[k] as String), reason: '$code $k');
+        }
+      }
+      expect(AppLocalizations.supportedLocales.map((l) => l.languageCode).toSet(),
+          kUiLanguages.map((l) => l.$1).toSet());
+    });
+
+    test('genre, language, status and pick reason labels translate known values only', () {
+      final de = lookupAppLocalizations(const Locale('de'));
+      expect(genreLabel(de, 'Sci-Fi'), 'Science-Fiction');
+      expect(genreLabel(de, 'anime'), 'Anime');
+      expect(languageLabel(de, 'Portuguese (BR)'), 'Portugiesisch (BR)');
+      expect(languageLabel(de, 'XYZ'), 'XYZ');
+      expect(showStatusLabel(de, 'Ended'), 'Beendet');
+      expect(showStatusLabel(de, 'Pilot'), 'Pilot');
+      expect(pickReasonLabel(de, 'because_you_watched', ['Dune'], 'x'), 'Weil du Dune gesehen hast');
+      expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
+      expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
+    });
+
+    test('track labels follow the active UI language', () {
+      currentL10n = lookupAppLocalizations(const Locale('de'));
+      expect(describeTrack(number: 1, language: 'eng', codec: 'aac', channelCount: 2),
+          'Englisch · AAC · Stereo');
+      expect(describeTrack(number: 2, codec: 'ac3', channels: '5.1(side)'), 'Spur 2 · Dolby Digital · 5.1');
+      // A title equal to the English language name is not repeated.
+      expect(describeTrack(number: 1, language: 'fre', title: 'French'), 'Französisch');
+    });
+
+    testWidgets('widgets render the selected locale', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('de'),
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Column(
+                children: [
+                  DesktopDetailTopBar(onBack: () {}),
+                  ElevatedButton(
+                    onPressed: () => showKeyboardShortcutsDialog(ctx),
+                    child: const Text('open'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Zurück'), findsWidgets);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tastatur- & Maus-Kürzel'), findsOneWidget);
+      expect(find.text('Strg'), findsWidgets);
     });
   });
 }

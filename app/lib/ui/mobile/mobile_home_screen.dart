@@ -15,6 +15,7 @@ import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../theme/phoenix_theme.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
+import '../../l10n/l10n.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
 /// Continue Watching, on-device personal picks ("Top Picks for You", "Because
@@ -52,7 +53,7 @@ class MobileHomeScreen extends ConsumerWidget {
               if (data.topTenMovies.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _MobilePosterRail(
-                    title: 'Top 10 Right Now',
+                    title: context.l10n.homeTopTen,
                     items: data.topTenMovies,
                     onTap: (m) => context.push('/movie', extra: m),
                   ),
@@ -64,7 +65,7 @@ class MobileHomeScreen extends ConsumerWidget {
               if (data.trendingShows.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _MobileShowRail(
-                    title: 'Trending Series',
+                    title: context.l10n.homeTrendingSeries,
                     items: data.trendingShows,
                     onTap: (s) => context.push('/show', extra: s),
                   ),
@@ -119,13 +120,15 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
     final picks = ref.watch(recommendedMoviesProvider);
     return _mobileAsyncRailSlot(
       value: picks,
-      title: 'Top Picks for You',
+      title: context.l10n.homeTopPicks,
       hasSubtitles: true,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
-        title: 'Top Picks for You',
+        title: context.l10n.homeTopPicks,
         items: [for (final r in d) r.movie],
-        subtitles: [for (final r in d) r.reason],
+        subtitles: [
+          for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason),
+        ],
         onTap: (m) => context.push('/movie', extra: m),
       ),
     );
@@ -140,10 +143,10 @@ class _MobileNewReleasesSection extends ConsumerWidget {
     final releases = ref.watch(newReleasesProvider);
     return _mobileAsyncRailSlot(
       value: releases,
-      title: 'New Releases',
+      title: context.l10n.homeNewReleases,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
-        title: 'New Releases',
+        title: context.l10n.homeNewReleases,
         items: d,
         onTap: (m) => context.push('/movie', extra: m),
       ),
@@ -160,17 +163,17 @@ class _MobileBecauseYouWatchedSection extends ConsumerWidget {
     final because = ref.watch(becauseYouWatchedProvider);
     return _mobileAsyncRailSlot<BecauseYouWatchedRail?>(
       value: because,
-      title: 'Because you watched…',
+      title: context.l10n.homeBecauseYouWatchedPlaceholder,
       isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
       build: (d) => d!.movies.isNotEmpty
           ? _MobilePosterRail(
-              title: 'Because you watched ${d.anchorTitle}',
+              title: context.l10n.becauseYouWatched(d.anchorTitle),
               titleMaxLines: 2,
               items: d.movies,
               onTap: (m) => context.push('/movie', extra: m),
             )
           : _MobileShowRail(
-              title: 'Because you watched ${d.anchorTitle}',
+              title: context.l10n.becauseYouWatched(d.anchorTitle),
               titleMaxLines: 2,
               items: d.shows,
               onTap: (s) => context.push('/show', extra: s),
@@ -188,13 +191,15 @@ class _MobileForYouShowsSection extends ConsumerWidget {
     final picks = ref.watch(recommendedShowsProvider);
     return _mobileAsyncRailSlot(
       value: picks,
-      title: 'Series Picked for You',
+      title: context.l10n.homeSeriesForYou,
       hasSubtitles: true,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobileShowRail(
-        title: 'Series Picked for You',
+        title: context.l10n.homeSeriesForYou,
         items: [for (final r in d) r.show_],
-        subtitles: [for (final r in d) r.reason],
+        subtitles: [
+          for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason),
+        ],
         onTap: (s) => context.push('/show', extra: s),
       ),
     );
@@ -209,10 +214,10 @@ class _MobileTopRatedSection extends ConsumerWidget {
     final topRated = ref.watch(topRatedMoviesProvider);
     return _mobileAsyncRailSlot(
       value: topRated,
-      title: 'Top Rated on IMDb',
+      title: context.l10n.homeTopRated,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
-        title: 'Top Rated on IMDb',
+        title: context.l10n.homeTopRated,
         items: d,
         onTap: (m) => context.push('/movie', extra: m),
       ),
@@ -357,7 +362,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                     const Spacer(),
                     MobileRoundButton(
                       icon: Icons.settings_rounded,
-                      tooltip: 'Settings',
+                      tooltip: context.l10n.settings,
                       onTap: () => context.push('/settings'),
                     ),
                   ],
@@ -379,7 +384,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   child: Text(
                     [
-                      '#1 TRENDING',
+                      context.l10n.homeNumberOneTrending.toUpperCase(),
                       if (movie.rating != null) '★ ${movie.rating!.toStringAsFixed(1)}',
                     ].join('  ·  '),
                     style: const TextStyle(
@@ -404,7 +409,10 @@ class _MobileHeroBanner extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  [if (movie.year != null) '${movie.year}', ...movie.genres.take(2)].join('  ·  '),
+                  [
+                    if (movie.year != null) '${movie.year}',
+                    ...movie.genres.take(2).map((g) => genreLabel(context.l10n, g)),
+                  ].join('  ·  '),
                   style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
                 ),
                 const SizedBox(height: 16),
@@ -414,10 +422,10 @@ class _MobileHeroBanner extends ConsumerWidget {
                       child: PhoenixGoldButton(
                         height: 44,
                         label: searching
-                            ? 'Finding streams…'
+                            ? context.l10n.findingStreams
                             : canResume
-                            ? 'Resume'
-                            : 'Watch Now',
+                            ? context.l10n.resume
+                            : context.l10n.watchNow,
                         icon: Icons.play_arrow_rounded,
                         onPressed: best == null
                             ? null
@@ -442,7 +450,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => context.push('/movie', extra: movie),
-                      child: const SizedBox(
+                      child: SizedBox(
                         height: 44,
                         child: GlassSurface(
                           borderRadius: 9,
@@ -452,7 +460,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                           padding: EdgeInsets.symmetric(horizontal: 20),
                           child: Center(
                             child: Text(
-                              'Details',
+                              context.l10n.details,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,
@@ -600,9 +608,9 @@ class _ContinueWatchingRail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: MobileSectionTitle('Continue Watching'),
+            child: MobileSectionTitle(context.l10n.homeContinueWatching),
           ),
           const SizedBox(height: 12),
           SizedBox(

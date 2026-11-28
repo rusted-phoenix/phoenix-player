@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_theme.dart';
+import '../../l10n/l10n.dart';
 
 /// Editorial Cinema Noir poster card (Apple TV+ / Infuse / Criterion aesthetic):
 /// razor-crisp 2:3 poster frame with subtle specular 3D micro-tilt, translucent
@@ -168,7 +169,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                                   : Icons.visibility_outlined,
                               active: widget.isWatched,
                               activeColor: PhoenixColors.accent,
-                              tooltip: widget.isWatched ? 'Mark unwatched' : 'Mark watched',
+                              tooltip: widget.isWatched ? context.l10n.markUnwatched : context.l10n.markWatched,
                               onTap: widget.onToggleWatched,
                             ),
                             const SizedBox(width: 5),
@@ -178,7 +179,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                                   : Icons.favorite_border_rounded,
                               active: widget.isFavorite,
                               activeColor: PhoenixColors.favorite,
-                              tooltip: widget.isFavorite ? 'Remove favorite' : 'Add to favorites',
+                              tooltip: widget.isFavorite ? context.l10n.removeFavorite : context.l10n.addToFavoritesTooltip,
                               onTap: widget.onToggleFavorite,
                             ),
                           ],
