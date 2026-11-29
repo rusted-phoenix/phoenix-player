@@ -259,6 +259,40 @@ ThemeData phoenixTheme() {
     scaffoldBackgroundColor: PhoenixColors.bg,
     canvasColor: PhoenixColors.bg,
     dividerColor: PhoenixColors.borderSubtle,
+    // M3 `Divider` / `PopupMenuDivider` default to the bright `outlineVariant`;
+    // keep every hairline as quiet as the explicit ones.
+    dividerTheme: const DividerThemeData(
+      color: PhoenixColors.borderSubtle,
+      thickness: 1,
+    ),
+    // M3 draws the off switch with a bright outline and grey thumb; use a
+    // filled, borderless dim track instead so on/off differ by fill, not stroke.
+    switchTheme: SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return states.contains(WidgetState.disabled)
+              ? const Color(0x55EF4A3C)
+              : PhoenixColors.accent;
+        }
+        return states.contains(WidgetState.hovered)
+            ? const Color(0x24FFFFFF)
+            : const Color(0x17FFFFFF);
+      }),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      trackOutlineWidth: WidgetStateProperty.all(0),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return PhoenixColors.textDim;
+        return states.contains(WidgetState.selected)
+            ? PhoenixColors.accentOn
+            : PhoenixColors.textSecondary;
+      }),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) || states.contains(WidgetState.focused)) {
+          return const Color(0x0FFFFFFF);
+        }
+        return Colors.transparent;
+      }),
+    ),
     textTheme: ThemeData.dark().textTheme.apply(
           bodyColor: PhoenixColors.textPrimary,
           displayColor: PhoenixColors.textPrimary,

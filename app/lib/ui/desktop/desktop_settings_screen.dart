@@ -884,12 +884,8 @@ class _SettingToggleRow extends StatelessWidget {
               ],
             ),
           ),
-          Switch(
-            value: value,
-            activeTrackColor: PhoenixColors.accent,
-            activeThumbColor: PhoenixColors.accentOn,
-            onChanged: onChanged,
-          ),
+          // Colors come from the theme's `switchTheme` (borderless off state).
+          Switch(value: value, onChanged: onChanged),
         ],
       ),
     );

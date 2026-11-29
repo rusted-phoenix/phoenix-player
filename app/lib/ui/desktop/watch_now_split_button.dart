@@ -12,11 +12,7 @@ import '../../l10n/l10n.dart';
 ///   locally installed external players (`VLC`, `mpv`), completely separate from
 ///   network Cast (`Chromecast` / `DLNA`).
 class WatchNowSplitButton extends ConsumerStatefulWidget {
-  const WatchNowSplitButton({
-    super.key,
-    required this.label,
-    required this.onPlay,
-  });
+  const WatchNowSplitButton({super.key, required this.label, required this.onPlay});
 
   final String label;
   final void Function(CastDeviceItem? externalPlayer)? onPlay;
@@ -39,166 +35,184 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
         ? widget.label
         : '${widget.label} · ${selected.name.replaceAll(' Media Player', '')}';
 
+    // One continuous pill: both halves share the base tone and only the hovered
+    // half brightens, so the split reads as a single control with a hairline.
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Left primary CTA
-          MouseRegion(
-            cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-            onEnter: (_) => setState(() => _leftHover = true),
-            onExit: (_) => setState(() => _leftHover = false),
-            child: GestureDetector(
-              onTap: enabled ? () => widget.onPlay!(selected) : null,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 110),
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: _leftHover && enabled ? Colors.white : const Color(0xFFF3F4F6),
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(9)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
-                      size: selected == null ? 18 : 15,
-                      color: const Color(0xFF0A0A0D),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: ColoredBox(
+          color: PhoenixColors.ctaPrimary,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Left primary CTA
+              MouseRegion(
+                cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                onEnter: (_) => setState(() => _leftHover = true),
+                onExit: (_) => setState(() => _leftHover = false),
+                child: GestureDetector(
+                  onTap: enabled ? () => widget.onPlay!(selected) : null,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 110),
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    color: _leftHover && enabled
+                        ? PhoenixColors.ctaPrimaryHover
+                        : PhoenixColors.ctaPrimary,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
+                          size: selected == null ? 18 : 15,
+                          color: const Color(0xFF0A0A0D),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          effectiveLabel,
+                          style: const TextStyle(
+                            color: Color(0xFF0A0A0D),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.1,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      effectiveLabel,
-                      style: const TextStyle(
-                        color: Color(0xFF0A0A0D),
-                        fontSize: 13.5,
+                  ),
+                ),
+              ),
+              // Short inset hairline instead of a full-height cut.
+              const SizedBox(
+                width: 1,
+                height: 38,
+                child: Center(
+                  child: SizedBox(
+                    width: 1,
+                    height: 18,
+                    child: ColoredBox(color: Color(0x1F0A0A0D)),
+                  ),
+                ),
+              ),
+              // Right player selector chevron
+              PopupMenuButton<String>(
+                tooltip: context.l10n.choosePlayerTooltip,
+                offset: const Offset(0, 42),
+                color: const Color(0xFF14151B),
+                onSelected: (id) {
+                  final notifier = ref.read(selectedExternalPlayerProvider.notifier);
+                  if (id == '__builtin__') {
+                    notifier.select(null);
+                  } else {
+                    final match = players.where((p) => p.id == id).firstOrNull;
+                    notifier.select(match);
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem<String>(
+                    enabled: false,
+                    height: 28,
+                    child: Text(
+                      context.l10n.playbackEngine.toUpperCase(),
+                      style: TextStyle(
+                        color: PhoenixColors.textDim,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w600,
-                        letterSpacing: -0.1,
+                        letterSpacing: 1.1,
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          // Subtle 1px divider
-          Container(
-            width: 1,
-            height: 38,
-            color: const Color(0x2E0A0A0D),
-          ),
-          // Right player selector chevron
-          PopupMenuButton<String>(
-            tooltip: context.l10n.choosePlayerTooltip,
-            offset: const Offset(0, 42),
-            color: const Color(0xFF14151B),
-            onSelected: (id) {
-              final notifier = ref.read(selectedExternalPlayerProvider.notifier);
-              if (id == '__builtin__') {
-                notifier.select(null);
-              } else {
-                final match = players.where((p) => p.id == id).firstOrNull;
-                notifier.select(match);
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem<String>(
-                enabled: false,
-                height: 28,
-                child: Text(
-                  context.l10n.playbackEngine.toUpperCase(),
-                  style: TextStyle(
-                    color: PhoenixColors.textDim,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.1,
+                  ),
+                  PopupMenuItem<String>(
+                    value: '__builtin__',
+                    height: 38,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          child: selected == null
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 15,
+                                  color: PhoenixColors.accent,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.play_circle_outline_rounded,
+                          size: 16,
+                          color: PhoenixColors.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          context.l10n.builtInPlayer,
+                          style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (players.isNotEmpty) const PopupMenuDivider(height: 8),
+                  for (final p in players)
+                    PopupMenuItem<String>(
+                      value: p.id,
+                      height: 38,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            child: selected?.id == p.id
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 15,
+                                    color: PhoenixColors.accent,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 15,
+                            color: PhoenixColors.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            p.name,
+                            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (players.isEmpty)
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      height: 34,
+                      child: Text(
+                        context.l10n.noExternalPlayers,
+                        style: TextStyle(color: PhoenixColors.textDim, fontSize: 12),
+                      ),
+                    ),
+                ],
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => setState(() => _rightHover = true),
+                  onExit: (_) => setState(() => _rightHover = false),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 110),
+                    width: 32,
+                    height: 38,
+                    color: _rightHover ? PhoenixColors.ctaPrimaryHover : PhoenixColors.ctaPrimary,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: Color(0xFF0A0A0D),
+                    ),
                   ),
                 ),
               ),
-              PopupMenuItem<String>(
-                value: '__builtin__',
-                height: 38,
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      child: selected == null
-                          ? const Icon(Icons.check_rounded, size: 15, color: PhoenixColors.accent)
-                          : null,
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.play_circle_outline_rounded,
-                      size: 16,
-                      color: PhoenixColors.textPrimary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.l10n.builtInPlayer,
-                      style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              if (players.isNotEmpty) const PopupMenuDivider(height: 8),
-              for (final p in players)
-                PopupMenuItem<String>(
-                  value: p.id,
-                  height: 38,
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 18,
-                        child: selected?.id == p.id
-                            ? const Icon(Icons.check_rounded, size: 15, color: PhoenixColors.accent)
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.open_in_new_rounded,
-                        size: 15,
-                        color: PhoenixColors.accent,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        p.name,
-                        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-              if (players.isEmpty)
-                PopupMenuItem<String>(
-                  enabled: false,
-                  height: 34,
-                  child: Text(
-                    context.l10n.noExternalPlayers,
-                    style: TextStyle(color: PhoenixColors.textDim, fontSize: 12),
-                  ),
-                ),
             ],
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _rightHover = true),
-              onExit: (_) => setState(() => _rightHover = false),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 110),
-                width: 32,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: _rightHover ? Colors.white : const Color(0xFFE7E9EE),
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(9)),
-                ),
-                child: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: Color(0xFF0A0A0D),
-                ),
-              ),
-            ),
           ),
-        ],
+        ),
       ),
     );
   }
