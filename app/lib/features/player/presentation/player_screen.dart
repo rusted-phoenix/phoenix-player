@@ -1745,7 +1745,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               if (_stallReason != null && !_killSwitchTripped && _castSession == null)
                 Positioned(
                   left: 24 + MediaQuery.viewPaddingOf(context).left,
-                  bottom: (showChrome ? 104 : 28) + MediaQuery.viewPaddingOf(context).bottom,
+                  bottom: (showChrome ? 132 : 28) + MediaQuery.viewPaddingOf(context).bottom,
                   child: _StallCard(
                     reason: _stallReason!,
                     opening: _info == null,
@@ -1956,7 +1956,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   _castSession == null)
                 Positioned(
                   right: 24 + MediaQuery.viewPaddingOf(context).right,
-                  bottom: (showChrome ? 104 : 28) + MediaQuery.viewPaddingOf(context).bottom,
+                  bottom: (showChrome ? 132 : 28) + MediaQuery.viewPaddingOf(context).bottom,
                   child: _UpNextCard(
                     title: nextReq.title,
                     downloadedPct: _preloadedNextInfo == null ? null : _nextDownloadedPct,
@@ -1973,7 +1973,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 Positioned(
                   top: 56 + MediaQuery.viewPaddingOf(context).top,
                   right: 16 + MediaQuery.viewPaddingOf(context).right,
-                  bottom: 92 + MediaQuery.viewPaddingOf(context).bottom,
+                  bottom: 124 + MediaQuery.viewPaddingOf(context).bottom,
                   width: (MediaQuery.sizeOf(context).width - 32).clamp(240.0, 356.0),
                   child: _AudioSubtitlePanel(
                     player: _player,
@@ -2074,219 +2074,287 @@ class _BottomTransportBar extends StatelessWidget {
       ? '${r.toInt()}×'
       : '${r.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
 
+  /// Current playback rate as one of the menu choices (null = a custom rate).
+  double? get _rateChoice => _rates.where((r) => (playbackRate - r).abs() < 0.01).firstOrNull;
+
+  static const _rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  Widget _timeText(String text) => Text(
+        text,
+        style: const TextStyle(
+          color: PhoenixColors.textPrimary,
+          fontSize: PhoenixType.small,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+          shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)],
+        ),
+      );
+
+  /// Elapsed (left) and total (right) around the scrubber; frozen while the
+  /// controls are hidden so position ticks don't rebuild them.
+  Widget _times(Widget Function(Duration pos, Duration dur) build) {
+    if (!liveUpdates) return build(player.state.position, player.state.duration);
+    return StreamBuilder<Duration>(
+      stream: player.stream.position,
+      initialData: player.state.position,
+      builder: (_, posSnap) => StreamBuilder<Duration>(
+        stream: player.stream.duration,
+        initialData: player.state.duration,
+        builder: (_, durSnap) => build(posSnap.data ?? Duration.zero, durSnap.data ?? Duration.zero),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Color(0xB3050507), Color(0x4D050507), Colors.transparent],
+    final l = context.l10n;
+    final customRate = (playbackRate - 1.0).abs() > 0.01;
+
+    final playback = _ControlIsland(
+      children: [
+        StreamBuilder<bool>(
+          stream: player.stream.playing,
+          initialData: player.state.playing,
+          builder: (_, snap) {
+            final playing = snap.data ?? false;
+            return _PlayerIconButton(
+              icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 26,
+              tooltip: playing ? l.pauseSpace : l.playSpace,
+              onTap: () {
+                unawaited(player.playOrPause());
+                onInteract();
+              },
+            );
+          },
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 18),
-          // Smoked frost over the video (one backdrop blur while the
-          // controls are visible; they hide during playback).
-          child: PhoenixFrost(radius: PhoenixRadius.xl, sigma: 24, dark: true, shadow: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Scrub bar (detaches live position/buffer streams while hidden)
-              _CinemaScrubBar(player: player, liveUpdates: liveUpdates, onInteract: onInteract),
-              const SizedBox(height: 8),
-              Row(
+        _PlayerIconButton(icon: Icons.replay_10_rounded, tooltip: l.back10s, onTap: () => onSeekRelative(-10)),
+        _PlayerIconButton(icon: Icons.forward_10_rounded, tooltip: l.forward10s, onTap: () => onSeekRelative(10)),
+        // Volume (desktop only: phones use the hardware volume keys).
+        if (isDesktopHost)
+          StreamBuilder<double>(
+            stream: player.stream.volume,
+            initialData: player.state.volume,
+            builder: (_, snap) {
+              final vol = (snap.data ?? 100.0).clamp(0.0, 100.0);
+              return Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Play/Pause
-                  StreamBuilder<bool>(
-                    stream: player.stream.playing,
-                    initialData: player.state.playing,
-                    builder: (_, snap) {
-                      final playing = snap.data ?? false;
-                      return _PlayerIconButton(
-                        icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        size: 24,
-                        tooltip: playing ? context.l10n.pauseSpace : context.l10n.playSpace,
-                        onTap: () {
-                          unawaited(player.playOrPause());
+                  _PlayerIconButton(
+                    icon: vol <= 0.1
+                        ? Icons.volume_off_rounded
+                        : vol < 50
+                            ? Icons.volume_down_rounded
+                            : Icons.volume_up_rounded,
+                    tooltip: l.muteM,
+                    onTap: () {
+                      onToggleMute();
+                      onInteract();
+                    },
+                  ),
+                  SizedBox(
+                    width: 88,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                        activeTrackColor: Colors.white,
+                        inactiveTrackColor: const Color(0x33FFFFFF),
+                        thumbColor: Colors.white,
+                        overlayColor: const Color(0x1FFFFFFF),
+                      ),
+                      child: Slider(
+                        value: vol,
+                        min: 0,
+                        max: 100,
+                        onChanged: (v) {
+                          onVolumeChanged(v);
                           onInteract();
                         },
-                      );
-                    },
-                  ),
-                  _PlayerIconButton(
-                    icon: Icons.replay_10_rounded,
-                    tooltip: context.l10n.back10s,
-                    onTap: () => onSeekRelative(-10),
-                  ),
-                  _PlayerIconButton(
-                    icon: Icons.forward_10_rounded,
-                    tooltip: context.l10n.forward10s,
-                    onTap: () => onSeekRelative(10),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 6),
-                  // Volume cluster (desktop only: phones use the hardware volume keys)
-                  if (isDesktopHost)
-                  StreamBuilder<double>(
-                    stream: player.stream.volume,
-                    initialData: player.state.volume,
-                    builder: (_, snap) {
-                      final vol = (snap.data ?? 100.0).clamp(0.0, 100.0);
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _PlayerIconButton(
-                            icon: vol <= 0.1
-                                ? Icons.volume_off_rounded
-                                : vol < 50
-                                    ? Icons.volume_down_rounded
-                                    : Icons.volume_up_rounded,
-                            tooltip: context.l10n.muteM,
-                            onTap: () {
-                              onToggleMute();
-                              onInteract();
-                            },
-                          ),
-                          SizedBox(
-                            width: 84,
-                            child: SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                trackHeight: 2.5,
-                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                                overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
-                                activeTrackColor: PhoenixColors.textPrimary,
-                                inactiveTrackColor: const Color(0x38FFFFFF),
-                                thumbColor: Colors.white,
-                              ),
-                              child: Slider(
-                                value: vol,
-                                min: 0,
-                                max: 100,
-                                onChanged: (v) {
-                                  onVolumeChanged(v);
-                                  onInteract();
-                                },
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  SizedBox(width: isDesktopHost ? 12 : 4),
-                  // Elapsed / Total timestamp (skip high-frequency stream rebuilds when hidden)
-                  if (liveUpdates)
-                    StreamBuilder<Duration>(
-                      stream: player.stream.position,
-                      initialData: player.state.position,
-                      builder: (_, posSnap) {
-                        final pos = posSnap.data ?? Duration.zero;
-                        return StreamBuilder<Duration>(
-                          stream: player.stream.duration,
-                          initialData: player.state.duration,
-                          builder: (_, durSnap) {
-                            final dur = durSnap.data ?? Duration.zero;
-                            return Text(
-                              '${formatTimestamp(pos.inSeconds)}  /  ${formatTimestamp(dur.inSeconds)}',
-                              style: const TextStyle(
-                                color: PhoenixColors.textSecondary,
-                                fontSize: PhoenixType.small,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    )
-                  else
-                    Text(
-                      '${formatTimestamp(player.state.position.inSeconds)}  /  '
-                      '${formatTimestamp(player.state.duration.inSeconds)}',
-                      style: const TextStyle(
-                        color: PhoenixColors.textSecondary,
-                        fontSize: PhoenixType.small,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                ],
+              );
+            },
+          ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Narrow windows / phones: the Audio & subtitles button drops its label.
+        final compact = constraints.maxWidth < 760;
+        final options = _ControlIsland(
+          children: [
+            PhoenixMenuButton<double>(
+              tooltip: l.playbackSpeedTooltip,
+              width: 120,
+              selected: _rateChoice,
+              onSelected: onChangePlaybackRate,
+              items: [for (final r in _rates) PhoenixMenuItem(value: r, label: _rateLabel(r))],
+              child: _PlayerTextButton(label: _rateLabel(playbackRate), active: customRate),
+            ),
+            _PlayerIconButton(
+              icon: cropToFill ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
+              size: 20,
+              tooltip: cropToFill ? l.fitToScreenC : l.cropToFillC,
+              onTap: onToggleCropToFill,
+            ),
+            if (compact)
+              _PlayerIconButton(
+                icon: Icons.subtitles_outlined,
+                size: 20,
+                tooltip: l.audioAndSubtitles,
+                active: drawerOpen,
+                onTap: onToggleSubtitlesDrawer,
+              )
+            else
+              _PlayerPillButton(
+                icon: Icons.subtitles_outlined,
+                label: l.audioAndSubtitles,
+                highlight: drawerOpen,
+                onTap: onToggleSubtitlesDrawer,
+              ),
+            _PlayerIconButton(
+              icon: castActive ? Icons.cast_connected_rounded : Icons.cast_rounded,
+              size: 20,
+              tooltip: l.castToTvTooltip,
+              onTap: onOpenCast,
+            ),
+            if (onToggleFullScreen != null)
+              _PlayerIconButton(
+                icon: isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                size: 22,
+                tooltip: isFullScreen ? l.exitFullscreenF : l.fullscreenF,
+                onTap: onToggleFullScreen!,
+              ),
+          ],
+        );
+
+        // No bar box: a soft fade from the bottom edge carries the scrubber,
+        // and the buttons sit in two small frosted islands (like the app's
+        // top bar).
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              stops: [0.0, 0.5, 1.0],
+              colors: [Color(0xCC000000), Color(0x59000000), Color(0x00000000)],
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 56, 24, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      _times((pos, _) => _timeText(formatTimestamp(pos.inSeconds))),
+                      const SizedBox(width: 14),
+                      // Scrub bar (detaches live position/buffer streams while hidden)
+                      Expanded(
+                        child: _CinemaScrubBar(player: player, liveUpdates: liveUpdates, onInteract: onInteract),
                       ),
-                    ),
-                  const Spacer(),
-                  PhoenixMenuButton<double>(
-                    tooltip: context.l10n.playbackSpeedTooltip,
-                    width: 120,
-                    selected: const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-                        .where((r) => (playbackRate - r).abs() < 0.01)
-                        .firstOrNull,
-                    onSelected: onChangePlaybackRate,
-                    items: [
-                      for (final r in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                        PhoenixMenuItem(value: r, label: _rateLabel(r)),
+                      const SizedBox(width: 14),
+                      _times((_, dur) => _timeText(formatTimestamp(dur.inSeconds))),
                     ],
-                    child: Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: (playbackRate - 1.0).abs() > 0.01
-                            ? PhoenixColors.accentTint
-                            : const Color(0x14FFFFFF),
-                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                        border: Border.all(
-                          color: (playbackRate - 1.0).abs() > 0.01
-                              ? PhoenixColors.accent
-                              : PhoenixColors.borderSubtle,
-                        ),
-                      ),
-                      child: Text(
-                        _rateLabel(playbackRate),
-                        style: TextStyle(
-                          color: (playbackRate - 1.0).abs() > 0.01
-                              ? PhoenixColors.accent
-                              : Colors.white,
-                          fontSize: PhoenixType.small,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
                   ),
-                  const SizedBox(width: 8),
-                  _PlayerIconButton(
-                    icon: cropToFill ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
-                    size: 20,
-                    tooltip: cropToFill ? context.l10n.fitToScreenC : context.l10n.cropToFillC,
-                    onTap: onToggleCropToFill,
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      playback,
+                      const Spacer(),
+                      options,
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  _PlayerPillButton(
-                    icon: Icons.subtitles_outlined,
-                    label: context.l10n.audioAndSubtitles,
-                    highlight: drawerOpen,
-                    onTap: onToggleSubtitlesDrawer,
-                  ),
-                  const SizedBox(width: 8),
-                  _PlayerIconButton(
-                    icon: castActive ? Icons.cast_connected_rounded : Icons.cast_rounded,
-                    size: 20,
-                    tooltip: context.l10n.castToTvTooltip,
-                    onTap: onOpenCast,
-                  ),
-                  if (onToggleFullScreen != null) ...[
-                    const SizedBox(width: 8),
-                    _PlayerIconButton(
-                      icon: isFullScreen
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
-                      size: 22,
-                      tooltip: isFullScreen ? context.l10n.exitFullscreenF : context.l10n.fullscreenF,
-                      onTap: onToggleFullScreen!,
-                    ),
-                  ],
                 ],
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One frosted group of player buttons (smoked, so it reads on any video).
+class _ControlIsland extends StatelessWidget {
+  const _ControlIsland({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return PhoenixFrost(
+      radius: PhoenixRadius.lg,
+      sigma: 24,
+      dark: true,
+      shadow: false,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(width: 2),
+              children[i],
             ],
-          ),),),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Text button inside a player island (the playback speed).
+class _PlayerTextButton extends StatefulWidget {
+  const _PlayerTextButton({required this.label, required this.active});
+
+  final String label;
+
+  /// Highlighted when not at the default value.
+  final bool active;
+
+  @override
+  State<_PlayerTextButton> createState() => _PlayerTextButtonState();
+}
+
+class _PlayerTextButtonState extends State<_PlayerTextButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        height: 40,
+        constraints: const BoxConstraints(minWidth: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: widget.active
+              ? const Color(0x26FFFFFF)
+              : _hovered
+                  ? const Color(0x1AFFFFFF)
+                  : const Color(0x00FFFFFF),
+          borderRadius: BorderRadius.circular(PhoenixRadius.md),
+        ),
+        child: Text(
+          widget.label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: PhoenixType.small,
+            fontWeight: FontWeight.w700,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );
@@ -2334,7 +2402,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
 
         final active = _hoverFraction != null || _draggingFraction != null;
         final previewFrac = _draggingFraction ?? _hoverFraction;
-        final railHeight = active ? 5.0 : 3.0;
+        final railHeight = active ? 6.0 : 4.0;
 
         return MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -2368,15 +2436,15 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                 children: [
                   if (previewFrac != null && durMs > 0)
                     Positioned(
-                      left: (previewFrac * w - 26).clamp(0.0, (w - 52).clamp(0.0, w)),
-                      top: -22,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xE60B0C10),
-                          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                          border: Border.all(color: PhoenixColors.borderMedium),
-                        ),
+                      left: (previewFrac * w - 30).clamp(0.0, (w - 60).clamp(0.0, w)),
+                      top: -30,
+                      child: PhoenixFrost(
+                        radius: PhoenixRadius.pill,
+                        sigma: 16,
+                        dark: true,
+                        shadow: false,
+                        child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         child: Text(
                           formatTimestamp(((durMs * previewFrac) / 1000).round()),
                           style: const TextStyle(
@@ -2386,6 +2454,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                         ),
+                      ),
                       ),
                     ),
                   // Animate only the rail height on hover; widths update directly without
@@ -2400,8 +2469,8 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                       children: [
                         DecoratedBox(
                           decoration: BoxDecoration(
-                            color: const Color(0x36FFFFFF),
-                            borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+                            color: const Color(0x33FFFFFF),
+                            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                           ),
                         ),
                         Align(
@@ -2409,8 +2478,8 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                           child: Container(
                             width: w * buffered,
                             decoration: BoxDecoration(
-                              color: const Color(0x58FFFFFF),
-                              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+                              color: const Color(0x4DFFFFFF),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                             ),
                           ),
                         ),
@@ -2420,7 +2489,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                             width: w * played,
                             decoration: BoxDecoration(
                               color: PhoenixColors.accent,
-                              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                             ),
                           ),
                         ),
@@ -2532,15 +2601,10 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xEB0C0A0E),
-        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-        border: Border.all(color: const Color(0x24FFFFFF)),
-        boxShadow: const [
-          BoxShadow(color: Color(0xA6000000), blurRadius: 32, offset: Offset(0, 12)),
-        ],
-      ),
+    return PhoenixFrost(
+      radius: PhoenixRadius.xl,
+      sigma: 30,
+      dark: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2555,10 +2619,10 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                 const SizedBox(width: 6),
                 _PanelTab(label: context.l10n.sync, active: _tab == 2, onTap: () => setState(() => _tab = 2)),
                 const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 17, color: PhoenixColors.textMuted),
-                  onPressed: widget.onClose,
-                  visualDensity: VisualDensity.compact,
+                PhoenixGlassIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: context.l10n.close,
+                  onTap: widget.onClose,
                 ),
               ],
             ),
@@ -3009,10 +3073,14 @@ class _PlayerIconButton extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.active = false,
     this.size = 20,
   });
 
   final IconData icon;
+
+  /// Lit while its panel is open.
+  final bool active;
   final String tooltip;
   final VoidCallback onTap;
   final double size;
@@ -3037,10 +3105,14 @@ class _PlayerIconButtonState extends State<_PlayerIconButton> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 100),
-            width: 34,
-            height: 34,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
-              color: _hovered ? const Color(0x22FFFFFF) : Colors.transparent,
+              color: widget.active
+                  ? const Color(0x26FFFFFF)
+                  : _hovered
+                      ? const Color(0x1AFFFFFF)
+                      : const Color(0x00FFFFFF),
               borderRadius: BorderRadius.circular(PhoenixRadius.md),
             ),
             child: Icon(
@@ -3086,38 +3158,31 @@ class _PlayerPillButtonState extends State<_PlayerPillButton> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: widget.highlight
-                ? PhoenixColors.accentTint
+                ? const Color(0x26FFFFFF)
                 : _hovered
-                    ? const Color(0x26FFFFFF)
-                    : const Color(0x14FFFFFF),
+                    ? const Color(0x1AFFFFFF)
+                    : const Color(0x00FFFFFF),
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(
-              color: widget.highlight
-                  ? PhoenixColors.accent
-                  : _hovered
-                      ? PhoenixColors.borderStrong
-                      : PhoenixColors.borderSubtle,
-            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 widget.icon,
-                size: 16,
-                color: widget.highlight ? PhoenixColors.accent : Colors.white,
+                size: 18,
+                color: Colors.white,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 widget.label,
-                style: TextStyle(
-                  color: widget.highlight ? PhoenixColors.accent : Colors.white,
+                style: const TextStyle(
+                  color: Colors.white,
                   fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
