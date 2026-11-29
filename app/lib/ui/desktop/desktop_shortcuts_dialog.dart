@@ -49,7 +49,7 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
       backgroundColor: PhoenixColors.bgElevated,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
         side: const BorderSide(color: PhoenixColors.borderMedium),
       ),
       child: ConstrainedBox(
@@ -73,7 +73,7 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
                       context.l10n.shortcutsTitle,
                       style: TextStyle(
                         color: PhoenixColors.textPrimary,
-                        fontSize: 16,
+                        fontSize: PhoenixType.lead,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.2,
                       ),
@@ -138,7 +138,7 @@ class _ShortcutGroup extends StatelessWidget {
           title,
           style: const TextStyle(
             color: PhoenixColors.accent,
-            fontSize: 10.5,
+            fontSize: PhoenixType.micro,
             fontWeight: FontWeight.w600,
             letterSpacing: 1.3,
           ),
@@ -147,7 +147,7 @@ class _ShortcutGroup extends StatelessWidget {
         Container(
           decoration: BoxDecoration(
             color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
             border: Border.all(color: PhoenixColors.borderSubtle),
           ),
           child: Column(
@@ -163,7 +163,7 @@ class _ShortcutGroup extends StatelessWidget {
                           rows[i].$2,
                           style: const TextStyle(
                             color: PhoenixColors.textPrimary,
-                            fontSize: 12.5,
+                            fontSize: PhoenixType.small,
                           ),
                         ),
                       ),
@@ -208,14 +208,14 @@ class _KeyCap extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: PhoenixColors.surfaceControlHover,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: PhoenixColors.borderMedium),
       ),
       child: Text(
         label,
         style: const TextStyle(
           color: PhoenixColors.textPrimary,
-          fontSize: 11,
+          fontSize: PhoenixType.caption,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
         ),

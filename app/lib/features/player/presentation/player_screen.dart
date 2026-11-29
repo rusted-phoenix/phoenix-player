@@ -1794,14 +1794,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xCC0A0B0F),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                         border: Border.all(color: PhoenixColors.borderMedium),
                       ),
                       child: Text(
                         _osdMessage!,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 14,
+                          fontSize: PhoenixType.bodyLarge,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1846,7 +1846,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   _active.title,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 14.5,
+                                    fontSize: PhoenixType.bodyLarge,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: -0.2,
                                   ),
@@ -2175,7 +2175,7 @@ class _BottomTransportBar extends StatelessWidget {
                               '${formatTimestamp(pos.inSeconds)}  /  ${formatTimestamp(dur.inSeconds)}',
                               style: const TextStyle(
                                 color: PhoenixColors.textSecondary,
-                                fontSize: 12.5,
+                                fontSize: PhoenixType.small,
                                 fontWeight: FontWeight.w500,
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
@@ -2190,7 +2190,7 @@ class _BottomTransportBar extends StatelessWidget {
                       '${formatTimestamp(player.state.duration.inSeconds)}',
                       style: const TextStyle(
                         color: PhoenixColors.textSecondary,
-                        fontSize: 12.5,
+                        fontSize: PhoenixType.small,
                         fontWeight: FontWeight.w500,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
@@ -2199,7 +2199,7 @@ class _BottomTransportBar extends StatelessWidget {
                   PopupMenuButton<double>(
                     tooltip: context.l10n.playbackSpeedTooltip,
                     initialValue: playbackRate,
-                    color: const Color(0xFF14151B),
+                    color: PhoenixColors.bgPopover,
                     onSelected: onChangePlaybackRate,
                     itemBuilder: (_) => [
                       for (final r in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
@@ -2209,7 +2209,7 @@ class _BottomTransportBar extends StatelessWidget {
                           child: Text(
                             _rateLabel(r),
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: PhoenixType.small,
                               color: (playbackRate - r).abs() < 0.01
                                   ? PhoenixColors.accent
                                   : PhoenixColors.textPrimary,
@@ -2227,9 +2227,9 @@ class _BottomTransportBar extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: (playbackRate - 1.0).abs() > 0.01
-                            ? const Color(0x28EF4A3C)
+                            ? PhoenixColors.accentTint
                             : const Color(0x14FFFFFF),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
                         border: Border.all(
                           color: (playbackRate - 1.0).abs() > 0.01
                               ? PhoenixColors.accent
@@ -2242,7 +2242,7 @@ class _BottomTransportBar extends StatelessWidget {
                           color: (playbackRate - 1.0).abs() > 0.01
                               ? PhoenixColors.accent
                               : Colors.white,
-                          fontSize: 12,
+                          fontSize: PhoenixType.small,
                           fontWeight: FontWeight.w600,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -2372,14 +2372,14 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
                           color: const Color(0xE60B0C10),
-                          borderRadius: BorderRadius.circular(5),
+                          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                           border: Border.all(color: PhoenixColors.borderMedium),
                         ),
                         child: Text(
                           formatTimestamp(((durMs * previewFrac) / 1000).round()),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 11,
+                            fontSize: PhoenixType.caption,
                             fontWeight: FontWeight.w600,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -2399,7 +2399,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                         DecoratedBox(
                           decoration: BoxDecoration(
                             color: const Color(0x36FFFFFF),
-                            borderRadius: BorderRadius.circular(3),
+                            borderRadius: BorderRadius.circular(PhoenixRadius.xs),
                           ),
                         ),
                         Align(
@@ -2408,7 +2408,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                             width: w * buffered,
                             decoration: BoxDecoration(
                               color: const Color(0x58FFFFFF),
-                              borderRadius: BorderRadius.circular(3),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
                             ),
                           ),
                         ),
@@ -2418,7 +2418,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                             width: w * played,
                             decoration: BoxDecoration(
                               color: PhoenixColors.accent,
-                              borderRadius: BorderRadius.circular(3),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
                             ),
                           ),
                         ),
@@ -2533,7 +2533,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xF00B0C10),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         border: Border.all(color: PhoenixColors.borderMedium),
         boxShadow: const [
           BoxShadow(color: Color(0xA6000000), blurRadius: 32, offset: Offset(0, 12)),
@@ -2585,7 +2585,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                         return Center(
                           child: Text(
                             context.l10n.defaultAudioOnly,
-                            style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
+                            style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                           ),
                         );
                       }
@@ -2637,7 +2637,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                             padding: EdgeInsets.fromLTRB(12, 2, 12, 6),
                             child: Text(
                               context.l10n.noBuiltInSubtitles,
-                              style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
+                              style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                             ),
                           ),
                         if (embedded.isNotEmpty) ...[
@@ -2691,7 +2691,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                               padding: const EdgeInsets.all(12),
                               child: Text(
                                 context.l10n.couldNotLoadSubtitles('${widget.onlineError}'),
-                                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                               ),
                             )
                           else if (widget.onlineSubs.isEmpty)
@@ -2699,7 +2699,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                               padding: EdgeInsets.all(12),
                               child: Text(
                                 context.l10n.noOnlineSubtitles,
-                                style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                                style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                               ),
                             )
                           else
@@ -2752,7 +2752,7 @@ class _SyncAndStyleTab extends StatelessWidget {
             context.l10n.subtitleTimingOffset.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.textDim,
-              fontSize: 10.5,
+              fontSize: PhoenixType.micro,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
             ),
@@ -2768,7 +2768,7 @@ class _SyncAndStyleTab extends StatelessWidget {
                     '$sign${delaySecs.toStringAsFixed(1)}s',
                     style: const TextStyle(
                       color: PhoenixColors.textPrimary,
-                      fontSize: 15,
+                      fontSize: PhoenixType.lead,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -2785,7 +2785,7 @@ class _SyncAndStyleTab extends StatelessWidget {
               onPressed: delaySecs == 0 ? null : () => onChangeDelay(0),
               child: Text(
                 context.l10n.resetTiming,
-                style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12),
+                style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
               ),
             ),
           ),
@@ -2796,7 +2796,7 @@ class _SyncAndStyleTab extends StatelessWidget {
             context.l10n.subtitleSize.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.textDim,
-              fontSize: 10.5,
+              fontSize: PhoenixType.micro,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
             ),
@@ -2849,8 +2849,8 @@ class _SmallActionChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? const Color(0x28EF4A3C) : const Color(0x14FFFFFF),
-            borderRadius: BorderRadius.circular(7),
+            color: active ? PhoenixColors.accentTint : const Color(0x14FFFFFF),
+            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
             border: Border.all(
               color: active ? PhoenixColors.accent : PhoenixColors.borderSubtle,
             ),
@@ -2859,7 +2859,7 @@ class _SmallActionChip extends StatelessWidget {
             label,
             style: TextStyle(
               color: active ? PhoenixColors.accent : PhoenixColors.textPrimary,
-              fontSize: 12.5,
+              fontSize: PhoenixType.small,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -2886,13 +2886,13 @@ class _PanelTab extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             color: active ? const Color(0x1FFFFFFF) : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
           ),
           child: Text(
             label,
             style: TextStyle(
               color: active ? Colors.white : PhoenixColors.textMuted,
-              fontSize: 12.5,
+              fontSize: PhoenixType.small,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
@@ -2915,7 +2915,7 @@ class _PanelSectionLabel extends StatelessWidget {
         label,
         style: const TextStyle(
           color: PhoenixColors.textDim,
-          fontSize: 10.5,
+          fontSize: PhoenixType.micro,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.1,
         ),
@@ -2950,7 +2950,7 @@ class _TrackOptionRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? const Color(0x1CFFFFFF) : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
           ),
           child: Row(
             children: [
@@ -2980,7 +2980,7 @@ class _TrackOptionRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selected ? Colors.white : PhoenixColors.textPrimary,
-                        fontSize: 13,
+                        fontSize: PhoenixType.body,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -2989,7 +2989,7 @@ class _TrackOptionRow extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: PhoenixColors.textDim, fontSize: 11),
+                        style: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.caption),
                       ),
                   ],
                 ),
@@ -3039,7 +3039,7 @@ class _PlayerIconButtonState extends State<_PlayerIconButton> {
             height: 34,
             decoration: BoxDecoration(
               color: _hovered ? const Color(0x22FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(PhoenixRadius.md),
             ),
             child: Icon(
               widget.icon,
@@ -3088,11 +3088,11 @@ class _PlayerPillButtonState extends State<_PlayerPillButton> {
           padding: const EdgeInsets.symmetric(horizontal: 11),
           decoration: BoxDecoration(
             color: widget.highlight
-                ? const Color(0x28EF4A3C)
+                ? PhoenixColors.accentTint
                 : _hovered
                     ? const Color(0x26FFFFFF)
                     : const Color(0x14FFFFFF),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(
               color: widget.highlight
                   ? PhoenixColors.accent
@@ -3114,7 +3114,7 @@ class _PlayerPillButtonState extends State<_PlayerPillButton> {
                 widget.label,
                 style: TextStyle(
                   color: widget.highlight ? PhoenixColors.accent : Colors.white,
-                  fontSize: 12.5,
+                  fontSize: PhoenixType.small,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -3140,7 +3140,7 @@ class _VideoOutputNotice extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xEE14151B),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(color: PhoenixColors.accent.withValues(alpha: 0.6)),
         ),
         child: Padding(
@@ -3152,7 +3152,7 @@ class _VideoOutputNotice extends StatelessWidget {
               Expanded(
                 child: Text(
                   message,
-                  style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.4),
+                  style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.4),
                 ),
               ),
               IconButton(
@@ -3182,7 +3182,7 @@ class _PlayerNotice extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xEE14151B),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(color: PhoenixColors.accent.withValues(alpha: 0.6)),
         ),
         child: Padding(
@@ -3195,7 +3195,7 @@ class _PlayerNotice extends StatelessWidget {
               Flexible(
                 child: Text(
                   message,
-                  style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+                  style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.35),
                 ),
               ),
             ],
@@ -3253,7 +3253,7 @@ class _StallCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xEC0C0D12),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         border: Border.all(color: PhoenixColors.borderMedium),
         boxShadow: const [
           BoxShadow(color: Color(0x99000000), blurRadius: 28, offset: Offset(0, 10)),
@@ -3267,7 +3267,7 @@ class _StallCard extends StatelessWidget {
             headline,
             style: const TextStyle(
               color: PhoenixColors.accent,
-              fontSize: 10.5,
+              fontSize: PhoenixType.micro,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.1,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -3278,7 +3278,7 @@ class _StallCard extends StatelessWidget {
             alt == null ? altLabel : l.tryAnotherSource(altLabel),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.35),
+            style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.35),
           ),
           const SizedBox(height: 12),
           Row(
@@ -3333,7 +3333,7 @@ class _UpNextCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xEC0C0D12),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         border: Border.all(color: PhoenixColors.borderMedium),
         boxShadow: const [
           BoxShadow(color: Color(0x99000000), blurRadius: 28, offset: Offset(0, 10)),
@@ -3347,7 +3347,7 @@ class _UpNextCard extends StatelessWidget {
             context.l10n.upNext.toUpperCase(),
             style: TextStyle(
               color: PhoenixColors.accent,
-              fontSize: 10.5,
+              fontSize: PhoenixType.micro,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.1,
             ),
@@ -3359,7 +3359,7 @@ class _UpNextCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 14,
+              fontSize: PhoenixType.bodyLarge,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -3369,7 +3369,7 @@ class _UpNextCard extends StatelessWidget {
               status,
               style: const TextStyle(
                 color: PhoenixColors.textMuted,
-                fontSize: 12,
+                fontSize: PhoenixType.small,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
@@ -3443,14 +3443,14 @@ class _ProgressBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: const Color(0x880B0C10),
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: PhoenixColors.borderSubtle),
       ),
       child: Text(
         label,
         style: const TextStyle(
           color: PhoenixColors.textSecondary,
-          fontSize: 11.5,
+          fontSize: PhoenixType.caption,
           fontFeatures: [FontFeature.tabularFigures()],
         ),
       ),
@@ -3484,7 +3484,7 @@ class _CastRemoteOverlay extends StatelessWidget {
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
             color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             border: Border.all(color: PhoenixColors.borderMedium),
           ),
           child: Column(
@@ -3494,8 +3494,8 @@ class _CastRemoteOverlay extends StatelessWidget {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: const Color(0x22EF4A3C),
-                  borderRadius: BorderRadius.circular(14),
+                  color: PhoenixColors.accentTint,
+                  borderRadius: BorderRadius.circular(PhoenixRadius.xl),
                 ),
                 child: Icon(
                   isExternal ? Icons.open_in_new_rounded : Icons.cast_connected_rounded,
@@ -3511,7 +3511,7 @@ class _CastRemoteOverlay extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 18,
+                  fontSize: PhoenixType.title,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -3521,7 +3521,7 @@ class _CastRemoteOverlay extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13.5),
+                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
               ),
               const SizedBox(height: 8),
               Text(
@@ -3529,7 +3529,7 @@ class _CastRemoteOverlay extends StatelessWidget {
                     ? context.l10n.externalPlayerHint(session.device.name)
                     : context.l10n.castServingHint,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
+                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
               ),
               if (isExternal &&
                   ((session.durationSecs != null && session.durationSecs! > 0) ||
@@ -3538,9 +3538,9 @@ class _CastRemoteOverlay extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: const Color(0x1822C55E),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: const Color(0x4422C55E)),
+                    color: const Color(0x1834C759),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+                    border: Border.all(color: const Color(0x4434C759)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -3561,7 +3561,7 @@ class _CastRemoteOverlay extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: PhoenixColors.textPrimary,
-                            fontSize: 11.5,
+                            fontSize: PhoenixType.caption,
                             fontWeight: FontWeight.w500,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),

@@ -41,16 +41,16 @@ class AccountsSettingsSection extends StatelessWidget {
 
 BoxDecoration _card() => BoxDecoration(
       color: PhoenixColors.bgElevated,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
       border: Border.all(color: PhoenixColors.borderSubtle),
     );
 
 const _titleStyle = TextStyle(
   color: PhoenixColors.textPrimary,
-  fontSize: 14,
+  fontSize: PhoenixType.bodyLarge,
   fontWeight: FontWeight.w600,
 );
-const _bodyStyle = TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.45);
+const _bodyStyle = TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.45);
 
 Widget _visibilityToggle({
   required bool visible,
@@ -99,8 +99,8 @@ class _AccountHeader extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: const Color(0x1FEF4A3C),
-            borderRadius: BorderRadius.circular(9),
+            color: PhoenixColors.accentTint,
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(color: PhoenixColors.borderAccent),
           ),
           child: Icon(icon, size: 18, color: PhoenixColors.accent),
@@ -124,7 +124,7 @@ class _AccountHeader extends StatelessWidget {
                     child: Text(
                       status,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 12),
+                      style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
                     ),
                   ),
                 ],
@@ -187,7 +187,7 @@ class _HelperLink extends StatelessWidget {
               label,
               style: const TextStyle(
                 color: PhoenixColors.accent,
-                fontSize: 12,
+                fontSize: PhoenixType.small,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -374,7 +374,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     child: Text(
                       _notice!,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                     ),
                   ),
               ],
@@ -395,7 +395,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     child: Text(
                       _notice!,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                     ),
                   ),
               ],
@@ -406,7 +406,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: const Color(0x0AFFFFFF),
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
                 border: Border.all(color: PhoenixColors.borderSubtle),
               ),
               child: Column(
@@ -479,7 +479,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
             ),
             if (_notice != null) ...[
               const SizedBox(height: 8),
-              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12)),
+              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small)),
             ],
           ],
         ],
@@ -653,17 +653,17 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
   Widget build(BuildContext context) {
     final url = _authorizeUrl;
     return AlertDialog(
-      backgroundColor: const Color(0xFF101116),
+      backgroundColor: PhoenixColors.bgElevated,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
         side: const BorderSide(color: PhoenixColors.borderMedium),
       ),
       title: Text(context.l10n.connectTrakt, style: _titleStyle),
       content: SizedBox(
         width: 380,
         child: _error != null
-            ? Text(_error!, style: const TextStyle(color: PhoenixColors.badRed, fontSize: 13))
+            ? Text(_error!, style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.body))
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -691,7 +691,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
                           _finishing
                               ? context.l10n.traktExchangingToken
                               : context.l10n.traktWaitingForBrowser,
-                          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                         ),
                       ),
                     ],
@@ -973,7 +973,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                         onTap: _busy ? null : _clearApiKey,
                         child: Text(
                           l.forgetApiKey,
-                          style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                          style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                         ),
                       ),
                     ),
@@ -987,7 +987,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
               ),
             if (_notice != null) ...[
               const SizedBox(height: 8),
-              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12)),
+              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small)),
             ],
           ],
         ],

@@ -401,14 +401,14 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     l.customCacheDir,
                                     style: TextStyle(
                                       color: PhoenixColors.textPrimary,
-                                      fontSize: 13.5,
+                                      fontSize: PhoenixType.body,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
                                     l.customCacheDirSubtitle,
-                                    style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                                    style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                                   ),
                                   const SizedBox(height: 10),
                                   Row(
@@ -418,7 +418,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                         child: PhoenixTextField(
                                           controller: _cacheDirCtrl,
                                           hintText: l.customCacheDirHint,
-                                          fontSize: 12.5,
+                                          fontSize: PhoenixType.small,
                                           fillColor: const Color(0x88070709),
                                           borderColor: PhoenixColors.borderSubtle,
                                           focusedBorderColor: PhoenixColors.borderStrong,
@@ -467,7 +467,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                       _cacheDirNotice!,
                                       style: const TextStyle(
                                         color: PhoenixColors.accent,
-                                        fontSize: 11.5,
+                                        fontSize: PhoenixType.caption,
                                       ),
                                     ),
                                   ],
@@ -487,7 +487,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                           l.torrentCache,
                                           style: TextStyle(
                                             color: PhoenixColors.textPrimary,
-                                            fontSize: 13.5,
+                                            fontSize: PhoenixType.body,
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
@@ -496,12 +496,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                           loading: () => Text(
                                             l.calculatingDiskUsage,
                                             style: TextStyle(
-                                                color: PhoenixColors.textMuted, fontSize: 12),
+                                                color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                                           ),
                                           error: (_, _) => Text(
                                             l.statusUnavailable,
                                             style: TextStyle(
-                                                color: PhoenixColors.textMuted, fontSize: 12),
+                                                color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                                           ),
                                           data: (stats) => Text(
                                             '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
@@ -509,7 +509,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: PhoenixColors.textMuted,
-                                              fontSize: 12,
+                                              fontSize: PhoenixType.small,
                                               fontFeatures: [FontFeature.tabularFigures()],
                                             ),
                                           ),
@@ -520,7 +520,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                             _clearNotice!,
                                             style: const TextStyle(
                                               color: PhoenixColors.accent,
-                                              fontSize: 11.5,
+                                              fontSize: PhoenixType.caption,
                                               fontWeight: FontWeight.w500,
                                             ),
                                           ),
@@ -580,7 +580,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 l.engineDescription,
                                 style: TextStyle(
                                   color: PhoenixColors.textSecondary,
-                                  fontSize: 13,
+                                  fontSize: PhoenixType.body,
                                   height: 1.55,
                                 ),
                               ),
@@ -598,7 +598,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                           l.shortcutsTitle,
                                           style: TextStyle(
                                             color: PhoenixColors.textPrimary,
-                                            fontSize: 13.5,
+                                            fontSize: PhoenixType.body,
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
@@ -607,7 +607,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                           l.shortcutsSubtitle,
                                           style: TextStyle(
                                             color: PhoenixColors.textMuted,
-                                            fontSize: 12,
+                                            fontSize: PhoenixType.small,
                                           ),
                                         ),
                                       ],
@@ -744,7 +744,7 @@ class _GroupHeader extends StatelessWidget {
         title.toUpperCase(),
         style: const TextStyle(
           color: PhoenixColors.textMuted,
-          fontSize: 11,
+          fontSize: PhoenixType.caption,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.2,
         ),
@@ -763,7 +763,7 @@ class _SettingsContainer extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: PhoenixColors.bgElevated,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         border: Border.all(color: PhoenixColors.borderSubtle),
       ),
       child: Column(
@@ -805,14 +805,14 @@ class _SettingDropdownRow<T> extends StatelessWidget {
                   label,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 13.5,
+                    fontSize: PhoenixType.body,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                 ),
               ],
             ),
@@ -885,14 +885,14 @@ class _SettingToggleRow extends StatelessWidget {
                   label,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 13.5,
+                    fontSize: PhoenixType.body,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                 ),
               ],
             ),

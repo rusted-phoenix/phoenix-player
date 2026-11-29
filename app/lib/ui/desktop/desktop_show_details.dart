@@ -378,7 +378,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         ? _SectionPlaceholder(
                             child: Text(
                               l.noEpisodesYet,
-                              style: TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
+                              style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
                             ),
                           )
                         : _EpisodesSection(
@@ -520,7 +520,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
 /// torrent sources list).
 BoxDecoration _cardDecoration() => BoxDecoration(
       color: PhoenixColors.bgElevated,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
       border: Border.all(color: PhoenixColors.borderSubtle),
     );
 
@@ -624,7 +624,7 @@ class _EpisodesSection extends StatelessWidget {
               child: Container(
                 decoration: _cardDecoration(),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                   child: Column(
                     children: [
                       if (watchedCount > 0)
@@ -692,7 +692,7 @@ class _EpisodesSection extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 24,
+                              fontSize: PhoenixType.heading,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
                               height: 1.15,
@@ -703,7 +703,7 @@ class _EpisodesSection extends StatelessWidget {
                             ep.overview.isEmpty ? l.noEpisodeOverview : ep.overview,
                             style: const TextStyle(
                               color: Color(0xD6E2E5EC),
-                              fontSize: 13.5,
+                              fontSize: PhoenixType.body,
                               height: 1.55,
                             ),
                           ),
@@ -761,9 +761,9 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
               color: watched
                   ? (_hovered ? const Color(0x3D34C759) : const Color(0x2834C759))
                   : showPill
-                      ? (_hovered ? const Color(0x1EFFFFFF) : const Color(0x10FFFFFF))
+                      ? (_hovered ? const Color(0x1EFFFFFF) : PhoenixColors.surfaceControl)
                       : (_hovered ? const Color(0x18FFFFFF) : Colors.transparent),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(PhoenixRadius.lg),
               border: Border.all(
                 color: watched
                     ? (_hovered ? PhoenixColors.healthyGreen : const Color(0x8834C759))
@@ -779,7 +779,7 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
                   watched ? Icons.check_rounded : Icons.visibility_outlined,
                   size: 13.5,
                   color: watched
-                      ? const Color(0xFF4ADE80)
+                      ? PhoenixColors.healthyGreen
                       : (_hovered || widget.parentHovered
                           ? PhoenixColors.textSecondary
                           : PhoenixColors.textDim),
@@ -790,9 +790,9 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
                     watched ? context.l10n.watched : context.l10n.markWatched,
                     style: TextStyle(
                       color: watched
-                          ? const Color(0xFF4ADE80)
+                          ? PhoenixColors.healthyGreen
                           : (_hovered ? PhoenixColors.textPrimary : PhoenixColors.textSecondary),
-                      fontSize: 11,
+                      fontSize: PhoenixType.caption,
                       fontWeight: watched ? FontWeight.w700 : FontWeight.w500,
                       letterSpacing: watched ? 0.15 : 0,
                     ),
@@ -845,11 +845,11 @@ class _EpisodeRowState extends State<_EpisodeRow> {
     if (active && watched) {
       bgColor = const Color(0xFF131D19);
     } else if (active) {
-      bgColor = const Color(0xFF171922);
+      bgColor = PhoenixColors.bgSurface;
     } else if (watched) {
       bgColor = _hovered ? const Color(0x2234C759) : const Color(0x1334C759);
     } else if (_hovered) {
-      bgColor = const Color(0xFF12141B);
+      bgColor = PhoenixColors.bgPopover;
     } else {
       bgColor = Colors.transparent;
     }
@@ -882,9 +882,9 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                     color: active
                         ? PhoenixColors.accent
                         : watched
-                            ? const Color(0xB84ADE80)
+                            ? const Color(0xB834C759)
                             : PhoenixColors.textDim,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                     fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -902,10 +902,10 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                         : watched
                             ? const Color(0x99A1A6B2)
                             : PhoenixColors.textPrimary,
-                    fontSize: 13,
+                    fontSize: PhoenixType.body,
                     fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                     decoration: watched ? TextDecoration.lineThrough : null,
-                    decorationColor: const Color(0x884ADE80),
+                    decorationColor: const Color(0x8834C759),
                     decorationThickness: 1.4,
                   ),
                 ),
@@ -915,9 +915,9 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0x24EF4A3C),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x55EF4A3C)),
+                    color: PhoenixColors.accentTint,
+                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                    border: Border.all(color: PhoenixColors.accentDisabled),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -928,7 +928,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                         formatTimestamp(widget.resumeSecs!),
                         style: const TextStyle(
                           color: PhoenixColors.accent,
-                          fontSize: 10.5,
+                          fontSize: PhoenixType.micro,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -943,7 +943,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                   aired,
                   style: TextStyle(
                     color: watched ? PhoenixColors.textDim : PhoenixColors.textMuted,
-                    fontSize: 11.5,
+                    fontSize: PhoenixType.caption,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),

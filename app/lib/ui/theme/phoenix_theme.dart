@@ -10,11 +10,12 @@ abstract final class PhoenixColors {
   static const bg = Color(0xFF070709);
   static const bgElevated = Color(0xFF0F1014);
   static const bgSurface = Color(0xFF15171D);
+
+  /// Menus, dropdown lists, popovers, hovered/selected list rows.
+  static const bgPopover = Color(0xFF14151B);
+
   /// Dimming behind dialogs.
   static const scrim = Color(0xA6000000);
-
-  /// Menus, dropdown lists and popovers.
-  static const bgPopover = Color(0xFF14151B);
   static const surfaceGlass = Color(0xB80E1015);
   static const surfaceCard = Color(0xD60A0B0F);
   static const surfaceControl = Color(0x10FFFFFF);
@@ -25,6 +26,15 @@ abstract final class PhoenixColors {
   static const accentHover = Color(0xFFFF6455);
   static const accentPressed = Color(0xFFC9372B);
   static const accentOn = Color(0xFFFFFFFF);
+
+  /// Translucent accent fills (badge and icon-tile backgrounds).
+  static const accentTint = Color(0x24EF4A3C);
+
+  /// Stronger accent tint (badge outlines).
+  static const accentTintStrong = Color(0x38EF4A3C);
+
+  /// Disabled accent buttons and faded accent outlines.
+  static const accentDisabled = Color(0x55EF4A3C);
 
   /// Star ratings stay amber (universally read as "rating").
   static const rating = Color(0xFFE8B959);
@@ -102,13 +112,16 @@ abstract final class PhoenixType {
   /// Default body and row labels.
   static const double body = 13.5;
 
-  /// Emphasised labels and card titles.
-  static const double lead = 15.0;
+  /// Card titles and empty-state titles.
+  static const double bodyLarge = 14.0;
 
-  /// Section and dialog titles.
-  static const double title = 18.0;
+  /// Dialog titles and featured card titles.
+  static const double lead = 16.0;
 
-  /// Large titles (episode, spotlight side cards).
+  /// Page and section titles ("Top picks for you", "Available sources").
+  static const double title = 20.0;
+
+  /// Large titles (episode title, spotlight).
   static const double heading = 24.0;
 
   /// Page hero titles.
@@ -165,7 +178,7 @@ ButtonStyle phoenixOutlinedButtonStyle({
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: const TextStyle(
-        fontSize: 12.5,
+        fontSize: PhoenixType.small,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.1,
       ),
@@ -182,7 +195,7 @@ ButtonStyle phoenixAccentButtonStyle({
     FilledButton.styleFrom(
       backgroundColor: PhoenixColors.accent,
       foregroundColor: PhoenixColors.accentOn,
-      disabledBackgroundColor: const Color(0x55EF4A3C),
+      disabledBackgroundColor: PhoenixColors.accentDisabled,
       disabledForegroundColor: Colors.white54,
       minimumSize: Size(0, height),
       maximumSize: Size(double.infinity, height),
@@ -191,7 +204,7 @@ ButtonStyle phoenixAccentButtonStyle({
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: const TextStyle(
-        fontSize: 12.5,
+        fontSize: PhoenixType.small,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.1,
       ),
@@ -216,7 +229,7 @@ ButtonStyle phoenixTextButtonStyle({
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: const TextStyle(
-        fontSize: 12.5,
+        fontSize: PhoenixType.small,
         fontWeight: FontWeight.w500,
       ),
       shape: RoundedRectangleBorder(
@@ -239,7 +252,7 @@ class PhoenixTextField extends StatefulWidget {
     this.fillColor = const Color(0x0DFFFFFF),
     this.borderColor = PhoenixColors.borderMedium,
     this.focusedBorderColor = PhoenixColors.accent,
-    this.fontSize = 13,
+    this.fontSize = PhoenixType.body,
   });
 
   final TextEditingController controller;
@@ -360,7 +373,7 @@ ThemeData phoenixTheme() {
       trackColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
           return states.contains(WidgetState.disabled)
-              ? const Color(0x55EF4A3C)
+              ? PhoenixColors.accentDisabled
               : PhoenixColors.accent;
         }
         return states.contains(WidgetState.hovered)
@@ -388,7 +401,7 @@ ThemeData phoenixTheme() {
         ),
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStateProperty.all(const Color(0x33FFFFFF)),
-      radius: const Radius.circular(999),
+      radius: const Radius.circular(PhoenixRadius.pill),
       thickness: WidgetStateProperty.all(5),
     ),
     // One scrim for every dialog (Shortcuts, Cast, Trakt, …).
@@ -519,7 +532,7 @@ class RatingPill extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0xC2070709),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: const Color(0x22FFFFFF)),
       ),
       child: Padding(
@@ -533,7 +546,7 @@ class RatingPill extends StatelessWidget {
               rating.toStringAsFixed(1),
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 11,
+                fontSize: PhoenixType.caption,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
                 height: 1,

@@ -130,7 +130,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
               child: Text(
                 '$e',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
               ),
             ),
             const SizedBox(height: 16),
@@ -146,7 +146,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
           ? Center(
               child: Text(
                 l.nothingFound,
-                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 14),
+                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.bodyLarge),
               ),
             )
           : NotificationListener<ScrollNotification>(
@@ -164,7 +164,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
                             kicker,
                             style: const TextStyle(
                               color: PhoenixColors.accent,
-                              fontSize: 10.5,
+                              fontSize: PhoenixType.micro,
                               fontWeight: FontWeight.w600,
                               letterSpacing: 1.4,
                             ),
@@ -174,7 +174,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
                             heading,
                             style: const TextStyle(
                               color: PhoenixColors.textPrimary,
-                              fontSize: 22,
+                              fontSize: PhoenixType.title,
                               fontWeight: FontWeight.w600,
                               letterSpacing: -0.4,
                             ),
@@ -320,14 +320,14 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
               widget.watched ? l.libraryEmptyWatched : l.libraryEmptyFavorites,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 16,
+                fontSize: PhoenixType.lead,
                 fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 5),
             Text(
               widget.watched ? l.libraryEmptyWatchedHint : l.libraryEmptyFavoritesHint,
-              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
             ),
           ],
         ),
@@ -370,7 +370,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                       l.library.toUpperCase(),
                       style: const TextStyle(
                         color: PhoenixColors.accent,
-                        fontSize: 10.5,
+                        fontSize: PhoenixType.micro,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 1.4,
                       ),
@@ -380,7 +380,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                       '$title (${entries.length})',
                       style: const TextStyle(
                         color: PhoenixColors.textPrimary,
-                        fontSize: 22,
+                        fontSize: PhoenixType.title,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.4,
                       ),
@@ -421,7 +421,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                             child: Text(
                               _sortLabel(l, s),
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: PhoenixType.small,
                                 color: _sort == s
                                     ? PhoenixColors.accent
                                     : PhoenixColors.textPrimary,
@@ -434,8 +434,8 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                         height: 28,
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
-                          color: const Color(0x10FFFFFF),
-                          borderRadius: BorderRadius.circular(7),
+                          color: PhoenixColors.surfaceControl,
+                          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                           border: Border.all(color: PhoenixColors.borderSubtle),
                         ),
                         child: Row(
@@ -445,7 +445,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                               l.sortValue(_sortLabel(l, _sort)),
                               style: const TextStyle(
                                 color: PhoenixColors.textSecondary,
-                                fontSize: 12,
+                                fontSize: PhoenixType.small,
                               ),
                             ),
                             const SizedBox(width: 3),
@@ -472,7 +472,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                 _filter == _LibraryKindFilter.movies
                     ? l.libraryNoMoviesIn(title)
                     : l.libraryNoSeriesIn(title),
-                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13.5),
+                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
               ),
             ),
           )

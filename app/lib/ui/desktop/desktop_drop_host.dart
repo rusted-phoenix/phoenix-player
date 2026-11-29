@@ -276,7 +276,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                     padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
                     decoration: BoxDecoration(
                       color: PhoenixColors.bgElevated,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.xl),
                       border: Border.all(color: PhoenixColors.accent, width: 1.5),
                       boxShadow: const [
                         BoxShadow(
@@ -293,8 +293,8 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                           width: 52,
                           height: 52,
                           decoration: BoxDecoration(
-                            color: const Color(0x1FEF4A3C),
-                            borderRadius: BorderRadius.circular(14),
+                            color: PhoenixColors.accentTint,
+                            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
                             border: Border.all(color: PhoenixColors.borderAccent),
                           ),
                           child: Icon(
@@ -313,7 +313,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: PhoenixColors.textPrimary,
-                            fontSize: 17,
+                            fontSize: PhoenixType.lead,
                             fontWeight: FontWeight.w600,
                             decoration: TextDecoration.none,
                           ),
@@ -326,7 +326,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: PhoenixColors.textSecondary,
-                            fontSize: 12.5,
+                            fontSize: PhoenixType.small,
                             height: 1.45,
                             fontWeight: FontWeight.w400,
                             decoration: TextDecoration.none,
@@ -348,7 +348,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xEB13151B),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                         border: Border.all(color: PhoenixColors.borderMedium),
                         boxShadow: const [
                           BoxShadow(
@@ -362,7 +362,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
                         _toast!,
                         style: const TextStyle(
                           color: PhoenixColors.textPrimary,
-                          fontSize: 12.5,
+                          fontSize: PhoenixType.small,
                           fontWeight: FontWeight.w500,
                           decoration: TextDecoration.none,
                         ),

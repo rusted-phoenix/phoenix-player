@@ -66,7 +66,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             onHoverChanged: (v) => setState(() => _hovered = v),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
                 border: Border.all(color: borderColor, width: 1),
                 color: PhoenixColors.bgElevated,
                 boxShadow: _hovered
@@ -86,7 +86,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                       ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -141,7 +141,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
                             color: const Color(0xCC070709),
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                             border: Border.all(color: PhoenixColors.borderAccent),
                           ),
                           child: const Icon(
@@ -204,7 +204,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: _hovered ? Colors.white : PhoenixColors.textPrimary,
-              fontSize: 13,
+              fontSize: PhoenixType.body,
               fontWeight: FontWeight.w500,
               letterSpacing: -0.1,
               height: 1.2,
@@ -217,7 +217,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: PhoenixColors.textMuted,
-              fontSize: 11.5,
+              fontSize: PhoenixType.caption,
               fontFeatures: [FontFeature.tabularFigures()],
               height: 1.15,
             ),
@@ -256,7 +256,7 @@ class _PosterPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ColoredBox(
-      color: Color(0xFF121318),
+      color: PhoenixColors.bgPopover,
       child: Center(child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28)),
     );
   }
@@ -301,7 +301,7 @@ class _MicroOverlayActionState extends State<_MicroOverlayAction> {
             height: 26,
             decoration: BoxDecoration(
               color: _hovered ? const Color(0xE614161D) : const Color(0xC2070709),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(PhoenixRadius.sm),
               border: Border.all(
                 color: widget.active
                     ? widget.activeColor.withValues(alpha: 0.65)

@@ -188,7 +188,7 @@ class _TopNavBar extends ConsumerWidget {
                                   'Phoenix',
                                   style: TextStyle(
                                     color: PhoenixColors.textPrimary,
-                                    fontSize: 13.5,
+                                    fontSize: PhoenixType.body,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: -0.2,
                                   ),
@@ -198,7 +198,7 @@ class _TopNavBar extends ConsumerWidget {
                                   'Player',
                                   style: TextStyle(
                                     color: PhoenixColors.accent,
-                                    fontSize: 13.5,
+                                    fontSize: PhoenixType.body,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: -0.2,
                                   ),
@@ -331,7 +331,7 @@ class _NavTabState extends State<_NavTab> {
                         : _hovered
                             ? const Color(0xFFD8DCE4)
                             : PhoenixColors.textMuted,
-                    fontSize: 13,
+                    fontSize: PhoenixType.body,
                     fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
                     letterSpacing: -0.1,
                   ),
@@ -399,7 +399,7 @@ class _GenreGhostMenu extends StatelessWidget {
               Text(
                 context.l10n.filterAll,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: PhoenixType.body,
                   color: selectedKey == null ? PhoenixColors.accent : PhoenixColors.textPrimary,
                   fontWeight: selectedKey == null ? FontWeight.w600 : FontWeight.w400,
                 ),
@@ -421,7 +421,7 @@ class _GenreGhostMenu extends StatelessWidget {
                 Text(
                   genreLabel(context.l10n, g.title),
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: PhoenixType.body,
                     color: selectedKey == g.key ? PhoenixColors.accent : PhoenixColors.textPrimary,
                     fontWeight: selectedKey == g.key ? FontWeight.w600 : FontWeight.w400,
                   ),
@@ -432,7 +432,7 @@ class _GenreGhostMenu extends StatelessWidget {
                     '${g.count}',
                     style: const TextStyle(
                       color: PhoenixColors.textDim,
-                      fontSize: 11.5,
+                      fontSize: PhoenixType.caption,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -470,7 +470,7 @@ class _SortGhostMenu extends StatelessWidget {
             child: Text(
               sortLabel(context.l10n, s),
               style: TextStyle(
-                fontSize: 13,
+                fontSize: PhoenixType.body,
                 color: selected == s ? PhoenixColors.accent : PhoenixColors.textPrimary,
                 fontWeight: selected == s ? FontWeight.w600 : FontWeight.w400,
               ),
@@ -507,20 +507,20 @@ class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           color: _hovered ? const Color(0x14FFFFFF) : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               '${widget.prefix}: ',
-              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
             ),
             Text(
               widget.value,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 12.5,
+                fontSize: PhoenixType.small,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -593,7 +593,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: _focused ? const Color(0x18FFFFFF) : const Color(0x0DFFFFFF),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(PhoenixRadius.md),
         border: Border.all(
           color: _focused ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
         ),
@@ -613,7 +613,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               controller: widget.controller,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 12.5,
+                fontSize: PhoenixType.small,
                 height: 1.1,
               ),
               textInputAction: TextInputAction.search,
@@ -621,7 +621,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               onSubmitted: widget.onSubmitted,
               decoration: InputDecoration(
                 hintText: context.l10n.searchTitlesHint,
-                hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: 12.5),
+                hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
                 border: InputBorder.none,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
@@ -685,7 +685,7 @@ class _HeaderIconTriggerState extends State<_HeaderIconTrigger> {
             height: 30,
             decoration: BoxDecoration(
               color: _hovered || widget.active ? const Color(0x16FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(PhoenixRadius.sm),
             ),
             child: Icon(
               widget.icon,

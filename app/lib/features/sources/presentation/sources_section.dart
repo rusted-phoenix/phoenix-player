@@ -134,14 +134,14 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
         builder: (ctx, setDialogState) => AlertDialog(
           backgroundColor: PhoenixColors.bgElevated,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             side: const BorderSide(color: PhoenixColors.borderMedium),
           ),
           title: Text(
             context.l10n.importSourcesTitle,
             style: TextStyle(
               color: PhoenixColors.textPrimary,
-              fontSize: 16,
+              fontSize: PhoenixType.lead,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -153,7 +153,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               children: [
                 Text(
                   context.l10n.importSourcesHint,
-                  style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.45),
+                  style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.45),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -162,25 +162,25 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   maxLines: 9,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 12.5,
+                    fontSize: PhoenixType.small,
                     fontFamily: 'monospace',
                   ),
                   decoration: InputDecoration(
                     hintText:
                         '{\n  "stream_addons": ["https://addon.example/manifest.json"],\n  "subtitle_addons": ["https://subtitles-addon.example/manifest.json"]\n}',
-                    hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: 12),
+                    hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
                     filled: true,
                     fillColor: const Color(0x0DFFFFFF),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                       borderSide: const BorderSide(color: PhoenixColors.borderMedium),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                       borderSide: const BorderSide(color: PhoenixColors.borderMedium),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                       borderSide: const BorderSide(color: PhoenixColors.accent),
                     ),
                   ),
@@ -189,7 +189,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   const SizedBox(height: 8),
                   Text(
                     dialogError!,
-                    style: const TextStyle(color: PhoenixColors.badRed, fontSize: 12),
+                    style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.small),
                   ),
                 ],
               ],
@@ -331,7 +331,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
         Container(
           decoration: BoxDecoration(
             color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
             border: Border.all(color: PhoenixColors.borderSubtle),
           ),
           padding: const EdgeInsets.all(18),
@@ -344,8 +344,8 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      color: const Color(0x1FEF4A3C),
-                      borderRadius: BorderRadius.circular(9),
+                      color: PhoenixColors.accentTint,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                       border: Border.all(color: PhoenixColors.borderAccent),
                     ),
                     child: const Icon(Icons.extension_rounded, size: 18, color: PhoenixColors.accent),
@@ -359,7 +359,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                           context.l10n.streamAddons,
                           style: TextStyle(
                             color: PhoenixColors.textPrimary,
-                            fontSize: 14,
+                            fontSize: PhoenixType.bodyLarge,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -383,7 +383,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: PhoenixColors.textSecondary,
-                                  fontSize: 12,
+                                  fontSize: PhoenixType.small,
                                 ),
                               ),
                             ),
@@ -397,7 +397,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               const SizedBox(height: 14),
               Text(
                 context.l10n.noBuiltInSourcesNotice,
-                style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.45),
+                style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.45),
               ),
               const SizedBox(height: 14),
               LayoutBuilder(
@@ -415,7 +415,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                       child: DropdownButton<_SourceKind>(
                         value: _kind,
                         dropdownColor: PhoenixColors.bgSurface,
-                        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+                        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                         icon: const Icon(
                           Icons.keyboard_arrow_down_rounded,
                           size: 16,
@@ -481,7 +481,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   _notice!,
                   style: TextStyle(
                     color: _noticeIsError ? PhoenixColors.badRed : PhoenixColors.healthyGreen,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                   ),
                 ),
               ],
@@ -490,7 +490,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                 Container(
                   decoration: BoxDecoration(
                     color: PhoenixColors.bgSurface,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.md),
                     border: Border.all(color: PhoenixColors.borderSubtle),
                   ),
                   child: Column(
@@ -529,7 +529,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
         Container(
           decoration: BoxDecoration(
             color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
             border: Border.all(color: PhoenixColors.borderSubtle),
           ),
           padding: const EdgeInsets.all(18),
@@ -540,14 +540,14 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                 context.l10n.catalogAddonTitle,
                 style: TextStyle(
                   color: PhoenixColors.textPrimary,
-                  fontSize: 13.5,
+                  fontSize: PhoenixType.body,
                   fontWeight: FontWeight.w500,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 context.l10n.catalogAddonHint,
-                style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
               ),
               const SizedBox(height: 10),
               Row(
@@ -595,7 +595,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   _catalogNotice!,
                   style: TextStyle(
                     color: _catalogNoticeError ? PhoenixColors.badRed : PhoenixColors.healthyGreen,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                   ),
                 ),
               ],
@@ -637,7 +637,7 @@ class _InstalledSourceRow extends StatelessWidget {
               item.url,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+              style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
             ),
           ),
           const SizedBox(width: 6),

@@ -198,7 +198,7 @@ class DesktopDetailTopBar extends StatelessWidget {
                 title!,
                 style: const TextStyle(
                   color: PhoenixColors.textSecondary,
-                  fontSize: 13.5,
+                  fontSize: PhoenixType.body,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -239,8 +239,8 @@ class _BackPillButtonState extends State<_BackPillButton> {
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 11),
           decoration: BoxDecoration(
-            color: _hovered ? const Color(0x22FFFFFF) : const Color(0x10FFFFFF),
-            borderRadius: BorderRadius.circular(8),
+            color: _hovered ? const Color(0x22FFFFFF) : PhoenixColors.surfaceControl,
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(
               color: _hovered ? const Color(0x32FFFFFF) : const Color(0x16FFFFFF),
             ),
@@ -258,7 +258,7 @@ class _BackPillButtonState extends State<_BackPillButton> {
                 widget.label,
                 style: TextStyle(
                   color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-                  fontSize: 12.5,
+                  fontSize: PhoenixType.small,
                   fontWeight: FontWeight.w500,
                   height: 1,
                 ),

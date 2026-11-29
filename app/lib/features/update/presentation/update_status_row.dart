@@ -45,7 +45,7 @@ class UpdateStatusRow extends ConsumerWidget {
                   version == null || version.isEmpty ? '—' : l.appVersion(version),
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 13.5,
+                    fontSize: PhoenixType.body,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -54,7 +54,7 @@ class UpdateStatusRow extends ConsumerWidget {
                   status,
                   style: TextStyle(
                     color: available ? PhoenixColors.accent : PhoenixColors.textMuted,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                   ),
                 ),
               ],

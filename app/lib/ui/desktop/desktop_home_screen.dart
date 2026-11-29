@@ -41,7 +41,7 @@ class DesktopHomeScreen extends ConsumerWidget {
           children: [
             const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
             const SizedBox(height: 12),
-            Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13)),
+            Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body)),
             const SizedBox(height: 16),
             PhoenixGoldButton(
               label: context.l10n.retry,
@@ -62,7 +62,7 @@ class DesktopHomeScreen extends ConsumerWidget {
                 context.l10n.homeSpotlightCount(data.spotlight.length),
                 style: const TextStyle(
                   color: PhoenixColors.textDim,
-                  fontSize: 12,
+                  fontSize: PhoenixType.small,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -341,7 +341,7 @@ class _EditorialSectionHeader extends StatelessWidget {
               kicker.toUpperCase(),
               style: const TextStyle(
                 color: PhoenixColors.accent,
-                fontSize: 10.5,
+                fontSize: PhoenixType.micro,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 1.4,
                 height: 1.2,
@@ -352,7 +352,7 @@ class _EditorialSectionHeader extends StatelessWidget {
               title,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 20,
+                fontSize: PhoenixType.title,
                 fontWeight: FontWeight.w600,
                 letterSpacing: -0.4,
                 height: 1.15,
@@ -478,7 +478,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
       onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(
             color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
           ),
@@ -487,7 +487,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -517,14 +517,14 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
                   decoration: BoxDecoration(
                     color: const Color(0xC2070709),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                     border: Border.all(color: const Color(0x24FFFFFF)),
                   ),
                   child: Text(
                     context.l10n.homeNumberOneTrending.toUpperCase(),
                     style: TextStyle(
                       color: PhoenixColors.textPrimary,
-                      fontSize: 10.5,
+                      fontSize: PhoenixType.micro,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.8,
                     ),
@@ -546,7 +546,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                         meta,
                         style: const TextStyle(
                           color: PhoenixColors.accent,
-                          fontSize: 11.5,
+                          fontSize: PhoenixType.caption,
                           fontWeight: FontWeight.w500,
                           letterSpacing: 0.2,
                         ),
@@ -559,7 +559,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 30,
+                        fontSize: PhoenixType.display,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.8,
                         height: 1.08,
@@ -575,7 +575,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xC2E4E6EC),
-                            fontSize: 13.5,
+                            fontSize: PhoenixType.body,
                             height: 1.48,
                           ),
                         ),
@@ -617,13 +617,13 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
       onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(
             color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
           ),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(PhoenixRadius.md),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -662,7 +662,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 15.5,
+                        fontSize: PhoenixType.lead,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.3,
                       ),
@@ -673,7 +673,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                         '${m.year}',
                         style: const TextStyle(
                           color: PhoenixColors.textSecondary,
-                          fontSize: 11.5,
+                          fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -922,7 +922,7 @@ class _RankedPoster extends StatelessWidget {
     final overlap = textW * (rank >= 10 ? 0.2 : 0.26);
     final shaderRect = Rect.fromLTWH(0, 0, textW, textH);
     final outline = rank == 1
-        ? const [Color(0xFFFF7A5C), PhoenixColors.accent, Color(0x33EF4A3C)]
+        ? const [Color(0xFFFF7A5C), PhoenixColors.accent, PhoenixColors.accentTintStrong]
         : const [Color(0xF2FFFFFF), Color(0x99FFFFFF), Color(0x24FFFFFF)];
 
     return SizedBox(
@@ -1194,14 +1194,14 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
           duration: const Duration(milliseconds: 140),
           width: 268,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
             border: Border.all(
               color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.borderSubtle,
             ),
             color: PhoenixColors.bgElevated,
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1238,7 +1238,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               height: 24,
                               decoration: BoxDecoration(
                                 color: const Color(0xCC070709),
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                                 border: Border.all(color: PhoenixColors.borderMedium),
                               ),
                               child: const Icon(
@@ -1259,7 +1259,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               height: 24,
                               decoration: BoxDecoration(
                                 color: const Color(0xCC070709),
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
                                 border: Border.all(color: PhoenixColors.borderMedium),
                               ),
                               child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
@@ -1283,7 +1283,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 14,
+                          fontSize: PhoenixType.bodyLarge,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1298,7 +1298,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: PhoenixColors.textSecondary,
-                          fontSize: 11.5,
+                          fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -1374,7 +1374,7 @@ class _HairlineArrowState extends State<_HairlineArrow> {
           height: 30,
           decoration: BoxDecoration(
             color: _hovered ? const Color(0x1EFFFFFF) : const Color(0x0BFFFFFF),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(
               color: _hovered ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
             ),

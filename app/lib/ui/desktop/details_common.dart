@@ -33,11 +33,11 @@ Future<void> queueTorrentDownload(
   messenger?.showSnackBar(
     SnackBar(
       duration: Duration(seconds: 2),
-      backgroundColor: Color(0xFF151720),
+      backgroundColor: PhoenixColors.bgSurface,
       behavior: SnackBarBehavior.floating,
       content: Text(
         l.addingToDownloads,
-        style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+        style: TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
       ),
     ),
   );
@@ -61,13 +61,13 @@ Future<void> queueTorrentDownload(
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 4),
-          backgroundColor: const Color(0xFF151720),
+          backgroundColor: PhoenixColors.bgSurface,
           behavior: SnackBarBehavior.floating,
           content: Text(
             l.downloadingName(display),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
           ),
           action: router != null
               ? SnackBarAction(
@@ -91,7 +91,7 @@ Future<void> queueTorrentDownload(
             l.couldNotStartDownload('$e'),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
           ),
         ),
       );
@@ -273,7 +273,7 @@ SourceSelection resolveSourceSelection({
 /// Gold tracked-caps eyebrow used above every details title and section.
 const detailsEyebrowStyle = TextStyle(
   color: PhoenixColors.accent,
-  fontSize: 10.5,
+  fontSize: PhoenixType.micro,
   fontWeight: FontWeight.w600,
   letterSpacing: 1.4,
 );
@@ -368,7 +368,7 @@ class DetailsHeroStage extends StatelessWidget {
                     height: 288,
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                         border: Border.all(color: const Color(0x2AFFFFFF)),
                         boxShadow: const [
                           BoxShadow(
@@ -379,7 +379,7 @@ class DetailsHeroStage extends StatelessWidget {
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
                         child: poster != null
                             ? PhoenixNetworkImage(
                                 imageUrl: poster!,
@@ -411,7 +411,7 @@ class DetailsHeroStage extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 42,
+                                fontSize: PhoenixType.jumbo,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -1.1,
                                 height: 1.05,
@@ -429,7 +429,7 @@ class DetailsHeroStage extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Color(0xD6E2E5EC),
-                                fontSize: 13.5,
+                                fontSize: PhoenixType.body,
                                 height: 1.55,
                               ),
                             ),
@@ -473,7 +473,7 @@ class DetailsMetaLine extends StatelessWidget {
         s,
         style: const TextStyle(
           color: PhoenixColors.textSecondary,
-          fontSize: 13,
+          fontSize: PhoenixType.body,
           fontFeatures: [FontFeature.tabularFigures()],
         ),
       );
@@ -483,13 +483,13 @@ class DetailsMetaLine extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
         decoration: BoxDecoration(
           border: Border.all(color: PhoenixColors.borderMedium),
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xs),
         ),
         child: Text(
           s,
           style: const TextStyle(
             color: PhoenixColors.textSecondary,
-            fontSize: 11,
+            fontSize: PhoenixType.caption,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -505,7 +505,7 @@ class DetailsMetaLine extends StatelessWidget {
             r.toStringAsFixed(1),
             style: const TextStyle(
               color: PhoenixColors.textPrimary,
-              fontSize: 12.5,
+              fontSize: PhoenixType.small,
               fontWeight: FontWeight.w600,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -524,7 +524,7 @@ class DetailsMetaLine extends StatelessWidget {
         parts.add(
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 9),
-            child: Text('·', style: TextStyle(color: PhoenixColors.textDim, fontSize: 13)),
+            child: Text('·', style: TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.body)),
           ),
         );
       }
@@ -554,7 +554,7 @@ class DetailsCreditsLine extends StatelessWidget {
     if (dirs.isEmpty && actors.isEmpty) return const SizedBox.shrink();
     return Text.rich(
       TextSpan(
-        style: const TextStyle(fontSize: 12, height: 1.4),
+        style: const TextStyle(fontSize: PhoenixType.small, height: 1.4),
         children: [
           if (dirs.isNotEmpty) ...[
             TextSpan(
@@ -627,7 +627,7 @@ class _ImdbLinkBadgeState extends State<_ImdbLinkBadge> {
             padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
             decoration: BoxDecoration(
               color: _hovered ? const Color(0x33E8B959) : const Color(0x1AE8B959),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
               border: Border.all(
                 color: _hovered ? PhoenixColors.rating : const Color(0x55E8B959),
               ),
@@ -639,7 +639,7 @@ class _ImdbLinkBadgeState extends State<_ImdbLinkBadge> {
                   'IMDb',
                   style: TextStyle(
                     color: PhoenixColors.rating,
-                    fontSize: 10.5,
+                    fontSize: PhoenixType.micro,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.3,
                   ),
@@ -687,7 +687,7 @@ class DetailsSectionHeader extends StatelessWidget {
                   title,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 18,
+                    fontSize: PhoenixType.title,
                     fontWeight: FontWeight.w600,
                     letterSpacing: -0.3,
                   ),
@@ -702,7 +702,7 @@ class DetailsSectionHeader extends StatelessWidget {
                   const SizedBox(width: 7),
                   Text(
                     loadingText!,
-                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                   ),
                 ],
               ],
@@ -847,7 +847,7 @@ class _GhostActionButtonState extends State<GhostActionButton> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: _hovered ? const Color(0xCC1A1C24) : const Color(0x990C0D12),
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(
               color: _hovered ? PhoenixColors.borderStrong : PhoenixColors.borderMedium,
             ),
@@ -865,7 +865,7 @@ class _GhostActionButtonState extends State<GhostActionButton> {
                 widget.label,
                 style: const TextStyle(
                   color: PhoenixColors.textPrimary,
-                  fontSize: 13,
+                  fontSize: PhoenixType.body,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -908,8 +908,8 @@ class FilterPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? color.withValues(alpha: 0.17) : const Color(0x10FFFFFF),
-            borderRadius: BorderRadius.circular(7),
+            color: active ? color.withValues(alpha: 0.17) : PhoenixColors.surfaceControl,
+            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
             border: Border.all(
               color: active ? color : PhoenixColors.borderSubtle,
             ),
@@ -921,7 +921,7 @@ class FilterPill extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: active ? color : PhoenixColors.textSecondary,
-                  fontSize: 12,
+                  fontSize: PhoenixType.small,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -995,7 +995,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: PhoenixColors.bgElevated,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(color: PhoenixColors.borderSubtle),
         ),
         child: Row(
@@ -1009,7 +1009,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
             SizedBox(width: 12),
             Text(
               context.l10n.searchingTorrentProviders,
-              style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
             ),
           ],
         ),
@@ -1022,7 +1022,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
           decoration: BoxDecoration(
             color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
             border: Border.all(color: PhoenixColors.borderSubtle),
           ),
           child: Row(
@@ -1037,14 +1037,14 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
                       context.l10n.noSourcesConfigured,
                       style: TextStyle(
                         color: PhoenixColors.textPrimary,
-                        fontSize: 13.5,
+                        fontSize: PhoenixType.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     SizedBox(height: 3),
                     Text(
                       context.l10n.noSourcesConfiguredHint,
-                      style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
+                      style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
                     ),
                   ],
                 ),
@@ -1069,12 +1069,12 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         decoration: BoxDecoration(
           color: PhoenixColors.bgElevated,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
           border: Border.all(color: PhoenixColors.borderSubtle),
         ),
         child: Text(
           hint,
-          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13, height: 1.4),
+          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body, height: 1.4),
         ),
       );
     }
@@ -1089,11 +1089,11 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
     return Container(
       decoration: BoxDecoration(
         color: PhoenixColors.bgElevated,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         border: Border.all(color: PhoenixColors.borderSubtle),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         child: Column(
           children: [
             for (var i = 0; i < shown; i++) ...[
@@ -1262,9 +1262,9 @@ class _TorrentRowState extends State<_TorrentRow> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: widget.active
-                ? const Color(0xFF171922)
+                ? PhoenixColors.bgSurface
                 : _hovered
-                    ? const Color(0xFF12141B)
+                    ? PhoenixColors.bgPopover
                     : Colors.transparent,
             border: widget.active
                 ? const Border(left: BorderSide(color: PhoenixColors.accent, width: 2.5))
@@ -1285,7 +1285,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: 12.5,
+                    fontSize: PhoenixType.small,
                     fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
                   ),
                 ),
@@ -1295,9 +1295,9 @@ class _TorrentRowState extends State<_TorrentRow> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0x24EF4A3C),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x55EF4A3C)),
+                    color: PhoenixColors.accentTint,
+                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                    border: Border.all(color: PhoenixColors.accentDisabled),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1308,7 +1308,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                         formatTimestamp(widget.resumeSecs!),
                         style: const TextStyle(
                           color: PhoenixColors.accent,
-                          fontSize: 10.5,
+                          fontSize: PhoenixType.micro,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1322,15 +1322,15 @@ class _TorrentRowState extends State<_TorrentRow> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0x204ADE80),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x504ADE80)),
+                    color: const Color(0x2034C759),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                    border: Border.all(color: const Color(0x5034C759)),
                   ),
                   child: Text(
                     context.l10n.cachedBadge,
                     style: TextStyle(
-                      color: Color(0xFF4ADE80),
-                      fontSize: 10.5,
+                      color: PhoenixColors.healthyGreen,
+                      fontSize: PhoenixType.micro,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1342,7 +1342,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: PhoenixColors.accent,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1353,7 +1353,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                         context.l10n.selectedBadge,
                         style: TextStyle(
                           color: PhoenixColors.accentOn,
-                          fontSize: 10.5,
+                          fontSize: PhoenixType.micro,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1372,7 +1372,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: PhoenixColors.textMuted,
-                    fontSize: 11.5,
+                    fontSize: PhoenixType.caption,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1385,7 +1385,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     color: PhoenixColors.textSecondary,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -1398,7 +1398,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -1412,7 +1412,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     color: PhoenixColors.textMuted,
-                    fontSize: 12,
+                    fontSize: PhoenixType.small,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -1447,7 +1447,7 @@ class _TorrentRowState extends State<_TorrentRow> {
                       _copied ? Icons.check_rounded : Icons.link_rounded,
                       size: 15,
                       color: _copied
-                          ? const Color(0xFF4ADE80)
+                          ? PhoenixColors.healthyGreen
                           : _hovered || widget.active
                               ? PhoenixColors.textSecondary
                               : PhoenixColors.textDim,
@@ -1615,7 +1615,7 @@ class _RailArrowState extends State<_RailArrow> {
           height: 30,
           decoration: BoxDecoration(
             color: _hovered ? const Color(0x1EFFFFFF) : const Color(0x0BFFFFFF),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
             border: Border.all(
               color: _hovered ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
             ),

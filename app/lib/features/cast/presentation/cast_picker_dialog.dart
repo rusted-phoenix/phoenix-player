@@ -68,9 +68,9 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xFF0E0F14),
+      backgroundColor: PhoenixColors.bgElevated,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
         side: const BorderSide(color: PhoenixColors.borderMedium),
       ),
       child: ConstrainedBox(
@@ -90,7 +90,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                       context.l10n.castToTv,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 15.5,
+                        fontSize: PhoenixType.lead,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -141,7 +141,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                           Text(
                             context.l10n.castScanning,
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+                            style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
                           ),
                         ],
                       ),
@@ -151,7 +151,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                           padding: const EdgeInsets.all(24),
                           child: Text(
                             _error!,
-                            style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                            style: const TextStyle(color: Colors.redAccent, fontSize: PhoenixType.body),
                           ),
                         )
                       : _devices.isEmpty
@@ -171,7 +171,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: PhoenixColors.textPrimary,
-                                      fontSize: 14,
+                                      fontSize: PhoenixType.bodyLarge,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -181,7 +181,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       color: PhoenixColors.textMuted,
-                                      fontSize: 12.5,
+                                      fontSize: PhoenixType.small,
                                       height: 1.45,
                                     ),
                                   ),
@@ -205,9 +205,9 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                     height: 36,
                                     decoration: BoxDecoration(
                                       color: isCast
-                                          ? const Color(0x22EF4A3C)
+                                          ? PhoenixColors.accentTint
                                           : const Color(0x14FFFFFF),
-                                      borderRadius: BorderRadius.circular(9),
+                                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                                     ),
                                     child: Icon(
                                       _iconFor(d.kind),
@@ -223,7 +223,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 13.5,
+                                      fontSize: PhoenixType.body,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -237,7 +237,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                     ].join(' · '),
                                     style: const TextStyle(
                                       color: PhoenixColors.textMuted,
-                                      fontSize: 12,
+                                      fontSize: PhoenixType.small,
                                     ),
                                   ),
                                   trailing: const Icon(

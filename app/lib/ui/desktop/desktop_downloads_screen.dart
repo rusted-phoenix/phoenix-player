@@ -206,13 +206,13 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         ..showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 3),
-            backgroundColor: const Color(0xFF151720),
+            backgroundColor: PhoenixColors.bgSurface,
             behavior: SnackBarBehavior.floating,
             content: Text(
               context.l10n.queuedForDownload(name),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+              style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
             ),
           ),
         );
@@ -288,7 +288,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
                             color: PhoenixColors.bgElevated,
-                            borderRadius: BorderRadius.circular(11),
+                            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                             border: Border.all(color: PhoenixColors.borderSubtle),
                           ),
                           child: Column(
@@ -359,7 +359,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   Expanded(
                                     child: Text(
                                       context.l10n.dropTip,
-                                      style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                                      style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                                     ),
                                   ),
                                 ],
@@ -368,7 +368,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                 const SizedBox(height: 12),
                                 Text(
                                   _inspectError!,
-                                  style: const TextStyle(color: Colors.redAccent, fontSize: 12.5),
+                                  style: const TextStyle(color: Colors.redAccent, fontSize: PhoenixType.small),
                                 ),
                               ],
                               if (_listing != null) ...[
@@ -382,7 +382,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                         _listing!.name ?? context.l10n.filesInTorrent,
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 14,
+                                          fontSize: PhoenixType.bodyLarge,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
@@ -391,7 +391,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                       context.l10n.fileCount(_listing!.files.length),
                                       style: const TextStyle(
                                         color: PhoenixColors.textDim,
-                                        fontSize: 12,
+                                        fontSize: PhoenixType.small,
                                       ),
                                     ),
                                   ],
@@ -402,7 +402,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   child: Container(
                                     decoration: BoxDecoration(
                                       color: const Color(0x88070709),
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
                                       border: Border.all(color: PhoenixColors.borderSubtle),
                                     ),
                                     child: ListView.separated(
@@ -434,7 +434,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                               color: isVid
                                                   ? PhoenixColors.textPrimary
                                                   : PhoenixColors.textMuted,
-                                              fontSize: 12.5,
+                                              fontSize: PhoenixType.small,
                                             ),
                                           ),
                                           trailing: Row(
@@ -444,7 +444,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                                 formatBytes(f.size.toDouble()),
                                                 style: const TextStyle(
                                                   color: PhoenixColors.textDim,
-                                                  fontSize: 11.5,
+                                                  fontSize: PhoenixType.caption,
                                                   fontFeatures: [FontFeature.tabularFigures()],
                                                 ),
                                               ),
@@ -500,7 +500,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   context.l10n.activeDownloads(_torrents.length).toUpperCase(),
                                   style: const TextStyle(
                                     color: PhoenixColors.textMuted,
-                                    fontSize: 11,
+                                    fontSize: PhoenixType.caption,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 1.2,
                                   ),
@@ -526,7 +526,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                             padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 24),
                             decoration: BoxDecoration(
                               color: PhoenixColors.bgElevated,
-                              borderRadius: BorderRadius.circular(11),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                               border: Border.all(color: PhoenixColors.borderSubtle),
                             ),
                             child: Column(
@@ -541,14 +541,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   context.l10n.noActiveTorrents,
                                   style: TextStyle(
                                     color: PhoenixColors.textSecondary,
-                                    fontSize: 14,
+                                    fontSize: PhoenixType.bodyLarge,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
                                 SizedBox(height: 4),
                                 Text(
                                   context.l10n.noActiveTorrentsHint,
-                                  style: TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5),
+                                  style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                                 ),
                               ],
                             ),
@@ -557,7 +557,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                           Container(
                             decoration: BoxDecoration(
                               color: PhoenixColors.bgElevated,
-                              borderRadius: BorderRadius.circular(11),
+                              borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                               border: Border.all(color: PhoenixColors.borderSubtle),
                             ),
                             child: ListView.separated(
@@ -588,7 +588,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 color: Colors.white,
-                                                fontSize: 13.5,
+                                                fontSize: PhoenixType.body,
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
@@ -626,7 +626,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                       ),
                                       const SizedBox(height: 8),
                                       ClipRRect(
-                                        borderRadius: BorderRadius.circular(3),
+                                        borderRadius: BorderRadius.circular(PhoenixRadius.xs),
                                         child: LinearProgressIndicator(
                                           value: pct,
                                           minHeight: 3.5,
@@ -644,7 +644,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                         '${context.l10n.peersLiveSeen(t.peersLive, t.peersSeen)}',
                                         style: const TextStyle(
                                           color: PhoenixColors.textMuted,
-                                          fontSize: 12,
+                                          fontSize: PhoenixType.small,
                                           fontFeatures: [FontFeature.tabularFigures()],
                                         ),
                                       ),
@@ -680,7 +680,7 @@ class _SectionLabel extends StatelessWidget {
         title,
         style: const TextStyle(
           color: PhoenixColors.textMuted,
-          fontSize: 11,
+          fontSize: PhoenixType.caption,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.2,
         ),
@@ -706,14 +706,14 @@ class _StatePill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(
         label,
         style: TextStyle(
           color: color,
-          fontSize: 10,
+          fontSize: PhoenixType.micro,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
         ),

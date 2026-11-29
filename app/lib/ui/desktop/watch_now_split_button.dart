@@ -40,7 +40,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(PhoenixRadius.md),
         child: ColoredBox(
           color: PhoenixColors.ctaPrimary,
           child: Row(
@@ -66,14 +66,14 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                         Icon(
                           selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
                           size: selected == null ? 18 : 15,
-                          color: const Color(0xFF0A0A0D),
+                          color: PhoenixColors.ctaPrimaryOn,
                         ),
                         const SizedBox(width: 6),
                         Text(
                           effectiveLabel,
                           style: const TextStyle(
-                            color: Color(0xFF0A0A0D),
-                            fontSize: 13.5,
+                            color: PhoenixColors.ctaPrimaryOn,
+                            fontSize: PhoenixType.body,
                             fontWeight: FontWeight.w600,
                             letterSpacing: -0.1,
                           ),
@@ -99,7 +99,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
               PopupMenuButton<String>(
                 tooltip: context.l10n.choosePlayerTooltip,
                 offset: const Offset(0, 42),
-                color: const Color(0xFF14151B),
+                color: PhoenixColors.bgPopover,
                 onSelected: (id) {
                   final notifier = ref.read(selectedExternalPlayerProvider.notifier);
                   if (id == '__builtin__') {
@@ -117,7 +117,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                       context.l10n.playbackEngine.toUpperCase(),
                       style: TextStyle(
                         color: PhoenixColors.textDim,
-                        fontSize: 10.5,
+                        fontSize: PhoenixType.micro,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 1.1,
                       ),
@@ -147,7 +147,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                         const SizedBox(width: 8),
                         Text(
                           context.l10n.builtInPlayer,
-                          style: TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                          style: TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
                         ),
                       ],
                     ),
@@ -178,7 +178,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                           const SizedBox(width: 8),
                           Text(
                             p.name,
-                            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 13),
+                            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
                           ),
                         ],
                       ),
@@ -189,7 +189,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                       height: 34,
                       child: Text(
                         context.l10n.noExternalPlayers,
-                        style: TextStyle(color: PhoenixColors.textDim, fontSize: 12),
+                        style: TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
                       ),
                     ),
                 ],
@@ -205,7 +205,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                     child: const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 18,
-                      color: Color(0xFF0A0A0D),
+                      color: PhoenixColors.ctaPrimaryOn,
                     ),
                   ),
                 ),
