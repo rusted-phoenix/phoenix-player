@@ -64,7 +64,7 @@ impl ProfiledTitle {
 }
 
 /// Where to take a discovery listing from (all Stremio catalog addon, keyless).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DiscoverSource {
     /// Popular now, optionally within one genre; `page` is 1-based (50 per page).
     Popular {

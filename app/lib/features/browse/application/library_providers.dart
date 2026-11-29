@@ -196,16 +196,6 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   }
 });
 
-/// Records a details-page open as a weak interest signal for the personal
-/// picks (stored locally only). Never throws.
-void recordTitleView(LibraryEntry entry) {
-  try {
-    store.recordTitleView(item: entry.stored);
-  } catch (_) {
-    // Bridge not initialised (widget tests) or disk error: the signal is optional.
-  }
-}
-
 /// "More Like This" movies for a movie's IMDb id, ranked in Rust by genre
 /// overlap, director, cast, franchise, year and rating (`phoenix-catalog`
 /// `similar.rs`). Empty on failure so the rail simply hides.

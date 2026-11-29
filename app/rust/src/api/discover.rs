@@ -6,7 +6,7 @@ use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
 use phoenix_catalog::Title;
 use phoenix_core::ContentKind;
-use phoenix_recommend::{engagement, HistoryEntry, Reason, Signals};
+use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
 use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -198,9 +198,7 @@ fn history() -> Result<Vec<HistoryEntry>> {
 /// watched titles/episodes, or >= 10 % playback progress) to personalize from.
 #[flutter_rust_bridge::frb(sync)]
 pub fn has_recommendation_history() -> Result<bool> {
-    let entries = history()?;
-    let now = now_unix();
-    Ok(entries.iter().any(|e| engagement(&e.signals, now) > 1e-3))
+    Ok(state()?.store.has_recommendation_history())
 }
 
 /// Resets the personal recommendation algorithm to zero and clears cached
@@ -329,6 +327,7 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phoenix_recommend::engagement;
 
     fn media(id: &str, kind: MediaKind, at: i64) -> StoredMedia {
         StoredMedia {

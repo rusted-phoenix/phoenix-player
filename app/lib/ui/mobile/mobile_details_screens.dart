@@ -48,13 +48,6 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
   bool _showAllSources = false;
 
   @override
-  void initState() {
-    super.initState();
-    // Local interest signal for the personal "For You" picks.
-    recordTitleView(LibraryEntry.movie(widget.movie));
-  }
-
-  @override
   Widget build(BuildContext context) {
     final m = widget.movie;
     final library = ref.watch(libraryProvider);
@@ -253,12 +246,6 @@ class MobileShowDetailsScreen extends ConsumerStatefulWidget {
 
 class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScreen> {
   int? _season;
-
-  @override
-  void initState() {
-    super.initState();
-    recordTitleView(LibraryEntry.show(widget.show));
-  }
 
   @override
   Widget build(BuildContext context) {

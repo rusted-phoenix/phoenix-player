@@ -20,7 +20,8 @@
 
 use crate::taste::{LikeOrigin, LikedTitle, TasteProfile, key};
 use phoenix_catalog::{TitleProfile, franchise_stem, genre_similarity_sets, same_franchise};
-use std::collections::HashSet;
+use std::borrow::Borrow;
+use std::collections::{HashMap, HashSet};
 
 /// Why a title was recommended (shown under the poster).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,8 +72,12 @@ fn saturate(x: f32, scale: f32) -> f32 {
     }
 }
 
-fn has(p: &TitleProfile, genre: &str) -> bool {
-    p.genres.iter().any(|g| g.eq_ignore_ascii_case(genre))
+fn valid_rating(r: Option<f32>) -> Option<f32> {
+    r.filter(|v| v.is_finite() && (0.0..=10.0).contains(v))
+}
+
+fn valid_year(y: Option<u16>) -> Option<u16> {
+    y.filter(|v| (1880..=2100).contains(v))
 }
 
 fn makers(p: &TitleProfile) -> &[String] {
@@ -175,8 +180,20 @@ fn title_reason(liked: &LikedTitle) -> Reason {
     }
 }
 
-struct RankedCandidate<T> {
-    scored: Scored<T>,
+fn best_in<'a>(keys: &'a HashSet<String>, map: &HashMap<String, f32>) -> Option<(&'a str, f32)> {
+    keys.iter()
+        .filter_map(|k| {
+            let w = map.get(k).copied().unwrap_or(0.0);
+            (w > 0.0).then_some((k.as_str(), w))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(a.0)))
+}
+
+struct RankedCandidate<P, T> {
+    score: f32,
+    reason: Reason,
+    profile: P,
+    item: T,
     norm: NormalizedProfile,
     /// When `reason` is a genre-only title match (no shared person/franchise),
     /// holds the fallback reason (`From` / `Starring` / `Genres`) so a single
@@ -188,67 +205,76 @@ struct RankedCandidate<T> {
 }
 
 /// Scores one candidate; `None` if it must not be recommended.
-fn score_one<T>(
+fn score_one<P: Borrow<TitleProfile>, T>(
     taste: &TasteProfile,
     liked_norms: &[NormalizedProfile],
-    p: TitleProfile,
+    profile: P,
     item: T,
     max_pop: f64,
     log_max_pop: f64,
-) -> Option<RankedCandidate<T>> {
+) -> Option<RankedCandidate<P, T>> {
+    let p = profile.borrow();
     if taste.seen.contains(&p.imdb_id) || p.genres.is_empty() {
         return None;
     }
+    let rating = valid_rating(p.rating);
     // A personal pick is never a bad film, however well it fits.
-    if p.rating.is_some_and(|r| r < 5.0) {
+    if rating.is_some_and(|r| r < 5.0) {
         return None;
     }
-    let genres: Vec<String> = p.genres.iter().map(|g| key(g)).collect();
+
+    let norm = NormalizedProfile::from_profile(p);
+    if norm.genres.is_empty() {
+        return None;
+    }
 
     #[allow(clippy::cast_precision_loss)]
-    let genre_fit = genres
+    let genre_fit = norm
+        .genres
         .iter()
         .map(|g| taste.genres.get(g).copied().unwrap_or(0.0))
         .sum::<f32>()
-        / (genres.len() as f32).sqrt();
+        / (norm.genres.len() as f32).sqrt();
     let genre_fit = genre_fit.clamp(-1.0, 1.5);
 
-    let mut sorted = genres;
-    sorted.sort();
-    let mut pair_fits: Vec<f32> = sorted
-        .iter()
-        .enumerate()
-        .flat_map(|(i, a)| sorted[i + 1..].iter().map(move |b| format!("{a}|{b}")))
-        .filter_map(|k| taste.genre_pairs.get(&k).copied())
-        .collect();
-    pair_fits.sort_by(|a, b| b.total_cmp(a));
-    #[allow(clippy::cast_precision_loss)]
-    let pair_fit = if pair_fits.is_empty() {
-        0.0
-    } else {
-        pair_fits.iter().take(2).sum::<f32>() / pair_fits.len().min(2) as f32
+    let mut sorted: Vec<&str> = norm.genres.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    let mut best_pair_1 = f32::NEG_INFINITY;
+    let mut best_pair_2 = f32::NEG_INFINITY;
+    let mut pair_hits = 0usize;
+    let mut pair_buf = String::new();
+    for (i, &a) in sorted.iter().enumerate() {
+        for &b in &sorted[i + 1..] {
+            pair_buf.clear();
+            pair_buf.push_str(a);
+            pair_buf.push('|');
+            pair_buf.push_str(b);
+            if let Some(&w) = taste.genre_pairs.get(&pair_buf) {
+                pair_hits += 1;
+                if w > best_pair_1 {
+                    best_pair_2 = best_pair_1;
+                    best_pair_1 = w;
+                } else if w > best_pair_2 {
+                    best_pair_2 = w;
+                }
+            }
+        }
+    }
+    let pair_fit = match pair_hits {
+        0 => 0.0,
+        1 => best_pair_1,
+        _ => (best_pair_1 + best_pair_2) * 0.5,
     };
 
-    let norm = NormalizedProfile::from_profile(&p);
-
-    let best_person = |names: &[String], map: &std::collections::HashMap<String, f32>| {
-        names
-            .iter()
-            .filter_map(|n| {
-                let k = key(n);
-                let w = map.get(&k).copied().unwrap_or(0.0);
-                (w > 0.0).then_some((k, w))
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-    };
-    let maker_sum: f32 = makers(&p)
+    let maker_sum: f32 = norm
+        .makers
         .iter()
-        .map(|n| taste.makers.get(&key(n)).copied().unwrap_or(0.0))
+        .map(|k| taste.makers.get(k).copied().unwrap_or(0.0))
         .sum();
-    let cast_sum: f32 = p
+    let cast_sum: f32 = norm
         .cast
         .iter()
-        .map(|n| taste.cast.get(&key(n)).copied().unwrap_or(0.0))
+        .map(|k| taste.cast.get(k).copied().unwrap_or(0.0))
         .sum();
     let writer_sum: f32 = norm
         .writers
@@ -271,14 +297,15 @@ fn score_one<T>(
         .max_by(|a, b| a.0.total_cmp(&b.0));
     let neighbor_fit = nearest.as_ref().map_or(0.0, |n| n.0);
 
-    let era_fit = match (taste.year_mean, p.year) {
+    let year = valid_year(p.year);
+    let era_fit = match (taste.year_mean, year) {
         (Some(mean), Some(y)) => {
             let z = (f32::from(y) - mean) / (1.5 * taste.year_std);
             (-(z * z)).exp()
         }
         _ => 0.4,
     };
-    let quality = match p.rating {
+    let quality = match rating {
         None => -0.8,
         Some(r) => match taste.quality_bar {
             Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
@@ -311,10 +338,10 @@ fn score_one<T>(
         + 0.4 * country_fit;
 
     let mut factor = 1.0;
-    if has(&p, "animation") && taste.animation_share < 0.1 {
+    if norm.is_animation && taste.animation_share < 0.1 {
         factor *= 0.35;
     }
-    if has(&p, "documentary") && taste.documentary_share < 0.1 {
+    if norm.is_documentary && taste.documentary_share < 0.1 {
         factor *= 0.25;
     }
     if score > 0.0 {
@@ -322,28 +349,45 @@ fn score_one<T>(
     } else {
         score -= 1.0 - factor;
     }
+    if !score.is_finite() || score <= 1.0 {
+        return None;
+    }
 
     let genre_reason = || {
-        let mut gs: Vec<(&String, f32)> = p
-            .genres
-            .iter()
-            .map(|g| (g, taste.genres.get(&key(g)).copied().unwrap_or(0.0)))
-            .filter(|(_, w)| *w > 0.0)
-            .collect();
+        let mut seen_g: HashSet<String> = HashSet::new();
+        let mut gs: Vec<(&str, f32)> = Vec::new();
+        for g in &p.genres {
+            let k = key(g);
+            if k.is_empty() || !seen_g.insert(k.clone()) {
+                continue;
+            }
+            let w = taste.genres.get(&k).copied().unwrap_or(0.0);
+            if w > 0.0 {
+                gs.push((g.trim(), w));
+            }
+        }
         gs.sort_by(|a, b| b.1.total_cmp(&a.1));
         let labels: Vec<String> = if gs.is_empty() {
-            p.genres.iter().take(2).cloned().collect()
+            let mut dedup: HashSet<String> = HashSet::new();
+            p.genres
+                .iter()
+                .filter(|g| {
+                    let k = key(g);
+                    !k.is_empty() && dedup.insert(k)
+                })
+                .take(2)
+                .map(|g| g.trim().to_owned())
+                .collect()
         } else {
-            gs.into_iter().take(2).map(|(g, _)| g.clone()).collect()
+            gs.into_iter().take(2).map(|(g, _)| g.to_owned()).collect()
         };
         Reason::Genres(labels)
     };
     let person_or_genre_reason = || {
-        if let Some((k, _)) = best_person(makers(&p), &taste.makers).filter(|_| maker_fit >= 0.40) {
-            Reason::From(taste.display(&k))
-        } else if let Some((k, _)) = best_person(&p.cast, &taste.cast).filter(|_| cast_fit >= 0.40)
-        {
-            Reason::Starring(taste.display(&k))
+        if let Some((k, _)) = best_in(&norm.makers, &taste.makers).filter(|_| maker_fit >= 0.40) {
+            Reason::From(taste.display(k))
+        } else if let Some((k, _)) = best_in(&norm.cast, &taste.cast).filter(|_| cast_fit >= 0.40) {
+            Reason::Starring(taste.display(k))
         } else {
             genre_reason()
         }
@@ -361,7 +405,7 @@ fn score_one<T>(
         if sim.has_link && sim.total >= 0.45 {
             return true;
         }
-        let close_era = match (liked.profile.year, p.year) {
+        let close_era = match (valid_year(liked.profile.year), year) {
             (Some(a), Some(b)) => a.abs_diff(b) <= 30,
             _ => true,
         };
@@ -373,9 +417,9 @@ fn score_one<T>(
     let reason = if !is_same_franchise
         && maker_sum >= 2.2
         && maker_fit >= 0.55
-        && let Some((k, _)) = best_person(makers(&p), &taste.makers)
+        && let Some((k, _)) = best_in(&norm.makers, &taste.makers)
     {
-        Reason::From(taste.display(&k))
+        Reason::From(taste.display(k))
     } else if let Some((_, sim, liked)) = nearest
         && strong_title_match(sim, liked)
         && (sim.same_franchise || 3.0 * neighbor_fit >= 2.0 * maker_fit)
@@ -389,12 +433,10 @@ fn score_one<T>(
     };
 
     Some(RankedCandidate {
-        scored: Scored {
-            score,
-            reason,
-            profile: p,
-            item,
-        },
+        score,
+        reason,
+        profile,
+        item,
         norm,
         genre_only_anchor,
         max_sim: 0.0,
@@ -403,16 +445,14 @@ fn score_one<T>(
     })
 }
 
-/// Scores `candidates` for `taste`, drops seen/duplicate/weak ones, and
-/// returns the best `limit` in a diversified order.
-pub fn rank<T>(
+fn rank_internal<P: Borrow<TitleProfile>, T>(
     taste: &TasteProfile,
-    candidates: Vec<(TitleProfile, T)>,
+    candidates: Vec<(P, T)>,
     limit: usize,
-) -> Vec<Scored<T>> {
+) -> Vec<(f32, Reason, P, T)> {
     let max_pop = candidates
         .iter()
-        .filter_map(|(p, _)| p.popularity)
+        .filter_map(|(p, _)| p.borrow().popularity)
         .filter(|p| p.is_finite() && *p > 0.0)
         .fold(0.0_f64, f64::max);
     let log_max_pop = (1.0 + max_pop).ln();
@@ -422,14 +462,13 @@ pub fn rank<T>(
         .map(|l| NormalizedProfile::from_profile(&l.profile))
         .collect();
 
-    let mut seen_ids = HashSet::with_capacity(candidates.len());
-    let mut pool: Vec<RankedCandidate<T>> = candidates
+    let mut seen_ids: HashSet<String> = HashSet::with_capacity(candidates.len());
+    let mut pool: Vec<RankedCandidate<P, T>> = candidates
         .into_iter()
-        .filter(|(p, _)| seen_ids.insert(p.imdb_id.clone()))
+        .filter(|(p, _)| seen_ids.insert(p.borrow().imdb_id.clone()))
         .filter_map(|(p, item)| score_one(taste, &liked_norms, p, item, max_pop, log_max_pop))
-        .filter(|c| c.scored.score > 1.0)
         .collect();
-    pool.sort_by(|a, b| b.scored.score.total_cmp(&a.scored.score));
+    pool.sort_by(|a, b| b.score.total_cmp(&a.score));
     pool.truncate(limit.saturating_mul(4).max(limit));
 
     // Incremental MMR (`O(limit * N)` instead of `O(limit^2 * N)`): each newly picked
@@ -437,14 +476,13 @@ pub fn rank<T>(
     // Genre-only "Because you watched / liked X" subtitles are capped at 3 per anchor
     // so a single title doesn't repeat down the whole rail.
     const MAX_GENRE_ONLY_PER_ANCHOR: usize = 3;
-    let mut genre_only_counts: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
-    let mut picked: Vec<Scored<T>> = Vec::with_capacity(limit.min(pool.len()));
+    let mut genre_only_counts: HashMap<String, usize> = HashMap::new();
+    let mut picked: Vec<(f32, Reason, P, T)> = Vec::with_capacity(limit.min(pool.len()));
     while picked.len() < limit && !pool.is_empty() {
         let mut best = (0, f32::MIN);
         for (i, c) in pool.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
-            let val = c.scored.score
+            let val = c.score
                 - 1.4 * c.max_sim
                 - 0.8 * c.same_maker as f32
                 - 0.9 * c.same_franchise as f32;
@@ -456,7 +494,7 @@ pub fn rank<T>(
         if let Some((anchor_id, fallback)) = chosen.genre_only_anchor.take() {
             let count = genre_only_counts.entry(anchor_id).or_default();
             if *count >= MAX_GENRE_ONLY_PER_ANCHOR {
-                chosen.scored.reason = fallback;
+                chosen.reason = fallback;
             } else {
                 *count += 1;
             }
@@ -475,9 +513,40 @@ pub fn rank<T>(
                 }
             }
         }
-        picked.push(chosen.scored);
+        picked.push((chosen.score, chosen.reason, chosen.profile, chosen.item));
     }
     picked
+}
+
+/// Scores `candidates` for `taste`, drops seen/duplicate/weak ones, and
+/// returns the best `limit` in a diversified order.
+pub fn rank<T>(
+    taste: &TasteProfile,
+    candidates: Vec<(TitleProfile, T)>,
+    limit: usize,
+) -> Vec<Scored<T>> {
+    rank_internal(taste, candidates, limit)
+        .into_iter()
+        .map(|(score, reason, profile, item)| Scored {
+            score,
+            reason,
+            profile,
+            item,
+        })
+        .collect()
+}
+
+/// Zero-clone ranking over borrowed candidate profiles (used by [`crate::Recommender`]
+/// so only the `limit` winning items are cloned).
+pub(crate) fn rank_borrowed<T>(
+    taste: &TasteProfile,
+    candidates: Vec<(&TitleProfile, T)>,
+    limit: usize,
+) -> Vec<(Reason, T)> {
+    rank_internal(taste, candidates, limit)
+        .into_iter()
+        .map(|(_, reason, _, item)| (reason, item))
+        .collect()
 }
 
 #[cfg(test)]
@@ -733,6 +802,18 @@ mod tests {
             "got {:?}",
             ranked.iter().map(|r| &r.reason).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn malformed_candidate_ratings_and_duplicate_genres_are_handled_cleanly() {
+        let taste = sci_fi_fan();
+        let mut nan_cand = prof("nan-rate", &["Drama", "Mystery", "Sci-Fi"], f32::NAN);
+        nan_cand.year = Some(0);
+        let mut dup_genres = prof("dup", &["Sci-Fi", "sci-fi", "Mystery", "Drama"], 8.0);
+        dup_genres.title = "Contact".into();
+        let ranked = rank(&taste, vec![(nan_cand, ()), (dup_genres, ())], 10);
+        assert!(ranked.iter().all(|r| r.score.is_finite()));
+        assert_eq!(ranked[0].profile.imdb_id, "dup");
     }
 
     #[test]

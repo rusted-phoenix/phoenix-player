@@ -328,6 +328,9 @@ pub trait AppStore: Send + Sync {
     /// reset cutoff past all existing history) while keeping Favorites, Watched,
     /// watched episodes, and Continue Watching intact.
     fn reset_recommendations(&self) -> Result<(), StoreError>;
+    /// Zero-allocation check for whether any post-reset positive signal
+    /// (favorite, watched title/episode, or `>= 10%` playback progress) exists.
+    fn has_recommendation_history(&self) -> bool;
 }
 
 /// Inserts `items` whose IMDb id is not in `map` yet; returns how many were added.
@@ -833,6 +836,33 @@ impl AppStore for JsonFileStore {
             g.recommendations_reset_at = Some(cutoff);
             g.title_views.clear();
             ((), true)
+        })
+    }
+
+    fn has_recommendation_history(&self) -> bool {
+        let Ok(g) = self.state.read() else {
+            return false;
+        };
+        let reset_at = g.recommendations_reset_at;
+        let after_reset = |ts: i64| reset_at.is_none_or(|r| ts > r);
+        if g.favorites.values().any(|m| after_reset(m.added_at)) {
+            return true;
+        }
+        if g.watched.values().any(|m| after_reset(m.added_at)) {
+            return true;
+        }
+        if g.progress
+            .values()
+            .any(|p| after_reset(p.updated_at) && p.fraction() >= 0.10)
+        {
+            return true;
+        }
+        g.watched_episodes.iter().any(|k| match reset_at {
+            None => parse_episode_watched_key(k).is_some(),
+            Some(r) => {
+                parse_episode_watched_key(k).is_some()
+                    && g.watched_episode_dates.get(k).is_some_and(|&ts| ts > r)
+            }
         })
     }
 }
@@ -1503,6 +1533,58 @@ mod tests {
             .unwrap();
         assert!(fresh_watched.added_at > cutoff);
         assert!(reopened.list_watched_episode_dates()["tt0000003:S01E02"] > cutoff);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn has_recommendation_history_matches_signals_and_reset_cutoff() {
+        let dir = temp_path("rec-has-history");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        assert!(!store.has_recommendation_history());
+
+        // Details views and brief < 10% playback do not trigger recommendations.
+        store.record_title_view(sample_movie("tt0000001")).unwrap();
+        store
+            .save_progress(WatchProgress {
+                key: "tt0000001#abc".into(),
+                media: sample_movie("tt0000001"),
+                season: None,
+                episode: None,
+                info_hash: Some("abc".into()),
+                magnet: None,
+                file_index: None,
+                source_label: None,
+                position_secs: 50,
+                duration_secs: 1000,
+                updated_at: 0,
+            })
+            .unwrap();
+        assert!(!store.has_recommendation_history());
+
+        // Crossing 10% turns it on; resetting turns it back off cleanly.
+        store
+            .save_progress(WatchProgress {
+                key: "tt0000001#abc".into(),
+                media: sample_movie("tt0000001"),
+                season: None,
+                episode: None,
+                info_hash: Some("abc".into()),
+                magnet: None,
+                file_index: None,
+                source_label: None,
+                position_secs: 150,
+                duration_secs: 1000,
+                updated_at: 0,
+            })
+            .unwrap();
+        assert!(store.has_recommendation_history());
+
+        store.reset_recommendations().unwrap();
+        assert!(!store.has_recommendation_history());
+
+        // A new watched episode after reset immediately re-enables it.
+        store.toggle_episode_watched("tt0000009", 1, 1).unwrap();
+        assert!(store.has_recommendation_history());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

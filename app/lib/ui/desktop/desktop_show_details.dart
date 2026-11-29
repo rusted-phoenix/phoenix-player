@@ -116,8 +116,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   @override
   void initState() {
     super.initState();
-    // Local interest signal for the personal "For You" picks.
-    recordTitleView(LibraryEntry.show(widget.show));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.invalidate(cachedTorrentHashesProvider);
     });

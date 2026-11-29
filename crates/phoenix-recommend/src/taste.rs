@@ -74,7 +74,7 @@ impl Signals {
                 || self.episodes_watched > 0
                 || self
                     .progress
-                    .is_some_and(|f| f >= MIN_WATCHED_ANCHOR_PROGRESS))
+                    .is_some_and(|f| f.is_finite() && f >= MIN_WATCHED_ANCHOR_PROGRESS))
     }
 
     /// Truthful reason origin if this title should anchor item-to-item reasons.
@@ -99,7 +99,7 @@ impl Signals {
             || self.watched
             || self.episodes_watched > 0
             || self.favorite
-            || self.progress.is_some_and(|f| f > 0.0)
+            || self.progress.is_some_and(|f| f.is_finite() && f > 0.0)
     }
 }
 
@@ -143,7 +143,7 @@ pub fn engagement(s: &Signals, now_unix: i64) -> f32 {
         let eps = s.episodes_watched as f32;
         watch_w = watch_w.max((1.0 + 0.6 * eps.ln_1p()).min(3.5));
     }
-    if let Some(f) = s.progress {
+    if let Some(f) = s.progress.filter(|f| f.is_finite()) {
         let f = f.clamp(0.0, 1.0);
         let nothing_else = !s.favorite && !s.watched && s.episodes_watched == 0;
         if f >= 0.9 {
@@ -249,7 +249,9 @@ impl TasteProfile {
         let mut positive_total = 0.0_f32;
         let mut anim = 0.0_f32;
         let mut docs = 0.0_f32;
-        let (mut year_w, mut year_sum, mut year_sq) = (0.0_f32, 0.0_f32, 0.0_f32);
+        // Shift release years around 2000 in f64 to avoid catastrophic cancellation
+        // when computing variance from sum-of-squares.
+        let (mut year_w, mut year_sum, mut year_sq) = (0.0_f64, 0.0_f64, 0.0_f64);
         let (mut rating_w, mut rating_sum) = (0.0_f32, 0.0_f32);
 
         for (entry, profile) in history {
@@ -258,28 +260,33 @@ impl TasteProfile {
             }
             let kind_factor = if entry.kind == target { 1.0 } else { 0.6 };
             let w = engagement(&entry.signals, now_unix) * kind_factor;
-            if w.abs() < 1e-3 {
+            if !w.is_finite() || w.abs() < 1e-3 {
                 continue;
             }
-            let genres: Vec<String> = profile.genres.iter().map(|g| key(g)).collect();
+            // Deduplicate genres per title so duplicate tags from custom catalogs
+            // neither double-count a genre nor create self-pairs ("action|action").
+            let mut genres: Vec<String> = profile
+                .genres
+                .iter()
+                .map(|g| key(g))
+                .filter(|g| !g.is_empty())
+                .collect();
+            genres.sort();
+            genres.dedup();
             if !genres.is_empty() {
                 #[allow(clippy::cast_precision_loss)]
                 let per = w / genres.len() as f32;
                 for g in &genres {
                     *genre_mass.entry(g.clone()).or_default() += per;
                 }
-                let mut sorted = genres.clone();
-                sorted.sort();
-                let pairs: Vec<String> = sorted
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(i, a)| sorted[i + 1..].iter().map(move |b| format!("{a}|{b}")))
-                    .collect();
-                if !pairs.is_empty() {
+                let pair_count = genres.len().saturating_mul(genres.len().saturating_sub(1)) / 2;
+                if pair_count > 0 {
                     #[allow(clippy::cast_precision_loss)]
-                    let per_pair = w / pairs.len() as f32;
-                    for p in pairs {
-                        *pair_mass.entry(p).or_default() += per_pair;
+                    let per_pair = w / pair_count as f32;
+                    for (i, a) in genres.iter().enumerate() {
+                        for b in &genres[i + 1..] {
+                            *pair_mass.entry(format!("{a}|{b}")).or_default() += per_pair;
+                        }
                     }
                 }
             }
@@ -326,7 +333,10 @@ impl TasteProfile {
             if w > 0.0 {
                 positive_total += w;
                 for c in &profile.countries {
-                    *country_mass.entry(key(c)).or_default() += w;
+                    let ck = key(c);
+                    if !ck.is_empty() {
+                        *country_mass.entry(ck).or_default() += w;
+                    }
                 }
                 if genres.iter().any(|g| g == "animation") {
                     anim += w;
@@ -334,13 +344,17 @@ impl TasteProfile {
                 if genres.iter().any(|g| g == "documentary") {
                     docs += w;
                 }
-                if let Some(y) = profile.year {
-                    let y = f32::from(y);
-                    year_w += w;
-                    year_sum += w * y;
-                    year_sq += w * y * y;
+                if let Some(y) = profile.year.filter(|y| (1880..=2100).contains(y)) {
+                    let dy = f64::from(y) - 2000.0;
+                    let wf = f64::from(w);
+                    year_w += wf;
+                    year_sum += wf * dy;
+                    year_sq += wf * dy * dy;
                 }
-                if let Some(r) = profile.rating {
+                if let Some(r) = profile
+                    .rating
+                    .filter(|r| r.is_finite() && (0.0..=10.0).contains(r))
+                {
                     rating_w += w;
                     rating_sum += w * r;
                 }
@@ -382,10 +396,13 @@ impl TasteProfile {
             t.documentary_share = docs / positive_total;
         }
         if year_w > 0.0 {
-            let mean = year_sum / year_w;
-            let var = (year_sq / year_w - mean * mean).max(0.0);
-            t.year_mean = Some(mean);
-            t.year_std = var.sqrt().max(6.0);
+            let mean_dy = year_sum / year_w;
+            let var = (year_sq / year_w - mean_dy * mean_dy).max(0.0);
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                t.year_mean = Some((mean_dy + 2000.0) as f32);
+                t.year_std = (var.sqrt() as f32).max(6.0);
+            }
         }
         if rating_w > 0.0 {
             t.quality_bar = Some(rating_sum / rating_w);
@@ -672,5 +689,39 @@ mod tests {
         assert!(for_shows.genres["war"] > for_shows.genres["western"] * 0.9);
         let for_movies = TasteProfile::learn(&history, ContentKind::Movie, NOW);
         assert!(for_movies.genres["western"] > for_movies.genres["war"]);
+    }
+
+    #[test]
+    fn malformed_ratings_years_progress_and_duplicate_genres_cannot_poison_profile() {
+        let nan_prog = Signals {
+            progress: Some(f32::NAN),
+            last_activity: NOW - D,
+            ..Signals::default()
+        };
+        assert_eq!(engagement(&nan_prog, NOW), 0.0);
+        assert!(!nan_prog.is_seen());
+        assert_eq!(nan_prog.like_origin(), None);
+
+        let mut weird = prof("weird", &["Action", "action", "Drama", "  "]);
+        weird.rating = Some(f32::NAN);
+        weird.year = Some(0);
+        let mut normal = prof("normal", &["Action", "Drama"]);
+        normal.rating = Some(8.2);
+        normal.year = Some(2024);
+        let history = vec![
+            (
+                entry("weird", ContentKind::Movie, sig(false, true, 1)),
+                weird,
+            ),
+            (
+                entry("normal", ContentKind::Movie, sig(false, true, 1)),
+                normal,
+            ),
+        ];
+        let t = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert!(!t.genre_pairs.contains_key("action|action"));
+        assert!(t.quality_bar.is_some_and(|r| (r - 8.2).abs() < 1e-4));
+        assert!(t.year_mean.is_some_and(|y| (y - 2024.0).abs() < 1e-4));
+        assert!((t.year_std - 6.0).abs() < 1e-4);
     }
 }

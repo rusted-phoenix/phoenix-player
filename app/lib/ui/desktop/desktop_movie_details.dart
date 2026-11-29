@@ -42,8 +42,6 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
   @override
   void initState() {
     super.initState();
-    // Local interest signal for the personal "For You" picks.
-    recordTitleView(LibraryEntry.movie(widget.movie));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.invalidate(cachedTorrentHashesProvider);
     });
