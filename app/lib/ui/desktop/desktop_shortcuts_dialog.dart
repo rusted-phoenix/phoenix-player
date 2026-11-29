@@ -4,10 +4,12 @@ import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
 /// Shows a Cinema Noir keyboard & mouse shortcuts cheatsheet modal.
+///
+/// Key lists use `'+'` between a modifier and its key and `'/'` between
+/// alternatives; both render as plain separators, everything else as a keycap.
 Future<void> showKeyboardShortcutsDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: const Color(0xBA000000),
     builder: (ctx) => const _KeyboardShortcutsDialog(),
   );
 }
@@ -18,33 +20,33 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
   static List<(List<String>, String)> _navigation(AppLocalizations l) => [
         (['Esc'], l.shortcutBack),
         ([l.keyMouseBack], l.shortcutMouseBack),
-        ([l.keyCtrl, 'F'], l.shortcutSearch),
-        ([l.keyCtrl, ','], l.shortcutSettings),
+        ([l.keyCtrl, '+', 'F'], l.shortcutSearch),
+        ([l.keyCtrl, '+', ','], l.shortcutSettings),
         (['?'], l.shortcutToggleHelp),
       ];
 
   static List<(List<String>, String)> _playback(AppLocalizations l) => [
         ([l.keySpace], l.shortcutPlayPause),
-        (['←', '→'], l.shortcutSeek10s),
-        ([l.keyShift, '←/→'], l.shortcutSeek1m),
-        ([l.keyCtrl, '←/→'], l.shortcutSeek10m),
-        (['↑', '↓'], l.shortcutVolume),
+        (['←', '/', '→'], l.shortcutSeek10s),
+        ([l.keyShift, '+', '←', '/', '→'], l.shortcutSeek1m),
+        ([l.keyCtrl, '+', '←', '/', '→'], l.shortcutSeek10m),
+        (['↑', '/', '↓'], l.shortcutVolume),
         (['M'], l.shortcutMute),
         (['F'], l.shortcutFullscreen),
         (['C'], l.shortcutCrop),
-        (['J', 'K', 'L'], l.shortcutSpeed),
+        (['J', '/', 'K', '/', 'L'], l.shortcutSpeed),
       ];
 
   static List<(List<String>, String)> _subtitles(AppLocalizations l) => [
         (['V'], l.shortcutSubtitlesToggle),
-        (['G', 'H'], l.shortcutSubtitleSync),
+        (['G', '/', 'H'], l.shortcutSubtitleSync),
         ([l.keyDragDrop], l.shortcutDragDrop),
       ];
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xFF101117),
+      backgroundColor: PhoenixColors.bgElevated,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -170,7 +172,17 @@ class _ShortcutGroup extends StatelessWidget {
                         spacing: 5,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          for (final k in rows[i].$1) _KeyCap(label: k),
+                          for (final k in rows[i].$1)
+                            if (k == '+' || k == '/')
+                              Text(
+                                k,
+                                style: const TextStyle(
+                                  color: PhoenixColors.textMuted,
+                                  fontSize: PhoenixType.caption,
+                                ),
+                              )
+                            else
+                              _KeyCap(label: k),
                         ],
                       ),
                     ],
@@ -195,7 +207,7 @@ class _KeyCap extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0x16FFFFFF),
+        color: PhoenixColors.surfaceControlHover,
         borderRadius: BorderRadius.circular(5),
         border: Border.all(color: PhoenixColors.borderMedium),
       ),

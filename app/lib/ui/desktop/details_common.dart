@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -197,12 +198,24 @@ String? defaultQualityFilter(List<SourceItem> sources, int preferredHeight) {
 
 
 /// Quality labels present in [sources], ordered by height (480p … 2160p).
+///
+/// Labels can share a height: the catch-all `HD` (resolution not in the name)
+/// is reported as 720. Ties go to the explicit `…p` label first, then by name, so
+/// the chip row never reorders with the order the sources arrived in.
 List<String> qualitiesFor(List<SourceItem> sources) {
   final seen = <String, int>{};
   for (final s in sources) {
-    seen[s.quality] = s.height;
+    seen.putIfAbsent(s.quality, () => s.height);
   }
-  return seen.keys.toList()..sort((a, b) => seen[a]!.compareTo(seen[b]!));
+  bool explicit(String label) => RegExp(r'^\d+p$').hasMatch(label);
+  return seen.keys.toList()
+    ..sort((a, b) {
+      final byHeight = seen[a]!.compareTo(seen[b]!);
+      if (byHeight != 0) return byHeight;
+      final ea = explicit(a), eb = explicit(b);
+      if (ea != eb) return ea ? -1 : 1;
+      return a.compareTo(b);
+    });
 }
 
 /// The source in [sources] matching the torrent of [latestSaved] (by info-hash).
@@ -929,8 +942,12 @@ class FilterPill extends StatelessWidget {
   }
 }
 
-/// Scrollable multi-provider torrent list (resumable pinned first, then by peers).
-/// Keeps the selected row in view.
+/// Multi-provider torrent list (resumable pinned first, then by peers).
+///
+/// Not a scroll view of its own: a capped inner list inside the scrolling page
+/// grabbed the mouse wheel whenever it passed under the pointer. It shows the
+/// first [_collapsedRows] rows (always including the selected one) and a
+/// "Show all N sources" row that expands it in place.
 class TorrentSourcesList extends StatefulWidget {
   const TorrentSourcesList({
     super.key,
@@ -964,48 +981,9 @@ class TorrentSourcesList extends StatefulWidget {
 }
 
 class _TorrentSourcesListState extends State<TorrentSourcesList> {
-  /// Every row is exactly this tall (42px row + 1px divider), so the offset of
-  /// any row is known without building it.
-  static const double _rowExtent = 43;
-  final ScrollController _scroll = ScrollController();
-  String? _revealedKey; // "magnet@index" last scrolled into view
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  /// Scrolls the selected row into view when the selection or its position
-  /// changes (e.g. auto-pick, filter change, sources arriving), but not on
-  /// unrelated rebuilds, so it never fights the user's own scrolling.
-  void _revealSelected() {
-    final sel = widget.selected;
-    if (sel == null) return;
-    final index = widget.sources.indexWhere((s) => s.magnet == sel.magnet);
-    if (index < 0) return;
-    final key = '${sel.magnet}@$index';
-    if (key == _revealedKey) return;
-    _revealedKey = key;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      final pos = _scroll.position;
-      final top = index * _rowExtent;
-      final bottom = top + _rowExtent;
-      double? target;
-      if (top < pos.pixels) {
-        target = top;
-      } else if (bottom > pos.pixels + pos.viewportDimension) {
-        target = bottom - pos.viewportDimension;
-      }
-      if (target == null) return;
-      _scroll.animateTo(
-        target.clamp(0.0, pos.maxScrollExtent),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
+  /// Rows shown before "Show all" (about the height of the old capped list).
+  static const int _collapsedRows = 8;
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1101,9 +1079,14 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       );
     }
 
-    _revealSelected();
+    final selIndex = selected == null
+        ? -1
+        : sources.indexWhere((s) => identical(s, selected) || s.magnet == selected.magnet);
+    final shown = _expanded
+        ? sources.length
+        : math.min(sources.length, math.max(_collapsedRows, selIndex + 1));
+    final hidden = sources.length - shown;
     return Container(
-      constraints: const BoxConstraints(maxHeight: 356),
       decoration: BoxDecoration(
         color: PhoenixColors.bgElevated,
         borderRadius: BorderRadius.circular(11),
@@ -1111,27 +1094,89 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: ListView.separated(
-          controller: _scroll,
-          shrinkWrap: true,
-          itemCount: sources.length,
-          separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
-          itemBuilder: (_, i) {
-            final s = sources[i];
-            final active = identical(s, selected) || s.magnet == selected?.magnet;
-            final hash = extractInfoHash(s.magnet);
-            final prog = hash != null ? widget.progressByHash[hash] : null;
-            final cached = hash != null && widget.cachedHashes.contains(hash);
-            return _TorrentRow(
-              source: s,
-              active: active,
-              resumeSecs: prog != null && prog.positionSecs >= kMinResumeSecs ? prog.positionSecs : null,
-              cached: cached,
-              onTap: () => widget.onSelect(s),
-              onDoubleTap: () => widget.onDoubleTapPlay(s),
-              onDownload: widget.onDownload != null ? () => widget.onDownload!(s) : null,
-            );
-          },
+        child: Column(
+          children: [
+            for (var i = 0; i < shown; i++) ...[
+              if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+              _row(sources[i], selected),
+            ],
+            if (hidden > 0) ...[
+              const Divider(height: 1, color: PhoenixColors.borderSubtle),
+              _ShowAllRow(
+                label: context.l10n.showAllSources(sources.length),
+                onTap: () => setState(() => _expanded = true),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(SourceItem s, SourceItem? selected) {
+    final active = identical(s, selected) || s.magnet == selected?.magnet;
+    final hash = extractInfoHash(s.magnet);
+    final prog = hash != null ? widget.progressByHash[hash] : null;
+    final cached = hash != null && widget.cachedHashes.contains(hash);
+    return _TorrentRow(
+      source: s,
+      active: active,
+      resumeSecs: prog != null && prog.positionSecs >= kMinResumeSecs ? prog.positionSecs : null,
+      cached: cached,
+      onTap: () => widget.onSelect(s),
+      onDoubleTap: () => widget.onDoubleTapPlay(s),
+      onDownload: widget.onDownload != null ? () => widget.onDownload!(s) : null,
+    );
+  }
+}
+
+/// Last row of a collapsed [TorrentSourcesList]: expands it in place.
+class _ShowAllRow extends StatefulWidget {
+  const _ShowAllRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_ShowAllRow> createState() => _ShowAllRowState();
+}
+
+class _ShowAllRowState extends State<_ShowAllRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          height: 40,
+          color: _hover ? PhoenixColors.surfaceControl : Colors.transparent,
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                widget.label,
+                style: TextStyle(
+                  color: _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+                  fontSize: PhoenixType.small,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1294,7 +1339,7 @@ class _TorrentRowState extends State<_TorrentRow> {
               ],
               if (widget.active)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: PhoenixColors.accent,
                     borderRadius: BorderRadius.circular(12),
@@ -1314,24 +1359,11 @@ class _TorrentRowState extends State<_TorrentRow> {
                       ),
                     ],
                   ),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0x18EF4A3C),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x38EF4A3C)),
-                  ),
-                  child: Text(
-                    providerLabel,
-                    style: const TextStyle(
-                      color: PhoenixColors.accent,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
                 ),
+              if (widget.active) const SizedBox(width: 6),
+              // Neutral provider tag: red is reserved for selection/active state,
+              // so a list of red tags no longer reads as a list of warnings.
+              PhoenixTag(label: providerLabel),
               const SizedBox(width: 16),
               SizedBox(
                 width: 28,

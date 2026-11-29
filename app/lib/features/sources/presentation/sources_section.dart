@@ -309,14 +309,12 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       for (final u in settings.streamAddons)
         _InstalledSource(
           badge: context.l10n.badgeStremioStream,
-          badgeColor: PhoenixColors.accent,
           url: u,
           onRemove: () => notifier.removeStreamAddon(u),
         ),
       for (final u in settings.subtitleAddons)
         _InstalledSource(
           badge: context.l10n.sourceKindSubtitles,
-          badgeColor: PhoenixColors.healthyGreen,
           url: u,
           onRemove: () => notifier.removeSubtitleAddon(u),
         ),
@@ -612,13 +610,11 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
 class _InstalledSource {
   const _InstalledSource({
     required this.badge,
-    required this.badgeColor,
     required this.url,
     required this.onRemove,
   });
 
   final String badge;
-  final Color badgeColor;
   final String url;
   final VoidCallback onRemove;
 }
@@ -634,22 +630,7 @@ class _InstalledSourceRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: item.badgeColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: item.badgeColor.withValues(alpha: 0.35)),
-            ),
-            child: Text(
-              item.badge,
-              style: TextStyle(
-                color: item.badgeColor,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          PhoenixTag(label: item.badge),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

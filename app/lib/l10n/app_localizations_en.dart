@@ -40,7 +40,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellShortcutsTooltip => 'Keyboard shortcuts (?)';
 
   @override
-  String get shellDownloadsTooltip => 'Downloads & Magnet';
+  String get shellDownloadsTooltip => 'Downloads & magnet links';
 
   @override
   String get shellSettingsTooltip => 'Settings (Ctrl+,)';
@@ -255,7 +255,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get watchNow => 'Watch Now';
+  String get watchNow => 'Watch now';
 
   @override
   String get startOver => 'Start over';
@@ -309,7 +309,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackEngine => 'Playback engine';
 
   @override
-  String get builtInPlayer => 'Built-in Player (libmpv)';
+  String get builtInPlayer => 'Built-in player (libmpv)';
 
   @override
   String get noExternalPlayers => 'No external players (VLC / mpv) detected';
@@ -373,7 +373,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String availableSources(int count) {
-    return 'Available Sources ($count)';
+    return 'Available sources ($count)';
   }
 
   @override
@@ -391,7 +391,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Add a Stremio addon in Settings, or drag a .torrent file onto the window.';
 
   @override
-  String get configureSources => 'Configure Sources';
+  String get configureSources => 'Configure sources';
 
   @override
   String noSourcesFoundCooling(String hosts) {
@@ -428,7 +428,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get similarTitles => 'Similar titles';
 
   @override
-  String get moreLikeThis => 'More Like This';
+  String get moreLikeThis => 'More like this';
 
   @override
   String resumeEpisodeAt(String code, String time) {
@@ -499,7 +499,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showStatusCanceled => 'Canceled';
 
   @override
-  String get showStatusInProduction => 'In Production';
+  String get showStatusInProduction => 'In production';
 
   @override
   String get homeKickerFeatured => 'Featured';
@@ -516,19 +516,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeKickerOnAir => 'On air';
 
   @override
-  String get homeTrendingSeries => 'Trending Series';
+  String get homeTrendingSeries => 'Trending series';
 
   @override
   String get homeKickerForYou => 'For you';
 
   @override
-  String get homeTopPicks => 'Top Picks for You';
+  String get homeTopPicks => 'Top picks for you';
 
   @override
   String get homeKickerJustReleased => 'Just released';
 
   @override
-  String get homeNewReleases => 'New Releases';
+  String get homeNewReleases => 'New releases';
 
   @override
   String get homeKickerMoreLikeIt => 'More like it';
@@ -542,13 +542,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeSeriesForYou => 'Series Picked for You';
+  String get homeSeriesForYou => 'Series picked for you';
 
   @override
   String get homeKickerAllTimeGreats => 'All-time greats';
 
   @override
-  String get homeTopRated => 'Top Rated on IMDb';
+  String get homeTopRated => 'Top rated on IMDb';
 
   @override
   String get homeNumberOneTrending => '#1 trending';
@@ -557,19 +557,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeKickerCharts => 'Charts';
 
   @override
-  String get homeTopTen => 'Top 10 Right Now';
+  String get homeTopTen => 'Top 10 right now';
 
   @override
   String get homeKickerResume => 'Resume';
 
   @override
-  String get homeContinueWatching => 'Continue Watching';
+  String get homeContinueWatching => 'Continue watching';
 
   @override
   String get openDetailsTooltip => 'Open details & torrents';
 
   @override
-  String get removeFromContinueWatching => 'Remove from Continue Watching';
+  String get removeFromContinueWatching => 'Remove from Continue watching';
 
   @override
   String reasonFrom(String name) {
@@ -600,7 +600,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String watchNowQuality(String quality) {
-    return 'Watch Now · $quality';
+    return 'Watch now · $quality';
   }
 
   @override
@@ -667,7 +667,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get customStream => 'Custom Stream';
+  String get customStream => 'Custom stream';
 
   @override
   String queuedForDownload(String name) {
@@ -680,7 +680,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get downloadsTitle => 'Downloads & Custom Torrents';
+  String get downloadsTitle => 'Downloads & custom torrents';
 
   @override
   String get streamMagnetOrTorrent => 'Stream magnet or .torrent file';
@@ -699,10 +699,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resolving => 'Resolving…';
 
   @override
-  String get inspectFiles => 'Inspect Files';
+  String get inspectFiles => 'Inspect files';
 
   @override
-  String get streamNow => 'Stream Now';
+  String get streamNow => 'Stream now';
 
   @override
   String get dropTip =>
@@ -731,7 +731,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get openCacheFolder => 'Open Cache Folder';
+  String get openCacheFolder => 'Open cache folder';
 
   @override
   String get noActiveTorrents => 'No active torrents in the session';
@@ -801,7 +801,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keyShift => 'Shift';
 
   @override
-  String get keyDragDrop => 'Drag & Drop';
+  String get keyDragDrop => 'Drag & drop';
 
   @override
   String get shortcutBack => 'Go back or close panel / dialog';
@@ -810,7 +810,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutMouseBack => 'Navigate back to previous screen';
 
   @override
-  String get shortcutSearch => 'Search Movies or Series';
+  String get shortcutSearch => 'Search movies or series';
 
   @override
   String get shortcutSettings => 'Open Settings';
@@ -856,7 +856,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Drop .srt / .vtt / .ass onto player, or .torrent anywhere';
 
   @override
-  String get shortcutsTitle => 'Keyboard & Mouse Shortcuts';
+  String get shortcutsTitle => 'Keyboard & mouse shortcuts';
 
   @override
   String get closeEsc => 'Close (Esc)';
@@ -871,10 +871,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutsSubtitlesTorrents => 'Subtitles & torrents';
 
   @override
-  String get sourceKindStremio => 'Stremio Addon';
+  String get sourceKindStremio => 'Stremio addon';
 
   @override
-  String get sourceKindSubtitles => 'Stremio Subtitles';
+  String get sourceKindSubtitles => 'Stremio subtitles';
 
   @override
   String sourceKindStremioHint(String url, String scheme) {
@@ -906,7 +906,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Copied sources JSON configuration to clipboard.';
 
   @override
-  String get importSourcesTitle => 'Import Sources JSON or URL';
+  String get importSourcesTitle => 'Import sources from JSON or URL';
 
   @override
   String get importSourcesHint =>
@@ -936,7 +936,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get badgeStremioStream => 'Stremio Stream';
+  String get badgeStremioStream => 'Stremio stream';
 
   @override
   String streamAddonsActive(int count) {
@@ -954,7 +954,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No stream addons yet. Add an addon URL or import a JSON config below.';
 
   @override
-  String get streamAddons => 'Stream Addons';
+  String get streamAddons => 'Stream addons';
 
   @override
   String get noBuiltInSourcesNotice =>
@@ -967,10 +967,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importJsonUrl => 'Import JSON / URL';
 
   @override
-  String get exportConfig => 'Export Config';
+  String get exportConfig => 'Export config';
 
   @override
-  String get catalogAddonTitle => 'Metadata Catalog Addon (Optional)';
+  String get catalogAddonTitle => 'Metadata catalog addon (optional)';
 
   @override
   String get catalogAddonHint =>
@@ -1163,13 +1163,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createTraktApp => 'Create Trakt app';
 
   @override
-  String get copyRedirectUri => 'Copy Redirect URI';
+  String get copyRedirectUri => 'Copy redirect URI';
 
   @override
   String get clientId => 'Client ID';
 
   @override
-  String get saveAndConnect => 'Save & Connect';
+  String get saveAndConnect => 'Save & connect';
 
   @override
   String get saveClientId => 'Save Client ID';
@@ -1258,14 +1258,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get osOptionalKeyless => 'Optional · keyless subtitles active';
 
   @override
-  String get osApiKeyHintSaved => 'API Key (saved — leave blank to keep)';
+  String get osApiKeyHintSaved => 'API key (saved — leave blank to keep)';
 
   @override
   String get osApiKeyHintBuildDefault =>
-      'API Key (optional — using build default)';
+      'API key (optional — using build default)';
 
   @override
-  String get osApiKeyHintGet => 'API Key (from opensubtitles.com/consumers)';
+  String get osApiKeyHintGet => 'API key (from opensubtitles.com/consumers)';
 
   @override
   String osDescription(String store) {
@@ -1306,28 +1306,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get colorWhite => 'White';
 
   @override
-  String get colorWarmYellow => 'Warm Yellow';
+  String get colorWarmYellow => 'Warm yellow';
 
   @override
-  String get colorSoftCyan => 'Soft Cyan';
+  String get colorSoftCyan => 'Soft cyan';
 
   @override
-  String get colorLightGrey => 'Light Grey';
+  String get colorLightGrey => 'Light grey';
 
   @override
-  String get subtitleStyleOutline => 'Crisp Outline';
+  String get subtitleStyleOutline => 'Crisp outline';
 
   @override
-  String get subtitleStyleBox => 'Opaque Box';
+  String get subtitleStyleBox => 'Opaque box';
 
   @override
-  String get subtitleStyleShadow => 'Minimal Shadow';
+  String get subtitleStyleShadow => 'Minimal shadow';
 
   @override
   String get off => 'Off';
 
   @override
-  String get selectCacheFolder => 'Select Cache Folder';
+  String get selectCacheFolder => 'Select cache folder';
 
   @override
   String get cacheDirSaved => 'Saved — restart app to switch cache folder';
@@ -1351,7 +1351,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsSourcesAddons => 'Sources & Addons';
+  String get settingsSourcesAddons => 'Sources & addons';
 
   @override
   String get settingsAccounts => 'Accounts';
@@ -1369,7 +1369,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get systemDefault => 'System default';
 
   @override
-  String get defaultLanguage => 'Default Language';
+  String get defaultLanguage => 'Default language';
 
   @override
   String get defaultLanguageSubtitle => 'Preferred metadata and audio language';
@@ -1378,14 +1378,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSubtitles => 'Subtitles';
 
   @override
-  String get defaultSubtitleLanguage => 'Default Subtitle Language';
+  String get defaultSubtitleLanguage => 'Default subtitle language';
 
   @override
   String get defaultSubtitleLanguageSubtitle =>
       'Prefers embedded subtitles, then keyless Stremio mirror, then OpenSubtitles.com as last resort';
 
   @override
-  String get subtitleSize => 'Subtitle Size';
+  String get subtitleSize => 'Subtitle size';
 
   @override
   String get subtitleSizeSubtitle => 'Default text scale inside the player';
@@ -1402,7 +1402,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String sizeExtraLarge(int percent) {
-    return 'Extra Large ($percent%)';
+    return 'Extra large ($percent%)';
   }
 
   @override
@@ -1411,14 +1411,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get subtitleColor => 'Subtitle Color';
+  String get subtitleColor => 'Subtitle color';
 
   @override
   String get subtitleColorSubtitle =>
       'Foreground text color for rendered subtitles';
 
   @override
-  String get subtitleStyle => 'Subtitle Style';
+  String get subtitleStyle => 'Subtitle style';
 
   @override
   String get subtitleStyleSubtitle =>
@@ -1432,7 +1432,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get preferredQualitySubtitle =>
-      'Sources open filtered to this quality (or the closest lower one); Watch Now never auto-picks above it';
+      'Sources open filtered to this quality (or the closest lower one); Watch now never auto-picks above it';
 
   @override
   String get startFullscreen => 'Start in fullscreen';
@@ -1449,7 +1449,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Once an episode is fully downloaded, start downloading the next one so it\'s ready when you press Play next';
 
   @override
-  String get audioPassthrough => 'Audio passthrough (HDMI / Optical)';
+  String get audioPassthrough => 'Audio passthrough (HDMI / optical)';
 
   @override
   String get audioPassthroughSubtitle =>
@@ -1467,7 +1467,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Use if a video stays black. The phone\'s video decoder draws it directly; subtitles aren\'t shown in this mode. Applies to the next video.';
 
   @override
-  String get settingsBandwidth => 'Bandwidth & Seeding';
+  String get settingsBandwidth => 'Bandwidth & seeding';
 
   @override
   String get allowSeeding => 'Allow seeding while streaming';
@@ -1477,7 +1477,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Share downloaded pieces with peers (turn off to cap upload to minimal handshake traffic)';
 
   @override
-  String get downloadSpeedLimit => 'Download Speed Limit';
+  String get downloadSpeedLimit => 'Download speed limit';
 
   @override
   String get downloadSpeedLimitSubtitle =>
@@ -1487,24 +1487,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unlimited => 'Unlimited';
 
   @override
-  String get uploadSpeedLimit => 'Upload Speed Limit';
+  String get uploadSpeedLimit => 'Upload speed limit';
 
   @override
   String get uploadSpeedLimitSubtitle =>
       'Maximum upload bandwidth when seeding is enabled';
 
   @override
-  String get settingsStorage => 'Storage & Cache';
+  String get settingsStorage => 'Storage & cache';
 
   @override
   String get keepDownloadedFiles => 'Keep downloaded files after playback';
 
   @override
   String get keepDownloadedFilesSubtitle =>
-      'Off: deletes video files on exit to save disk space (per-torrent Resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.';
+      'Off: deletes video files on exit to save disk space (per-torrent resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.';
 
   @override
-  String get customCacheDir => 'Custom Cache Directory';
+  String get customCacheDir => 'Custom cache directory';
 
   @override
   String get customCacheDirSubtitle =>
@@ -1520,7 +1520,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheDirReset => 'Reset to default — restart to apply';
 
   @override
-  String get torrentCache => 'Torrent Cache';
+  String get torrentCache => 'Torrent cache';
 
   @override
   String get calculatingDiskUsage => 'Calculating disk usage…';
@@ -1531,16 +1531,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get openFolder => 'Open Folder';
+  String get openFolder => 'Open folder';
 
   @override
   String get clearing => 'Clearing…';
 
   @override
-  String get clearCache => 'Clear Cache';
+  String get clearCache => 'Clear cache';
 
   @override
-  String get settingsEngineShortcuts => 'Engine & Shortcuts';
+  String get settingsEngineShortcuts => 'Engine & shortcuts';
 
   @override
   String get settingsEngine => 'Engine';
@@ -1554,7 +1554,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Press ? anywhere in the app to view navigation, player, and subtitle keys';
 
   @override
-  String get viewShortcuts => 'View Shortcuts';
+  String get viewShortcuts => 'View shortcuts';
 
   @override
   String get killSwitchHint =>
@@ -1846,7 +1846,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backEsc => 'Back (Esc)';
 
   @override
-  String get nextEpisode => 'Next Episode';
+  String get nextEpisode => 'Next episode';
 
   @override
   String get pauseSpace => 'Pause (Space)';
@@ -1873,7 +1873,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cropToFillC => 'Crop to fill (C)';
 
   @override
-  String get audioAndSubtitles => 'Audio & Subtitles';
+  String get audioAndSubtitles => 'Audio & subtitles';
 
   @override
   String get castToTvTooltip => 'Cast to TV (Chromecast / DLNA)';
@@ -1983,7 +1983,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String externalPlayerHint(String player) {
-    return 'Closing $player automatically saves your Continue Watching progress, stops the stream, and closes this screen.';
+    return 'Closing $player automatically saves your Continue watching progress, stops the stream, and closes this screen.';
   }
 
   @override
@@ -1991,7 +1991,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Torrent stream is being served over your local Wi-Fi network.';
 
   @override
-  String get continueWatchingSynced => 'Continue Watching synced';
+  String get continueWatchingSynced => 'Continue watching synced';
 
   @override
   String get back30s => 'Back 30s';
@@ -2003,7 +2003,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get switchToBuiltIn => 'Switch back to built-in player';
 
   @override
-  String get stopCasting => 'Stop Casting';
+  String get stopCasting => 'Stop casting';
 
   @override
   String trackNumber(int number) {

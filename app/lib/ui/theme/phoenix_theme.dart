@@ -10,6 +10,11 @@ abstract final class PhoenixColors {
   static const bg = Color(0xFF070709);
   static const bgElevated = Color(0xFF0F1014);
   static const bgSurface = Color(0xFF15171D);
+  /// Dimming behind dialogs.
+  static const scrim = Color(0xA6000000);
+
+  /// Menus, dropdown lists and popovers.
+  static const bgPopover = Color(0xFF14151B);
   static const surfaceGlass = Color(0xB80E1015);
   static const surfaceCard = Color(0xD60A0B0F);
   static const surfaceControl = Color(0x10FFFFFF);
@@ -55,7 +60,91 @@ abstract final class PhoenixMetrics {
   static const double heroButtonHeight = 38.0;
 
   /// Standard corner radius for form inputs, buttons, and dropdowns.
-  static const double controlRadius = 8.0;
+  static const double controlRadius = PhoenixRadius.md;
+
+  /// Width of every Settings dropdown, so their left edges line up.
+  static const double settingsDropdownWidth = 200.0;
+}
+
+/// Corner radius scale. Use these instead of literal values so the same kind
+/// of element is rounded the same everywhere.
+abstract final class PhoenixRadius {
+  /// Tiny chips: keycaps, inline badges, progress tracks.
+  static const double xs = 4.0;
+
+  /// Small elements: tags, thumbnails, compact menu rows.
+  static const double sm = 6.0;
+
+  /// Controls: buttons, inputs, dropdowns, posters, icon tiles.
+  static const double md = 8.0;
+
+  /// Cards, panels, lists, menus.
+  static const double lg = 12.0;
+
+  /// Dialogs and large overlays.
+  static const double xl = 16.0;
+
+  /// Fully rounded (pills, switches, rating badges).
+  static const double pill = 999.0;
+}
+
+/// Desktop type scale (logical px). Every text size on desktop comes from here.
+abstract final class PhoenixType {
+  /// Eyebrows, badges, tags, keycaps.
+  static const double micro = 10.5;
+
+  /// Secondary meta (years, counts, sizes).
+  static const double caption = 11.5;
+
+  /// Supporting text: row subtitles, hints, table cells, small buttons.
+  static const double small = 12.5;
+
+  /// Default body and row labels.
+  static const double body = 13.5;
+
+  /// Emphasised labels and card titles.
+  static const double lead = 15.0;
+
+  /// Section and dialog titles.
+  static const double title = 18.0;
+
+  /// Large titles (episode, spotlight side cards).
+  static const double heading = 24.0;
+
+  /// Page hero titles.
+  static const double display = 30.0;
+
+  /// Oversized hero / rank numerals.
+  static const double jumbo = 42.0;
+}
+
+/// Small neutral label (source site, addon type). Red is kept for selection
+/// and active state, so tags never look like warnings.
+class PhoenixTag extends StatelessWidget {
+  const PhoenixTag({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: PhoenixColors.surfaceControl,
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+        border: Border.all(color: PhoenixColors.borderSubtle),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: const TextStyle(
+          color: PhoenixColors.textSecondary,
+          fontSize: PhoenixType.micro,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
 }
 
 /// Consistent dark Cinema Noir [OutlinedButton] style with exact locked height
@@ -302,12 +391,14 @@ ThemeData phoenixTheme() {
       radius: const Radius.circular(999),
       thickness: WidgetStateProperty.all(5),
     ),
+    // One scrim for every dialog (Shortcuts, Cast, Trakt, …).
+    dialogTheme: const DialogThemeData(barrierColor: PhoenixColors.scrim),
     popupMenuTheme: PopupMenuThemeData(
-      color: const Color(0xF5111217),
+      color: PhoenixColors.bgPopover,
       surfaceTintColor: Colors.transparent,
       elevation: 16,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         side: const BorderSide(color: PhoenixColors.borderMedium),
       ),
     ),

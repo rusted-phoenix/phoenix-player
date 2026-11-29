@@ -31,7 +31,8 @@ String? formatAirDate(int? unixSecs) {
 /// 1. Active in-progress resume episode (`>= kMinResumeSecs`), if it still exists.
 /// 2. If any episode of this show is marked watched, the next unwatched episode
 ///    after the highest watched one (wrapping to the first unwatched if needed).
-/// 3. Otherwise, Episode 1 of the latest regular season.
+/// 3. Otherwise, the first regular episode (S01E01; specials are skipped).
+/// 4. With only specials, the last special season.
 ({int season, int? episode}) pickInitialEpisode({
   required List<EpisodeItem> allEpisodes,
   required WatchProgressItem? lastProgress,
@@ -75,6 +76,10 @@ String? formatAirDate(int? unixSecs) {
       final last = regular.last;
       return (season: last.season, episode: last.episode);
     }
+    // Nothing watched yet: start at the beginning (S01E01), like any streaming
+    // app, instead of dropping the viewer into the newest season.
+    final first = regular.first;
+    return (season: first.season, episode: first.episode);
   }
 
   final fallbackSeason = seasons.where((s) => s > 0).lastOrNull ?? seasons.last;
@@ -562,7 +567,6 @@ class _EpisodesSection extends StatelessWidget {
   final ValueChanged<EpisodeItem> onToggleEpisodeWatched;
   final ValueChanged<bool> onSetSeasonWatched;
 
-  static const double _panelHeight = 330;
 
   @override
   Widget build(BuildContext context) {
@@ -608,115 +612,106 @@ class _EpisodesSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: _panelHeight,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 5,
-                child: Container(
-                  decoration: _cardDecoration(),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Column(
-                      children: [
-                        if (watchedCount > 0)
-                          SizedBox(
-                            height: 3,
-                            child: LinearProgressIndicator(
-                              value: watchedFrac,
-                              backgroundColor: const Color(0x14FFFFFF),
-                              color: PhoenixColors.healthyGreen,
-                            ),
-                          ),
-                        Expanded(
-                          child: ListView.separated(
-                            itemCount: episodes.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            itemBuilder: (_, i) {
-                              final e = episodes[i];
-                              final p = progressFor(e);
-                              return _EpisodeRow(
-                                episode: e,
-                                active: e.episode == ep?.episode,
-                                watched: isWatched(e),
-                                resumeSecs: p != null && p.positionSecs >= kMinResumeSecs ? p.positionSecs : null,
-                                onTap: () => onSelectEpisode(e),
-                                onToggleWatched: () => onToggleEpisodeWatched(e),
-                              );
-                            },
+        // No fixed height or inner scroll: a capped episode list inside the
+        // scrolling page grabbed the mouse wheel whenever it passed under the
+        // pointer. The list takes its full height; the synopsis panel sizes to
+        // its content and sits at the top.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 5,
+              child: Container(
+                decoration: _cardDecoration(),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Column(
+                    children: [
+                      if (watchedCount > 0)
+                        SizedBox(
+                          height: 3,
+                          child: LinearProgressIndicator(
+                            value: watchedFrac,
+                            backgroundColor: const Color(0x14FFFFFF),
+                            color: PhoenixColors.healthyGreen,
                           ),
                         ),
+                      for (var i = 0; i < episodes.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                        Builder(builder: (_) {
+                          final e = episodes[i];
+                          final p = progressFor(e);
+                          return _EpisodeRow(
+                            episode: e,
+                            active: e.episode == ep?.episode,
+                            watched: isWatched(e),
+                            resumeSecs: p != null && p.positionSecs >= kMinResumeSecs ? p.positionSecs : null,
+                            onTap: () => onSelectEpisode(e),
+                            onToggleWatched: () => onToggleEpisodeWatched(e),
+                          );
+                        }),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                flex: 7,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
-                  decoration: _cardDecoration(),
-                  child: ep == null
-                      ? const SizedBox.shrink()
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    [
-                                      episodeCode(ep.season, ep.episode),
-                                      if (aired != null) l.airedOn(aired).toUpperCase(),
-                                    ].join('  ·  '),
-                                    style: detailsEyebrowStyle,
-                                  ),
-                                ),
-                                _WatchedStatusPill(
-                                  watched: epWatched,
-                                  showUnwatchedLabel: true,
-                                  onTap: () => onToggleEpisodeWatched(ep),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              ep.title.isEmpty ? l.episodeNumber(ep.episode) : ep.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 24,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.5,
-                                height: 1.15,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Expanded(
-                              child: SingleChildScrollView(
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              flex: 7,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+                decoration: _cardDecoration(),
+                child: ep == null
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
                                 child: Text(
-                                  ep.overview.isEmpty
-                                      ? l.noEpisodeOverview
-                                      : ep.overview,
-                                  style: const TextStyle(
-                                    color: Color(0xD6E2E5EC),
-                                    fontSize: 13.5,
-                                    height: 1.55,
-                                  ),
+                                  [
+                                    episodeCode(ep.season, ep.episode),
+                                    if (aired != null) l.airedOn(aired).toUpperCase(),
+                                  ].join('  ·  '),
+                                  style: detailsEyebrowStyle,
                                 ),
                               ),
+                              _WatchedStatusPill(
+                                watched: epWatched,
+                                showUnwatchedLabel: true,
+                                onTap: () => onToggleEpisodeWatched(ep),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            ep.title.isEmpty ? l.episodeNumber(ep.episode) : ep.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.5,
+                              height: 1.15,
                             ),
-                          ],
-                        ),
-                ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            ep.overview.isEmpty ? l.noEpisodeOverview : ep.overview,
+                            style: const TextStyle(
+                              color: Color(0xD6E2E5EC),
+                              fontSize: 13.5,
+                              height: 1.55,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );

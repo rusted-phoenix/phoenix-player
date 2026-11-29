@@ -818,22 +818,35 @@ class _SettingDropdownRow<T> extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 16),
+          // Fixed width so every dropdown's edges line up down the page;
+          // long labels ellipsize instead of widening one row.
           Container(
+            width: PhoenixMetrics.settingsDropdownWidth,
             height: PhoenixMetrics.controlHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
+            padding: const EdgeInsets.only(left: 11, right: 8),
             decoration: BoxDecoration(
-              color: const Color(0x12FFFFFF),
+              color: PhoenixColors.surfaceControl,
               borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
               border: Border.all(color: PhoenixColors.borderSubtle),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<T>(
                 value: value,
-                dropdownColor: const Color(0xFF14151B),
-                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 12.5),
+                isExpanded: true,
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: PhoenixColors.textMuted,
+                ),
+                dropdownColor: PhoenixColors.bgPopover,
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                 items: [
                   for (final o in options)
-                    DropdownMenuItem(value: o, child: Text(itemLabel(o))),
+                    DropdownMenuItem(
+                      value: o,
+                      child: Text(itemLabel(o), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: onChanged,
               ),

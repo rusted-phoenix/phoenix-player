@@ -441,6 +441,77 @@ void main() {
       expect(defaultQualityFilter(const [], 1080), isNull);
     });
 
+    testWidgets('TorrentSourcesList shows 8 rows plus "Show all" and never hides the selection', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final sources = [
+        for (var i = 0; i < 12; i++)
+          SourceItem(
+            magnet: 'magnet:?xt=urn:btih:${'$i'.padLeft(40, 'a')}',
+            title: 'Sintel.Row$i',
+            quality: '1080p',
+            height: 1080,
+            seeds: 100 - i,
+            peers: 0,
+          ),
+      ];
+      Future<void> pumpList(SourceItem? selected) => tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TorrentSourcesList(
+                sources: sources,
+                loading: false,
+                selected: selected,
+                progressByHash: const {},
+                cachedHashes: const {},
+                onSelect: (_) {},
+                onDoubleTapPlay: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await pumpList(sources.first);
+      // No nested scroll view inside the page.
+      expect(
+        find.descendant(of: find.byType(TorrentSourcesList), matching: find.byType(Scrollable)),
+        findsNothing,
+      );
+      expect(find.text('Sintel.Row7'), findsOneWidget);
+      expect(find.text('Sintel.Row8'), findsNothing);
+      expect(find.text('Show all 12 sources'), findsOneWidget);
+
+      await tester.tap(find.text('Show all 12 sources'));
+      await tester.pump();
+      expect(find.text('Sintel.Row11'), findsOneWidget);
+      expect(find.text('Show all 12 sources'), findsNothing);
+
+      // A selection beyond the first 8 rows stays visible when collapsed.
+      await tester.pumpWidget(const SizedBox());
+      await pumpList(sources[10]);
+      expect(find.text('Sintel.Row10'), findsOneWidget);
+      expect(find.text('Sintel.Row11'), findsNothing);
+    });
+
+    test('qualitiesFor keeps a stable chip order when HD and 720p share a height', () {
+      const p480 = SourceItem(magnet: 'm1', quality: '480p', height: 480, seeds: 1, peers: 0);
+      const p720 = SourceItem(magnet: 'm2', quality: '720p', height: 720, seeds: 1, peers: 0);
+      const hd = SourceItem(magnet: 'm3', quality: 'HD', height: 720, seeds: 1, peers: 0);
+      const p1080 = SourceItem(magnet: 'm4', quality: '1080p', height: 1080, seeds: 1, peers: 0);
+      const order = ['480p', '720p', 'HD', '1080p'];
+      expect(qualitiesFor([hd, p1080, p720, p480]), order);
+      expect(qualitiesFor([p720, hd, p480, p1080]), order);
+      expect(qualitiesFor([p1080, p480, hd, p720, hd]), order);
+    });
+
     // Real mpv track data: untagged 1080p audio, and a tagged 2160p MKV.
     test('describeTrack gives readable audio/subtitle labels', () {
       expect(
@@ -523,7 +594,7 @@ void main() {
         EpisodeItem(season: 1, episode: 2, title: 'E2', overview: '', sources: []),
         EpisodeItem(season: 2, episode: 1, title: 'E3', overview: '', sources: []),
       ];
-      // Nothing watched yet -> latest season (existing default)
+      // Nothing watched yet -> the very first episode (S01E01), not the latest season
       expect(
         pickInitialEpisode(
           allEpisodes: eps,
@@ -531,7 +602,20 @@ void main() {
           watchedEpisodes: const {},
           showImdbId: 'tt1',
         ),
-        (season: 2, episode: null),
+        (season: 1, episode: 1),
+      );
+      // Specials (season 0) are skipped for the start point
+      expect(
+        pickInitialEpisode(
+          allEpisodes: const [
+            EpisodeItem(season: 0, episode: 1, title: 'Special', overview: '', sources: []),
+            ...eps,
+          ],
+          lastProgress: null,
+          watchedEpisodes: const {},
+          showImdbId: 'tt1',
+        ),
+        (season: 1, episode: 1),
       );
       // Watched S01E01 -> jumps straight to S01E02
       expect(
@@ -657,7 +741,7 @@ void main() {
 
       expect(find.text('Spotlight'), findsOneWidget);
       expect(find.text('#1 TRENDING'), findsOneWidget);
-      expect(find.text('Top 10 Right Now'), findsOneWidget);
+      expect(find.text('Top 10 right now'), findsOneWidget);
       expect(find.text('Sintel'), findsWidgets);
       // Ranked Top 10: the rank numeral sits behind each poster.
       expect(find.byKey(const ValueKey('top10-rank-1')), findsOneWidget);
@@ -765,15 +849,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Top Picks for You'), findsOneWidget);
+      expect(find.text('Top picks for you'), findsOneWidget);
       expect(find.text('Picked Movie'), findsOneWidget);
       expect(find.text('Because you watched Dune'), findsOneWidget); // per-card reason
-      expect(find.text('New Releases'), findsOneWidget);
+      expect(find.text('New releases'), findsOneWidget);
       expect(find.text('Fresh Release'), findsOneWidget);
       expect(find.text('Because you watched Arrival'), findsOneWidget); // rail header
-      expect(find.text('Series Picked for You'), findsOneWidget);
+      expect(find.text('Series picked for you'), findsOneWidget);
       expect(find.text('From Denis Villeneuve'), findsOneWidget);
-      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+      expect(find.text('Top rated on IMDb'), findsOneWidget);
       expect(find.text('All-Time Classic'), findsNWidgets(2)); // Because-rail + Top Rated
       expect(find.text('Best Trending Movies'), findsNothing);
     });
@@ -807,11 +891,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Top Picks for You'), findsNothing);
-      expect(find.text('Series Picked for You'), findsNothing);
+      expect(find.text('Top picks for you'), findsNothing);
+      expect(find.text('Series picked for you'), findsNothing);
       expect(find.textContaining('Because you watched'), findsNothing);
-      expect(find.text('New Releases'), findsOneWidget);
-      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+      expect(find.text('New releases'), findsOneWidget);
+      expect(find.text('Top rated on IMDb'), findsOneWidget);
     });
 
     testWidgets('DesktopBrowseScreen renders cards and toggles favorites', (tester) async {
@@ -872,7 +956,7 @@ void main() {
 
       expect(find.text('Back'), findsOneWidget);
       expect(find.text('Sintel'), findsOneWidget);
-      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
       expect(find.text('Cast'), findsOneWidget);
       expect(find.text('Trailer'), findsOneWidget);
@@ -949,7 +1033,7 @@ void main() {
       // Switching to Torrent #2 (1080p, no progress) resets CTA to Watch Now
       await tester.tap(find.text('Sintel.2010.1080p.OpenMovie'));
       await tester.pump();
-      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Start over'), findsNothing);
       expect(find.text('Resume (14:22)'), findsNothing);
     });
@@ -1015,17 +1099,22 @@ void main() {
       expect(find.text('DRAMA'), findsOneWidget);
       expect(find.text('Continuing'), findsOneWidget);
       expect(find.text('IMDb'), findsOneWidget);
-      expect(find.text('Download'), findsOneWidget);
       expect(find.textContaining('Jane Doe'), findsOneWidget);
       expect(find.textContaining('Lead Actor'), findsOneWidget);
+      // Nothing watched yet: opens at the very beginning (S01E01), not the latest season.
+      expect(find.text('Play S01E01'), findsOneWidget);
+      expect(find.text('Season 1'), findsNWidgets(2)); // section title + chip
+      await tester.tap(find.text('Season 2'));
+      await tester.pumpAndSettle();
       expect(find.text('Play S02E01'), findsOneWidget);
-      // Opens on the latest season with season chips, episode list and synopsis.
+      expect(find.text('Download'), findsOneWidget); // S02E01 has sources
+      // Season chips, episode list and synopsis follow the chosen season.
       expect(find.text('Season 2'), findsNWidgets(2)); // section title + chip
       expect(find.text('Season 1'), findsOneWidget);
       expect(find.text('Pilot Two'), findsNWidgets(2)); // row + synopsis title
       expect(find.text('S02E01  ·  AIRED SEP 1, 2024'), findsOneWidget);
       // Shared sources section opens on the preferred quality (1080p).
-      expect(find.text('Available Sources (1)'), findsOneWidget);
+      expect(find.text('Available sources (1)'), findsOneWidget);
       expect(find.text('Sintel.2010.1080p.OpenMovie'), findsOneWidget);
 
       await tester.tap(find.text('Fallout'));
@@ -1034,7 +1123,7 @@ void main() {
       // With no stream providers configured by default, Details guides
       // the user straight to Settings → Sources & Addons.
       expect(find.text('No stream sources configured yet'), findsOneWidget);
-      expect(find.text('Configure Sources'), findsOneWidget);
+      expect(find.text('Configure sources'), findsOneWidget);
 
       // Per-episode watched toggle and season watched pill work cleanly.
       await tester.tap(find.text('Mark season watched'));
@@ -1046,13 +1135,13 @@ void main() {
       expect(find.text('Watched'), findsNWidgets(3));
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
-      // Shows now get the same ranked "More Like This" rail as movies.
+      // Shows now get the same ranked "More like this" rail as movies.
       await tester.scrollUntilVisible(
         find.text('Sister Series'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('More Like This'), findsOneWidget);
+      expect(find.text('More like this'), findsOneWidget);
       expect(find.text('SIMILAR TITLES'), findsOneWidget);
     });
 
@@ -1117,11 +1206,11 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Downloads & Custom Torrents'), findsOneWidget);
+      expect(find.text('Downloads & custom torrents'), findsOneWidget);
       expect(find.text('Browse .torrent'), findsOneWidget);
-      expect(find.text('Inspect Files'), findsOneWidget);
-      expect(find.text('Stream Now'), findsOneWidget);
-      expect(find.text('Open Cache Folder'), findsOneWidget);
+      expect(find.text('Inspect files'), findsOneWidget);
+      expect(find.text('Stream now'), findsOneWidget);
+      expect(find.text('Open cache folder'), findsOneWidget);
       expect(find.text('No active torrents in the session'), findsOneWidget);
 
       // Every control in the custom magnet toolbar must share the exact 36px height.
@@ -1138,10 +1227,10 @@ void main() {
           .getSize(find.ancestor(of: find.text('Paste'), matching: find.byType(OutlinedButton)))
           .height;
       final inspectH = tester
-          .getSize(find.ancestor(of: find.text('Inspect Files'), matching: find.byType(OutlinedButton)))
+          .getSize(find.ancestor(of: find.text('Inspect files'), matching: find.byType(OutlinedButton)))
           .height;
       final streamH = tester
-          .getSize(find.ancestor(of: find.text('Stream Now'), matching: find.byType(PhoenixGoldButton)))
+          .getSize(find.ancestor(of: find.text('Stream now'), matching: find.byType(PhoenixGoldButton)))
           .height;
       expect(inputH, PhoenixMetrics.controlHeight);
       expect(browseH, inputH);
@@ -1179,7 +1268,7 @@ void main() {
       await tester.tap(find.text('Open Shortcuts'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Keyboard & Mouse Shortcuts'), findsOneWidget);
+      expect(find.text('Keyboard & mouse shortcuts'), findsOneWidget);
       expect(find.text('NAVIGATION'), findsOneWidget);
       expect(find.text('VIDEO PLAYER'), findsOneWidget);
       expect(find.text('SUBTITLES & TORRENTS'), findsOneWidget);
@@ -1232,7 +1321,7 @@ void main() {
       expect(find.text('Trakt.tv'), findsOneWidget);
       expect(find.text('Client ID'), findsOneWidget);
       expect(find.text('Client Secret'), findsNothing);
-      expect(find.text('Save & Connect'), findsOneWidget);
+      expect(find.text('Save & connect'), findsOneWidget);
       expect(find.text('Save Client ID'), findsOneWidget);
       expect(find.textContaining('secrets.json'), findsNothing);
 
@@ -1256,7 +1345,7 @@ void main() {
         expect((editableRect.center.dy - rect.center.dy).abs(), lessThanOrEqualTo(0.5));
       }
       final saveConnectH = tester
-          .getSize(find.ancestor(of: find.text('Save & Connect'), matching: find.byType(FilledButton)))
+          .getSize(find.ancestor(of: find.text('Save & connect'), matching: find.byType(FilledButton)))
           .height;
       final saveKeysH = tester
           .getSize(find.ancestor(of: find.text('Save Client ID'), matching: find.byType(OutlinedButton)))
@@ -1485,12 +1574,12 @@ void main() {
 
       for (final label in [
         'Import JSON / URL',
-        'Export Config',
+        'Export config',
         'Browse…',
         'Save',
-        'Open Folder',
-        'Clear Cache',
-        'View Shortcuts',
+        'Open folder',
+        'Clear cache',
+        'View shortcuts',
       ]) {
         final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
         expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
@@ -1570,7 +1659,7 @@ void main() {
       expect(find.text('CACHED_COUNT:1'), findsOneWidget);
       final readsBefore = cachedHashReads;
 
-      final clearBtn = find.text('Clear Cache');
+      final clearBtn = find.text('Clear cache');
       await tester.ensureVisible(clearBtn);
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
@@ -1631,7 +1720,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sintel'), findsWidgets);
-      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Details'), findsOneWidget);
     });
 
@@ -1817,12 +1906,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Top Picks for You'), findsOneWidget);
+        expect(find.text('Top picks for you'), findsOneWidget);
         expect(find.text('Picked Mobile Movie'), findsOneWidget);
         expect(find.text('Because you watched Dune'), findsOneWidget);
         expect(find.text('Because you watched Arrival'), findsOneWidget);
         expect(find.text('Related Sci-Fi'), findsOneWidget);
-        expect(find.text('Series Picked for You'), findsOneWidget);
+        expect(find.text('Series picked for you'), findsOneWidget);
         expect(find.text('Picked Mobile Series'), findsOneWidget);
         expect(find.text('From Denis Villeneuve'), findsOneWidget);
       },
@@ -1857,11 +1946,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Top Picks for You'), findsNothing);
-      expect(find.text('Series Picked for You'), findsNothing);
+      expect(find.text('Top picks for you'), findsNothing);
+      expect(find.text('Series picked for you'), findsNothing);
       expect(find.textContaining('Because you watched'), findsNothing);
-      expect(find.text('New Releases'), findsOneWidget);
-      expect(find.text('Top Rated on IMDb'), findsOneWidget);
+      expect(find.text('New releases'), findsOneWidget);
+      expect(find.text('Top rated on IMDb'), findsOneWidget);
     });
 
     testWidgets('MobileLibraryScreen switches between Favorites and Watched on clean matte bar', (
@@ -1932,17 +2021,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Stream Addons'), findsOneWidget);
+      expect(find.text('Stream addons'), findsOneWidget);
       expect(find.text('2 stream addons active'), findsOneWidget);
-      expect(find.text('Stremio Stream'), findsNWidgets(2));
+      expect(find.text('Stremio stream'), findsNWidgets(2));
       expect(find.text('Catalog Mirror'), findsNothing);
       // Default opensubtitles-v3.strem.io + custom subtitle addon both live in the unified list (no separate toggle).
-      expect(find.text('Stremio Subtitles'), findsNWidgets(2));
+      expect(find.text('Stremio subtitles'), findsNWidgets(2));
       expect(find.text(kDefaultSubtitleAddon), findsOneWidget);
       expect(find.text('Built-in Stremio OpenSubtitles v3'), findsNothing);
       expect(find.text('https://stream.example.test'), findsOneWidget);
       expect(find.text('Import JSON / URL'), findsOneWidget);
-      expect(find.text('Export Config'), findsOneWidget);
+      expect(find.text('Export config'), findsOneWidget);
 
       // Removing one source updates state live.
       await tester.tap(find.byTooltip('Remove source').first);

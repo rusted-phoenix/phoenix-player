@@ -167,7 +167,7 @@ abstract class AppLocalizations {
   /// No description provided for @shellDownloadsTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Downloads & Magnet'**
+  /// **'Downloads & magnet links'**
   String get shellDownloadsTooltip;
 
   /// No description provided for @shellSettingsTooltip.
@@ -533,7 +533,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchNow.
   ///
   /// In en, this message translates to:
-  /// **'Watch Now'**
+  /// **'Watch now'**
   String get watchNow;
 
   /// No description provided for @startOver.
@@ -641,7 +641,7 @@ abstract class AppLocalizations {
   /// No description provided for @builtInPlayer.
   ///
   /// In en, this message translates to:
-  /// **'Built-in Player (libmpv)'**
+  /// **'Built-in player (libmpv)'**
   String get builtInPlayer;
 
   /// No description provided for @noExternalPlayers.
@@ -749,7 +749,7 @@ abstract class AppLocalizations {
   /// No description provided for @availableSources.
   ///
   /// In en, this message translates to:
-  /// **'Available Sources ({count})'**
+  /// **'Available sources ({count})'**
   String availableSources(int count);
 
   /// No description provided for @searchingProviders.
@@ -779,7 +779,7 @@ abstract class AppLocalizations {
   /// No description provided for @configureSources.
   ///
   /// In en, this message translates to:
-  /// **'Configure Sources'**
+  /// **'Configure sources'**
   String get configureSources;
 
   /// No description provided for @noSourcesFoundCooling.
@@ -833,7 +833,7 @@ abstract class AppLocalizations {
   /// No description provided for @moreLikeThis.
   ///
   /// In en, this message translates to:
-  /// **'More Like This'**
+  /// **'More like this'**
   String get moreLikeThis;
 
   /// No description provided for @resumeEpisodeAt.
@@ -947,7 +947,7 @@ abstract class AppLocalizations {
   /// No description provided for @showStatusInProduction.
   ///
   /// In en, this message translates to:
-  /// **'In Production'**
+  /// **'In production'**
   String get showStatusInProduction;
 
   /// No description provided for @homeKickerFeatured.
@@ -977,7 +977,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeTrendingSeries.
   ///
   /// In en, this message translates to:
-  /// **'Trending Series'**
+  /// **'Trending series'**
   String get homeTrendingSeries;
 
   /// No description provided for @homeKickerForYou.
@@ -989,7 +989,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeTopPicks.
   ///
   /// In en, this message translates to:
-  /// **'Top Picks for You'**
+  /// **'Top picks for you'**
   String get homeTopPicks;
 
   /// No description provided for @homeKickerJustReleased.
@@ -1001,7 +1001,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeNewReleases.
   ///
   /// In en, this message translates to:
-  /// **'New Releases'**
+  /// **'New releases'**
   String get homeNewReleases;
 
   /// No description provided for @homeKickerMoreLikeIt.
@@ -1025,7 +1025,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSeriesForYou.
   ///
   /// In en, this message translates to:
-  /// **'Series Picked for You'**
+  /// **'Series picked for you'**
   String get homeSeriesForYou;
 
   /// No description provided for @homeKickerAllTimeGreats.
@@ -1037,7 +1037,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeTopRated.
   ///
   /// In en, this message translates to:
-  /// **'Top Rated on IMDb'**
+  /// **'Top rated on IMDb'**
   String get homeTopRated;
 
   /// No description provided for @homeNumberOneTrending.
@@ -1055,7 +1055,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeTopTen.
   ///
   /// In en, this message translates to:
-  /// **'Top 10 Right Now'**
+  /// **'Top 10 right now'**
   String get homeTopTen;
 
   /// No description provided for @homeKickerResume.
@@ -1067,7 +1067,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeContinueWatching.
   ///
   /// In en, this message translates to:
-  /// **'Continue Watching'**
+  /// **'Continue watching'**
   String get homeContinueWatching;
 
   /// No description provided for @openDetailsTooltip.
@@ -1079,7 +1079,7 @@ abstract class AppLocalizations {
   /// No description provided for @removeFromContinueWatching.
   ///
   /// In en, this message translates to:
-  /// **'Remove from Continue Watching'**
+  /// **'Remove from Continue watching'**
   String get removeFromContinueWatching;
 
   /// Recommendation reason: by this director/creator
@@ -1127,7 +1127,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchNowQuality.
   ///
   /// In en, this message translates to:
-  /// **'Watch Now · {quality}'**
+  /// **'Watch now · {quality}'**
   String watchNowQuality(String quality);
 
   /// No description provided for @couldNotLoadSeries.
@@ -1217,7 +1217,7 @@ abstract class AppLocalizations {
   /// No description provided for @customStream.
   ///
   /// In en, this message translates to:
-  /// **'Custom Stream'**
+  /// **'Custom stream'**
   String get customStream;
 
   /// No description provided for @queuedForDownload.
@@ -1235,7 +1235,7 @@ abstract class AppLocalizations {
   /// No description provided for @downloadsTitle.
   ///
   /// In en, this message translates to:
-  /// **'Downloads & Custom Torrents'**
+  /// **'Downloads & custom torrents'**
   String get downloadsTitle;
 
   /// No description provided for @streamMagnetOrTorrent.
@@ -1271,13 +1271,13 @@ abstract class AppLocalizations {
   /// No description provided for @inspectFiles.
   ///
   /// In en, this message translates to:
-  /// **'Inspect Files'**
+  /// **'Inspect files'**
   String get inspectFiles;
 
   /// No description provided for @streamNow.
   ///
   /// In en, this message translates to:
-  /// **'Stream Now'**
+  /// **'Stream now'**
   String get streamNow;
 
   /// No description provided for @dropTip.
@@ -1313,7 +1313,7 @@ abstract class AppLocalizations {
   /// No description provided for @openCacheFolder.
   ///
   /// In en, this message translates to:
-  /// **'Open Cache Folder'**
+  /// **'Open cache folder'**
   String get openCacheFolder;
 
   /// No description provided for @noActiveTorrents.
@@ -1439,7 +1439,7 @@ abstract class AppLocalizations {
   /// No description provided for @keyDragDrop.
   ///
   /// In en, this message translates to:
-  /// **'Drag & Drop'**
+  /// **'Drag & drop'**
   String get keyDragDrop;
 
   /// No description provided for @shortcutBack.
@@ -1457,7 +1457,7 @@ abstract class AppLocalizations {
   /// No description provided for @shortcutSearch.
   ///
   /// In en, this message translates to:
-  /// **'Search Movies or Series'**
+  /// **'Search movies or series'**
   String get shortcutSearch;
 
   /// No description provided for @shortcutSettings.
@@ -1547,7 +1547,7 @@ abstract class AppLocalizations {
   /// No description provided for @shortcutsTitle.
   ///
   /// In en, this message translates to:
-  /// **'Keyboard & Mouse Shortcuts'**
+  /// **'Keyboard & mouse shortcuts'**
   String get shortcutsTitle;
 
   /// No description provided for @closeEsc.
@@ -1577,13 +1577,13 @@ abstract class AppLocalizations {
   /// No description provided for @sourceKindStremio.
   ///
   /// In en, this message translates to:
-  /// **'Stremio Addon'**
+  /// **'Stremio addon'**
   String get sourceKindStremio;
 
   /// No description provided for @sourceKindSubtitles.
   ///
   /// In en, this message translates to:
-  /// **'Stremio Subtitles'**
+  /// **'Stremio subtitles'**
   String get sourceKindSubtitles;
 
   /// No description provided for @sourceKindStremioHint.
@@ -1637,7 +1637,7 @@ abstract class AppLocalizations {
   /// No description provided for @importSourcesTitle.
   ///
   /// In en, this message translates to:
-  /// **'Import Sources JSON or URL'**
+  /// **'Import sources from JSON or URL'**
   String get importSourcesTitle;
 
   /// No description provided for @importSourcesHint.
@@ -1685,7 +1685,7 @@ abstract class AppLocalizations {
   /// No description provided for @badgeStremioStream.
   ///
   /// In en, this message translates to:
-  /// **'Stremio Stream'**
+  /// **'Stremio stream'**
   String get badgeStremioStream;
 
   /// No description provided for @streamAddonsActive.
@@ -1703,7 +1703,7 @@ abstract class AppLocalizations {
   /// No description provided for @streamAddons.
   ///
   /// In en, this message translates to:
-  /// **'Stream Addons'**
+  /// **'Stream addons'**
   String get streamAddons;
 
   /// No description provided for @noBuiltInSourcesNotice.
@@ -1727,13 +1727,13 @@ abstract class AppLocalizations {
   /// No description provided for @exportConfig.
   ///
   /// In en, this message translates to:
-  /// **'Export Config'**
+  /// **'Export config'**
   String get exportConfig;
 
   /// No description provided for @catalogAddonTitle.
   ///
   /// In en, this message translates to:
-  /// **'Metadata Catalog Addon (Optional)'**
+  /// **'Metadata catalog addon (optional)'**
   String get catalogAddonTitle;
 
   /// No description provided for @catalogAddonHint.
@@ -2009,7 +2009,7 @@ abstract class AppLocalizations {
   /// No description provided for @copyRedirectUri.
   ///
   /// In en, this message translates to:
-  /// **'Copy Redirect URI'**
+  /// **'Copy redirect URI'**
   String get copyRedirectUri;
 
   /// No description provided for @clientId.
@@ -2021,7 +2021,7 @@ abstract class AppLocalizations {
   /// No description provided for @saveAndConnect.
   ///
   /// In en, this message translates to:
-  /// **'Save & Connect'**
+  /// **'Save & connect'**
   String get saveAndConnect;
 
   /// No description provided for @saveClientId.
@@ -2159,19 +2159,19 @@ abstract class AppLocalizations {
   /// No description provided for @osApiKeyHintSaved.
   ///
   /// In en, this message translates to:
-  /// **'API Key (saved — leave blank to keep)'**
+  /// **'API key (saved — leave blank to keep)'**
   String get osApiKeyHintSaved;
 
   /// No description provided for @osApiKeyHintBuildDefault.
   ///
   /// In en, this message translates to:
-  /// **'API Key (optional — using build default)'**
+  /// **'API key (optional — using build default)'**
   String get osApiKeyHintBuildDefault;
 
   /// No description provided for @osApiKeyHintGet.
   ///
   /// In en, this message translates to:
-  /// **'API Key (from opensubtitles.com/consumers)'**
+  /// **'API key (from opensubtitles.com/consumers)'**
   String get osApiKeyHintGet;
 
   /// No description provided for @osDescription.
@@ -2249,37 +2249,37 @@ abstract class AppLocalizations {
   /// No description provided for @colorWarmYellow.
   ///
   /// In en, this message translates to:
-  /// **'Warm Yellow'**
+  /// **'Warm yellow'**
   String get colorWarmYellow;
 
   /// No description provided for @colorSoftCyan.
   ///
   /// In en, this message translates to:
-  /// **'Soft Cyan'**
+  /// **'Soft cyan'**
   String get colorSoftCyan;
 
   /// No description provided for @colorLightGrey.
   ///
   /// In en, this message translates to:
-  /// **'Light Grey'**
+  /// **'Light grey'**
   String get colorLightGrey;
 
   /// No description provided for @subtitleStyleOutline.
   ///
   /// In en, this message translates to:
-  /// **'Crisp Outline'**
+  /// **'Crisp outline'**
   String get subtitleStyleOutline;
 
   /// No description provided for @subtitleStyleBox.
   ///
   /// In en, this message translates to:
-  /// **'Opaque Box'**
+  /// **'Opaque box'**
   String get subtitleStyleBox;
 
   /// No description provided for @subtitleStyleShadow.
   ///
   /// In en, this message translates to:
-  /// **'Minimal Shadow'**
+  /// **'Minimal shadow'**
   String get subtitleStyleShadow;
 
   /// No description provided for @off.
@@ -2291,7 +2291,7 @@ abstract class AppLocalizations {
   /// No description provided for @selectCacheFolder.
   ///
   /// In en, this message translates to:
-  /// **'Select Cache Folder'**
+  /// **'Select cache folder'**
   String get selectCacheFolder;
 
   /// No description provided for @cacheDirSaved.
@@ -2327,7 +2327,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSourcesAddons.
   ///
   /// In en, this message translates to:
-  /// **'Sources & Addons'**
+  /// **'Sources & addons'**
   String get settingsSourcesAddons;
 
   /// No description provided for @settingsAccounts.
@@ -2363,7 +2363,7 @@ abstract class AppLocalizations {
   /// No description provided for @defaultLanguage.
   ///
   /// In en, this message translates to:
-  /// **'Default Language'**
+  /// **'Default language'**
   String get defaultLanguage;
 
   /// No description provided for @defaultLanguageSubtitle.
@@ -2381,7 +2381,7 @@ abstract class AppLocalizations {
   /// No description provided for @defaultSubtitleLanguage.
   ///
   /// In en, this message translates to:
-  /// **'Default Subtitle Language'**
+  /// **'Default subtitle language'**
   String get defaultSubtitleLanguage;
 
   /// No description provided for @defaultSubtitleLanguageSubtitle.
@@ -2393,7 +2393,7 @@ abstract class AppLocalizations {
   /// No description provided for @subtitleSize.
   ///
   /// In en, this message translates to:
-  /// **'Subtitle Size'**
+  /// **'Subtitle size'**
   String get subtitleSize;
 
   /// No description provided for @subtitleSizeSubtitle.
@@ -2417,7 +2417,7 @@ abstract class AppLocalizations {
   /// No description provided for @sizeExtraLarge.
   ///
   /// In en, this message translates to:
-  /// **'Extra Large ({percent}%)'**
+  /// **'Extra large ({percent}%)'**
   String sizeExtraLarge(int percent);
 
   /// No description provided for @sizeMedium.
@@ -2429,7 +2429,7 @@ abstract class AppLocalizations {
   /// No description provided for @subtitleColor.
   ///
   /// In en, this message translates to:
-  /// **'Subtitle Color'**
+  /// **'Subtitle color'**
   String get subtitleColor;
 
   /// No description provided for @subtitleColorSubtitle.
@@ -2441,7 +2441,7 @@ abstract class AppLocalizations {
   /// No description provided for @subtitleStyle.
   ///
   /// In en, this message translates to:
-  /// **'Subtitle Style'**
+  /// **'Subtitle style'**
   String get subtitleStyle;
 
   /// No description provided for @subtitleStyleSubtitle.
@@ -2465,7 +2465,7 @@ abstract class AppLocalizations {
   /// No description provided for @preferredQualitySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Sources open filtered to this quality (or the closest lower one); Watch Now never auto-picks above it'**
+  /// **'Sources open filtered to this quality (or the closest lower one); Watch now never auto-picks above it'**
   String get preferredQualitySubtitle;
 
   /// No description provided for @startFullscreen.
@@ -2495,7 +2495,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioPassthrough.
   ///
   /// In en, this message translates to:
-  /// **'Audio passthrough (HDMI / Optical)'**
+  /// **'Audio passthrough (HDMI / optical)'**
   String get audioPassthrough;
 
   /// No description provided for @audioPassthroughSubtitle.
@@ -2525,7 +2525,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBandwidth.
   ///
   /// In en, this message translates to:
-  /// **'Bandwidth & Seeding'**
+  /// **'Bandwidth & seeding'**
   String get settingsBandwidth;
 
   /// No description provided for @allowSeeding.
@@ -2543,7 +2543,7 @@ abstract class AppLocalizations {
   /// No description provided for @downloadSpeedLimit.
   ///
   /// In en, this message translates to:
-  /// **'Download Speed Limit'**
+  /// **'Download speed limit'**
   String get downloadSpeedLimit;
 
   /// No description provided for @downloadSpeedLimitSubtitle.
@@ -2561,7 +2561,7 @@ abstract class AppLocalizations {
   /// No description provided for @uploadSpeedLimit.
   ///
   /// In en, this message translates to:
-  /// **'Upload Speed Limit'**
+  /// **'Upload speed limit'**
   String get uploadSpeedLimit;
 
   /// No description provided for @uploadSpeedLimitSubtitle.
@@ -2573,7 +2573,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsStorage.
   ///
   /// In en, this message translates to:
-  /// **'Storage & Cache'**
+  /// **'Storage & cache'**
   String get settingsStorage;
 
   /// No description provided for @keepDownloadedFiles.
@@ -2585,13 +2585,13 @@ abstract class AppLocalizations {
   /// No description provided for @keepDownloadedFilesSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Off: deletes video files on exit to save disk space (per-torrent Resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.'**
+  /// **'Off: deletes video files on exit to save disk space (per-torrent resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.'**
   String get keepDownloadedFilesSubtitle;
 
   /// No description provided for @customCacheDir.
   ///
   /// In en, this message translates to:
-  /// **'Custom Cache Directory'**
+  /// **'Custom cache directory'**
   String get customCacheDir;
 
   /// No description provided for @customCacheDirSubtitle.
@@ -2621,7 +2621,7 @@ abstract class AppLocalizations {
   /// No description provided for @torrentCache.
   ///
   /// In en, this message translates to:
-  /// **'Torrent Cache'**
+  /// **'Torrent cache'**
   String get torrentCache;
 
   /// No description provided for @calculatingDiskUsage.
@@ -2639,7 +2639,7 @@ abstract class AppLocalizations {
   /// No description provided for @openFolder.
   ///
   /// In en, this message translates to:
-  /// **'Open Folder'**
+  /// **'Open folder'**
   String get openFolder;
 
   /// No description provided for @clearing.
@@ -2651,13 +2651,13 @@ abstract class AppLocalizations {
   /// No description provided for @clearCache.
   ///
   /// In en, this message translates to:
-  /// **'Clear Cache'**
+  /// **'Clear cache'**
   String get clearCache;
 
   /// No description provided for @settingsEngineShortcuts.
   ///
   /// In en, this message translates to:
-  /// **'Engine & Shortcuts'**
+  /// **'Engine & shortcuts'**
   String get settingsEngineShortcuts;
 
   /// No description provided for @settingsEngine.
@@ -2681,7 +2681,7 @@ abstract class AppLocalizations {
   /// No description provided for @viewShortcuts.
   ///
   /// In en, this message translates to:
-  /// **'View Shortcuts'**
+  /// **'View shortcuts'**
   String get viewShortcuts;
 
   /// No description provided for @killSwitchHint.
@@ -3173,7 +3173,7 @@ abstract class AppLocalizations {
   /// No description provided for @nextEpisode.
   ///
   /// In en, this message translates to:
-  /// **'Next Episode'**
+  /// **'Next episode'**
   String get nextEpisode;
 
   /// No description provided for @pauseSpace.
@@ -3227,7 +3227,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioAndSubtitles.
   ///
   /// In en, this message translates to:
-  /// **'Audio & Subtitles'**
+  /// **'Audio & subtitles'**
   String get audioAndSubtitles;
 
   /// No description provided for @castToTvTooltip.
@@ -3413,7 +3413,7 @@ abstract class AppLocalizations {
   /// No description provided for @externalPlayerHint.
   ///
   /// In en, this message translates to:
-  /// **'Closing {player} automatically saves your Continue Watching progress, stops the stream, and closes this screen.'**
+  /// **'Closing {player} automatically saves your Continue watching progress, stops the stream, and closes this screen.'**
   String externalPlayerHint(String player);
 
   /// No description provided for @castServingHint.
@@ -3425,7 +3425,7 @@ abstract class AppLocalizations {
   /// No description provided for @continueWatchingSynced.
   ///
   /// In en, this message translates to:
-  /// **'Continue Watching synced'**
+  /// **'Continue watching synced'**
   String get continueWatchingSynced;
 
   /// No description provided for @back30s.
@@ -3449,7 +3449,7 @@ abstract class AppLocalizations {
   /// No description provided for @stopCasting.
   ///
   /// In en, this message translates to:
-  /// **'Stop Casting'**
+  /// **'Stop casting'**
   String get stopCasting;
 
   /// No description provided for @trackNumber.
