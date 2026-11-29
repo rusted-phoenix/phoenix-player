@@ -171,16 +171,6 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   }
 });
 
-/// "Because you watched X" rail anchored on the user's most engaging recent title.
-final becauseYouWatchedProvider = FutureProvider<discover.BecauseYouWatchedRail?>((ref) async {
-  ref.watch(tasteSignatureProvider);
-  try {
-    return await discover.becauseYouWatched();
-  } catch (_) {
-    return null;
-  }
-});
-
 /// Records a details-page open as a weak interest signal for the personal
 /// picks (stored locally only). Never throws.
 void recordTitleView(LibraryEntry entry) {
@@ -867,7 +857,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
       ref.invalidate(topRatedMoviesProvider);
       ref.invalidate(recommendedMoviesProvider);
       ref.invalidate(recommendedShowsProvider);
-      ref.invalidate(becauseYouWatchedProvider);
       ref.invalidate(similarMoviesProvider);
       ref.invalidate(similarShowsProvider);
       ref.invalidate(showDetailProvider);

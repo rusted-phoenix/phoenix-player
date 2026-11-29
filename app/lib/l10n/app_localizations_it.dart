@@ -533,12 +533,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeNewReleases => 'Nuove uscite';
 
   @override
-  String get homeKickerMoreLikeIt => 'Altri simili';
-
-  @override
-  String get homeBecauseYouWatchedPlaceholder => 'Perché hai guardato…';
-
-  @override
   String becauseYouWatched(String title) {
     return 'Perché hai guardato $title';
   }

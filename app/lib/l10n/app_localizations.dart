@@ -1004,18 +1004,6 @@ abstract class AppLocalizations {
   /// **'New releases'**
   String get homeNewReleases;
 
-  /// No description provided for @homeKickerMoreLikeIt.
-  ///
-  /// In en, this message translates to:
-  /// **'More like it'**
-  String get homeKickerMoreLikeIt;
-
-  /// No description provided for @homeBecauseYouWatchedPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'Because you watched…'**
-  String get homeBecauseYouWatchedPlaceholder;
-
   /// No description provided for @becauseYouWatched.
   ///
   /// In en, this message translates to:

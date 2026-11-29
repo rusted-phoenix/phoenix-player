@@ -815,14 +815,6 @@ void main() {
                 ),
               ],
             ),
-            becauseYouWatchedProvider.overrideWith(
-              (ref) async => const BecauseYouWatchedRail(
-                anchorTitle: 'Arrival',
-                anchorImdbId: 'tt2543164',
-                movies: [classic],
-                shows: [],
-              ),
-            ),
             newReleasesProvider.overrideWith((ref) async => const [fresh]),
             topRatedMoviesProvider.overrideWith((ref) async => const [classic]),
           ],
@@ -841,11 +833,11 @@ void main() {
       expect(find.text('Because you watched Dune'), findsOneWidget); // per-card reason
       expect(find.text('New releases'), findsOneWidget);
       expect(find.text('Fresh Release'), findsOneWidget);
-      expect(find.text('Because you watched Arrival'), findsOneWidget); // rail header
+      expect(find.text('Because you watched Arrival'), findsNothing); // no separate rail
       expect(find.text('Series picked for you'), findsOneWidget);
       expect(find.text('From Denis Villeneuve'), findsOneWidget);
       expect(find.text('Top rated on IMDb'), findsOneWidget);
-      expect(find.text('All-Time Classic'), findsNWidgets(2)); // Because-rail + Top Rated
+      expect(find.text('All-Time Classic'), findsOneWidget); // Top Rated only
       expect(find.text('Best Trending Movies'), findsNothing);
     });
 
@@ -1924,16 +1916,6 @@ void main() {
           numSeasons: 2,
           rating: 8.7,
         );
-        const similar = MovieItem(
-          imdbId: 'tt9100003',
-          title: 'Related Sci-Fi',
-          year: 2014,
-          synopsis: '',
-          genres: ['Sci-Fi'],
-          directors: [],
-          cast: [],
-          sources: [],
-        );
 
         await tester.pumpWidget(
           ProviderScope(
@@ -1966,14 +1948,6 @@ void main() {
                   ),
                 ],
               ),
-              becauseYouWatchedProvider.overrideWith(
-                (ref) async => const BecauseYouWatchedRail(
-                  anchorTitle: 'Arrival',
-                  anchorImdbId: 'tt2543164',
-                  movies: [similar],
-                  shows: [],
-                ),
-              ),
               newReleasesProvider.overrideWith((ref) async => const [_sampleMovie]),
               topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
             ],
@@ -1990,8 +1964,7 @@ void main() {
         expect(find.text('Top picks for you'), findsOneWidget);
         expect(find.text('Picked Mobile Movie'), findsOneWidget);
         expect(find.text('Because you watched Dune'), findsOneWidget);
-        expect(find.text('Because you watched Arrival'), findsOneWidget);
-        expect(find.text('Related Sci-Fi'), findsOneWidget);
+        expect(find.text('Because you watched Arrival'), findsNothing);
         expect(find.text('Series picked for you'), findsOneWidget);
         expect(find.text('Picked Mobile Series'), findsOneWidget);
         expect(find.text('From Denis Villeneuve'), findsOneWidget);

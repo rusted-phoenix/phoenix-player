@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/player/presentation/player_screen.dart';
-import '../../src/rust/api/discover.dart' show BecauseYouWatchedRail;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
@@ -101,7 +100,6 @@ class DesktopHomeScreen extends ConsumerWidget {
             const SizedBox(height: 40),
           ],
           const _HomeNewReleasesSection(),
-          const _HomeBecauseYouWatchedSection(),
           const _HomeForYouShowsSection(),
           const _HomeTopRatedSection(),
           if (data.trendingShows.isNotEmpty)
@@ -247,40 +245,6 @@ class _HomeNewReleasesSection extends ConsumerWidget {
         posterOnly: false,
         ref: ref,
       ),
-    );
-  }
-}
-
-class _HomeBecauseYouWatchedSection extends ConsumerWidget {
-  const _HomeBecauseYouWatchedSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hasHistory = ref.watch(hasTasteHistoryProvider);
-    if (!hasHistory) return const SizedBox.shrink();
-    final because = ref.watch(becauseYouWatchedProvider);
-    final library = ref.watch(libraryProvider);
-    return _asyncRailSlot<BecauseYouWatchedRail?>(
-      value: because,
-      kicker: context.l10n.homeKickerMoreLikeIt,
-      title: context.l10n.homeBecauseYouWatchedPlaceholder,
-      isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
-      build: (d) => d!.movies.isNotEmpty
-          ? _HorizontalMovieRow(
-              kicker: context.l10n.homeKickerMoreLikeIt,
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              movies: d.movies,
-              library: library,
-              posterOnly: false,
-              ref: ref,
-            )
-          : _HorizontalShowRow(
-              kicker: context.l10n.homeKickerMoreLikeIt,
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              shows: d.shows,
-              library: library,
-              ref: ref,
-            ),
     );
   }
 }

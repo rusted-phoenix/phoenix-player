@@ -415,8 +415,6 @@
   "homeTopPicks": "Top picks for you",
   "homeKickerJustReleased": "Just released",
   "homeNewReleases": "New releases",
-  "homeKickerMoreLikeIt": "More like it",
-  "homeBecauseYouWatchedPlaceholder": "Because you watched…",
   "becauseYouWatched": "Because you watched {title}",
   "@becauseYouWatched": {
     "placeholders": {
