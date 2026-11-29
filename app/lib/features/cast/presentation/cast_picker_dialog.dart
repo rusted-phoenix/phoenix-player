@@ -11,6 +11,7 @@ import '../../../l10n/l10n.dart';
 Future<CastDeviceItem?> showCastPickerDialog(BuildContext context) {
   return showDialog<CastDeviceItem>(
     context: context,
+    barrierColor: PhoenixGlassDialog.barrier,
     builder: (_) => const _CastPickerDialog(),
   );
 }

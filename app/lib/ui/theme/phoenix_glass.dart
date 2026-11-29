@@ -148,6 +148,10 @@ class PhoenixGlassDialog extends StatelessWidget {
   final double maxWidth;
   final double maxHeight;
 
+  /// Light dimming for `showDialog(barrierColor: …)`: the page must stay
+  /// visible behind the glass, or the frost has nothing to show.
+  static const barrier = Color(0x52000000);
+
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(PhoenixRadius.xxl);
@@ -167,18 +171,36 @@ class PhoenixGlassDialog extends StatelessWidget {
           child: ClipRRect(
             borderRadius: r,
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+              // Blur, then lift saturation, so the page's colours glow through
+              // the frost instead of turning to grey mud.
+              filter: ImageFilter.compose(
+                outer: const ColorFilter.matrix(_WallpaperArt._saturate),
+                inner: ImageFilter.blur(sigmaX: 36, sigmaY: 36, tileMode: TileMode.clamp),
+              ),
               child: DecoratedBox(
+                // Translucent smoke over the blurred page, a bright rim and a
+                // highlight along the top edge: reads as a pane of glass.
                 decoration: BoxDecoration(
                   borderRadius: r,
-                  border: Border.all(color: PhoenixColors.glassRimStrong),
+                  border: Border.all(color: const Color(0x33FFFFFF)),
                   gradient: const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xD91C181D), Color(0xE60F0D11)],
+                    colors: [Color(0x40FFFFFF), Color(0x14FFFFFF)],
                   ),
                 ),
-                child: Column(
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: r,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.0, 0.12],
+                      colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
+                    ),
+                  ),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -218,6 +240,7 @@ class PhoenixGlassDialog extends StatelessWidget {
                     ),
                     Flexible(child: child),
                   ],
+                ),
                 ),
               ),
             ),
