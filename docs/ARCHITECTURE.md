@@ -96,8 +96,9 @@ app/lib/
   Windows/macOS/Linux; `UiMode.mobile` on iOS/Android), wrapped on desktop by
   `DesktopDropHost` (`.torrent`/subtitle drag-and-drop, window bounds persistence,
   Mouse Back navigation, and global shortcuts `Esc`/`Ctrl+F`/`Ctrl+,`/`?`).
-- Player screen: `media_kit_video` `Video` widget (H/W texture + Impeller;
-  S/W via Settings → Compatibility video mode) inside `PlayerStage`
+- Player screen: `media_kit_video` `Video` widget (H/W texture; the Windows UI renders
+  with Skia, other platforms with Impeller; S/W via Settings → Compatibility video mode)
+  inside `PlayerStage`
   (`Stack(fit: StackFit.expand)`) with custom
   controls, audio/subtitle panel (labels from `track_labels.dart`, mpv
   `track-list` facts), default subtitle auto-load & persistent styling,

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/discover.dart' show BecauseYouWatchedRail;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
@@ -492,7 +492,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
             fit: StackFit.expand,
             children: [
               if (art != null)
-                CachedNetworkImage(
+                PhoenixNetworkImage(
                   imageUrl: art,
                   fit: BoxFit.cover,
                   memCacheWidth: 1280,
@@ -628,7 +628,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
             fit: StackFit.expand,
             children: [
               if (art != null)
-                CachedNetworkImage(
+                PhoenixNetworkImage(
                   imageUrl: art,
                   fit: BoxFit.cover,
                   memCacheWidth: 640,
@@ -1206,7 +1206,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
               fit: StackFit.expand,
               children: [
                 if (art != null)
-                  CachedNetworkImage(
+                  PhoenixNetworkImage(
                     imageUrl: art,
                     fit: BoxFit.cover,
                     memCacheWidth: 520,

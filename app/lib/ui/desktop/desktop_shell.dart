@@ -9,6 +9,7 @@ import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
+import 'desktop_browse_screen.dart' show warmUpBrowsePosters;
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
@@ -40,6 +41,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   BrowseKind? _syncedKind;
+  Timer? _warmUpTimer;
 
   BrowseKind? get _activeBrowseKind {
     if (widget.location.startsWith('/movies')) return BrowseKind.movies;
@@ -60,10 +62,26 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   void initState() {
     super.initState();
     activeDesktopSearchFocusHandler = _focusSearch;
+    unawaited(_scheduleBrowseWarmUp());
+  }
+
+  /// Once Home has its data, give its own posters a head start, then warm the
+  /// Movies and Series posters in the background.
+  Future<void> _scheduleBrowseWarmUp() async {
+    try {
+      await ref.read(homeFeedProvider.future);
+    } catch (_) {
+      // Home failed to load; the browse tabs will show their own error.
+    }
+    if (!mounted) return;
+    _warmUpTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) unawaited(warmUpBrowsePosters(context, ref));
+    });
   }
 
   @override
   void dispose() {
+    _warmUpTimer?.cancel();
     if (identical(activeDesktopSearchFocusHandler, _focusSearch)) {
       activeDesktopSearchFocusHandler = null;
     }

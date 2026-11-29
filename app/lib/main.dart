@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
+import 'app/perf_probe.dart';
 import 'features/downloads/application/drop_providers.dart';
 import 'l10n/l10n.dart';
 import 'src/rust/api/app.dart' as rust_app;
@@ -20,6 +21,7 @@ Future<void> main(List<String> args) async {
   if (isDesktopHost) {
     PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
   }
+  PerfProbe.maybeStart();
   MediaKit.ensureInitialized();
   // Phones: draw edge-to-edge under transparent bars with light icons.
   await applyMobileSystemChrome();

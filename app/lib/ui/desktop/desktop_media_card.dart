@@ -1,8 +1,12 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
+
+/// Decode width (physical px) of grid posters; [warmUpPosters] uses the same
+/// value so warmed images are cache hits for the cards.
+const kPosterDecodeWidth = 360;
 
 /// Editorial Cinema Noir poster card (Apple TV+ / Infuse / Criterion aesthetic):
 /// razor-crisp 2:3 poster frame with subtle specular 3D micro-tilt, translucent
@@ -232,18 +236,16 @@ class _PosterImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = url == null
-        ? const _PosterPlaceholder()
-        : CachedNetworkImage(
-            imageUrl: url!,
-            fit: BoxFit.cover,
-            memCacheWidth: 360,
-            errorWidget: (_, _, _) => const _PosterPlaceholder(),
-          );
-    if (!dimmed) return child;
-    return ColorFiltered(
-      colorFilter: const ColorFilter.mode(Color(0x55000000), BlendMode.darken),
-      child: child,
+    if (url == null) return const _PosterPlaceholder();
+    // Dim watched posters in the image draw itself (a ColorFiltered wrapper
+    // costs an offscreen layer per card, and the Watched grid is all dimmed).
+    return PhoenixNetworkImage(
+      imageUrl: url!,
+      fit: BoxFit.cover,
+      memCacheWidth: kPosterDecodeWidth,
+      color: dimmed ? const Color(0x55000000) : null,
+      colorBlendMode: dimmed ? BlendMode.darken : null,
+      errorWidget: (_, _, _) => const _PosterPlaceholder(),
     );
   }
 }

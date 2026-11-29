@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +11,7 @@ import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
@@ -301,7 +301,7 @@ class DetailsHeroStage extends StatelessWidget {
         children: [
           if (heroArt != null)
             RepaintBoundary(
-              child: CachedNetworkImage(
+              child: PhoenixNetworkImage(
                 imageUrl: heroArt!,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0.2, -0.25),
@@ -368,7 +368,7 @@ class DetailsHeroStage extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(9),
                         child: poster != null
-                            ? CachedNetworkImage(
+                            ? PhoenixNetworkImage(
                                 imageUrl: poster!,
                                 fit: BoxFit.cover,
                                 memCacheWidth: 420,

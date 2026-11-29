@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +16,7 @@ import '../desktop/details_common.dart'
         mergeAndSortSources,
         qualitiesFor,
         resolveSourceSelection;
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
@@ -704,7 +704,7 @@ class _MobileHero extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (art != null)
-            CachedNetworkImage(
+            PhoenixNetworkImage(
               imageUrl: art!,
               fit: BoxFit.cover,
               memCacheWidth: 1080,

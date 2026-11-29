@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
@@ -38,6 +41,46 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
   }
 }
 
+/// Poster URL of a browse item (`MovieItem` or `ShowItem`).
+String? browsePosterOf(Object item) => switch (item) {
+      MovieItem m => m.poster,
+      ShowItem s => s.poster,
+      _ => null,
+    };
+
+/// Decodes the first [perKind] posters of the Movies and Series grids (current
+/// filters) into the in-memory image cache, a few at a time, so opening either
+/// tab shows posters at once instead of loading them in. Page 1 is usually a
+/// cache hit: Home fetched the same listings.
+Future<void> warmUpBrowsePosters(
+  BuildContext context,
+  WidgetRef ref, {
+  int perKind = 30,
+}) async {
+  for (final kind in BrowseKind.values) {
+    if (!context.mounted) return;
+    final query = ref.read(browseFilterProvider(kind)).toQuery(kind);
+    final BrowsePage page;
+    try {
+      page = await ref.read(browseProvider(query).future);
+    } catch (_) {
+      continue;
+    }
+    final urls = [for (final item in page.items.take(perKind)) ?browsePosterOf(item)];
+    for (var i = 0; i < urls.length; i += 6) {
+      if (!context.mounted) return;
+      await Future.wait([
+        for (final url in urls.skip(i).take(6))
+          precacheImage(
+            PhoenixNetworkImage.provider(url, kPosterDecodeWidth),
+            context,
+            onError: (_, _) {},
+          ),
+      ]);
+    }
+  }
+}
+
 /// Widescreen Cinema Noir browse grid with crisp typography and endless scroll.
 class DesktopBrowseScreen extends ConsumerWidget {
   const DesktopBrowseScreen({super.key, required this.kind});
@@ -59,7 +102,10 @@ class DesktopBrowseScreen extends ConsumerWidget {
             : sortLabel(l, filter.sort);
 
     bool onScroll(ScrollNotification n) {
-      if (n.metrics.pixels > n.metrics.maxScrollExtent - 900) {
+      // Fetch the next page ~1.5 screens ahead so fast wheel scrolling on a
+      // tall window doesn't reach the end before it arrives.
+      final m = n.metrics;
+      if (m.extentAfter < math.max(900.0, m.viewportDimension * 1.5)) {
         ref.read(browseProvider(query).notifier).loadMore();
       }
       return false;

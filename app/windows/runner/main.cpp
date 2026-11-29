@@ -19,8 +19,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  // Flutter's default renderer (Impeller) is used. Prefer the discrete GPU on
-  // dual-GPU machines so Flutter and libmpv share the fast adapter.
+  // Skia, not Impeller: on Windows Impeller renders through its OpenGL ES
+  // backend on ANGLE. Measured on an AMD RX 6700 XT it delivered about half the
+  // frame rate of Skia while scrolling poster grids, had 0.5 s raster stalls,
+  // and a hard scroll reproducibly crashed the process inside the AMD D3D
+  // driver (amdxx64.dll). Skia on the same workload: no stalls, no crash.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+  // Prefer the discrete GPU on dual-GPU machines so Flutter and libmpv share
+  // the fast adapter.
   project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
 
   std::vector<std::string> command_line_arguments =

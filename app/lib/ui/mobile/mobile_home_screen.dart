@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,7 @@ import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
@@ -289,7 +289,7 @@ class _MobileHeroBanner extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           if (art != null)
-            CachedNetworkImage(
+            PhoenixNetworkImage(
               imageUrl: art,
               fit: BoxFit.cover,
               memCacheWidth: 960,
@@ -693,7 +693,7 @@ class MobilePosterTile extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       if (poster != null)
-                        CachedNetworkImage(
+                        PhoenixNetworkImage(
                           imageUrl: poster!,
                           fit: BoxFit.cover,
                           memCacheWidth: 320,
