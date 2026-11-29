@@ -154,10 +154,15 @@ class DesktopDetailTopBar extends StatelessWidget {
     required this.onBack,
     this.title,
     this.backLabel,
+    this.centredWidth,
   });
 
   final VoidCallback onBack;
   final String? title;
+
+  /// When the page centres its content at this width, Back and the title move
+  /// in to line up with it (the window buttons stay at the window's edge).
+  final double? centredWidth;
 
   /// Back control label (defaults to the translated "Back").
   final String? backLabel;
@@ -192,10 +197,14 @@ class DesktopDetailTopBar extends StatelessWidget {
     }
     // Same line as the shell's top bar: a rounded glass Back pill on the page
     // gutter, the title beside it, window buttons in a small glass island.
+    final centred = centredWidth;
     return SizedBox(
       height: 14 + PhoenixMetrics.islandHeight,
       child: DesktopWindowDragArea(
-        child: Padding(
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final inset = centred == null ? 0.0 : ((c.maxWidth - centred) / 2).clamp(0.0, double.infinity);
+            return Padding(
           padding: EdgeInsets.fromLTRB(
             PhoenixMetrics.pageGutter + macOsTrafficLightInset,
             14,
@@ -204,6 +213,7 @@ class DesktopDetailTopBar extends StatelessWidget {
           ),
           child: Row(
             children: [
+              SizedBox(width: (inset - macOsTrafficLightInset).clamp(0.0, double.infinity)),
               _BackPillButton(label: backLabel, onTap: onBack),
               if (title != null) ...[
                 const SizedBox(width: 14),
@@ -238,6 +248,8 @@ class DesktopDetailTopBar extends StatelessWidget {
                 ),
             ],
           ),
+            );
+          },
         ),
       ),
     );

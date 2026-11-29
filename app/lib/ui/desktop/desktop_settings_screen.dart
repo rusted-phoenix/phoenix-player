@@ -843,14 +843,18 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
           children: [
             Column(
               children: [
-                DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
+                DesktopDetailTopBar(
+                  title: l.settings,
+                  onBack: () => context.pop(),
+                  centredWidth: desktop ? PhoenixMetrics.utilityPageMax : null,
+                ),
                 Expanded(
                   // Desktop: list + pane centred together, so wide windows
                   // don't leave them hugging the left edge.
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: desktop ? 1280 : double.infinity),
+                      constraints: BoxConstraints(maxWidth: desktop ? PhoenixMetrics.utilityPageMax : double.infinity),
                       child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

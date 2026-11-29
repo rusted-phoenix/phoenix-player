@@ -107,6 +107,10 @@ abstract final class PhoenixMetrics {
   /// content this far down, so it begins below the bar and scrolls under it.
   static const double shellBarExtent = shellBarTop + islandHeight;
 
+  /// Settings and Downloads centre at this width on large windows; their Back
+  /// pill lines up with the centred content (`DesktopDetailTopBar.centredWidth`).
+  static const double utilityPageMax = 1280.0;
+
   /// Standard corner radius for form inputs, buttons, and dropdowns.
   static const double controlRadius = PhoenixRadius.md;
 
