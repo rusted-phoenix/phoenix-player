@@ -297,7 +297,13 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               ],
             ),
             const SizedBox(height: 8),
-            Align(alignment: Alignment.centerRight, child: stream),
+            PhoenixGoldButton(
+              label: context.l10n.streamNow,
+              icon: Icons.play_arrow_rounded,
+              compact: true,
+              expand: true,
+              onPressed: () => _playCustom(_inputCtrl.text),
+            ),
           ] else ...[
             Row(
               children: [
@@ -653,62 +659,64 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, PhoenixMetrics.pageGutter, 56),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: PhoenixMetrics.wideContentMax),
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        if (c.maxWidth < _wideAt) {
-                          // One column: input on top, downloads below.
-                          return Column(
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    if (c.maxWidth < _wideAt) {
+                      // One column: input on top, downloads below.
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
+                          _streamCard(stacked: false),
+                          if (_listing != null) ...[const SizedBox(height: 14), _listingPanel()],
+                          const SizedBox(height: 30),
+                          _downloadsHeader(),
+                          _downloads(grid: false),
+                        ],
+                      );
+                    }
+                    // Wide: a fixed input column on the left (with a drop
+                    // target), the downloads as a grid of cards on the right.
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 440,
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
-                              _streamCard(stacked: false),
-                              if (_listing != null) ...[const SizedBox(height: 14), _listingPanel()],
-                              const SizedBox(height: 30),
-                              _downloadsHeader(),
-                              _downloads(grid: false),
+                              _streamCard(stacked: true),
+                              const SizedBox(height: 14),
+                              _dropZone(),
+                              const SizedBox(height: 14),
+                              OutlinedButton.icon(
+                                onPressed: _openCacheFolder,
+                                icon: const Icon(Icons.folder_open_rounded, size: 15),
+                                label: Text(context.l10n.openCacheFolder),
+                                style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.textSecondary),
+                              ),
                             ],
-                          );
-                        }
-                        // Wide: a fixed input column on the left (with a drop
-                        // target), the downloads as a grid of cards on the right.
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: 440,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
-                                  _streamCard(stacked: true),
-                                  const SizedBox(height: 14),
-                                  _dropZone(),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 32),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (_listing != null) ...[
-                                    _SectionLabel(title: context.l10n.filesInTorrent),
-                                    _listingPanel(),
-                                    const SizedBox(height: 30),
-                                  ],
-                                  _downloadsHeader(),
-                                  _downloads(grid: true),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 32),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_listing != null) ...[
+                                _SectionLabel(title: context.l10n.filesInTorrent),
+                                _listingPanel(),
+                                const SizedBox(height: 30),
+                              ],
+                              _SectionLabel(title: context.l10n.activeDownloads(_torrents.length)),
+                              _downloads(grid: true),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
