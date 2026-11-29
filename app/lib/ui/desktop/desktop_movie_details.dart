@@ -10,6 +10,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -151,7 +152,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                               ),
                     ),
                     if (selected != null && resumeSecs != null && resumeSecs >= kMinResumeSecs)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.replay_rounded,
                         label: context.l10n.startOver,
                         onTap: () {
@@ -163,7 +164,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         },
                       ),
                     if (selected != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.download_rounded,
                         label: context.l10n.download,
                         onTap: () => unawaited(
@@ -176,7 +177,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         ),
                       ),
                     if (selected != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.cast_rounded,
                         label: context.l10n.cast,
                         onTap: () async {
@@ -190,12 +191,12 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         },
                       ),
                     if (m.trailer != null && m.trailer!.trim().isNotEmpty)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.smart_display_outlined,
                         label: context.l10n.trailer,
                         onTap: () => unawaited(openExternalLink(m.trailer!)),
                       ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                       iconColor: isFav ? PhoenixColors.favorite : null,
                       label: isFav ? context.l10n.inFavorites : context.l10n.addToFavorites,
@@ -203,7 +204,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                           .read(libraryProvider.notifier)
                           .toggleFavorite(LibraryEntry.movie(m)),
                     ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
                       iconColor: isWatched ? PhoenixColors.accent : null,
                       label: isWatched ? context.l10n.watched : context.l10n.markWatched,

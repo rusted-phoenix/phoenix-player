@@ -13,6 +13,7 @@ import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
@@ -630,17 +631,20 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   List<Widget> _cardActions(ManagedTorrentItem t) {
     final paused = t.state == 'paused';
     return [
-      PhoenixGlassIconButton(
+      PhoenixIconButton(
+        size: 34,
         icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
         tooltip: paused ? context.l10n.resume : context.l10n.pause,
         onTap: () => _togglePause(t),
       ),
-      PhoenixGlassIconButton(
+      PhoenixIconButton(
+        size: 34,
         icon: Icons.close_rounded,
         tooltip: context.l10n.removeKeepFiles,
         onTap: () => _remove(t, deleteFiles: false),
       ),
-      PhoenixGlassIconButton(
+      PhoenixIconButton(
+        size: 34,
         icon: Icons.delete_outline_rounded,
         tooltip: context.l10n.deleteTorrentAndFiles,
         onTap: () => _remove(t, deleteFiles: true),

@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'phoenix_controls.dart';
 import 'phoenix_image.dart';
 import 'phoenix_theme.dart';
 
@@ -279,7 +280,8 @@ class PhoenixGlassDialog extends StatelessWidget {
                       ),
                     ),
                     ...actions,
-                    PhoenixGlassIconButton(
+                    PhoenixIconButton(
+                      size: 34,
                       icon: Icons.close_rounded,
                       tooltip: closeTooltip,
                       onTap: () => Navigator.of(context).pop(),
@@ -356,64 +358,6 @@ class PhoenixGlassAlert extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Small round icon button for glass headers (close, refresh).
-class PhoenixGlassIconButton extends StatefulWidget {
-  const PhoenixGlassIconButton({super.key, required this.icon, required this.tooltip, this.onTap, this.child});
-
-  final IconData icon;
-  final String tooltip;
-
-  /// Null = disabled.
-  final VoidCallback? onTap;
-
-  /// Replaces the icon (e.g. a progress spinner).
-  final Widget? child;
-
-  @override
-  State<PhoenixGlassIconButton> createState() => _PhoenixGlassIconButtonState();
-}
-
-class _PhoenixGlassIconButtonState extends State<PhoenixGlassIconButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onTap != null;
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-              color: _hover && enabled ? const Color(0x14FFFFFF) : const Color(0x00FFFFFF),
-            ),
-            child: widget.child ??
-                Icon(
-                  widget.icon,
-                  size: 18,
-                  color: !enabled
-                      ? PhoenixColors.textDim
-                      : _hover
-                          ? PhoenixColors.textPrimary
-                          : PhoenixColors.textSecondary,
-                ),
           ),
         ),
       ),

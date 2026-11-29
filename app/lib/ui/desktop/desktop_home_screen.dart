@@ -9,6 +9,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
@@ -1370,58 +1371,11 @@ class _RowArrows extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _HairlineArrow(icon: Icons.chevron_left_rounded, onTap: onPrev),
+        PhoenixGlassButton(icon: Icons.chevron_left_rounded, onTap: onPrev, height: 36),
         const SizedBox(width: 6),
-        _HairlineArrow(icon: Icons.chevron_right_rounded, onTap: onNext),
+        PhoenixGlassButton(icon: Icons.chevron_right_rounded, onTap: onNext, height: 36),
       ],
     );
   }
 }
 
-class _HairlineArrow extends StatefulWidget {
-  const _HairlineArrow({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  State<_HairlineArrow> createState() => _HairlineArrowState();
-}
-
-class _HairlineArrowState extends State<_HairlineArrow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0x17FFFFFF), Color(0x08FFFFFF)],
-            ),
-            color: _hovered ? const Color(0x1EFFFFFF) : null,
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(
-              color: _hovered ? const Color(0x40FFFFFF) : PhoenixColors.glassRim,
-            ),
-          ),
-          child: Icon(
-            widget.icon,
-            size: 17,
-            color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}

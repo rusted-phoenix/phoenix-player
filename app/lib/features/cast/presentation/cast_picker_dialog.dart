@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/types.dart';
 import '../../../ui/theme/phoenix_glass.dart';
+import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../../l10n/l10n.dart';
 
@@ -75,7 +76,8 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
       maxWidth: 440,
       maxHeight: 500,
       actions: [
-        PhoenixGlassIconButton(
+        PhoenixIconButton(
+        size: 34,
           icon: Icons.refresh_rounded,
           tooltip: context.l10n.rescanNetwork,
           onTap: _scanning ? null : _scan,

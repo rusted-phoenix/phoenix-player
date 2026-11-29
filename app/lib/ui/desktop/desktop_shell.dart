@@ -10,6 +10,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show warmUpBrowsePosters;
@@ -251,7 +252,7 @@ class _TopNavBar extends ConsumerWidget {
                       const _BrandMark(),
                       const SizedBox(width: 4),
                       for (var i = 0; i < _tabs.length; i++)
-                        _NavTab(
+                        PhoenixTextButton(
                           label: _tabs[i].label(context.l10n),
                           active: !onSearch &&
                               (location == _tabs[i].path || location.startsWith('${_tabs[i].path}/')),
@@ -294,20 +295,23 @@ class _TopNavBar extends ConsumerWidget {
                         },
                       ),
                       const _IslandDivider(),
-                      _HeaderIconTrigger(
+                      PhoenixIconButton(
                         icon: Icons.keyboard_alt_outlined,
+                        iconSize: 18,
                         tooltip: context.l10n.shellShortcutsTooltip,
                         active: false,
                         onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
                       ),
-                      _HeaderIconTrigger(
+                      PhoenixIconButton(
                         icon: Icons.downloading_rounded,
+                        iconSize: 18,
                         tooltip: context.l10n.shellDownloadsTooltip,
                         active: location == '/downloads',
                         onTap: () => context.push('/downloads'),
                       ),
-                      _HeaderIconTrigger(
+                      PhoenixIconButton(
                         icon: Icons.tune_rounded,
+                        iconSize: 18,
                         tooltip: context.l10n.shellSettingsTooltip,
                         active: location == '/settings',
                         onTap: () => context.push('/settings'),
@@ -353,62 +357,6 @@ class _BrandMark extends StatelessWidget {
       width: 44,
       height: PhoenixMetrics.controlHeight,
       child: Center(child: PhoenixMark(size: 32)),
-    );
-  }
-}
-
-class _NavTab extends StatefulWidget {
-  const _NavTab({required this.label, required this.active, required this.onTap});
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_NavTab> createState() => _NavTabState();
-}
-
-class _NavTabState extends State<_NavTab> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.active;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            color: active
-                ? const Color(0x1FFFFFFF)
-                : _hovered
-                    ? const Color(0x0DFFFFFF)
-                    : const Color(0x00FFFFFF),
-          ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              color: active
-                  ? Colors.white
-                  : _hovered
-                      ? PhoenixColors.textPrimary
-                      : PhoenixColors.textSecondary,
-              fontSize: PhoenixType.body,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              letterSpacing: -0.1,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -622,53 +570,3 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
   }
 }
 
-class _HeaderIconTrigger extends StatefulWidget {
-  const _HeaderIconTrigger({
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_HeaderIconTrigger> createState() => _HeaderIconTriggerState();
-}
-
-class _HeaderIconTriggerState extends State<_HeaderIconTrigger> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: _hovered || widget.active ? const Color(0x12FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            ),
-            child: Icon(
-              widget.icon,
-              size: 18,
-              color: widget.active || _hovered ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

@@ -90,7 +90,7 @@ abstract final class PhoenixMetrics {
   /// Standard height for form inputs, toolbar buttons, and Settings dropdowns.
   static const double controlHeight = 40.0;
 
-  /// Height for hero action bar buttons (`WatchNowSplitButton`, `GhostActionButton`).
+  /// Height for hero action bar buttons (`WatchNowSplitButton`, `PhoenixGlassButton`).
   static const double heroButtonHeight = 42.0;
 
   /// Left/right page margin shared by the top bar and every section, so all

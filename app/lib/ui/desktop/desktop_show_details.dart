@@ -12,6 +12,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -313,7 +314,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                               ),
                     ),
                     if (selected != null && canResume)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.replay_rounded,
                         label: l.startOver,
                         onTap: () {
@@ -325,7 +326,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         },
                       ),
                     if (selected != null && activeEp != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.download_rounded,
                         label: l.download,
                         onTap: () => unawaited(
@@ -340,7 +341,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         ),
                       ),
                     if (selected != null && activeEp != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.cast_rounded,
                         label: l.cast,
                         onTap: () async {
@@ -353,7 +354,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           }
                         },
                       ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                       iconColor: isFav ? PhoenixColors.favorite : null,
                       label: isFav ? l.inFavorites : l.addToFavorites,
@@ -361,7 +362,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           .read(libraryProvider.notifier)
                           .toggleFavorite(LibraryEntry.show(show)),
                     ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
                       iconColor: isWatched ? PhoenixColors.accent : null,
                       label: isWatched ? l.watched : l.markWatched,

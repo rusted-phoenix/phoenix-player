@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_widgets.dart' show MobilePageTitle, MobileRoundButton;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -164,58 +165,26 @@ class PhoenixBackButton extends StatefulWidget {
 }
 
 class _PhoenixBackButtonState extends State<PhoenixBackButton> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
-    Widget button = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: PhoenixGlass(
-          tone: GlassTone.island,
-          radius: PhoenixRadius.lg,
-          blur: true,
-          shadow: false,
-          padding: const EdgeInsets.all(_islandInset),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            height: PhoenixMetrics.controlHeight,
-            padding: const EdgeInsets.only(left: 8, right: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-              color: _hovered ? const Color(0x14FFFFFF) : const Color(0x00FFFFFF),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.chevron_left_rounded, size: 22, color: PhoenixColors.textPrimary),
-                const SizedBox(width: 4),
-                Text(
-                  widget.label ?? context.l10n.back,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w600,
-                    height: 1,
-                  ),
-                ),
-              ],
-            ),
+    // The whole island is the button, not only the label inside it.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: PhoenixIsland(
+        children: [
+          PhoenixTextButton(
+            icon: Icons.chevron_left_rounded,
+            label: widget.label ?? context.l10n.back,
+            tooltip: widget.tooltip,
+            onTap: widget.onTap,
           ),
-        ),
+        ],
       ),
     );
-    if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
-    return button;
   }
 }
 
-/// Gap between an island's rim and its 40 px controls (island = 52 px).
-const double _islandInset = (PhoenixMetrics.islandHeight - PhoenixMetrics.controlHeight) / 2;
 
 /// The window buttons (minimise, maximise, close) in their glass island; the
 /// same on every screen. Nothing on macOS or phones.
@@ -225,14 +194,7 @@ class DesktopWindowIsland extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!hasDesktopCaptionButtons) return const SizedBox.shrink();
-    return const PhoenixGlass(
-      tone: GlassTone.island,
-      radius: PhoenixRadius.lg,
-      blur: true,
-      shadow: false,
-      padding: EdgeInsets.all(_islandInset),
-      child: DesktopWindowButtons(compact: true),
-    );
+    return const PhoenixIsland(children: [DesktopWindowButtons(compact: true)]);
   }
 }
 

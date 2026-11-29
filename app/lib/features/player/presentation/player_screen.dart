@@ -23,6 +23,7 @@ import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
+import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../accounts/application/accounts_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -1840,10 +1841,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               showWindowButtons: !_isFullScreen,
                               trailing: [
                                 if (hasNext)
-                                  _PlayerPillButton(
+                                  PhoenixTextButton(
                                     icon: Icons.skip_next_rounded,
                                     label: context.l10n.nextEpisode,
-                                    highlight: true,
+                                    active: true,
                                     onTap: _playNextEpisode,
                                   ),
                                 ValueListenableBuilder<StreamProgress?>(
@@ -1875,10 +1876,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               if (hasNext)
                                 Padding(
                                   padding: const EdgeInsets.only(right: 10),
-                                  child: _PlayerPillButton(
+                                  child: PhoenixTextButton(
                                     icon: Icons.skip_next_rounded,
                                     label: context.l10n.nextEpisode,
-                                    highlight: true,
+                                    active: true,
                                     onTap: _playNextEpisode,
                                   ),
                                 ),
@@ -2115,16 +2116,16 @@ class _BottomTransportBar extends StatelessWidget {
     final l = context.l10n;
     final customRate = (playbackRate - 1.0).abs() > 0.01;
 
-    final playback = _ControlIsland(
+    final playback = PhoenixIsland(
       children: [
         StreamBuilder<bool>(
           stream: player.stream.playing,
           initialData: player.state.playing,
           builder: (_, snap) {
             final playing = snap.data ?? false;
-            return _PlayerIconButton(
+            return PhoenixIconButton(
               icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 26,
+              iconSize: 26,
               tooltip: playing ? l.pauseSpace : l.playSpace,
               onTap: () {
                 unawaited(player.playOrPause());
@@ -2133,8 +2134,8 @@ class _BottomTransportBar extends StatelessWidget {
             );
           },
         ),
-        _PlayerIconButton(icon: Icons.replay_10_rounded, tooltip: l.back10s, onTap: () => onSeekRelative(-10)),
-        _PlayerIconButton(icon: Icons.forward_10_rounded, tooltip: l.forward10s, onTap: () => onSeekRelative(10)),
+        PhoenixIconButton(icon: Icons.replay_10_rounded, tooltip: l.back10s, onTap: () => onSeekRelative(-10)),
+        PhoenixIconButton(icon: Icons.forward_10_rounded, tooltip: l.forward10s, onTap: () => onSeekRelative(10)),
         // Volume (desktop only: phones use the hardware volume keys).
         if (isDesktopHost)
           StreamBuilder<double>(
@@ -2145,7 +2146,7 @@ class _BottomTransportBar extends StatelessWidget {
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _PlayerIconButton(
+                  PhoenixIconButton(
                     icon: vol <= 0.1
                         ? Icons.volume_off_rounded
                         : vol < 50
@@ -2192,7 +2193,7 @@ class _BottomTransportBar extends StatelessWidget {
       builder: (context, constraints) {
         // Narrow windows / phones: the Audio & subtitles button drops its label.
         final compact = constraints.maxWidth < 760;
-        final options = _ControlIsland(
+        final options = PhoenixIsland(
           children: [
             PhoenixMenuButton<double>(
               tooltip: l.playbackSpeedTooltip,
@@ -2200,39 +2201,39 @@ class _BottomTransportBar extends StatelessWidget {
               selected: _rateChoice,
               onSelected: onChangePlaybackRate,
               items: [for (final r in _rates) PhoenixMenuItem(value: r, label: _rateLabel(r))],
-              child: _PlayerTextButton(label: _rateLabel(playbackRate), active: customRate),
+              child: PhoenixTextButton(label: _rateLabel(playbackRate), active: customRate),
             ),
-            _PlayerIconButton(
+            PhoenixIconButton(
               icon: cropToFill ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
-              size: 20,
+              iconSize: 20,
               tooltip: cropToFill ? l.fitToScreenC : l.cropToFillC,
               onTap: onToggleCropToFill,
             ),
             if (compact)
-              _PlayerIconButton(
+              PhoenixIconButton(
                 icon: Icons.subtitles_outlined,
-                size: 20,
+                iconSize: 20,
                 tooltip: l.audioAndSubtitles,
                 active: drawerOpen,
                 onTap: onToggleSubtitlesDrawer,
               )
             else
-              _PlayerPillButton(
+              PhoenixTextButton(
                 icon: Icons.subtitles_outlined,
                 label: l.audioAndSubtitles,
-                highlight: drawerOpen,
+                active: drawerOpen,
                 onTap: onToggleSubtitlesDrawer,
               ),
-            _PlayerIconButton(
+            PhoenixIconButton(
               icon: castActive ? Icons.cast_connected_rounded : Icons.cast_rounded,
-              size: 20,
+              iconSize: 20,
               tooltip: l.castToTvTooltip,
               onTap: onOpenCast,
             ),
             if (onToggleFullScreen != null)
-              _PlayerIconButton(
+              PhoenixIconButton(
                 icon: isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                size: 22,
+                iconSize: 22,
                 tooltip: isFullScreen ? l.exitFullscreenF : l.fullscreenF,
                 onTap: onToggleFullScreen!,
               ),
@@ -2284,85 +2285,6 @@ class _BottomTransportBar extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// One frosted group of player buttons. Light frost like the rest of the app;
-/// the dark fade under the controls keeps the white icons readable.
-class _ControlIsland extends StatelessWidget {
-  const _ControlIsland({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return PhoenixFrost(
-      radius: PhoenixRadius.lg,
-      sigma: 24,
-      shadow: false,
-      backdropDim: 0.7,
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) const SizedBox(width: 2),
-              children[i],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Text button inside a player island (the playback speed).
-class _PlayerTextButton extends StatefulWidget {
-  const _PlayerTextButton({required this.label, required this.active});
-
-  final String label;
-
-  /// Highlighted when not at the default value.
-  final bool active;
-
-  @override
-  State<_PlayerTextButton> createState() => _PlayerTextButtonState();
-}
-
-class _PlayerTextButtonState extends State<_PlayerTextButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 100),
-        height: 40,
-        constraints: const BoxConstraints(minWidth: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: widget.active
-              ? const Color(0x26FFFFFF)
-              : _hovered
-                  ? const Color(0x1AFFFFFF)
-                  : const Color(0x00FFFFFF),
-          borderRadius: BorderRadius.circular(PhoenixRadius.md),
-        ),
-        child: Text(
-          widget.label,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: PhoenixType.small,
-            fontWeight: FontWeight.w700,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -2444,11 +2366,11 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                     Positioned(
                       left: (previewFrac * w - 30).clamp(0.0, (w - 60).clamp(0.0, w)),
                       top: -30,
-                      child: PhoenixFrost(
+                      child: PhoenixGlass(
+                        tone: GlassTone.island,
                         radius: PhoenixRadius.pill,
-                        sigma: 16,
+                        blur: true,
                         shadow: false,
-                        backdropDim: 0.7,
                         child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         child: Text(
@@ -2625,7 +2547,8 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                 const SizedBox(width: 6),
                 _PanelTab(label: context.l10n.sync, active: _tab == 2, onTap: () => setState(() => _tab = 2)),
                 const Spacer(),
-                PhoenixGlassIconButton(
+                PhoenixIconButton(
+                  size: 34,
                   icon: Icons.close_rounded,
                   tooltip: context.l10n.close,
                   onTap: widget.onClose,
@@ -3074,131 +2997,6 @@ class _TrackOptionRow extends StatelessWidget {
   }
 }
 
-class _PlayerIconButton extends StatefulWidget {
-  const _PlayerIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.active = false,
-    this.size = 20,
-  });
-
-  final IconData icon;
-
-  /// Lit while its panel is open.
-  final bool active;
-  final String tooltip;
-  final VoidCallback onTap;
-  final double size;
-
-  @override
-  State<_PlayerIconButton> createState() => _PlayerIconButtonState();
-}
-
-class _PlayerIconButtonState extends State<_PlayerIconButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: widget.active
-                  ? const Color(0x26FFFFFF)
-                  : _hovered
-                      ? const Color(0x1AFFFFFF)
-                      : const Color(0x00FFFFFF),
-              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            ),
-            child: Icon(
-              widget.icon,
-              size: widget.size,
-              color: _hovered ? Colors.white : const Color(0xDDE8ECF4),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlayerPillButton extends StatefulWidget {
-  const _PlayerPillButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.highlight = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool highlight;
-
-  @override
-  State<_PlayerPillButton> createState() => _PlayerPillButtonState();
-}
-
-class _PlayerPillButtonState extends State<_PlayerPillButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: widget.highlight
-                ? const Color(0x26FFFFFF)
-                : _hovered
-                    ? const Color(0x1AFFFFFF)
-                    : const Color(0x00FFFFFF),
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                widget.icon,
-                size: 18,
-                color: Colors.white,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                widget.label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Banner shown when mpv can't open its video output.
 class _VideoOutputNotice extends StatelessWidget {
   const _VideoOutputNotice({required this.message, required this.onDismiss});
@@ -3581,11 +3379,11 @@ class _ProgressBadge extends StatelessWidget {
             '${context.l10n.peerCount(progress.peersLive)}';
     return Padding(
       padding: EdgeInsets.only(right: margin ? 10 : 0),
-      child: PhoenixFrost(
+      child: PhoenixGlass(
+        tone: GlassTone.island,
         radius: PhoenixRadius.pill,
-        sigma: 20,
+        blur: true,
         shadow: false,
-        backdropDim: 0.7,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
@@ -3730,9 +3528,9 @@ class _CastRemoteOverlay extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _PlayerIconButton(
+                    PhoenixIconButton(
                       icon: Icons.replay_30_rounded,
-                      size: 24,
+                      iconSize: 24,
                       tooltip: context.l10n.back30s,
                       onTap: () => onSeekRelative(-30),
                     ),
@@ -3743,9 +3541,9 @@ class _CastRemoteOverlay extends StatelessWidget {
                       onPressed: onTogglePlayPause,
                     ),
                     const SizedBox(width: 14),
-                    _PlayerIconButton(
+                    PhoenixIconButton(
                       icon: Icons.forward_30_rounded,
-                      size: 24,
+                      iconSize: 24,
                       tooltip: context.l10n.forward30s,
                       onTap: () => onSeekRelative(30),
                     ),
