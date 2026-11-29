@@ -16,8 +16,6 @@ also its release notes on GitHub.
 ### Fixed
 - Windows: scrolling and loading more titles is much smoother (about twice the frame rate,
   no more half-second freezes).
-- Windows: much less likely to crash while scrolling quickly through Movies or Series when
-  an overlay tool such as RivaTuner Statistics Server is running.
 
 ## [0.1.0] - 2026-11-29
 
