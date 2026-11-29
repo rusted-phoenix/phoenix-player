@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -465,15 +467,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (art != null)
-                PhoenixNetworkImage(
-                  imageUrl: art,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 1280,
-                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                )
-              else
-                const ColoredBox(color: PhoenixColors.bgElevated),
+              _FrostedMeltArt(art: art, sharpWidth: 1280, meltFrom: 0.42, leftShade: true),
               Positioned(
                 top: 16,
                 left: 16,
@@ -502,18 +496,12 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
               ),
               if (m.rating != null)
                 Positioned(top: 14, right: 14, child: RatingPill(rating: m.rating!)),
-              // Frosted caption plate: the art stays visible through it.
+              // Text sits straight on the melted, frosted lower part of the art.
               Positioned(
-                left: 14,
-                right: 14,
-                bottom: 14,
-                child: PhoenixGlass(
-                  tone: GlassTone.smoke,
-                  radius: PhoenixRadius.lg,
-                  blur: true,
-                  shadow: false,
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-                  child: Column(
+                left: 28,
+                right: 28,
+                bottom: 24,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -527,9 +515,10 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                           fontSize: PhoenixType.micro,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 1.1,
+                          shadows: _textShadow,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                     ],
                     Text(
                       m.title,
@@ -538,15 +527,16 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: PhoenixType.display,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -0.8,
                         height: 1.08,
+                        shadows: _textShadow,
                       ),
                     ),
                     if (m.synopsis.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 620),
+                        constraints: const BoxConstraints(maxWidth: 560),
                         child: Text(
                           m.synopsis,
                           maxLines: 2,
@@ -555,12 +545,12 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                             color: Color(0xE0E4E6EC),
                             fontSize: PhoenixType.body,
                             height: 1.48,
+                            shadows: _textShadow,
                           ),
                         ),
                       ),
                     ],
                   ],
-                ),
                 ),
               ),
             ],
@@ -606,27 +596,14 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (art != null)
-                PhoenixNetworkImage(
-                  imageUrl: art,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 640,
-                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                )
-              else
-                const ColoredBox(color: PhoenixColors.bgElevated),
+              _FrostedMeltArt(art: art, sharpWidth: 640, meltFrom: 0.5),
               if (m.rating != null)
                 Positioned(top: 10, right: 10, child: RatingPill(rating: m.rating!)),
               Positioned(
-                left: 10,
-                right: 10,
-                bottom: 10,
-                child: PhoenixGlass(
-                  tone: GlassTone.smoke,
-                  radius: PhoenixRadius.md,
-                  shadow: false,
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
-                  child: Column(
+                left: 16,
+                right: 16,
+                bottom: 14,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -637,8 +614,9 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: PhoenixType.lead,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.3,
+                        shadows: _textShadow,
                       ),
                     ),
                     if (m.year != null) ...[
@@ -649,16 +627,106 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                           color: Color(0xFFC9CDD6),
                           fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
+                          shadows: _textShadow,
                         ),
                       ),
                     ],
                   ],
                 ),
-                ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Soft shadow that keeps caption text legible where the art is still bright.
+const _textShadow = [Shadow(color: Color(0x80000000), blurRadius: 12)];
+
+/// Spotlight card artwork whose lower part melts into frosted glass: a blurred
+/// copy of the same art fades in from [meltFrom] (fraction of the height) to the
+/// bottom, under a deepening shade, so the caption sits on the picture itself.
+///
+/// The blurred copy is decoded small and never changes, so it costs one blur
+/// when the image arrives, unlike a live [BackdropFilter] (ADR 0015).
+class _FrostedMeltArt extends StatelessWidget {
+  const _FrostedMeltArt({
+    required this.art,
+    required this.sharpWidth,
+    required this.meltFrom,
+    this.leftShade = false,
+  });
+
+  final String? art;
+
+  /// Decode width of the sharp image.
+  final int sharpWidth;
+
+  /// Where the frost starts, as a fraction of the card height.
+  final double meltFrom;
+
+  /// Extra shade on the left (long captions on the wide hero card).
+  final bool leftShade;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = art;
+    if (url == null) return const ColoredBox(color: PhoenixColors.bgElevated);
+    final mid = meltFrom + (1 - meltFrom) * 0.45;
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PhoenixNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.cover,
+            memCacheWidth: sharpWidth,
+            errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+          ),
+          // The frost: the same art, blurred, revealed towards the bottom.
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [meltFrom, mid, 1.0],
+              colors: const [Color(0x00000000), Color(0xE6000000), Color(0xFF000000)],
+            ).createShader(rect),
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
+              child: PhoenixNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                memCacheWidth: 320,
+                errorWidget: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          // Deepening shade over the frost, for the text.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [meltFrom - 0.08, 1.0],
+                colors: const [Color(0x00070709), Color(0xB3070709)],
+              ),
+            ),
+          ),
+          if (leftShade)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomLeft,
+                  end: Alignment.topRight,
+                  stops: [0.0, 0.55],
+                  colors: [Color(0x66070709), Color(0x00070709)],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
