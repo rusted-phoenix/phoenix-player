@@ -1837,33 +1837,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           child: Row(
                             children: [
                               SizedBox(width: 20 + macOsTrafficLightInset),
-                              // Back + title share one smoked-glass pill.
+                              // Back arrow + title: one frosted pill, one button.
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: PhoenixFrost(radius: PhoenixRadius.pill, sigma: 24, dark: true, shadow: false, child: Padding(padding: const EdgeInsets.fromLTRB(4, 4, 18, 4), child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        _PlayerIconButton(
-                                          icon: Icons.arrow_back_rounded,
-                                          tooltip: context.l10n.backEsc,
-                                          onTap: () => unawaited(_closePlayer()),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(
-                                            _active.title,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: PhoenixType.bodyLarge,
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: -0.2,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ),),),
+                                  child: _BackPill(
+                                    title: _active.title,
+                                    tooltip: context.l10n.backEsc,
+                                    onTap: () => unawaited(_closePlayer()),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -2283,7 +2265,8 @@ class _BottomTransportBar extends StatelessWidget {
   }
 }
 
-/// One frosted group of player buttons (smoked, so it reads on any video).
+/// One frosted group of player buttons. Light frost like the rest of the app;
+/// the dark fade under the controls keeps the white icons readable.
 class _ControlIsland extends StatelessWidget {
   const _ControlIsland({required this.children});
 
@@ -2294,7 +2277,6 @@ class _ControlIsland extends StatelessWidget {
     return PhoenixFrost(
       radius: PhoenixRadius.lg,
       sigma: 24,
-      dark: true,
       shadow: false,
       child: Padding(
         padding: const EdgeInsets.all(6),
@@ -2441,7 +2423,6 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                       child: PhoenixFrost(
                         radius: PhoenixRadius.pill,
                         sigma: 16,
-                        dark: true,
                         shadow: false,
                         child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -3493,6 +3474,70 @@ class _StartingOverlay extends StatelessWidget {
   }
 }
 
+/// The player's Back control: arrow + title in one frosted pill; the whole
+/// pill is the button.
+class _BackPill extends StatefulWidget {
+  const _BackPill({required this.title, required this.tooltip, required this.onTap});
+
+  final String title;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  State<_BackPill> createState() => _BackPillState();
+}
+
+class _BackPillState extends State<_BackPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: PhoenixFrost(
+            radius: PhoenixRadius.pill,
+            sigma: 24,
+            shadow: false,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
+              height: 44,
+              padding: const EdgeInsets.only(left: 14, right: 20),
+              color: _hovered ? const Color(0x1AFFFFFF) : const Color(0x00FFFFFF),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.arrow_back_rounded, size: 20, color: Colors.white),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: PhoenixType.bodyLarge,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProgressBadge extends StatelessWidget {
   const _ProgressBadge({required this.progress});
 
@@ -3505,20 +3550,23 @@ class _ProgressBadge extends StatelessWidget {
         ? context.l10n.checkingPercent(pct.round())
         : '${pct.toStringAsFixed(0)}%  ·  ↓ ${formatBytes(progress.downloadBps)}/s  ·  '
             '${context.l10n.peerCount(progress.peersLive)}';
-    return Container(
-      margin: const EdgeInsets.only(right: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: PhoenixColors.glassSmoke,
-        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-        border: Border.all(color: PhoenixColors.glassRim),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: PhoenixColors.textSecondary,
-          fontSize: PhoenixType.caption,
-          fontFeatures: [FontFeature.tabularFigures()],
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: PhoenixFrost(
+        radius: PhoenixRadius.pill,
+        sigma: 20,
+        shadow: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: PhoenixColors.textPrimary,
+              fontSize: PhoenixType.caption,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ),
     );
