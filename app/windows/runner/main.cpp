@@ -21,12 +21,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Skia, not Impeller: on Windows Impeller renders through its OpenGL ES
   // backend on ANGLE. Measured on an AMD RX 6700 XT it delivered about half the
-  // frame rate of Skia while scrolling poster grids, had 0.5 s raster stalls,
-  // and a hard scroll reproducibly crashed the process inside the AMD D3D
-  // driver (amdxx64.dll). Skia on the same workload: no stalls, no crash.
+  // frame rate of Skia while scrolling poster grids, with 0.5 s raster stalls.
+  // (A rare crash/deadlock inside the AMD D3D11 driver under extreme scrolling
+  // happens with either renderer and on either GPU; nothing here avoids it.)
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  // Prefer the discrete GPU on dual-GPU machines so Flutter and libmpv share
-  // the fast adapter.
+  // Prefer the discrete GPU on dual-GPU machines. media_kit creates its video
+  // surface on the default adapter (the one driving the display), so Flutter
+  // must render there too or the video texture can't be shared (black video).
   project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
 
   std::vector<std::string> command_line_arguments =
