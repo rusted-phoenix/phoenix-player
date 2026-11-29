@@ -135,11 +135,17 @@ class PhoenixFrost extends StatelessWidget {
     this.sigma = 36,
     this.dark = false,
     this.shadow = true,
+    this.backdropDim = 1.0,
   });
 
   final Widget child;
   final double radius;
   final double sigma;
+
+  /// Brightness kept from what is behind (1 = as is). Below 1 the glass still
+  /// takes the colours of what is behind it, only darker: for surfaces over
+  /// video, where bright scenes would wash out white text.
+  final double backdropDim;
 
   /// Smoked instead of light frost: for surfaces over video or bright art.
   final bool dark;
@@ -157,7 +163,11 @@ class PhoenixFrost extends StatelessWidget {
         // Blur, then lift saturation, so colours glow through the frost
         // instead of turning to grey mud.
         filter: ImageFilter.compose(
-          outer: const ColorFilter.matrix(saturate),
+          outer: ColorFilter.matrix(
+            backdropDim == 1.0
+                ? saturate
+                : [for (var i = 0; i < 20; i++) i < 15 && i % 5 != 4 ? saturate[i] * backdropDim : saturate[i]],
+          ),
           inner: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
         ),
         child: DecoratedBox(

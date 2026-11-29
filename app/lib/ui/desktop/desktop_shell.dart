@@ -248,10 +248,8 @@ class _TopNavBar extends ConsumerWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _BrandTile(
-                        onTap: () => onSelectBranch != null ? onSelectBranch!(0) : context.go('/home'),
-                      ),
-                      const SizedBox(width: 6),
+                      const _BrandMark(),
+                      const SizedBox(width: 4),
                       for (var i = 0; i < _tabs.length; i++)
                         _NavTab(
                           label: _tabs[i].label(context.l10n),
@@ -345,33 +343,16 @@ class _IslandDivider extends StatelessWidget {
   }
 }
 
-/// The Phoenix mark on a small glass tile (goes Home).
-class _BrandTile extends StatelessWidget {
-  const _BrandTile({required this.onTap});
-
-  final VoidCallback onTap;
+/// The Phoenix mark at the start of the left island (brand only, no action).
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: context.l10n.navHome,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-              color: PhoenixColors.glassFill,
-            ),
-            child: const PhoenixMark(size: 22),
-          ),
-        ),
-      ),
+    return const SizedBox(
+      width: 44,
+      height: PhoenixMetrics.controlHeight,
+      child: Center(child: PhoenixMark(size: 32)),
     );
   }
 }

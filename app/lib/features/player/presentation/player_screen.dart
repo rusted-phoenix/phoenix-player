@@ -1827,7 +1827,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Color(0x99050507), Color(0x33050507), Colors.transparent],
+                          colors: [Color(0x66000000), Color(0x1A000000), Colors.transparent],
                         ),
                       ),
                       child: SafeArea(
@@ -2224,8 +2224,8 @@ class _BottomTransportBar extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              stops: [0.0, 0.5, 1.0],
-              colors: [Color(0xCC000000), Color(0x59000000), Color(0x00000000)],
+              stops: [0.0, 0.45, 1.0],
+              colors: [Color(0x73000000), Color(0x26000000), Color(0x00000000)],
             ),
           ),
           child: SafeArea(
@@ -2278,6 +2278,7 @@ class _ControlIsland extends StatelessWidget {
       radius: PhoenixRadius.lg,
       sigma: 24,
       shadow: false,
+      backdropDim: 0.7,
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: Row(
@@ -2424,6 +2425,7 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                         radius: PhoenixRadius.pill,
                         sigma: 16,
                         shadow: false,
+                        backdropDim: 0.7,
                         child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         child: Text(
@@ -3505,6 +3507,7 @@ class _BackPillState extends State<_BackPill> {
             radius: PhoenixRadius.pill,
             sigma: 24,
             shadow: false,
+            backdropDim: 0.7,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 110),
               height: 44,
@@ -3556,6 +3559,7 @@ class _ProgressBadge extends StatelessWidget {
         radius: PhoenixRadius.pill,
         sigma: 20,
         shadow: false,
+        backdropDim: 0.7,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
