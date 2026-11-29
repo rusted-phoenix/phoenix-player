@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
 import 'app/perf_probe.dart';
+import 'app/smooth_wheel.dart';
 import 'features/downloads/application/drop_providers.dart';
 import 'l10n/l10n.dart';
 import 'src/rust/api/app.dart' as rust_app;
@@ -22,6 +23,8 @@ Future<void> main(List<String> args) async {
     PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
   }
   PerfProbe.maybeStart();
+  // Windows/Linux: glide mouse-wheel notches instead of jumping.
+  SmoothWheel.install();
   MediaKit.ensureInitialized();
   // Phones: draw edge-to-edge under transparent bars with light icons.
   await applyMobileSystemChrome();
