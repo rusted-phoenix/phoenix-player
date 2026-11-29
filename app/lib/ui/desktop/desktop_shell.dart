@@ -60,6 +60,21 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
   bool get _onSearchPage => widget.location.startsWith(kSearchRoute);
 
+  /// Tabs whose page is scrolled away from the top (each tab keeps its own
+  /// scroll position in the indexed stack). Drives the fade under the top bar.
+  final _scrolledTabs = <String>{};
+
+  bool _onPageScroll(ScrollNotification n) {
+    // Only the page itself; horizontal rails scroll on their own.
+    if (n.metrics.axis != Axis.vertical) return false;
+    final tab = wallpaperKeyFor(widget.location);
+    final scrolled = n.metrics.pixels > 2;
+    if (scrolled != _scrolledTabs.contains(tab)) {
+      setState(() => scrolled ? _scrolledTabs.add(tab) : _scrolledTabs.remove(tab));
+    }
+    return false;
+  }
+
   void _focusSearch() {
     if (!mounted) return;
     _searchFocus.requestFocus();
@@ -121,16 +136,52 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       body: PhoenixWallpaper(
         imageUrl: ref.watch(shellWallpaperProvider(wallpaperKeyFor(widget.location))),
         embers: widget.location == '/home',
-        child: Column(
+        // The bar floats over the page: content scrolls under the islands
+        // (pages pad their top by PhoenixMetrics.shellBarExtent) instead of
+        // being cut at a hard edge.
+        child: Stack(
           children: [
-            _TopNavBar(
-              location: widget.location,
-              activeKind: kind,
-              searchCtrl: _searchCtrl,
-              searchFocus: _searchFocus,
-              onSelectBranch: widget.onSelectBranch,
+            Positioned.fill(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onPageScroll,
+                child: widget.child,
+              ),
             ),
-            Expanded(child: widget.child),
+            // Once the page moves, it fades out into the dark behind the bar.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: PhoenixMetrics.shellBarExtent + 48,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _scrolledTabs.contains(wallpaperKeyFor(widget.location)) ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.5, 1.0],
+                        colors: [Color(0xF0070709), Color(0xB3070709), Color(0x00070709)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _TopNavBar(
+                location: widget.location,
+                activeKind: kind,
+                searchCtrl: _searchCtrl,
+                searchFocus: _searchFocus,
+                onSelectBranch: widget.onSelectBranch,
+              ),
+            ),
           ],
         ),
       ),
@@ -180,7 +231,7 @@ class _TopNavBar extends ConsumerWidget {
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             PhoenixMetrics.pageGutter + macOsTrafficLightInset,
-            14,
+            PhoenixMetrics.shellBarTop,
             PhoenixMetrics.pageGutter,
             0,
           ),
@@ -192,6 +243,7 @@ class _TopNavBar extends ConsumerWidget {
                   tone: GlassTone.island,
                   radius: PhoenixRadius.lg,
                   shadow: false,
+                  blur: true,
                   padding: const EdgeInsets.all(_islandInset),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -215,6 +267,7 @@ class _TopNavBar extends ConsumerWidget {
                   tone: GlassTone.island,
                   radius: PhoenixRadius.lg,
                   shadow: false,
+                  blur: true,
                   padding: const EdgeInsets.all(_islandInset),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

@@ -169,7 +169,12 @@ class DesktopBrowseScreen extends ConsumerWidget {
                 scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                 slivers: [
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, PhoenixMetrics.pageGutter, 22),
+                    padding: const EdgeInsets.fromLTRB(
+                      PhoenixMetrics.pageGutter,
+                      PhoenixMetrics.shellBarExtent + 30,
+                      PhoenixMetrics.pageGutter,
+                      22,
+                    ),
                     sliver: SliverToBoxAdapter(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,7 +396,12 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 24, PhoenixMetrics.pageGutter, 18),
+          padding: const EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter,
+            PhoenixMetrics.shellBarExtent + 30,
+            PhoenixMetrics.pageGutter,
+            18,
+          ),
           sliver: SliverToBoxAdapter(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -563,7 +573,12 @@ class DesktopSearchScreen extends ConsumerWidget {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 24, PhoenixMetrics.pageGutter, 6),
+          padding: const EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter,
+            PhoenixMetrics.shellBarExtent + 30,
+            PhoenixMetrics.pageGutter,
+            6,
+          ),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

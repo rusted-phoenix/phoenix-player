@@ -93,6 +93,13 @@ abstract final class PhoenixMetrics {
   /// Height of the top-bar islands.
   static const double islandHeight = 52.0;
 
+  /// Gap above the shell's floating top-bar islands.
+  static const double shellBarTop = 14.0;
+
+  /// Height of the shell's floating top bar. Tab pages start their scroll
+  /// content this far down, so it begins below the bar and scrolls under it.
+  static const double shellBarExtent = shellBarTop + islandHeight;
+
   /// Standard corner radius for form inputs, buttons, and dropdowns.
   static const double controlRadius = PhoenixRadius.md;
 

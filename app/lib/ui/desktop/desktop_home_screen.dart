@@ -55,7 +55,7 @@ class DesktopHomeScreen extends ConsumerWidget {
       data: (data) => ListView(
         padding: const EdgeInsets.fromLTRB(
           PhoenixMetrics.pageGutter,
-          30,
+          PhoenixMetrics.shellBarExtent + 30,
           PhoenixMetrics.pageGutter,
           56,
         ),
