@@ -4,29 +4,31 @@
 //! |---|---|
 //! | Genre fit (lift-adjusted preference of the candidate's genres) | 3.0 |
 //! | Genre-pair fit (sub-genre, e.g. Sci-Fi + Thriller) | 1.5 |
-//! | Nearest liked title (item-to-item: genres, same maker, shared cast) | 3.0 |
+//! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise) | 3.0 |
 //! | Favourite director/creator | 2.0 |
 //! | Favourite actors | 1.2 |
-//! | Favourite writers | 0.6 |
+//! | Favourite writers (non-makers) | 0.6 |
 //! | Release era fit (Gaussian around the user's mean year) | 0.8 |
 //! | IMDb rating vs the user's own quality bar (unrated −0.8; < 5 never recommended) | 1.0 |
 //! | Popularity (log-normalised within the pool) | 0.6 |
 //! | Country fit | 0.4 |
 //!
 //! Formats the user doesn't watch are damped (animation × 0.35 when < 10 % of
-//! their engagement, documentaries × 0.25 when < 10 %). Titles already in the
-//! history are never recommended. Finally an MMR-style pass trades a little
-//! score for variety, so one sub-genre or one director can't fill the rail.
+//! their engagement, documentaries × 0.25 when < 10 %). Titles already watched,
+//! in progress, or favorited are never recommended. Finally an MMR-style pass
+//! trades a little score for variety across sub-genres, directors and franchises.
 
-use crate::taste::{TasteProfile, key};
-use phoenix_catalog::{TitleProfile, genre_similarity_sets};
+use crate::taste::{LikeOrigin, LikedTitle, TasteProfile, key};
+use phoenix_catalog::{TitleProfile, franchise_stem, genre_similarity_sets, same_franchise};
 use std::collections::HashSet;
 
 /// Why a title was recommended (shown under the poster).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
-    /// Close to a title the user liked.
+    /// Close to a title the user actually watched.
     BecauseYouWatched(String),
+    /// Close to a title the user favorited (without watching yet).
+    BecauseYouLiked(String),
     /// By a director/creator the user keeps watching.
     From(String),
     /// Stars an actor the user keeps watching.
@@ -40,6 +42,7 @@ impl Reason {
     pub fn label(&self) -> String {
         match self {
             Self::BecauseYouWatched(t) => format!("Because you watched {t}"),
+            Self::BecauseYouLiked(t) => format!("Because you liked {t}"),
             Self::From(p) => format!("From {p}"),
             Self::Starring(p) => format!("With {p}"),
             Self::Genres(g) => g.join(" · "),
@@ -85,7 +88,11 @@ fn makers(p: &TitleProfile) -> &[String] {
 struct NormalizedProfile {
     genres: HashSet<String>,
     makers: HashSet<String>,
+    writers: HashSet<String>,
     cast: HashSet<String>,
+    stem: String,
+    is_animation: bool,
+    is_documentary: bool,
 }
 
 impl NormalizedProfile {
@@ -97,33 +104,87 @@ impl NormalizedProfile {
                 .filter(|s| !s.is_empty())
                 .collect()
         };
+        let genres = norm_set(&p.genres);
+        let maker_set = norm_set(makers(p));
+        let writers = norm_set(&p.writers)
+            .into_iter()
+            .filter(|w| !maker_set.contains(w))
+            .collect();
+        let is_animation = genres.contains("animation");
+        let is_documentary = genres.contains("documentary");
         Self {
-            genres: norm_set(&p.genres),
-            makers: norm_set(makers(p)),
+            genres,
+            makers: maker_set,
+            writers,
             cast: norm_set(&p.cast),
+            stem: franchise_stem(&p.title),
+            is_animation,
+            is_documentary,
         }
     }
 }
 
-/// Content similarity of two pre-normalized titles (0–~1): genres, same maker, shared cast.
-fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> f32 {
-    let mut s = 0.6 * genre_similarity_sets(&a.genres, &b.genres);
-    if !a.makers.is_disjoint(&b.makers) {
-        s += 0.25;
+#[derive(Debug, Clone, Copy)]
+struct ItemSim {
+    total: f32,
+    genre: f32,
+    has_link: bool,
+    same_franchise: bool,
+}
+
+/// Content similarity of two pre-normalized titles: genres, same maker,
+/// shared cast/writer, franchise, with format-mismatch damping.
+fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim {
+    let genre = genre_similarity_sets(&a.genres, &b.genres);
+    let mut s = 0.52 * genre;
+    let same_maker = !a.makers.is_disjoint(&b.makers);
+    if same_maker {
+        s += 0.28;
     }
     let shared_cast = a.cast.intersection(&b.cast).count().min(3);
     #[allow(clippy::cast_precision_loss)]
     {
-        s += 0.08 * shared_cast as f32;
+        s += 0.09 * shared_cast as f32;
     }
-    s
+    let shared_writer = !a.writers.is_disjoint(&b.writers);
+    if shared_writer {
+        s += 0.10;
+    }
+    let franchise = genre > 0.0 && same_franchise(&a.stem, &b.stem);
+    if franchise {
+        s += 0.25;
+    }
+    if a.is_animation != b.is_animation {
+        s *= 0.30;
+    }
+    if a.is_documentary != b.is_documentary {
+        s *= 0.25;
+    }
+    ItemSim {
+        total: s,
+        genre,
+        has_link: same_maker || shared_cast > 0 || shared_writer || franchise,
+        same_franchise: franchise,
+    }
+}
+
+fn title_reason(liked: &LikedTitle) -> Reason {
+    match liked.origin {
+        LikeOrigin::Watched => Reason::BecauseYouWatched(liked.title.clone()),
+        LikeOrigin::Favorited => Reason::BecauseYouLiked(liked.title.clone()),
+    }
 }
 
 struct RankedCandidate<T> {
     scored: Scored<T>,
     norm: NormalizedProfile,
+    /// When `reason` is a genre-only title match (no shared person/franchise),
+    /// holds the fallback reason (`From` / `Starring` / `Genres`) so a single
+    /// anchor can't repeat the same genre-only subtitle down the whole rail.
+    genre_only_anchor: Option<(String, Reason)>,
     max_sim: f32,
     same_maker: u32,
+    same_franchise: u32,
 }
 
 /// Scores one candidate; `None` if it must not be recommended.
@@ -168,6 +229,8 @@ fn score_one<T>(
         pair_fits.iter().take(2).sum::<f32>() / pair_fits.len().min(2) as f32
     };
 
+    let norm = NormalizedProfile::from_profile(&p);
+
     let best_person = |names: &[String], map: &std::collections::HashMap<String, f32>| {
         names
             .iter()
@@ -187,16 +250,15 @@ fn score_one<T>(
         .iter()
         .map(|n| taste.cast.get(&key(n)).copied().unwrap_or(0.0))
         .sum();
-    let writer_sum: f32 = p
+    let writer_sum: f32 = norm
         .writers
         .iter()
-        .map(|n| taste.writers.get(&key(n)).copied().unwrap_or(0.0))
+        .map(|k| taste.writers.get(k).copied().unwrap_or(0.0))
         .sum();
     let maker_fit = saturate(maker_sum, 2.0);
     let cast_fit = saturate(cast_sum, 2.0);
     let writer_fit = saturate(writer_sum, 2.0);
 
-    let norm = NormalizedProfile::from_profile(&p);
     let max_liked = taste.liked.first().map_or(1.0, |l| l.weight.max(1e-3));
     let nearest = taste
         .liked
@@ -204,7 +266,7 @@ fn score_one<T>(
         .zip(liked_norms.iter())
         .map(|(l, l_norm)| {
             let sim = item_similarity_norm(l_norm, &norm);
-            (sim * (l.weight / max_liked).sqrt(), sim, l)
+            (sim.total * (l.weight / max_liked).sqrt(), sim, l)
         })
         .max_by(|a, b| a.0.total_cmp(&b.0));
     let neighbor_fit = nearest.as_ref().map_or(0.0, |n| n.0);
@@ -261,33 +323,69 @@ fn score_one<T>(
         score -= 1.0 - factor;
     }
 
-    // The strongest explanation wins.
-    let reason = match nearest {
-        Some((_, sim, liked)) if sim >= 0.5 && 3.0 * neighbor_fit >= 2.0 * maker_fit => {
-            Reason::BecauseYouWatched(liked.title.clone())
+    let genre_reason = || {
+        let mut gs: Vec<(&String, f32)> = p
+            .genres
+            .iter()
+            .map(|g| (g, taste.genres.get(&key(g)).copied().unwrap_or(0.0)))
+            .filter(|(_, w)| *w > 0.0)
+            .collect();
+        gs.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let labels: Vec<String> = if gs.is_empty() {
+            p.genres.iter().take(2).cloned().collect()
+        } else {
+            gs.into_iter().take(2).map(|(g, _)| g.clone()).collect()
+        };
+        Reason::Genres(labels)
+    };
+    let person_or_genre_reason = || {
+        if let Some((k, _)) = best_person(makers(&p), &taste.makers).filter(|_| maker_fit >= 0.40) {
+            Reason::From(taste.display(&k))
+        } else if let Some((k, _)) = best_person(&p.cast, &taste.cast).filter(|_| cast_fit >= 0.40)
+        {
+            Reason::Starring(taste.display(&k))
+        } else {
+            genre_reason()
         }
-        _ => {
-            if let Some((k, _)) =
-                best_person(makers(&p), &taste.makers).filter(|_| maker_fit >= 0.45)
-            {
-                Reason::From(taste.display(&k))
-            } else if let Some((k, _)) =
-                best_person(&p.cast, &taste.cast).filter(|_| cast_fit >= 0.45)
-            {
-                Reason::Starring(taste.display(&k))
-            } else if let Some((_, _, liked)) = nearest.filter(|n| n.1 >= 0.45) {
-                Reason::BecauseYouWatched(liked.title.clone())
-            } else {
-                let mut gs: Vec<(&String, f32)> = p
-                    .genres
-                    .iter()
-                    .map(|g| (g, taste.genres.get(&key(g)).copied().unwrap_or(0.0)))
-                    .filter(|(_, w)| *w > 0.0)
-                    .collect();
-                gs.sort_by(|a, b| b.1.total_cmp(&a.1));
-                Reason::Genres(gs.into_iter().take(2).map(|(g, _)| g.clone()).collect())
-            }
+    };
+
+    // Pick the most truthful and informative explanation:
+    // 1. Repeat favorite director/creator wins for non-franchise picks so a
+    //    maker you follow across multiple films says "From <director>".
+    // 2. Direct close match to an actually watched or favorited title (shared
+    //    person/franchise with solid similarity, or tight >= 80 % genre match
+    //    within a 30-year era window).
+    // 3. Favorite director/creator or actor.
+    // 4. Top matching genres (honest fallback for broader taste fits).
+    let strong_title_match = |sim: ItemSim, liked: &LikedTitle| -> bool {
+        if sim.has_link && sim.total >= 0.45 {
+            return true;
         }
+        let close_era = match (liked.profile.year, p.year) {
+            (Some(a), Some(b)) => a.abs_diff(b) <= 30,
+            _ => true,
+        };
+        close_era && sim.genre >= 0.80 && sim.total >= 0.42
+    };
+    let is_same_franchise = nearest.is_some_and(|(_, sim, _)| sim.same_franchise);
+
+    let mut genre_only_anchor: Option<(String, Reason)> = None;
+    let reason = if !is_same_franchise
+        && maker_sum >= 2.2
+        && maker_fit >= 0.55
+        && let Some((k, _)) = best_person(makers(&p), &taste.makers)
+    {
+        Reason::From(taste.display(&k))
+    } else if let Some((_, sim, liked)) = nearest
+        && strong_title_match(sim, liked)
+        && (sim.same_franchise || 3.0 * neighbor_fit >= 2.0 * maker_fit)
+    {
+        if !sim.has_link {
+            genre_only_anchor = Some((liked.profile.imdb_id.clone(), person_or_genre_reason()));
+        }
+        title_reason(liked)
+    } else {
+        person_or_genre_reason()
     };
 
     Some(RankedCandidate {
@@ -298,8 +396,10 @@ fn score_one<T>(
             item,
         },
         norm,
+        genre_only_anchor,
         max_sim: 0.0,
         same_maker: 0,
+        same_franchise: 0,
     })
 }
 
@@ -333,26 +433,45 @@ pub fn rank<T>(
     pool.truncate(limit.saturating_mul(4).max(limit));
 
     // Incremental MMR (`O(limit * N)` instead of `O(limit^2 * N)`): each newly picked
-    // item updates `max_sim` and `same_maker` directly on the remaining candidates.
+    // item updates `max_sim`, `same_maker` and `same_franchise` on remaining items.
+    // Genre-only "Because you watched / liked X" subtitles are capped at 3 per anchor
+    // so a single title doesn't repeat down the whole rail.
+    const MAX_GENRE_ONLY_PER_ANCHOR: usize = 3;
+    let mut genre_only_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     let mut picked: Vec<Scored<T>> = Vec::with_capacity(limit.min(pool.len()));
     while picked.len() < limit && !pool.is_empty() {
         let mut best = (0, f32::MIN);
         for (i, c) in pool.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
-            let val = c.scored.score - 1.4 * c.max_sim - 0.8 * c.same_maker as f32;
+            let val = c.scored.score
+                - 1.4 * c.max_sim
+                - 0.8 * c.same_maker as f32
+                - 0.9 * c.same_franchise as f32;
             if val > best.1 {
                 best = (i, val);
             }
         }
-        let chosen = pool.swap_remove(best.0);
+        let mut chosen = pool.swap_remove(best.0);
+        if let Some((anchor_id, fallback)) = chosen.genre_only_anchor.take() {
+            let count = genre_only_counts.entry(anchor_id).or_default();
+            if *count >= MAX_GENRE_ONLY_PER_ANCHOR {
+                chosen.scored.reason = fallback;
+            } else {
+                *count += 1;
+            }
+        }
         if picked.len() + 1 < limit {
             for c in &mut pool {
-                let sim = item_similarity_norm(&chosen.norm, &c.norm);
+                let sim = item_similarity_norm(&chosen.norm, &c.norm).total;
                 if sim > c.max_sim {
                     c.max_sim = sim;
                 }
                 if !chosen.norm.makers.is_disjoint(&c.norm.makers) {
                     c.same_maker += 1;
+                }
+                if same_franchise(&chosen.norm.stem, &c.norm.stem) {
+                    c.same_franchise += 1;
                 }
             }
         }
@@ -389,6 +508,19 @@ mod tests {
             title: title.into(),
             signals: Signals {
                 watched: true,
+                last_activity: NOW - 86_400,
+                ..Signals::default()
+            },
+        }
+    }
+
+    fn favorited(id: &str, title: &str) -> HistoryEntry {
+        HistoryEntry {
+            imdb_id: id.into(),
+            kind: ContentKind::Movie,
+            title: title.into(),
+            signals: Signals {
+                favorite: true,
                 last_activity: NOW - 86_400,
                 ..Signals::default()
             },
@@ -434,14 +566,69 @@ mod tests {
     }
 
     #[test]
-    fn favourite_director_is_recommended_and_explained() {
+    fn favourite_director_wins_over_repeated_title_reason() {
         let taste = sci_fi_fan();
         let mut sicario = prof("sicario", &["Action", "Crime", "Drama"], 7.6);
         sicario.directors = vec!["Denis Villeneuve".into()];
+        let mut br2049 = prof("br2049", &["Drama", "Mystery", "Sci-Fi"], 8.0);
+        br2049.directors = vec!["Denis Villeneuve".into()];
         let generic = prof("generic", &["Action", "Crime", "Drama"], 7.6);
-        let ranked = rank(&taste, vec![(generic, ()), (sicario, ())], 10);
-        assert_eq!(ranked[0].profile.imdb_id, "sicario");
+        let ranked = rank(&taste, vec![(generic, ()), (sicario, ()), (br2049, ())], 10);
+        assert_eq!(ranked[0].profile.imdb_id, "br2049");
         assert_eq!(ranked[0].reason, Reason::From("Denis Villeneuve".into()));
+        let sic = ranked
+            .iter()
+            .find(|r| r.profile.imdb_id == "sicario")
+            .unwrap();
+        assert_eq!(sic.reason, Reason::From("Denis Villeneuve".into()));
+    }
+
+    #[test]
+    fn sequel_still_says_because_you_watched_even_with_repeat_director() {
+        let taste = sci_fi_fan();
+        let mut dune2 = prof("dune2", &["Action", "Adventure", "Sci-Fi"], 8.4);
+        dune2.title = "Dune: Part Two".into();
+        dune2.directors = vec!["Denis Villeneuve".into()];
+        let ranked = rank(&taste, vec![(dune2, ())], 10);
+        assert_eq!(ranked[0].reason, Reason::BecauseYouWatched("Dune".into()));
+    }
+
+    #[test]
+    fn favorited_unwatched_title_says_because_you_liked_not_watched() {
+        let lotr = prof("lotr", &["Adventure", "Drama", "Fantasy"], 8.9);
+        let taste = TasteProfile::learn(
+            &[(favorited("lotr", "The Lord of the Rings"), lotr)],
+            ContentKind::Movie,
+            NOW,
+        );
+        let hobbit = prof("hobbit", &["Adventure", "Drama", "Fantasy"], 7.8);
+        let ranked = rank(&taste, vec![(hobbit, ())], 10);
+        assert_eq!(
+            ranked[0].reason,
+            Reason::BecauseYouLiked("The Lord of the Rings".into())
+        );
+        assert_eq!(
+            ranked[0].reason.label(),
+            "Because you liked The Lord of the Rings"
+        );
+    }
+
+    #[test]
+    fn loose_genre_overlap_falls_back_to_genres_not_because_you_watched() {
+        let lotr = prof("lotr", &["Action", "Adventure", "Fantasy"], 8.9);
+        let taste = TasteProfile::learn(
+            &[(watched("lotr", "The Lord of the Rings"), lotr)],
+            ContentKind::Movie,
+            NOW,
+        );
+        // Shares Action + Adventure, misses Fantasy, has Drama instead, no shared people.
+        let dog_thriller = prof("beast", &["Action", "Adventure", "Drama"], 7.1);
+        let ranked = rank(&taste, vec![(dog_thriller, ())], 10);
+        assert!(
+            matches!(&ranked[0].reason, Reason::Genres(_)),
+            "expected Genres fallback, got {:?}",
+            ranked[0].reason
+        );
     }
 
     #[test]
@@ -457,12 +644,15 @@ mod tests {
     }
 
     #[test]
-    fn unwatched_formats_and_bad_titles_sink() {
+    fn unwatched_formats_and_bad_titles_sink_and_never_copy_live_action_reason() {
         let taste = sci_fi_fan();
         let ranked = rank(
             &taste,
             vec![
-                (prof("anim", &["Animation", "Adventure", "Sci-Fi"], 8.2), ()),
+                (
+                    prof("anim", &["Animation", "Drama", "Mystery", "Sci-Fi"], 8.2),
+                    (),
+                ),
                 (prof("live", &["Adventure", "Sci-Fi"], 7.0), ()),
                 (prof("dud", &["Adventure", "Drama", "Sci-Fi"], 3.9), ()),
             ],
@@ -471,27 +661,77 @@ mod tests {
         let order = ids(&ranked);
         assert_eq!(order[0], "live");
         assert!(!order.contains(&"dud"), "got {order:?}");
+        if let Some(anim) = ranked.iter().find(|r| r.profile.imdb_id == "anim") {
+            assert!(
+                !matches!(anim.reason, Reason::BecauseYouWatched(_)),
+                "animated title shouldn't claim 'Because you watched' a live-action seed"
+            );
+        }
     }
 
     #[test]
-    fn diversification_mixes_sub_genres() {
+    fn diversification_mixes_sub_genres_and_franchises() {
         let taste = sci_fi_fan();
         let mut cands = Vec::new();
-        for i in 0..5 {
-            cands.push((
-                prof(&format!("same{i}"), &["Drama", "Mystery", "Sci-Fi"], 7.8),
-                (),
-            ));
+        for i in 1..=4 {
+            let mut p = prof(
+                &format!("dune-{i}"),
+                &["Action", "Adventure", "Sci-Fi"],
+                8.2,
+            );
+            p.title = format!("Dune: Part {i}");
+            cands.push((p, ()));
         }
-        cands.push((
-            prof("different", &["Action", "Adventure", "Sci-Fi"], 7.6),
-            (),
-        ));
-        let ranked = rank(&taste, cands, 4);
+        let mut other = prof("ex-machina", &["Drama", "Mystery", "Sci-Fi"], 7.9);
+        other.title = "Ex Machina".into();
+        cands.push((other, ()));
+        let ranked = rank(&taste, cands, 3);
         assert!(
-            ids(&ranked).contains(&"different"),
-            "got {:?}",
+            ids(&ranked).contains(&"ex-machina"),
+            "franchise penalty should let a non-franchise pick into top 3: {:?}",
             ids(&ranked)
+        );
+    }
+
+    #[test]
+    fn genre_only_title_reasons_are_capped_and_skip_distant_eras() {
+        let mut mobland = prof("mobland", &["Crime", "Drama"], 8.4);
+        mobland.year = Some(2025);
+        let taste = TasteProfile::learn(
+            &[(watched("mobland", "MobLand"), mobland)],
+            ContentKind::Movie,
+            NOW,
+        );
+        let mut cands = Vec::new();
+        // Distant 1957 classic with identical genres shouldn't say "Because you watched MobLand".
+        let mut old = prof("classic", &["Crime", "Drama"], 9.0);
+        old.year = Some(1957);
+        cands.push((old, ()));
+        // Five contemporary Crime/Drama titles with no shared cast/maker: at most 3 get the title reason.
+        for i in 0..5 {
+            let mut p = prof(
+                &format!("modern-{i}"),
+                &["Crime", "Drama"],
+                8.0 + i as f32 * 0.1,
+            );
+            p.year = Some(2020);
+            cands.push((p, ()));
+        }
+        let ranked = rank(&taste, cands, 6);
+        let old_pick = ranked
+            .iter()
+            .find(|r| r.profile.imdb_id == "classic")
+            .unwrap();
+        assert!(matches!(old_pick.reason, Reason::Genres(_)));
+        let byw_count = ranked
+            .iter()
+            .filter(|r| matches!(r.reason, Reason::BecauseYouWatched(_)))
+            .count();
+        assert_eq!(
+            byw_count,
+            3,
+            "got {:?}",
+            ranked.iter().map(|r| &r.reason).collect::<Vec<_>>()
         );
     }
 

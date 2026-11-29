@@ -1,12 +1,12 @@
 //! Personal recommendations learned **only from the user's own activity in
-//! Phoenix** (favorites, watched titles and episodes, playback progress,
-//! details-page views). No other users' data, no accounts, nothing leaves the
-//! device except plain catalog lookups.
+//! Phoenix** (favorites, watched titles and episodes, playback progress).
+//! No other users' data, no accounts, nothing leaves the device except plain
+//! catalog lookups.
 //!
 //! - [`taste`]: turns the history into a [`TasteProfile`] (what, how much, how recently).
 //! - [`rank`]: scores catalog candidates against it, explains each pick, diversifies.
 //! - [`Recommender`]: gathers candidates from the catalog (the user's top genres,
-//!   favourite directors/creators and actors, popular titles), with an
+//!   favourite directors/creators and actors, top franchise, popular titles), with an
 //!   in-memory cache so recomputing after every favourite toggle is cheap.
 //!
 //! Weights and their rationale are documented in the module headers.
@@ -15,9 +15,11 @@ pub mod rank;
 pub mod taste;
 
 pub use rank::Reason;
-pub use taste::{HistoryEntry, Signals, TasteProfile, engagement};
+pub use taste::{HistoryEntry, LikeOrigin, Signals, TasteProfile, engagement};
 
-use phoenix_catalog::{CatalogClient, DiscoverSource, ProfiledTitle, Title, TitleProfile};
+use phoenix_catalog::{
+    CatalogClient, DiscoverSource, ProfiledTitle, Title, TitleProfile, franchise_stem,
+};
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -33,8 +35,8 @@ const MAX_CACHED_LISTINGS: usize = 128;
 const MAX_CACHED_SIMILAR: usize = 64;
 /// History titles (by engagement) whose metadata is used to learn the taste.
 const MAX_HISTORY: usize = 40;
-/// Thin people-search hits hydrated per request.
-const MAX_HYDRATE: usize = 12;
+/// Thin people/franchise search hits hydrated per request.
+const MAX_HYDRATE: usize = 16;
 
 /// One personal pick.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,7 +105,7 @@ impl Recommender {
     }
 
     /// Clears cached title profiles, listings, and similar-title results
-    /// (called when the user switches or resets the metadata catalog).
+    /// (called when the user resets recommendations or switches metadata catalog).
     pub fn clear_cache(&self) {
         if let Ok(mut g) = self.profiles.lock() {
             g.clear();
@@ -117,12 +119,17 @@ impl Recommender {
     }
 
     /// Catalog metadata for the most engaged history titles (cached per session).
+    /// Zero-engagement entries (e.g. view-only or pre-reset `seen_only`) are
+    /// skipped so they never consume hydration slots.
     async fn history_profiles(
         &self,
         history: &[HistoryEntry],
         now_unix: i64,
     ) -> Vec<(HistoryEntry, TitleProfile)> {
-        let mut ordered: Vec<&HistoryEntry> = history.iter().collect();
+        let mut ordered: Vec<&HistoryEntry> = history
+            .iter()
+            .filter(|e| engagement(&e.signals, now_unix).abs() >= 1e-3)
+            .collect();
         ordered.sort_by(|a, b| {
             engagement(&b.signals, now_unix)
                 .abs()
@@ -243,13 +250,22 @@ impl Recommender {
         limit: usize,
     ) -> Vec<Recommendation> {
         let profiled = self.history_profiles(history, now_unix).await;
-        let taste = TasteProfile::learn(&profiled, kind, now_unix);
+        let mut taste = TasteProfile::learn(&profiled, kind, now_unix);
+        // Exclude every watched/in-progress/favorited title across the entire
+        // history, not just the top MAX_HISTORY hydrated entries.
+        taste.add_seen(
+            history
+                .iter()
+                .filter(|e| e.signals.is_seen())
+                .map(|e| e.imdb_id.clone()),
+        );
         if taste.is_empty() {
             return Vec::new();
         }
 
-        // Candidate pool: the user's top genres, popular titles, and the
-        // filmographies of their favourite directors/creators and actors.
+        // Candidate pool: popular titles, top genres (2 pages for top 2 genres),
+        // filmographies of favourite directors/creators and actors, plus a
+        // franchise search for the strongest liked title of this kind.
         let mut sources = vec![DiscoverSource::Popular {
             genre: None,
             page: 1,
@@ -259,24 +275,44 @@ impl Recommender {
                 genre: Some(g.clone()),
                 page: 1,
             });
-            if i == 0 {
+            if i < 2 {
                 sources.push(DiscoverSource::Popular {
                     genre: Some(g),
                     page: 2,
                 });
             }
         }
-        let people: Vec<String> = TasteProfile::top_people(&taste.makers, 2, 1.0)
+        let mut maker_keys = TasteProfile::top_people(&taste.makers, 2, 0.8);
+        if maker_keys.is_empty() {
+            maker_keys = TasteProfile::top_people(&taste.makers, 1, 0.45);
+        }
+        let mut cast_keys = TasteProfile::top_people(&taste.cast, 2, 1.0);
+        if cast_keys.is_empty() {
+            cast_keys = TasteProfile::top_people(&taste.cast, 2, 0.45);
+        }
+        let people: Vec<String> = maker_keys
             .into_iter()
-            .chain(TasteProfile::top_people(&taste.cast, 2, 1.2))
+            .chain(cast_keys)
             .map(|k| taste.display(&k))
             .collect();
         for p in &people {
             sources.push(DiscoverSource::Search(p.clone()));
         }
+        if let Some(top_same_kind) = profiled
+            .iter()
+            .filter(|(e, _)| e.kind == kind && e.signals.like_origin().is_some())
+            .max_by(|a, b| {
+                engagement(&a.0.signals, now_unix).total_cmp(&engagement(&b.0.signals, now_unix))
+            })
+        {
+            let stem = franchise_stem(&top_same_kind.1.title);
+            if stem.len() >= 4 {
+                sources.push(DiscoverSource::Search(stem));
+            }
+        }
         let pool = self.listings(kind, sources).await;
 
-        // People searches return thin hits: hydrate the ones we don't know yet.
+        // People/title searches return thin hits: hydrate the ones we don't know yet.
         let rich: HashSet<String> = pool
             .iter()
             .filter(|p| p.is_rich())
@@ -321,7 +357,7 @@ impl Recommender {
     }
 
     /// "Because you watched X": titles similar to the user's most engaging
-    /// recent title (any kind), minus everything already in the history.
+    /// recently watched title (any kind), minus everything already seen.
     pub async fn because_you_watched(
         &self,
         history: &[HistoryEntry],
@@ -330,12 +366,16 @@ impl Recommender {
     ) -> Option<BecauseYouWatched> {
         let anchor = history
             .iter()
-            .filter(|e| !e.title.trim().is_empty())
+            .filter(|e| e.signals.is_watched_signal() && !e.title.trim().is_empty())
             .map(|e| (engagement(&e.signals, now_unix), e))
             .filter(|(w, _)| *w >= 1.5)
             .max_by(|a, b| a.0.total_cmp(&b.0))?
             .1;
-        let seen: HashSet<&str> = history.iter().map(|e| e.imdb_id.as_str()).collect();
+        let seen: HashSet<&str> = history
+            .iter()
+            .filter(|e| e.signals.is_seen())
+            .map(|e| e.imdb_id.as_str())
+            .collect();
         let key = format!("{:?}:{}", anchor.kind, anchor.imdb_id);
         let titles = match cache_get(&self.similar, &key) {
             Some(hit) => hit,

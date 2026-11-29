@@ -536,6 +536,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String becauseYouLiked(String title) {
+    return 'Because you liked $title';
+  }
+
+  @override
   String get homeSeriesForYou => 'Series picked for you';
 
   @override
@@ -2105,4 +2110,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Deletes all downloaded video. Resume positions, favorites and history are kept.';
+
+  @override
+  String get personalRecommendations => 'Personal recommendations';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.';
+
+  @override
+  String get resetRecommendations => 'Reset recommendations';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Reset recommendations?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Recommendations reset — Top picks will learn from what you watch and favorite next.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Failed to reset recommendations: $error';
+  }
 }

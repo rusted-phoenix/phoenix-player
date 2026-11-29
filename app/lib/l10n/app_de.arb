@@ -151,6 +151,7 @@
   "homeKickerJustReleased": "Neu erschienen",
   "homeNewReleases": "Neuerscheinungen",
   "becauseYouWatched": "Weil du {title} gesehen hast",
+  "becauseYouLiked": "Weil dir {title} gefallen hat",
   "homeSeriesForYou": "Serien für dich",
   "homeKickerAllTimeGreats": "Zeitlose Klassiker",
   "homeTopRated": "Bestbewertet auf IMDb",
@@ -585,5 +586,12 @@
   "libraryBrowseMovies": "Filme entdecken",
   "clearCacheConfirmTitle": "Torrent-Cache leeren?",
   "clearCacheConfirmBody": "Löscht {size} heruntergeladene Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.",
-  "clearCacheConfirmBodyUnknown": "Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten."
+  "clearCacheConfirmBodyUnknown": "Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.",
+  "personalRecommendations": "Persönliche Empfehlungen",
+  "personalRecommendationsSubtitle": "Setzt dein gelerntes Geschmacksprofil zurück, sodass „Top-Tipps für dich“ neu beginnt. Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.",
+  "resetRecommendations": "Empfehlungen zurücksetzen",
+  "resetRecommendationsConfirmTitle": "Empfehlungen zurücksetzen?",
+  "resetRecommendationsConfirmBody": "Setzt den Empfehlungsalgorithmus auf null und blendet „Top-Tipps für dich“ aus, bis du etwas Neues ansiehst oder favorisierst. Deine Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.",
+  "recommendationsResetDone": "Empfehlungen zurückgesetzt — Top-Tipps lernen ab jetzt neu.",
+  "resetRecommendationsFailed": "Zurücksetzen fehlgeschlagen: {error}"
 }

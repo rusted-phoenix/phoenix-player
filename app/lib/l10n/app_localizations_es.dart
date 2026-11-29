@@ -541,6 +541,11 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String becauseYouLiked(String title) {
+    return 'Porque te gustó $title';
+  }
+
+  @override
   String get homeSeriesForYou => 'Series elegidas para ti';
 
   @override
@@ -2124,4 +2129,31 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Borra todo el vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.';
+
+  @override
+  String get personalRecommendations => 'Recomendaciones personales';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Pone a cero tu perfil de gustos para que «Lo mejor para ti» empiece de nuevo. Se conservan los favoritos, vistos y Seguir viendo.';
+
+  @override
+  String get resetRecommendations => 'Restablecer recomendaciones';
+
+  @override
+  String get resetRecommendationsConfirmTitle =>
+      '¿Restablecer las recomendaciones?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Pone a cero el algoritmo de recomendaciones y oculta las secciones personalizadas hasta que veas o marques algo nuevo como favorito. Tus favoritos, vistos y Seguir viendo se conservan.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Recomendaciones restablecidas: volverán a aprender de lo próximo que veas o añadas a favoritos.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Error al restablecer las recomendaciones: $error';
+  }
 }

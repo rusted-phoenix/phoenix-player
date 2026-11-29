@@ -423,6 +423,15 @@
       }
     }
   },
+  "becauseYouLiked": "Because you liked {title}",
+  "@becauseYouLiked": {
+    "description": "Recommendation reason: close match to a favorited (unwatched) title",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "homeSeriesForYou": "Series picked for you",
   "homeKickerAllTimeGreats": "All-time greats",
   "homeTopRated": "Top rated on IMDb",
@@ -1715,5 +1724,19 @@
       }
     }
   },
-  "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept."
+  "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept.",
+  "personalRecommendations": "Personal recommendations",
+  "personalRecommendationsSubtitle": "Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.",
+  "resetRecommendations": "Reset recommendations",
+  "resetRecommendationsConfirmTitle": "Reset recommendations?",
+  "resetRecommendationsConfirmBody": "Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.",
+  "recommendationsResetDone": "Recommendations reset — Top picks will learn from what you watch and favorite next.",
+  "resetRecommendationsFailed": "Failed to reset recommendations: {error}",
+  "@resetRecommendationsFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }

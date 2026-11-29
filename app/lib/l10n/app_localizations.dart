@@ -1010,6 +1010,12 @@ abstract class AppLocalizations {
   /// **'Because you watched {title}'**
   String becauseYouWatched(String title);
 
+  /// Recommendation reason: close match to a favorited (unwatched) title
+  ///
+  /// In en, this message translates to:
+  /// **'Because you liked {title}'**
+  String becauseYouLiked(String title);
+
   /// No description provided for @homeSeriesForYou.
   ///
   /// In en, this message translates to:
@@ -3619,6 +3625,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Deletes all downloaded video. Resume positions, favorites and history are kept.'**
   String get clearCacheConfirmBodyUnknown;
+
+  /// No description provided for @personalRecommendations.
+  ///
+  /// In en, this message translates to:
+  /// **'Personal recommendations'**
+  String get personalRecommendations;
+
+  /// No description provided for @personalRecommendationsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.'**
+  String get personalRecommendationsSubtitle;
+
+  /// No description provided for @resetRecommendations.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendations'**
+  String get resetRecommendations;
+
+  /// No description provided for @resetRecommendationsConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendations?'**
+  String get resetRecommendationsConfirmTitle;
+
+  /// No description provided for @resetRecommendationsConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.'**
+  String get resetRecommendationsConfirmBody;
+
+  /// No description provided for @recommendationsResetDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommendations reset — Top picks will learn from what you watch and favorite next.'**
+  String get recommendationsResetDone;
+
+  /// No description provided for @resetRecommendationsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to reset recommendations: {error}'**
+  String resetRecommendationsFailed(String error);
 }
 
 class _AppLocalizationsDelegate

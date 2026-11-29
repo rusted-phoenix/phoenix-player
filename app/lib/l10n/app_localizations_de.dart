@@ -539,6 +539,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String becauseYouLiked(String title) {
+    return 'Weil dir $title gefallen hat';
+  }
+
+  @override
   String get homeSeriesForYou => 'Serien für dich';
 
   @override
@@ -2119,4 +2124,30 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.';
+
+  @override
+  String get personalRecommendations => 'Persönliche Empfehlungen';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Setzt dein gelerntes Geschmacksprofil zurück, sodass „Top-Tipps für dich“ neu beginnt. Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+
+  @override
+  String get resetRecommendations => 'Empfehlungen zurücksetzen';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Empfehlungen zurücksetzen?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Setzt den Empfehlungsalgorithmus auf null und blendet „Top-Tipps für dich“ aus, bis du etwas Neues ansiehst oder favorisierst. Deine Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Empfehlungen zurückgesetzt — Top-Tipps lernen ab jetzt neu.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Zurücksetzen fehlgeschlagen: $error';
+  }
 }

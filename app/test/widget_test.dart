@@ -1642,7 +1642,13 @@ void main() {
       }
 
       await expectButtons('Sources & addons', ['Import JSON / URL', 'Export config']);
-      await expectButtons('Storage & cache', ['Browse…', 'Save', 'Open folder', 'Clear cache']);
+      await expectButtons('Storage & cache', [
+        'Browse…',
+        'Save',
+        'Open folder',
+        'Clear cache',
+        'Reset recommendations',
+      ]);
       await expectButtons('About & shortcuts', ['View shortcuts']);
       await tester.tap(find.text('Language').first);
       await tester.pumpAndSettle();
@@ -1740,6 +1746,76 @@ void main() {
       expect(find.text('CACHED_COUNT:0'), findsOneWidget);
       expect(cachedHashReads, greaterThan(readsBefore));
       expect(find.textContaining('Cleared 4.0 KB'), findsOneWidget);
+    });
+
+    testWidgets('Reset recommendations confirms first and bumps recommendationResetEpochProvider',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var resetCalls = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cacheStatsProvider.overrideWith(
+              (ref) async => const CacheStatsItem(path: r'C:\Cache', sizeBytes: 0),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: Consumer(
+              builder: (context, ref, _) {
+                final epoch = ref.watch(recommendationResetEpochProvider);
+                return Stack(
+                  children: [
+                    DesktopSettingsScreen(
+                      resetRecommendationsAction: () async {
+                        resetCalls += 1;
+                      },
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Text('RESET_EPOCH:$epoch'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('RESET_EPOCH:0'), findsOneWidget);
+
+      await tester.tap(find.text('Storage & cache'));
+      await tester.pumpAndSettle();
+      final resetBtn = find.text('Reset recommendations');
+      await tester.ensureVisible(resetBtn);
+
+      // Cancel leaves the recommendation state untouched.
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Reset recommendations?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(resetCalls, 0);
+      expect(find.text('RESET_EPOCH:0'), findsOneWidget);
+
+      // Confirm invokes the reset and bumps the epoch.
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('Reset')),
+      );
+      await tester.pumpAndSettle();
+      expect(resetCalls, 1);
+      expect(find.text('RESET_EPOCH:1'), findsOneWidget);
+      expect(find.textContaining('Recommendations reset'), findsOneWidget);
     });
   });
 
@@ -2223,6 +2299,7 @@ void main() {
       expect(showStatusLabel(de, 'Ended'), 'Beendet');
       expect(showStatusLabel(de, 'Pilot'), 'Pilot');
       expect(pickReasonLabel(de, 'because_you_watched', ['Dune'], 'x'), 'Weil du Dune gesehen hast');
+      expect(pickReasonLabel(de, 'because_you_liked', ['Dune'], 'x'), 'Weil dir Dune gefallen hat');
       expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
       expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
     });

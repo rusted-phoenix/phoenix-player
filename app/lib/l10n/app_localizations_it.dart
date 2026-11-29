@@ -538,6 +538,11 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String becauseYouLiked(String title) {
+    return 'Perché ti è piaciuto $title';
+  }
+
+  @override
   String get homeSeriesForYou => 'Serie scelte per te';
 
   @override
@@ -2122,4 +2127,30 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.';
+
+  @override
+  String get personalRecommendations => 'Consigli personali';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Azzera il tuo profilo di gusti così «I consigli per te» riparte da capo. Preferiti, visti e Continua a guardare vengono mantenuti.';
+
+  @override
+  String get resetRecommendations => 'Reimposta consigli';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Reimpostare i consigli?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Azzera l’algoritmo dei consigli e nasconde le sezioni personalizzate finché non guardi o aggiungi ai preferiti qualcosa di nuovo. I tuoi preferiti, visti e Continua a guardare rimangono intatti.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Consigli reimpostati — impareranno da ciò che guarderai o aggiungerai ai preferiti d’ora in poi.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Impossibile reimpostare i consigli: $error';
+  }
 }

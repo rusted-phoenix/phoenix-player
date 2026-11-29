@@ -539,6 +539,11 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String becauseYouLiked(String title) {
+    return 'Parce que vous avez aimé $title';
+  }
+
+  @override
   String get homeSeriesForYou => 'Séries choisies pour vous';
 
   @override
@@ -2126,4 +2131,31 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.';
+
+  @override
+  String get personalRecommendations => 'Recommandations personnelles';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Remet à zéro votre profil de goûts pour que « Sélection pour vous » reparte de zéro. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+
+  @override
+  String get resetRecommendations => 'Réinitialiser les recommandations';
+
+  @override
+  String get resetRecommendationsConfirmTitle =>
+      'Réinitialiser les recommandations ?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Remet à zéro l’algorithme de recommandation et masque les sélections personnalisées jusqu’à ce que vous regardiez ou ajoutiez un nouveau favori. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Recommandations réinitialisées — elles apprendront de vos prochains visionnages et favoris.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Impossible de réinitialiser les recommandations : $error';
+  }
 }

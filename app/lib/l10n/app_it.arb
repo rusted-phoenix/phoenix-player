@@ -151,6 +151,7 @@
   "homeKickerJustReleased": "Appena usciti",
   "homeNewReleases": "Nuove uscite",
   "becauseYouWatched": "Perché hai guardato {title}",
+  "becauseYouLiked": "Perché ti è piaciuto {title}",
   "homeSeriesForYou": "Serie scelte per te",
   "homeKickerAllTimeGreats": "Grandi classici",
   "homeTopRated": "I più votati su IMDb",
@@ -585,5 +586,12 @@
   "libraryBrowseMovies": "Sfoglia i film",
   "clearCacheConfirmTitle": "Svuotare la cache dei torrent?",
   "clearCacheConfirmBody": "Elimina {size} di video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.",
-  "clearCacheConfirmBodyUnknown": "Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti."
+  "clearCacheConfirmBodyUnknown": "Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.",
+  "personalRecommendations": "Consigli personali",
+  "personalRecommendationsSubtitle": "Azzera il tuo profilo di gusti così «I consigli per te» riparte da capo. Preferiti, visti e Continua a guardare vengono mantenuti.",
+  "resetRecommendations": "Reimposta consigli",
+  "resetRecommendationsConfirmTitle": "Reimpostare i consigli?",
+  "resetRecommendationsConfirmBody": "Azzera l’algoritmo dei consigli e nasconde le sezioni personalizzate finché non guardi o aggiungi ai preferiti qualcosa di nuovo. I tuoi preferiti, visti e Continua a guardare rimangono intatti.",
+  "recommendationsResetDone": "Consigli reimpostati — impareranno da ciò che guarderai o aggiungerai ai preferiti d’ora in poi.",
+  "resetRecommendationsFailed": "Impossibile reimpostare i consigli: {error}"
 }

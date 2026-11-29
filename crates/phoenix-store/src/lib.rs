@@ -318,11 +318,24 @@ pub trait AppStore: Send + Sync {
     fn record_title_view(&self, item: StoredMedia) -> Result<(), StoreError>;
     /// Returns recorded title views, most recent first.
     fn list_title_views(&self) -> Vec<TitleView>;
+
+    /// Returns per-episode watch timestamps (Unix seconds) for watched episodes.
+    fn list_watched_episode_dates(&self) -> BTreeMap<String, i64>;
+    /// Unix timestamp of the last recommendation reset (signals at or before this
+    /// time are ignored by the recommender).
+    fn recommendations_reset_at(&self) -> Option<i64>;
+    /// Zeroes learned recommendation state (clears title views and moves the
+    /// reset cutoff past all existing history) while keeping Favorites, Watched,
+    /// watched episodes, and Continue Watching intact.
+    fn reset_recommendations(&self) -> Result<(), StoreError>;
 }
 
 /// Inserts `items` whose IMDb id is not in `map` yet; returns how many were added.
-fn insert_missing(map: &mut BTreeMap<String, StoredMedia>, items: Vec<StoredMedia>) -> usize {
-    let now = now_unix();
+fn insert_missing(
+    map: &mut BTreeMap<String, StoredMedia>,
+    items: Vec<StoredMedia>,
+    now: i64,
+) -> usize {
     let mut added = 0;
     for mut item in items {
         if map.contains_key(&item.imdb_id) {
@@ -344,8 +357,18 @@ struct StoreData {
     favorites: BTreeMap<String, StoredMedia>,
     watched: BTreeMap<String, StoredMedia>,
     watched_episodes: BTreeSet<String>,
+    watched_episode_dates: BTreeMap<String, i64>,
     progress: BTreeMap<String, WatchProgress>,
     title_views: BTreeMap<String, TitleView>,
+    recommendations_reset_at: Option<i64>,
+}
+
+/// Returns a monotonic activity timestamp strictly greater than any previous
+/// recommendation reset cutoff so new activity counts even within the same second.
+fn next_activity_ts(g: &StoreData) -> i64 {
+    let now = now_unix();
+    g.recommendations_reset_at
+        .map_or(now, |r| now.max(r.saturating_add(1)))
 }
 
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
@@ -523,7 +546,7 @@ impl AppStore for JsonFileStore {
                 false
             } else {
                 if item.added_at == 0 {
-                    item.added_at = now_unix();
+                    item.added_at = next_activity_ts(g);
                 }
                 g.favorites.insert(item.imdb_id.clone(), item);
                 true
@@ -547,7 +570,7 @@ impl AppStore for JsonFileStore {
                 false
             } else {
                 if item.added_at == 0 {
-                    item.added_at = now_unix();
+                    item.added_at = next_activity_ts(g);
                 }
                 g.watched.insert(item.imdb_id.clone(), item);
                 true
@@ -559,7 +582,7 @@ impl AppStore for JsonFileStore {
     fn mark_watched(&self, mut item: StoredMedia) -> Result<(), StoreError> {
         self.write_and_persist(|g| {
             if item.added_at == 0 {
-                item.added_at = now_unix();
+                item.added_at = next_activity_ts(g);
             }
             g.watched.insert(item.imdb_id.clone(), item);
             ((), true)
@@ -568,14 +591,16 @@ impl AppStore for JsonFileStore {
 
     fn add_favorites(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
         self.write_and_persist(|g| {
-            let added = insert_missing(&mut g.favorites, items);
+            let ts = next_activity_ts(g);
+            let added = insert_missing(&mut g.favorites, items, ts);
             (added, added > 0)
         })
     }
 
     fn add_watched(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
         self.write_and_persist(|g| {
-            let added = insert_missing(&mut g.watched, items);
+            let ts = next_activity_ts(g);
+            let added = insert_missing(&mut g.watched, items, ts);
             (added, added > 0)
         })
     }
@@ -606,9 +631,12 @@ impl AppStore for JsonFileStore {
         self.write_and_persist(|g| {
             let key = episode_watched_key(show_imdb_id, season, episode);
             let now_watched = if g.watched_episodes.remove(&key) {
+                g.watched_episode_dates.remove(&key);
                 false
             } else {
-                g.watched_episodes.insert(key);
+                let ts = next_activity_ts(g);
+                g.watched_episodes.insert(key.clone());
+                g.watched_episode_dates.insert(key, ts);
                 true
             };
             (now_watched, true)
@@ -622,12 +650,17 @@ impl AppStore for JsonFileStore {
         watched: bool,
     ) -> Result<(), StoreError> {
         self.write_and_persist(|g| {
+            let ts = next_activity_ts(g);
             let mut changed = false;
             for &(s, e) in episodes {
                 let key = episode_watched_key(show_imdb_id, s, e);
                 if watched {
-                    changed |= g.watched_episodes.insert(key);
+                    if g.watched_episodes.insert(key.clone()) {
+                        g.watched_episode_dates.insert(key, ts);
+                        changed = true;
+                    }
                 } else {
+                    g.watched_episode_dates.remove(&key);
                     changed |= g.watched_episodes.remove(&key);
                 }
             }
@@ -637,9 +670,11 @@ impl AppStore for JsonFileStore {
 
     fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError> {
         self.write_and_persist(|g| {
+            let ts = next_activity_ts(g);
             let mut added = 0;
             for k in keys {
-                if g.watched_episodes.insert(k) {
+                if g.watched_episodes.insert(k.clone()) {
+                    g.watched_episode_dates.insert(k, ts);
                     added += 1;
                 }
             }
@@ -657,7 +692,7 @@ impl AppStore for JsonFileStore {
     fn save_progress(&self, mut progress: WatchProgress) -> Result<(), StoreError> {
         self.write_and_persist(|g| {
             if progress.updated_at == 0 {
-                progress.updated_at = now_unix();
+                progress.updated_at = next_activity_ts(g);
             }
             if progress.is_completed() {
                 let scope = progress.media_scope_prefix();
@@ -670,8 +705,9 @@ impl AppStore for JsonFileStore {
                     m.added_at = progress.updated_at;
                     g.watched.insert(m.imdb_id.clone(), m);
                 } else if let (Some(s), Some(e)) = (progress.season, progress.episode) {
-                    g.watched_episodes
-                        .insert(episode_watched_key(&progress.media.imdb_id, s, e));
+                    let ep_key = episode_watched_key(&progress.media.imdb_id, s, e);
+                    g.watched_episodes.insert(ep_key.clone());
+                    g.watched_episode_dates.insert(ep_key, progress.updated_at);
                 }
                 ((), true)
             } else if progress.position_secs >= MIN_RESUME_SECS {
@@ -764,6 +800,40 @@ impl AppStore for JsonFileStore {
         let mut items: Vec<_> = g.title_views.values().cloned().collect();
         items.sort_by_key(|v| std::cmp::Reverse(v.last_at));
         items
+    }
+
+    fn list_watched_episode_dates(&self) -> BTreeMap<String, i64> {
+        let Ok(g) = self.state.read() else {
+            return BTreeMap::new();
+        };
+        g.watched_episode_dates.clone()
+    }
+
+    fn recommendations_reset_at(&self) -> Option<i64> {
+        let Ok(g) = self.state.read() else {
+            return None;
+        };
+        g.recommendations_reset_at
+    }
+
+    fn reset_recommendations(&self) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let max_existing = g
+                .favorites
+                .values()
+                .map(|m| m.added_at)
+                .chain(g.watched.values().map(|m| m.added_at))
+                .chain(g.watched_episode_dates.values().copied())
+                .chain(g.progress.values().map(|p| p.updated_at))
+                .chain(g.title_views.values().map(|v| v.last_at))
+                .chain(g.recommendations_reset_at)
+                .max()
+                .unwrap_or(0);
+            let cutoff = now_unix().max(max_existing);
+            g.recommendations_reset_at = Some(cutoff);
+            g.title_views.clear();
+            ((), true)
+        })
     }
 }
 
@@ -1360,6 +1430,79 @@ mod tests {
             reopened.load_settings().subtitle_addons,
             vec![DEFAULT_SUBTITLE_ADDON]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watched_episode_dates_track_and_clear_with_toggles_and_reload() {
+        let dir = temp_path("ep-dates");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+
+        assert!(store.toggle_episode_watched("tt1111111", 1, 1).unwrap());
+        store
+            .set_episodes_watched("tt1111111", &[(1, 2), (1, 3)], true)
+            .unwrap();
+        let dates = store.list_watched_episode_dates();
+        assert_eq!(dates.len(), 3);
+        assert!(dates["tt1111111:S01E01"] > 0);
+        assert!(dates["tt1111111:S01E02"] > 0);
+
+        // Un-watching removes the timestamp too.
+        assert!(!store.toggle_episode_watched("tt1111111", 1, 1).unwrap());
+        let reopened = JsonFileStore::open(&file).unwrap();
+        let dates = reopened.list_watched_episode_dates();
+        assert_eq!(dates.len(), 2);
+        assert!(!dates.contains_key("tt1111111:S01E01"));
+        assert!(dates.contains_key("tt1111111:S01E02"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reset_recommendations_advances_cutoff_without_wiping_library() {
+        let dir = temp_path("rec-reset");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+
+        let mut fav = sample_movie("tt0000001");
+        fav.added_at = 0;
+        let mut watched = sample_movie("tt0000002");
+        watched.added_at = 0;
+        store.toggle_favorite(fav).unwrap();
+        store.toggle_watched(watched).unwrap();
+        store.toggle_episode_watched("tt0000003", 1, 1).unwrap();
+        store.record_title_view(sample_movie("tt0000004")).unwrap();
+
+        assert!(store.recommendations_reset_at().is_none());
+        store.reset_recommendations().unwrap();
+
+        let cutoff = store.recommendations_reset_at().unwrap();
+        assert!(cutoff > 0);
+        assert!(store.list_title_views().is_empty());
+        // Library items stay intact, all at or before cutoff.
+        assert_eq!(store.list_favorites().len(), 1);
+        assert!(store.list_favorites()[0].added_at <= cutoff);
+        assert_eq!(store.list_watched().len(), 1);
+        assert!(store.list_watched()[0].added_at <= cutoff);
+        assert_eq!(store.list_watched_episodes(None).len(), 1);
+        assert!(store.list_watched_episode_dates()["tt0000003:S01E01"] <= cutoff);
+
+        // New activity immediately after reset gets a timestamp strictly > cutoff,
+        // even within the same wall-clock second.
+        let mut fresh = sample_movie("tt0000005");
+        fresh.added_at = 0;
+        store.toggle_watched(fresh).unwrap();
+        store.toggle_episode_watched("tt0000003", 1, 2).unwrap();
+
+        let reopened = JsonFileStore::open(&file).unwrap();
+        assert_eq!(reopened.recommendations_reset_at(), Some(cutoff));
+        let fresh_watched = reopened
+            .list_watched()
+            .into_iter()
+            .find(|m| m.imdb_id == "tt0000005")
+            .unwrap();
+        assert!(fresh_watched.added_at > cutoff);
+        assert!(reopened.list_watched_episode_dates()["tt0000003:S01E02"] > cutoff);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

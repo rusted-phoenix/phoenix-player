@@ -151,6 +151,7 @@
   "homeKickerJustReleased": "Recién estrenado",
   "homeNewReleases": "Novedades",
   "becauseYouWatched": "Porque viste {title}",
+  "becauseYouLiked": "Porque te gustó {title}",
   "homeSeriesForYou": "Series elegidas para ti",
   "homeKickerAllTimeGreats": "Clásicos de siempre",
   "homeTopRated": "Mejor valoradas en IMDb",
@@ -585,5 +586,12 @@
   "libraryBrowseMovies": "Explorar películas",
   "clearCacheConfirmTitle": "¿Vaciar la caché de torrents?",
   "clearCacheConfirmBody": "Borra {size} de vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.",
-  "clearCacheConfirmBodyUnknown": "Borra todo el vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial."
+  "clearCacheConfirmBodyUnknown": "Borra todo el vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.",
+  "personalRecommendations": "Recomendaciones personales",
+  "personalRecommendationsSubtitle": "Pone a cero tu perfil de gustos para que «Lo mejor para ti» empiece de nuevo. Se conservan los favoritos, vistos y Seguir viendo.",
+  "resetRecommendations": "Restablecer recomendaciones",
+  "resetRecommendationsConfirmTitle": "¿Restablecer las recomendaciones?",
+  "resetRecommendationsConfirmBody": "Pone a cero el algoritmo de recomendaciones y oculta las secciones personalizadas hasta que veas o marques algo nuevo como favorito. Tus favoritos, vistos y Seguir viendo se conservan.",
+  "recommendationsResetDone": "Recomendaciones restablecidas: volverán a aprender de lo próximo que veas o añadas a favoritos.",
+  "resetRecommendationsFailed": "Error al restablecer las recomendaciones: {error}"
 }

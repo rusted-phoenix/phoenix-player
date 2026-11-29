@@ -151,6 +151,7 @@
   "homeKickerJustReleased": "Tout juste sortis",
   "homeNewReleases": "Nouveautés",
   "becauseYouWatched": "Parce que vous avez regardé {title}",
+  "becauseYouLiked": "Parce que vous avez aimé {title}",
   "homeSeriesForYou": "Séries choisies pour vous",
   "homeKickerAllTimeGreats": "Incontournables",
   "homeTopRated": "Les mieux notés sur IMDb",
@@ -585,5 +586,12 @@
   "libraryBrowseMovies": "Parcourir les films",
   "clearCacheConfirmTitle": "Vider le cache des torrents ?",
   "clearCacheConfirmBody": "Supprime {size} de vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.",
-  "clearCacheConfirmBodyUnknown": "Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés."
+  "clearCacheConfirmBodyUnknown": "Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.",
+  "personalRecommendations": "Recommandations personnelles",
+  "personalRecommendationsSubtitle": "Remet à zéro votre profil de goûts pour que « Sélection pour vous » reparte de zéro. Vos favoris, titres vus et Reprendre la lecture sont conservés.",
+  "resetRecommendations": "Réinitialiser les recommandations",
+  "resetRecommendationsConfirmTitle": "Réinitialiser les recommandations ?",
+  "resetRecommendationsConfirmBody": "Remet à zéro l’algorithme de recommandation et masque les sélections personnalisées jusqu’à ce que vous regardiez ou ajoutiez un nouveau favori. Vos favoris, titres vus et Reprendre la lecture sont conservés.",
+  "recommendationsResetDone": "Recommandations réinitialisées — elles apprendront de vos prochains visionnages et favoris.",
+  "resetRecommendationsFailed": "Impossible de réinitialiser les recommandations : {error}"
 }

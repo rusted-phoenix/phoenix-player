@@ -6,11 +6,9 @@ use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
 use phoenix_catalog::Title;
 use phoenix_core::ContentKind;
-use phoenix_recommend::{HistoryEntry, Reason, Signals};
-use phoenix_store::{
-    parse_episode_watched_key, AppStore, MediaKind, StoredMedia, TitleView, WatchProgress,
-};
-use std::collections::HashMap;
+use phoenix_recommend::{engagement, HistoryEntry, Reason, Signals};
+use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
+use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many titles each Home rail shows.
@@ -22,7 +20,7 @@ pub struct RecommendedMovie {
     pub movie: MovieItem,
     /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
     pub reason: String,
-    /// `because_you_watched`, `from`, `starring` or `genres`.
+    /// `because_you_watched`, `because_you_liked`, `from`, `starring` or `genres`.
     pub reason_kind: String,
     /// Title, person, or the genres (English names) behind the reason.
     pub reason_values: Vec<String>,
@@ -34,7 +32,7 @@ pub struct RecommendedShow {
     pub show: ShowItem,
     /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
     pub reason: String,
-    /// `because_you_watched`, `from`, `starring` or `genres`.
+    /// `because_you_watched`, `because_you_liked`, `from`, `starring` or `genres`.
     pub reason_kind: String,
     /// Title, person, or the genres (English names) behind the reason.
     pub reason_values: Vec<String>,
@@ -44,6 +42,7 @@ pub struct RecommendedShow {
 fn reason_kind(r: &Reason) -> &'static str {
     match r {
         Reason::BecauseYouWatched(_) => "because_you_watched",
+        Reason::BecauseYouLiked(_) => "because_you_liked",
         Reason::From(_) => "from",
         Reason::Starring(_) => "starring",
         Reason::Genres(_) => "genres",
@@ -53,7 +52,10 @@ fn reason_kind(r: &Reason) -> &'static str {
 /// The names a pick reason refers to.
 fn reason_values(r: Reason) -> Vec<String> {
     match r {
-        Reason::BecauseYouWatched(v) | Reason::From(v) | Reason::Starring(v) => vec![v],
+        Reason::BecauseYouWatched(v)
+        | Reason::BecauseYouLiked(v)
+        | Reason::From(v)
+        | Reason::Starring(v) => vec![v],
         Reason::Genres(g) => g,
     }
 }
@@ -81,15 +83,25 @@ fn kind_of(k: MediaKind) -> ContentKind {
     }
 }
 
-/// Merges everything the store knows about the user into one entry per title.
+/// Merges everything the store knows about the user's real watch/favorite
+/// activity into one entry per title. Details-page views are intentionally
+/// excluded so casual browsing never shapes recommendations.
+///
+/// When `reset_at` is set, only signals recorded strictly after `reset_at`
+/// feed the taste profile; pre-reset watched titles stay marked `seen_only` so
+/// already-watched items are not recommended back.
 fn merge_history(
     favorites: Vec<StoredMedia>,
     watched: Vec<StoredMedia>,
     episode_keys: Vec<String>,
+    episode_dates: BTreeMap<String, i64>,
     progress: Vec<WatchProgress>,
-    views: Vec<TitleView>,
+    reset_at: Option<i64>,
 ) -> Vec<HistoryEntry> {
+    let after_reset = |ts: i64| reset_at.is_none_or(|r| ts > r);
     let mut by_id: HashMap<String, HistoryEntry> = HashMap::new();
+    let mut pre_reset_seen: HashMap<String, ContentKind> = HashMap::new();
+
     fn slot<'a>(
         map: &'a mut HashMap<String, HistoryEntry>,
         id: &str,
@@ -107,44 +119,65 @@ fn merge_history(
         }
         e
     }
+
     for m in favorites {
-        let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
-        e.signals.favorite = true;
-        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        if after_reset(m.added_at) {
+            let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
+            e.signals.favorite = true;
+            e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        }
     }
     for m in watched {
-        let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
-        e.signals.watched = true;
-        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        let kind = kind_of(m.kind);
+        if after_reset(m.added_at) {
+            let e = slot(&mut by_id, &m.imdb_id, kind, &m.title);
+            e.signals.watched = true;
+            e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        } else {
+            pre_reset_seen.entry(m.imdb_id).or_insert(kind);
+        }
     }
     for p in progress {
-        let e = slot(
-            &mut by_id,
-            &p.media.imdb_id,
-            kind_of(p.media.kind),
-            &p.media.title,
-        );
+        let kind = kind_of(p.media.kind);
         #[allow(clippy::cast_possible_truncation)]
         let f = p.fraction() as f32;
-        e.signals.progress = Some(e.signals.progress.map_or(f, |old| old.max(f)));
-        e.signals.last_activity = e.signals.last_activity.max(p.updated_at);
-    }
-    for v in views {
-        let e = slot(
-            &mut by_id,
-            &v.media.imdb_id,
-            kind_of(v.media.kind),
-            &v.media.title,
-        );
-        e.signals.views = e.signals.views.saturating_add(v.count);
-        e.signals.last_activity = e.signals.last_activity.max(v.last_at);
+        if after_reset(p.updated_at) {
+            let e = slot(&mut by_id, &p.media.imdb_id, kind, &p.media.title);
+            e.signals.progress = Some(e.signals.progress.map_or(f, |old| old.max(f)));
+            e.signals.last_activity = e.signals.last_activity.max(p.updated_at);
+        } else if f >= 0.10 {
+            pre_reset_seen.entry(p.media.imdb_id).or_insert(kind);
+        }
     }
     for key in episode_keys {
         if let Some((show_id, _, _)) = parse_episode_watched_key(&key) {
-            let e = slot(&mut by_id, &show_id, ContentKind::Show, "");
-            e.kind = ContentKind::Show;
-            e.signals.episodes_watched = e.signals.episodes_watched.saturating_add(1);
+            let ep_ts = episode_dates.get(&key).copied();
+            let active = match reset_at {
+                None => true,
+                Some(r) => ep_ts.is_some_and(|ts| ts > r),
+            };
+            if active {
+                let e = slot(&mut by_id, &show_id, ContentKind::Show, "");
+                e.kind = ContentKind::Show;
+                e.signals.episodes_watched = e.signals.episodes_watched.saturating_add(1);
+                if let Some(ts) = ep_ts {
+                    e.signals.last_activity = e.signals.last_activity.max(ts);
+                }
+            } else {
+                pre_reset_seen.entry(show_id).or_insert(ContentKind::Show);
+            }
         }
+    }
+    for (id, kind) in pre_reset_seen {
+        by_id.entry(id.clone()).or_insert_with(|| HistoryEntry {
+            imdb_id: id,
+            kind,
+            title: String::new(),
+            signals: Signals {
+                seen_only: true,
+                ..Signals::default()
+            },
+        });
     }
     by_id.into_values().collect()
 }
@@ -155,9 +188,29 @@ fn history() -> Result<Vec<HistoryEntry>> {
         store.list_favorites(),
         store.list_watched(),
         store.list_watched_episodes(None),
+        store.list_watched_episode_dates(),
         store.list_all_progress(),
-        store.list_title_views(),
+        store.recommendations_reset_at(),
     ))
+}
+
+/// Returns whether there is any post-reset positive activity (favorites,
+/// watched titles/episodes, or >= 10 % playback progress) to personalize from.
+#[flutter_rust_bridge::frb(sync)]
+pub fn has_recommendation_history() -> Result<bool> {
+    let entries = history()?;
+    let now = now_unix();
+    Ok(entries.iter().any(|e| engagement(&e.signals, now) > 1e-3))
+}
+
+/// Resets the personal recommendation algorithm to zero and clears cached
+/// recommendation profiles, without removing Favorites, Watched, or Continue Watching.
+#[flutter_rust_bridge::frb(sync)]
+pub fn reset_recommendations() -> Result<()> {
+    let st = state()?;
+    st.store.reset_recommendations()?;
+    st.recommender.clear_cache();
+    Ok(())
 }
 
 fn movies_only(titles: Vec<Title>) -> Vec<MovieItem> {
@@ -193,7 +246,7 @@ pub async fn top_rated_movies() -> Result<Vec<MovieItem>> {
 }
 
 /// Personal movie picks learned from this user's favorites, watched titles,
-/// playback progress and details views. Empty until there is some history.
+/// and playback progress. Empty until there is positive post-reset history.
 pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let st = state()?;
     let rec = st.recommender.clone();
@@ -292,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_history_combines_every_signal_per_title() {
+    fn merge_history_combines_every_signal_and_episode_dates() {
         let progress = WatchProgress {
             key: "tt1#abc".into(),
             media: media("tt1", MediaKind::Movie, 0),
@@ -306,11 +359,8 @@ mod tests {
             duration_secs: 100,
             updated_at: 500,
         };
-        let views = vec![TitleView {
-            media: media("tt3", MediaKind::Movie, 0),
-            count: 3,
-            last_at: 700,
-        }];
+        let mut ep_dates = BTreeMap::new();
+        ep_dates.insert("tt9:S02E05".into(), 900);
         let mut merged = merge_history(
             vec![media("tt1", MediaKind::Movie, 100)],
             vec![
@@ -322,20 +372,55 @@ mod tests {
                 "tt2:S01E02".into(),
                 "tt9:S02E05".into(),
             ],
+            ep_dates,
             vec![progress],
-            views,
+            None,
         );
         merged.sort_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
         let ids: Vec<&str> = merged.iter().map(|e| e.imdb_id.as_str()).collect();
-        assert_eq!(ids, ["tt1", "tt2", "tt3", "tt9"]);
-        let movie = &merged[0];
-        assert!(movie.signals.favorite && movie.signals.watched);
-        assert_eq!(movie.signals.last_activity, 500);
-        assert!((movie.signals.progress.unwrap_or(0.0) - 0.3).abs() < 1e-6);
+        assert_eq!(ids, ["tt1", "tt2", "tt9"]);
+        assert!(merged[0].signals.favorite && merged[0].signals.watched);
+        assert_eq!(merged[0].signals.last_activity, 500);
+        assert!((merged[0].signals.progress.unwrap_or(0.0) - 0.3).abs() < 1e-6);
         assert_eq!(merged[1].signals.episodes_watched, 2);
-        assert_eq!(merged[2].signals.views, 3);
-        // Episodes-only show with no snapshot: kind known, title filled later from the catalog.
-        assert_eq!(merged[3].kind, ContentKind::Show);
-        assert!(merged[3].title.is_empty());
+        assert_eq!(merged[2].kind, ContentKind::Show);
+        assert_eq!(merged[2].signals.last_activity, 900);
+    }
+
+    #[test]
+    fn merge_history_respects_reset_cutoff_while_preserving_seen_only_watched() {
+        let mut ep_dates = BTreeMap::new();
+        ep_dates.insert("tt_old_show:S01E01".into(), 400);
+        ep_dates.insert("tt_new_show:S01E01".into(), 1200);
+        let merged = merge_history(
+            vec![
+                media("tt_old_fav", MediaKind::Movie, 300),
+                media("tt_new_fav", MediaKind::Movie, 1100),
+            ],
+            vec![media("tt_old_watched", MediaKind::Movie, 500)],
+            vec![
+                "tt_old_show:S01E01".into(),
+                "tt_legacy_show:S01E01".into(),
+                "tt_new_show:S01E01".into(),
+            ],
+            ep_dates,
+            vec![],
+            Some(1000),
+        );
+        let by_id: HashMap<&str, &HistoryEntry> =
+            merged.iter().map(|e| (e.imdb_id.as_str(), e)).collect();
+        // Pre-reset favorite is ignored completely.
+        assert!(!by_id.contains_key("tt_old_fav"));
+        // Pre-reset watched items stay seen_only (0 engagement, still excluded from picks).
+        assert!(by_id["tt_old_watched"].signals.seen_only);
+        assert!(by_id["tt_old_show"].signals.seen_only);
+        assert!(by_id["tt_legacy_show"].signals.seen_only);
+        assert_eq!(engagement(&by_id["tt_old_watched"].signals, 1500), 0.0);
+        // Post-reset items drive recommendations normally.
+        assert!(by_id["tt_new_fav"].signals.favorite);
+        assert!(!by_id["tt_new_fav"].signals.seen_only);
+        assert_eq!(by_id["tt_new_show"].signals.episodes_watched, 1);
+        assert_eq!(by_id["tt_new_show"].signals.last_activity, 1200);
+        assert!(engagement(&by_id["tt_new_show"].signals, 1500) > 1.0);
     }
 }

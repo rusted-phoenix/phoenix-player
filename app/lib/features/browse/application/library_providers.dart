@@ -122,33 +122,58 @@ final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
   }
 });
 
+/// Increments whenever the user resets recommendations in Settings so
+/// [tasteSignatureProvider] and [hasTasteHistoryProvider] refresh immediately.
+class RecommendationResetEpochNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final recommendationResetEpochProvider =
+    NotifierProvider<RecommendationResetEpochNotifier, int>(
+  RecommendationResetEpochNotifier.new,
+);
+
 /// Changes whenever the user's in-app history changes (favorites, watched
-/// titles & episodes, Continue Watching), so the personal rails re-learn.
-/// Progress is bucketed to 10 % steps so playback ticks don't trigger it.
+/// titles & episodes, Continue Watching, or a recommendation reset), so the
+/// personal rails re-learn. Progress is bucketed to 10 % steps so playback
+/// ticks don't trigger it.
 final tasteSignatureProvider = Provider<String>((ref) {
   final lib = ref.watch(libraryProvider);
   final progress = ref.watch(continueWatchingProvider);
+  final resetEpoch = ref.watch(recommendationResetEpochProvider);
   final favs = lib.favorites.keys.toList()..sort();
   final watched = lib.watched.keys.toList()..sort();
+  final episodes = lib.watchedEpisodes.toList()..sort();
   final buckets = [
     for (final p in progress)
       '${p.key}@${p.durationSecs > 0 ? (p.positionSecs * 10 ~/ p.durationSecs) : 0}',
   ]..sort();
   return [
+    resetEpoch,
     favs.join(','),
     watched.join(','),
-    lib.watchedEpisodes.length,
+    episodes.join(','),
     buckets.join(','),
   ].join('|');
 });
 
-/// Whether there is any in-app history to personalize from.
+/// Whether there is any post-reset positive activity to personalize from.
+/// Asks Rust directly so reset cutoffs and the >= 10 % progress threshold
+/// match `phoenix-recommend` exactly; falls back in bridge-less widget tests.
 final hasTasteHistoryProvider = Provider<bool>((ref) {
-  final lib = ref.watch(libraryProvider);
-  return lib.favorites.isNotEmpty ||
-      lib.watched.isNotEmpty ||
-      lib.watchedEpisodes.isNotEmpty ||
-      ref.watch(continueWatchingProvider).isNotEmpty;
+  ref.watch(tasteSignatureProvider);
+  try {
+    return discover.hasRecommendationHistory();
+  } catch (_) {
+    final lib = ref.watch(libraryProvider);
+    return lib.favorites.isNotEmpty ||
+        lib.watched.isNotEmpty ||
+        lib.watchedEpisodes.isNotEmpty ||
+        ref.watch(continueWatchingProvider).isNotEmpty;
+  }
 });
 
 /// Personal movie picks learned on-device from this user's own activity only.

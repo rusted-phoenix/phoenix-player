@@ -12,6 +12,16 @@ import 'types.dart';
 // These functions are ignored because they are not marked as `pub`: `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
+/// Returns whether there is any post-reset positive activity (favorites,
+/// watched titles/episodes, or >= 10 % playback progress) to personalize from.
+bool hasRecommendationHistory() =>
+    RustLib.instance.api.crateApiDiscoverHasRecommendationHistory();
+
+/// Resets the personal recommendation algorithm to zero and clears cached
+/// recommendation profiles, without removing Favorites, Watched, or Continue Watching.
+void resetRecommendations() =>
+    RustLib.instance.api.crateApiDiscoverResetRecommendations();
+
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.
 Future<List<MovieItem>> newReleaseMovies() =>
     RustLib.instance.api.crateApiDiscoverNewReleaseMovies();
@@ -21,7 +31,7 @@ Future<List<MovieItem>> topRatedMovies() =>
     RustLib.instance.api.crateApiDiscoverTopRatedMovies();
 
 /// Personal movie picks learned from this user's favorites, watched titles,
-/// playback progress and details views. Empty until there is some history.
+/// and playback progress. Empty until there is positive post-reset history.
 Future<List<RecommendedMovie>> recommendedMovies() =>
     RustLib.instance.api.crateApiDiscoverRecommendedMovies();
 
@@ -72,7 +82,7 @@ class RecommendedMovie {
   /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
   final String reason;
 
-  /// `because_you_watched`, `from`, `starring` or `genres`.
+  /// `because_you_watched`, `because_you_liked`, `from`, `starring` or `genres`.
   final String reasonKind;
 
   /// Title, person, or the genres (English names) behind the reason.
@@ -110,7 +120,7 @@ class RecommendedShow {
   /// English label (kept for logs / old callers); the UI translates [`Self::reason_kind`].
   final String reason;
 
-  /// `because_you_watched`, `from`, `starring` or `genres`.
+  /// `because_you_watched`, `because_you_liked`, `from`, `starring` or `genres`.
   final String reasonKind;
 
   /// Title, person, or the genres (English names) behind the reason.

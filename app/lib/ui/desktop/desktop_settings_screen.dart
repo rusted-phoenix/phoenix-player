@@ -11,6 +11,7 @@ import '../../features/details/presentation/source_picker.dart' show formatBytes
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../src/rust/api/app.dart' as rust_app;
+import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
@@ -56,10 +57,17 @@ List<(String, String)> _subtitleBgOptions(AppLocalizations l) => [
 /// Minimalist Cinema Noir Settings screen backed by `phoenix-store` persistence
 /// and real torrent cache inspection & cleanup.
 class DesktopSettingsScreen extends ConsumerStatefulWidget {
-  const DesktopSettingsScreen({super.key, this.clearCacheAction});
+  const DesktopSettingsScreen({
+    super.key,
+    this.clearCacheAction,
+    this.resetRecommendationsAction,
+  });
 
   /// Optional override for clearing torrent cache (used in widget tests).
   final Future<int> Function()? clearCacheAction;
+
+  /// Optional override for resetting recommendations (used in widget tests).
+  final Future<void> Function()? resetRecommendationsAction;
 
   @override
   ConsumerState<DesktopSettingsScreen> createState() => _DesktopSettingsScreenState();
@@ -74,6 +82,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   bool _cacheDirSynced = false;
   bool _clearing = false;
   String? _clearNotice;
+  bool _resettingRecs = false;
+  String? _resetRecsNotice;
   String? _cacheDirNotice;
 
   @override
@@ -177,6 +187,73 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (mounted) setState(() => _clearNotice = l.clearCacheFailed('$e'));
     } finally {
       if (mounted) setState(() => _clearing = false);
+    }
+  }
+
+  /// Confirms before zeroing learned recommendation history.
+  Future<bool> _confirmResetRecommendations() async {
+    final l = context.l10n;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          l.resetRecommendationsConfirmTitle,
+          style: const TextStyle(
+            color: PhoenixColors.textPrimary,
+            fontSize: PhoenixType.lead,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: Text(
+          l.resetRecommendationsConfirmBody,
+          style: const TextStyle(
+            color: PhoenixColors.textSecondary,
+            fontSize: PhoenixType.body,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            style: phoenixTextButtonStyle(),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: phoenixAccentButtonStyle().copyWith(
+              backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
+            ),
+            child: Text(l.reset),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _resetRecommendations() async {
+    final l = context.l10n;
+    if (!await _confirmResetRecommendations() || !mounted) return;
+    setState(() {
+      _resettingRecs = true;
+      _resetRecsNotice = null;
+    });
+    try {
+      if (widget.resetRecommendationsAction != null) {
+        await widget.resetRecommendationsAction!();
+      } else {
+        discover_api.resetRecommendations();
+      }
+      ref.read(recommendationResetEpochProvider.notifier).bump();
+      ref.invalidate(recommendedMoviesProvider);
+      ref.invalidate(recommendedShowsProvider);
+      if (mounted) {
+        setState(() => _resetRecsNotice = l.recommendationsResetDone);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _resetRecsNotice = l.resetRecommendationsFailed('$e'));
+    } finally {
+      if (mounted) setState(() => _resettingRecs = false);
     }
   }
 
@@ -607,6 +684,54 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             // Destructive: red text, confirmed in a dialog first.
                             style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
                             child: Text(_clearing ? l.clearing : l.clearCache),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l.personalRecommendations,
+                                  style: const TextStyle(
+                                    color: PhoenixColors.textPrimary,
+                                    fontSize: PhoenixType.body,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  l.personalRecommendationsSubtitle,
+                                  style: const TextStyle(
+                                    color: PhoenixColors.textMuted,
+                                    fontSize: PhoenixType.small,
+                                  ),
+                                ),
+                                if (_resetRecsNotice != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _resetRecsNotice!,
+                                    style: const TextStyle(
+                                      color: PhoenixColors.accent,
+                                      fontSize: PhoenixType.caption,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          OutlinedButton(
+                            onPressed: _resettingRecs ? null : _resetRecommendations,
+                            style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
+                            child: Text(l.resetRecommendations),
                           ),
                         ],
                       ),

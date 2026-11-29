@@ -147,7 +147,7 @@ fn count_shared(a: &HashSet<String>, b: &[String]) -> usize {
 ///
 /// `"Batman: Knightfall - Part 1"` → `"batman"`, `"The Dark Knight Rises"` →
 /// `"dark knight rises"`, `"Toy Story 3"` → `"toy story"`.
-pub(crate) fn franchise_stem(title: &str) -> String {
+pub fn franchise_stem(title: &str) -> String {
     let lower = title.to_lowercase();
     let mut head = lower.as_str();
     for sep in [":", " - ", " – ", " — "] {
@@ -182,7 +182,7 @@ pub(crate) fn franchise_stem(title: &str) -> String {
 
 /// Whether two franchise stems belong to the same series of films: equal, or
 /// one is a whole-word prefix of the other ("dark knight" / "dark knight rises").
-fn same_franchise(a: &str, b: &str) -> bool {
+pub fn same_franchise(a: &str, b: &str) -> bool {
     if a.chars().count() < 4 || b.chars().count() < 4 {
         return false;
     }
