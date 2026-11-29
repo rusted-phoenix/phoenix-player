@@ -447,8 +447,9 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
     return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
       borderRadius: PhoenixRadius.xxl,
-      maxTilt: 0.018,
-      hoverScale: 1.008,
+      // Wide card: a smaller angle keeps its far edge clear of the side cards.
+      maxTilt: 0.022,
+      hoverScale: 1.006,
       hoverLiftY: -2,
       onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
@@ -575,7 +576,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
     return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
       borderRadius: PhoenixRadius.xl,
-      maxTilt: 0.03,
+      maxTilt: 0.05,
       hoverScale: 1.015,
       hoverLiftY: -3,
       onHoverChanged: (v) => setState(() => _hovered = v),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -648,8 +649,9 @@ class RatingPill extends StatelessWidget {
   }
 }
 
-/// Restrained GPU-accelerated 3D perspective tilt + brushed-glass specular sweep.
-/// Local [ValueNotifier] inside [RepaintBoundary] = zero subtree rebuilds.
+/// Restrained 3D perspective tilt that follows the pointer smoothly (eased
+/// per frame), with a small lift and scale on hover. A local [ValueNotifier]
+/// inside a [RepaintBoundary] keeps it to a transform: no subtree rebuilds.
 class TiltCard3D extends StatefulWidget {
   const TiltCard3D({
     super.key,
@@ -674,25 +676,54 @@ class TiltCard3D extends StatefulWidget {
   State<TiltCard3D> createState() => _TiltCard3DState();
 }
 
-class _TiltCard3DState extends State<TiltCard3D> {
-  final ValueNotifier<Offset?> _pointer = ValueNotifier<Offset?>(null);
+class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateMixin {
+  /// Current tilt (-1..1 on each axis) and hover amount (0..1), eased every
+  /// frame towards the pointer, so the card glides after the mouse instead of
+  /// restarting a tween on each pointer event.
+  final _state = ValueNotifier<(Offset, double)>((Offset.zero, 0.0));
+  late final _ticker = createTicker(_tick);
+  Offset _target = Offset.zero;
+  double _targetHover = 0;
+  Duration _last = Duration.zero;
 
   @override
   void dispose() {
-    _pointer.dispose();
+    _ticker.dispose();
+    _state.dispose();
     super.dispose();
   }
 
-  void _update(PointerEvent e, Size size) {
+  void _tick(Duration now) {
+    final dt = _last == Duration.zero ? 1 / 60 : (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    // Frame-rate independent smoothing (~70 ms to close most of the gap).
+    final k = 1 - math.exp(-dt * 16);
+    final (cur, hover) = _state.value;
+    final next = Offset.lerp(cur, _target, k)!;
+    final nextHover = hover + (_targetHover - hover) * k;
+    if ((next - _target).distanceSquared < 1e-6 && (nextHover - _targetHover).abs() < 1e-3) {
+      _state.value = (_target, _targetHover);
+      _ticker.stop();
+      _last = Duration.zero;
+      return;
+    }
+    _state.value = (next, nextHover);
+  }
+
+  void _run() {
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _aim(PointerEvent e, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-    final nx = ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0);
-    final ny = ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0);
-    final next = Offset(nx, ny);
-    final prev = _pointer.value;
-    // Ignore sub-pixel jitter from high-polling-rate mice so AnimatedContainer
-    // doesn't restart its matrix tween on every 1000Hz pointer sample.
-    if (prev != null && (next - prev).distanceSquared < 0.0004) return;
-    _pointer.value = next;
+    _target = Offset(
+      ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0),
+      ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0),
+    );
+    _run();
   }
 
   @override
@@ -704,36 +735,32 @@ class _TiltCard3DState extends State<TiltCard3D> {
           return MouseRegion(
             cursor: SystemMouseCursors.click,
             onEnter: (e) {
-              _update(e, size);
+              _targetHover = 1;
+              _aim(e, size);
               widget.onHoverChanged?.call(true);
             },
-            onHover: (e) => _update(e, size),
+            onHover: (e) => _aim(e, size),
             onExit: (_) {
-              _pointer.value = null;
+              _target = Offset.zero;
+              _targetHover = 0;
+              _run();
               widget.onHoverChanged?.call(false);
             },
             child: GestureDetector(
               onTap: widget.onTap,
-              child: ValueListenableBuilder<Offset?>(
-                valueListenable: _pointer,
+              child: ValueListenableBuilder<(Offset, double)>(
+                valueListenable: _state,
                 child: widget.child,
-                builder: (context, ptr, staticChild) {
-                  final hovered = ptr != null;
-                  final matrix = Matrix4.identity()..setEntry(3, 2, 0.0010);
-                  if (hovered) {
-                    matrix
-                      ..translateByDouble(0.0, widget.hoverLiftY, 0.0, 1.0)
-                      ..rotateX(-ptr.dy * widget.maxTilt)
-                      ..rotateY(ptr.dx * widget.maxTilt)
-                      ..scaleByDouble(widget.hoverScale, widget.hoverScale, 1.0, 1.0);
-                  }
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOutCubic,
-                    transformAlignment: Alignment.center,
-                    transform: matrix,
-                    child: staticChild,
-                  );
+                builder: (context, v, staticChild) {
+                  final (tilt, hover) = v;
+                  final scale = 1 + (widget.hoverScale - 1) * hover;
+                  final matrix = Matrix4.identity()
+                    ..setEntry(3, 2, 0.0010)
+                    ..translateByDouble(0.0, widget.hoverLiftY * hover, 0.0, 1.0)
+                    ..rotateX(-tilt.dy * widget.maxTilt)
+                    ..rotateY(tilt.dx * widget.maxTilt)
+                    ..scaleByDouble(scale, scale, 1.0, 1.0);
+                  return Transform(alignment: Alignment.center, transform: matrix, child: staticChild);
                 },
               ),
             ),

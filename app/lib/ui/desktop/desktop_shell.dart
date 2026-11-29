@@ -251,13 +251,16 @@ class _TopNavBar extends ConsumerWidget {
                     children: [
                       const _BrandMark(),
                       const SizedBox(width: 4),
-                      for (var i = 0; i < _tabs.length; i++)
+                      for (var i = 0; i < _tabs.length; i++) ...[
+                        // A little air so a hovered tab never touches the active one.
+                        if (i > 0) const SizedBox(width: 4),
                         PhoenixTextButton(
                           label: _tabs[i].label(context.l10n),
                           active: !onSearch &&
                               (location == _tabs[i].path || location.startsWith('${_tabs[i].path}/')),
                           onTap: () => onSelectBranch != null ? onSelectBranch!(i) : context.go(_tabs[i].path),
                         ),
+                      ],
                     ],
                   ),
                 ),
