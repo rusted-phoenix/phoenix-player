@@ -593,5 +593,14 @@
   "resetRecommendationsConfirmTitle": "Reimpostare i consigli?",
   "resetRecommendationsConfirmBody": "Azzera l’algoritmo dei consigli e nasconde le sezioni personalizzate finché non guardi o aggiungi ai preferiti qualcosa di nuovo. I tuoi preferiti, visti e Continua a guardare rimangono intatti.",
   "recommendationsResetDone": "Consigli reimpostati — impareranno da ciò che guarderai o aggiungerai ai preferiti d’ora in poi.",
-  "resetRecommendationsFailed": "Impossibile reimpostare i consigli: {error}"
+  "resetRecommendationsFailed": "Impossibile reimpostare i consigli: {error}",
+  "settingsDescPlayback": "Qualità dell'immagine, schermo intero e riproduzione di video e audio.",
+  "settingsDescSubtitles": "Lingua predefinita dei sottotitoli e il loro aspetto sullo schermo.",
+  "settingsDescLanguage": "La lingua dell'app e la lingua audio che preferisci.",
+  "settingsDescSources": "Il catalogo che sfogli e i componenti aggiuntivi che trovano stream e sottotitoli.",
+  "settingsDescAccounts": "Sincronizzazione con Trakt e il tuo account OpenSubtitles.",
+  "settingsDescNetwork": "Limiti di velocità, condivisione e interruttore di sicurezza VPN.",
+  "settingsDescStorage": "Dove vengono conservati i video, la cache dei torrent e la cronologia dei consigli.",
+  "settingsDescUpdates": "Cerca nuove versioni dell'app.",
+  "settingsDescAbout": "Cosa alimenta la riproduzione e tutte le scorciatoie da tastiera."
 }

@@ -107,6 +107,10 @@ abstract final class PhoenixMetrics {
   /// content this far down, so it begins below the bar and scrolls under it.
   static const double shellBarExtent = shellBarTop + islandHeight;
 
+  /// Widest a utility page (Downloads, Settings) grows before it centres
+  /// itself, so very large windows don't stretch it edge to edge.
+  static const double wideContentMax = 1640.0;
+
   /// Standard corner radius for form inputs, buttons, and dropdowns.
   static const double controlRadius = PhoenixRadius.md;
 

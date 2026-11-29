@@ -821,6 +821,19 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
     final active = _activeSection.clamp(0, sections.length - 1);
     final section = sections[active];
+    // One line under each section heading, in the order of `sections`.
+    final descriptions = [
+      l.settingsDescPlayback,
+      l.settingsDescSubtitles,
+      l.settingsDescLanguage,
+      l.settingsDescSources,
+      l.settingsDescAccounts,
+      l.settingsDescNetwork,
+      l.settingsDescStorage,
+      l.settingsDescUpdates,
+      l.settingsDescAbout,
+    ];
+    final description = active < descriptions.length ? descriptions[active] : null;
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
@@ -832,7 +845,13 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
               children: [
                 DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
                 Expanded(
-                  child: Row(
+                  // Desktop: list + pane centred together, so wide windows
+                  // don't leave them hugging the left edge.
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: desktop ? 1280 : double.infinity),
+                      child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (desktop)
@@ -853,25 +872,20 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           child: Align(
                             alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 860),
+                              constraints: const BoxConstraints(maxWidth: 920),
                               child: desktop
                                   // Desktop: only the chosen section, under a big heading.
                                   ? Column(
                                       key: ValueKey('settings-section-$active'),
                                       crossAxisAlignment: CrossAxisAlignment.stretch,
                                       children: [
-                                        PhoenixEyebrow(l.settings),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          section.title,
-                                          style: const TextStyle(
-                                            color: PhoenixColors.textPrimary,
-                                            fontSize: PhoenixType.display,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -0.8,
-                                          ),
+                                        _SectionHeading(
+                                          icon: _sectionIcons[active % _sectionIcons.length],
+                                          eyebrow: l.settings,
+                                          title: section.title,
+                                          description: description,
                                         ),
-                                        const SizedBox(height: 18),
+                                        const SizedBox(height: 22),
                                         ...section.children,
                                       ],
                                     )
@@ -897,6 +911,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                         ),
                       ),
                     ],
+                  ),
+                    ),
                   ),
                 ),
               ],
@@ -1166,6 +1182,59 @@ class _SettingToggleRow extends StatelessWidget {
 }
 
 /// Sticky list of Settings sections (desktop): click to jump, follows scrolling.
+/// Heading of the shown Settings section: its icon on a glass tile, the
+/// title and one line on what the section covers.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.icon, required this.eyebrow, required this.title, this.description});
+
+  final IconData icon;
+  final String eyebrow;
+  final String title;
+  final String? description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: phoenixPanelDecoration(radius: PhoenixRadius.lg, shadow: false),
+          child: Icon(icon, size: 28, color: PhoenixColors.textPrimary),
+        ),
+        const SizedBox(width: 18),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PhoenixEyebrow(eyebrow),
+              const SizedBox(height: 2),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: PhoenixColors.textPrimary,
+                  fontSize: PhoenixType.display,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                  height: 1.1,
+                ),
+              ),
+              if (description != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  description!,
+                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Icons for the Settings sections, in the order the sections are listed.
 const _sectionIcons = <IconData>[
   Icons.play_circle_outline_rounded,

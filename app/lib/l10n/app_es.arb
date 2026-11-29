@@ -593,5 +593,14 @@
   "resetRecommendationsConfirmTitle": "¿Restablecer las recomendaciones?",
   "resetRecommendationsConfirmBody": "Pone a cero el algoritmo de recomendaciones y oculta las secciones personalizadas hasta que veas o marques algo nuevo como favorito. Tus favoritos, vistos y Seguir viendo se conservan.",
   "recommendationsResetDone": "Recomendaciones restablecidas: volverán a aprender de lo próximo que veas o añadas a favoritos.",
-  "resetRecommendationsFailed": "Error al restablecer las recomendaciones: {error}"
+  "resetRecommendationsFailed": "Error al restablecer las recomendaciones: {error}",
+  "settingsDescPlayback": "Calidad de imagen, pantalla completa y cómo se reproducen vídeo y sonido.",
+  "settingsDescSubtitles": "Idioma de subtítulos predeterminado y su aspecto en pantalla.",
+  "settingsDescLanguage": "El idioma de la aplicación y tu idioma de audio preferido.",
+  "settingsDescSources": "El catálogo que exploras y los complementos que encuentran streams y subtítulos.",
+  "settingsDescAccounts": "Sincronización con Trakt y tu cuenta de OpenSubtitles.",
+  "settingsDescNetwork": "Límites de velocidad, compartir y el interruptor de emergencia de la VPN.",
+  "settingsDescStorage": "Dónde se guardan los vídeos, la caché de torrents y tu historial de recomendaciones.",
+  "settingsDescUpdates": "Buscar nuevas versiones de la aplicación.",
+  "settingsDescAbout": "Qué impulsa la reproducción y todos los atajos de teclado."
 }

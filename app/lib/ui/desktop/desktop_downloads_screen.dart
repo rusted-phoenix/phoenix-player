@@ -17,8 +17,7 @@ import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
-XTypeGroup get _torrentTypeGroup =>
-    XTypeGroup(label: currentL10n.torrentFilesType, extensions: const ['torrent']);
+XTypeGroup get _torrentTypeGroup => XTypeGroup(label: currentL10n.torrentFilesType, extensions: const ['torrent']);
 
 Future<String?> _openNativeTorrentDialog() async {
   final file = await openFile(acceptedTypeGroups: [_torrentTypeGroup]);
@@ -120,8 +119,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         for (final t in list)
           if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),
       };
-      final cacheChanged = nextCached.length != _lastCachedHashes.length ||
-          !nextCached.containsAll(_lastCachedHashes);
+      final cacheChanged = nextCached.length != _lastCachedHashes.length || !nextCached.containsAll(_lastCachedHashes);
       _lastCachedHashes = nextCached;
       if (mounted) {
         if (!_sameTorrentSnapshot(_torrents, list)) {
@@ -169,13 +167,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       '/player',
       extra: PlayRequest(
         title: title?.isNotEmpty == true ? title! : context.l10n.customStream,
-        source: SourceItem(
-          magnet: raw,
-          quality: 'Custom',
-          height: 1080,
-          seeds: 0,
-          peers: 0,
-        ),
+        source: SourceItem(magnet: raw, quality: 'Custom', height: 1080, seeds: 0, peers: 0),
         fileIndex: fileIndex,
       ),
     );
@@ -253,6 +245,403 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         lower.endsWith('.ts');
   }
 
+  /// Width from which the page splits into two columns.
+  static const _wideAt = 1180.0;
+
+  /// The magnet / .torrent input and its buttons; [stacked] for the narrow
+  /// left column of the wide layout.
+  Widget _streamCard({required bool stacked}) {
+    final field = PhoenixTextField(
+      controller: _inputCtrl,
+      hintText: context.l10n.magnetInputHint,
+      onSubmitted: (_) => _inspectFiles(),
+    );
+    final browse = OutlinedButton.icon(
+      onPressed: _inspecting ? null : _browseTorrentFile,
+      icon: const Icon(Icons.file_open_outlined, size: 15),
+      label: Text(context.l10n.browseTorrent),
+      style: phoenixOutlinedButtonStyle(),
+    );
+    final inspect = OutlinedButton.icon(
+      onPressed: _inspecting ? null : _inspectFiles,
+      icon: _inspecting
+          ? const SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+            )
+          : const Icon(Icons.list_alt_rounded, size: 15),
+      label: Text(_inspecting ? context.l10n.resolving : context.l10n.inspectFiles),
+      style: phoenixOutlinedButtonStyle(),
+    );
+    final stream = PhoenixGoldButton(
+      label: context.l10n.streamNow,
+      icon: Icons.play_arrow_rounded,
+      compact: true,
+      onPressed: () => _playCustom(_inputCtrl.text),
+    );
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: phoenixPanelDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (stacked) ...[
+            field,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: browse),
+                const SizedBox(width: 8),
+                Expanded(child: inspect),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerRight, child: stream),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(child: field),
+                const SizedBox(width: 10),
+                browse,
+                const SizedBox(width: 8),
+                inspect,
+                const SizedBox(width: 8),
+                stream,
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                // A tip, not a handle: the grip icon looked draggable.
+                const Icon(Icons.lightbulb_outline_rounded, size: 14, color: PhoenixColors.textDim),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    context.l10n.dropTip,
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (_inspectError != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _inspectError!,
+              style: const TextStyle(color: Colors.redAccent, fontSize: PhoenixType.small),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Wide layout: a roomy target for dropping a .torrent file on the window.
+  Widget _dropZone() {
+    return Container(
+      height: 168,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: phoenixInsetDecoration(radius: PhoenixRadius.xl),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0x14FFFFFF),
+              borderRadius: BorderRadius.circular(PhoenixRadius.md),
+            ),
+            child: const Icon(Icons.file_download_outlined, size: 22, color: PhoenixColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            context.l10n.dropTip,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.45),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Files of the inspected torrent, each with Download / Play.
+  Widget _listingPanel() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: phoenixPanelDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _listing!.name ?? context.l10n.filesInTorrent,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: PhoenixType.bodyLarge,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                context.l10n.fileCount(_listing!.files.length),
+                style: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: Container(
+              decoration: phoenixInsetDecoration(radius: PhoenixRadius.md),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _listing!.files.length,
+                separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                itemBuilder: (_, i) {
+                  final f = _listing!.files[i];
+                  final isVid = _isVideoFile(f.path);
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      isVid ? Icons.movie_outlined : Icons.insert_drive_file_outlined,
+                      size: 17,
+                      color: isVid ? PhoenixColors.accent : PhoenixColors.textDim,
+                    ),
+                    title: Text(
+                      f.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isVid ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
+                        fontSize: PhoenixType.small,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          formatBytes(f.size.toDouble()),
+                          style: const TextStyle(
+                            color: PhoenixColors.textDim,
+                            fontSize: PhoenixType.caption,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.textSecondary),
+                          onPressed: () =>
+                              unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
+                          child: Text(context.l10n.download),
+                        ),
+                        TextButton(
+                          style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.accent),
+                          onPressed: () => _playCustom(
+                            _listedInput ?? _inputCtrl.text,
+                            title: f.path.split('/').last,
+                            fileIndex: f.index,
+                          ),
+                          child: Text(context.l10n.play, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _downloadsHeader() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+          ),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: _openCacheFolder,
+            icon: const Icon(Icons.folder_open_rounded, size: 14),
+            label: Text(context.l10n.openCacheFolder),
+            style: phoenixOutlinedButtonStyle(
+              height: 30,
+              foregroundColor: PhoenixColors.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Active downloads: one list on narrow windows, a grid of cards on wide.
+  Widget _downloads({required bool grid}) {
+    if (_torrents.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 24),
+        decoration: phoenixPanelDecoration(),
+        child: Column(
+          children: [
+            Icon(Icons.downloading_rounded, size: 32, color: PhoenixColors.textDim),
+            SizedBox(height: 10),
+            Text(
+              context.l10n.noActiveTorrents,
+              style: TextStyle(
+                color: PhoenixColors.textSecondary,
+                fontSize: PhoenixType.bodyLarge,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              context.l10n.noActiveTorrentsHint,
+              style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+            ),
+          ],
+        ),
+      );
+    }
+    Widget card(ManagedTorrentItem t) {
+      final pct = t.totalBytes > 0 ? (t.downloadedBytes / t.totalBytes).clamp(0.0, 1.0) : 0.0;
+      final paused = t.state == 'paused';
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _StatePill(state: t.state),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    t.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: PhoenixType.body,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: paused ? context.l10n.resume : context.l10n.pause,
+                  icon: Icon(
+                    paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                    size: 18,
+                    color: PhoenixColors.textPrimary,
+                  ),
+                  onPressed: () => _togglePause(t),
+                ),
+                IconButton(
+                  tooltip: context.l10n.removeKeepFiles,
+                  icon: const Icon(Icons.close_rounded, size: 17, color: PhoenixColors.textSecondary),
+                  onPressed: () => _remove(t, deleteFiles: false),
+                ),
+                IconButton(
+                  tooltip: context.l10n.deleteTorrentAndFiles,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 17, color: Colors.redAccent),
+                  onPressed: () => _remove(t, deleteFiles: true),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+              child: LinearProgressIndicator(
+                value: pct,
+                minHeight: 3.5,
+                backgroundColor: const Color(0x1EFFFFFF),
+                color: paused ? PhoenixColors.textMuted : PhoenixColors.accent,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              '${(pct * 100).toStringAsFixed(1)}%  ·  '
+              '${formatBytes(t.downloadedBytes.toDouble())} / '
+              '${formatBytes(t.totalBytes.toDouble())}  ·  '
+              '↓ ${formatBytes(t.downloadBps)}/s  ·  '
+              '↑ ${formatBytes(t.uploadBps)}/s  ·  '
+              '${context.l10n.peersLiveSeen(t.peersLive, t.peersSeen)}',
+              style: const TextStyle(
+                color: PhoenixColors.textMuted,
+                fontSize: PhoenixType.small,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!grid) {
+      return Container(
+        decoration: phoenixPanelDecoration(),
+        child: Column(
+          children: [
+            for (var i = 0; i < _torrents.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+              card(_torrents[i]),
+            ],
+          ],
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, c) {
+        const gap = 14.0;
+        final cols = (c.maxWidth / 440).floor().clamp(1, 3);
+        final w = (c.maxWidth - gap * (cols - 1)) / cols;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final t in _torrents)
+              SizedBox(
+                width: w,
+                child: _DownloadCard(item: t, actions: _cardActions(t)),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Pause / resume, remove, delete: the same actions as the list rows.
+  List<Widget> _cardActions(ManagedTorrentItem t) {
+    final paused = t.state == 'paused';
+    return [
+      PhoenixGlassIconButton(
+        icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+        tooltip: paused ? context.l10n.resume : context.l10n.pause,
+        onTap: () => _togglePause(t),
+      ),
+      PhoenixGlassIconButton(
+        icon: Icons.close_rounded,
+        tooltip: context.l10n.removeKeepFiles,
+        onTap: () => _remove(t, deleteFiles: false),
+      ),
+      PhoenixGlassIconButton(
+        icon: Icons.delete_outline_rounded,
+        tooltip: context.l10n.deleteTorrentAndFiles,
+        onTap: () => _remove(t, deleteFiles: true),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -260,365 +649,64 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       body: PhoenixWallpaper(
         child: Column(
           children: [
-            DesktopDetailTopBar(
-              title: context.l10n.downloadsTitle,
-              onBack: () => context.pop(),
-            ),
+            DesktopDetailTopBar(title: context.l10n.downloadsTitle, onBack: () => context.pop()),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  PhoenixMetrics.pageGutter,
-                  30,
-                  PhoenixMetrics.pageGutter,
-                  56,
-                ),
-                // Full width on the shared page gutter, like every other page.
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: phoenixPanelDecoration(),
-                          child: Column(
+                padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, PhoenixMetrics.pageGutter, 56),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: PhoenixMetrics.wideContentMax),
+                    child: LayoutBuilder(
+                      builder: (context, c) {
+                        if (c.maxWidth < _wideAt) {
+                          // One column: input on top, downloads below.
+                          return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
+                              _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
+                              _streamCard(stacked: false),
+                              if (_listing != null) ...[const SizedBox(height: 14), _listingPanel()],
+                              const SizedBox(height: 30),
+                              _downloadsHeader(),
+                              _downloads(grid: false),
+                            ],
+                          );
+                        }
+                        // Wide: a fixed input column on the left (with a drop
+                        // target), the downloads as a grid of cards on the right.
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 440,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Expanded(
-                                    child: PhoenixTextField(
-                                      controller: _inputCtrl,
-                                      hintText:
-                                          context.l10n.magnetInputHint,
-                                      onSubmitted: (_) => _inspectFiles(),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  OutlinedButton.icon(
-                                    onPressed: _inspecting ? null : _browseTorrentFile,
-                                    icon: const Icon(Icons.file_open_outlined, size: 15),
-                                    label: Text(context.l10n.browseTorrent),
-                                    style: phoenixOutlinedButtonStyle(),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  OutlinedButton.icon(
-                                    onPressed: _inspecting ? null : _inspectFiles,
-                                    icon: _inspecting
-                                        ? const SizedBox(
-                                            width: 13,
-                                            height: 13,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 1.8,
-                                              color: PhoenixColors.accent,
-                                            ),
-                                          )
-                                        : const Icon(Icons.list_alt_rounded, size: 15),
-                                    label: Text(_inspecting ? context.l10n.resolving : context.l10n.inspectFiles),
-                                    style: phoenixOutlinedButtonStyle(),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  PhoenixGoldButton(
-                                    label: context.l10n.streamNow,
-                                    icon: Icons.play_arrow_rounded,
-                                    compact: true,
-                                    onPressed: () => _playCustom(_inputCtrl.text),
-                                  ),
+                                  _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
+                                  _streamCard(stacked: true),
+                                  const SizedBox(height: 14),
+                                  _dropZone(),
                                 ],
                               ),
-                              const SizedBox(height: 10),
-                              Row(
+                            ),
+                            const SizedBox(width: 32),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  // A tip, not a handle: the grip icon looked draggable.
-                                  Icon(
-                                    Icons.lightbulb_outline_rounded,
-                                    size: 14,
-                                    color: PhoenixColors.textDim,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      context.l10n.dropTip,
-                                      style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (_inspectError != null) ...[
-                                const SizedBox(height: 12),
-                                Text(
-                                  _inspectError!,
-                                  style: const TextStyle(color: Colors.redAccent, fontSize: PhoenixType.small),
-                                ),
-                              ],
-                              if (_listing != null) ...[
-                                const SizedBox(height: 16),
-                                const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _listing!.name ?? context.l10n.filesInTorrent,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: PhoenixType.bodyLarge,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      context.l10n.fileCount(_listing!.files.length),
-                                      style: const TextStyle(
-                                        color: PhoenixColors.textDim,
-                                        fontSize: PhoenixType.small,
-                                      ),
-                                    ),
+                                  if (_listing != null) ...[
+                                    _SectionLabel(title: context.l10n.filesInTorrent),
+                                    _listingPanel(),
+                                    const SizedBox(height: 30),
                                   ],
-                                ),
-                                const SizedBox(height: 10),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(maxHeight: 280),
-                                  child: Container(
-                                    decoration: phoenixInsetDecoration(radius: PhoenixRadius.md),
-                                    child: ListView.separated(
-                                      shrinkWrap: true,
-                                      itemCount: _listing!.files.length,
-                                      separatorBuilder: (_, _) => const Divider(
-                                        height: 1,
-                                        color: PhoenixColors.borderSubtle,
-                                      ),
-                                      itemBuilder: (_, i) {
-                                        final f = _listing!.files[i];
-                                        final isVid = _isVideoFile(f.path);
-                                        return ListTile(
-                                          dense: true,
-                                          leading: Icon(
-                                            isVid
-                                                ? Icons.movie_outlined
-                                                : Icons.insert_drive_file_outlined,
-                                            size: 17,
-                                            color: isVid
-                                                ? PhoenixColors.accent
-                                                : PhoenixColors.textDim,
-                                          ),
-                                          title: Text(
-                                            f.path,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: isVid
-                                                  ? PhoenixColors.textPrimary
-                                                  : PhoenixColors.textMuted,
-                                              fontSize: PhoenixType.small,
-                                            ),
-                                          ),
-                                          trailing: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                formatBytes(f.size.toDouble()),
-                                                style: const TextStyle(
-                                                  color: PhoenixColors.textDim,
-                                                  fontSize: PhoenixType.caption,
-                                                  fontFeatures: [FontFeature.tabularFigures()],
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              TextButton(
-                                                style: phoenixTextButtonStyle(
-                                                  height: 30,
-                                                  foregroundColor: PhoenixColors.textSecondary,
-                                                ),
-                                                onPressed: () => unawaited(
-                                                  _downloadCustomFile(
-                                                    _listedInput ?? _inputCtrl.text,
-                                                    fileIndex: f.index,
-                                                  ),
-                                                ),
-                                                child: Text(context.l10n.download),
-                                              ),
-                                              TextButton(
-                                                style: phoenixTextButtonStyle(
-                                                  height: 30,
-                                                  foregroundColor: PhoenixColors.accent,
-                                                ),
-                                                onPressed: () => _playCustom(
-                                                  _listedInput ?? _inputCtrl.text,
-                                                  title: f.path.split('/').last,
-                                                  fileIndex: f.index,
-                                                ),
-                                                child: Text(
-                                                  context.l10n.play,
-                                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 30),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(left: 2),
-                                child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+                                  _downloadsHeader(),
+                                  _downloads(grid: true),
+                                ],
                               ),
-                              const Spacer(),
-                              OutlinedButton.icon(
-                                onPressed: _openCacheFolder,
-                                icon: const Icon(Icons.folder_open_rounded, size: 14),
-                                label: Text(context.l10n.openCacheFolder),
-                                style: phoenixOutlinedButtonStyle(
-                                  height: 30,
-                                  foregroundColor: PhoenixColors.textSecondary,
-                                  padding: const EdgeInsets.symmetric(horizontal: 11),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_torrents.isEmpty)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 24),
-                            decoration: phoenixPanelDecoration(),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  Icons.downloading_rounded,
-                                  size: 32,
-                                  color: PhoenixColors.textDim,
-                                ),
-                                SizedBox(height: 10),
-                                Text(
-                                  context.l10n.noActiveTorrents,
-                                  style: TextStyle(
-                                    color: PhoenixColors.textSecondary,
-                                    fontSize: PhoenixType.bodyLarge,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                Text(
-                                  context.l10n.noActiveTorrentsHint,
-                                  style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                ),
-                              ],
                             ),
-                          )
-                        else
-                          Container(
-                            decoration: phoenixPanelDecoration(),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: _torrents.length,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                              itemBuilder: (_, i) {
-                                final t = _torrents[i];
-                                final pct = t.totalBytes > 0
-                                    ? (t.downloadedBytes / t.totalBytes).clamp(0.0, 1.0)
-                                    : 0.0;
-                                final paused = t.state == 'paused';
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          _StatePill(state: t.state),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Text(
-                                              t.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: PhoenixType.body,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: paused ? context.l10n.resume : context.l10n.pause,
-                                            icon: Icon(
-                                              paused
-                                                  ? Icons.play_arrow_rounded
-                                                  : Icons.pause_rounded,
-                                              size: 18,
-                                              color: PhoenixColors.textPrimary,
-                                            ),
-                                            onPressed: () => _togglePause(t),
-                                          ),
-                                          IconButton(
-                                            tooltip: context.l10n.removeKeepFiles,
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                              size: 17,
-                                              color: PhoenixColors.textSecondary,
-                                            ),
-                                            onPressed: () => _remove(t, deleteFiles: false),
-                                          ),
-                                          IconButton(
-                                            tooltip: context.l10n.deleteTorrentAndFiles,
-                                            icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              size: 17,
-                                              color: Colors.redAccent,
-                                            ),
-                                            onPressed: () => _remove(t, deleteFiles: true),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(PhoenixRadius.xs),
-                                        child: LinearProgressIndicator(
-                                          value: pct,
-                                          minHeight: 3.5,
-                                          backgroundColor: const Color(0x1EFFFFFF),
-                                          color: paused ? PhoenixColors.textMuted : PhoenixColors.accent,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 7),
-                                      Text(
-                                        '${(pct * 100).toStringAsFixed(1)}%  ·  '
-                                        '${formatBytes(t.downloadedBytes.toDouble())} / '
-                                        '${formatBytes(t.totalBytes.toDouble())}  ·  '
-                                        '↓ ${formatBytes(t.downloadBps)}/s  ·  '
-                                        '↑ ${formatBytes(t.uploadBps)}/s  ·  '
-                                        '${context.l10n.peersLiveSeen(t.peersLive, t.peersSeen)}',
-                                        style: const TextStyle(
-                                          color: PhoenixColors.textMuted,
-                                          fontSize: PhoenixType.small,
-                                          fontFeatures: [FontFeature.tabularFigures()],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -631,6 +719,105 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   }
 }
 
+/// A download as a card (wide layout): name, a solid progress line and its
+/// numbers as icon-led stats.
+class _DownloadCard extends StatelessWidget {
+  const _DownloadCard({required this.item, required this.actions});
+
+  final ManagedTorrentItem item;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = item;
+    final pct = t.totalBytes > 0 ? (t.downloadedBytes / t.totalBytes).clamp(0.0, 1.0) : 0.0;
+    final paused = t.state == 'paused';
+    Widget stat(IconData icon, String value) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: PhoenixColors.textMuted),
+        const SizedBox(width: 6),
+        Text(
+          value,
+          style: const TextStyle(
+            color: PhoenixColors.textSecondary,
+            fontSize: PhoenixType.small,
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 18),
+      decoration: phoenixPanelDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              _StatePill(state: t.state),
+              const Spacer(),
+              ...actions,
+            ],
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              t.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.bodyLarge,
+                fontWeight: FontWeight.w700,
+                height: 1.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+              child: SizedBox(
+                height: 6,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const ColoredBox(color: Color(0x1FFFFFFF)),
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: pct,
+                      child: ColoredBox(color: paused ? PhoenixColors.textMuted : PhoenixColors.accent),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              stat(Icons.donut_large_rounded, '${(pct * 100).toStringAsFixed(1)}%'),
+              stat(
+                Icons.save_outlined,
+                '${formatBytes(t.downloadedBytes.toDouble())} / ${formatBytes(t.totalBytes.toDouble())}',
+              ),
+              stat(Icons.south_rounded, '${formatBytes(t.downloadBps)}/s'),
+              stat(Icons.north_rounded, '${formatBytes(t.uploadBps)}/s'),
+              stat(Icons.people_outline_rounded, context.l10n.peersLiveSeen(t.peersLive, t.peersSeen)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({required this.title});
 
@@ -638,10 +825,7 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 12),
-      child: PhoenixEyebrow(title),
-    );
+    return Padding(padding: const EdgeInsets.only(left: 2, bottom: 12), child: PhoenixEyebrow(title));
   }
 }
 
@@ -667,12 +851,7 @@ class _StatePill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          color: color,
-          fontSize: PhoenixType.micro,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-        ),
+        style: TextStyle(color: color, fontSize: PhoenixType.micro, fontWeight: FontWeight.w700, letterSpacing: 0.8),
       ),
     );
   }

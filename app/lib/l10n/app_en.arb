@@ -1738,5 +1738,41 @@
         "type": "String"
       }
     }
+  },
+  "settingsDescPlayback": "Picture quality, fullscreen and how video and sound play.",
+  "@settingsDescPlayback": {
+    "description": "One-line description under the Settings > Playback heading"
+  },
+  "settingsDescSubtitles": "Default subtitle language and how subtitles look on screen.",
+  "@settingsDescSubtitles": {
+    "description": "One-line description under the Settings > Subtitles heading"
+  },
+  "settingsDescLanguage": "The language of the app and the audio language you prefer.",
+  "@settingsDescLanguage": {
+    "description": "One-line description under the Settings > Language heading"
+  },
+  "settingsDescSources": "The catalog you browse and the addons that find streams and subtitles.",
+  "@settingsDescSources": {
+    "description": "One-line description under the Settings > Sources & addons heading"
+  },
+  "settingsDescAccounts": "Trakt sync and your OpenSubtitles account.",
+  "@settingsDescAccounts": {
+    "description": "One-line description under the Settings > Accounts heading"
+  },
+  "settingsDescNetwork": "Speed limits, seeding and the VPN kill switch.",
+  "@settingsDescNetwork": {
+    "description": "One-line description under the Settings > Network heading"
+  },
+  "settingsDescStorage": "Where videos are kept, the torrent cache and your recommendations history.",
+  "@settingsDescStorage": {
+    "description": "One-line description under the Settings > Storage & cache heading"
+  },
+  "settingsDescUpdates": "Check for new versions of the app.",
+  "@settingsDescUpdates": {
+    "description": "One-line description under the Settings > Updates heading"
+  },
+  "settingsDescAbout": "What powers playback, and every keyboard shortcut.",
+  "@settingsDescAbout": {
+    "description": "One-line description under the Settings > About & shortcuts heading"
   }
 }

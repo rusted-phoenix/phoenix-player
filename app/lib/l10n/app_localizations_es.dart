@@ -2156,4 +2156,39 @@ class AppLocalizationsEs extends AppLocalizations {
   String resetRecommendationsFailed(String error) {
     return 'Error al restablecer las recomendaciones: $error';
   }
+
+  @override
+  String get settingsDescPlayback =>
+      'Calidad de imagen, pantalla completa y cómo se reproducen vídeo y sonido.';
+
+  @override
+  String get settingsDescSubtitles =>
+      'Idioma de subtítulos predeterminado y su aspecto en pantalla.';
+
+  @override
+  String get settingsDescLanguage =>
+      'El idioma de la aplicación y tu idioma de audio preferido.';
+
+  @override
+  String get settingsDescSources =>
+      'El catálogo que exploras y los complementos que encuentran streams y subtítulos.';
+
+  @override
+  String get settingsDescAccounts =>
+      'Sincronización con Trakt y tu cuenta de OpenSubtitles.';
+
+  @override
+  String get settingsDescNetwork =>
+      'Límites de velocidad, compartir y el interruptor de emergencia de la VPN.';
+
+  @override
+  String get settingsDescStorage =>
+      'Dónde se guardan los vídeos, la caché de torrents y tu historial de recomendaciones.';
+
+  @override
+  String get settingsDescUpdates => 'Buscar nuevas versiones de la aplicación.';
+
+  @override
+  String get settingsDescAbout =>
+      'Qué impulsa la reproducción y todos los atajos de teclado.';
 }
