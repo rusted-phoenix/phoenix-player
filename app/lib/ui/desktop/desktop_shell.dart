@@ -9,6 +9,7 @@ import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show warmUpBrowsePosters;
@@ -135,7 +136,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       backgroundColor: PhoenixColors.bg,
       body: PhoenixWallpaper(
         imageUrl: ref.watch(shellWallpaperProvider(wallpaperKeyFor(widget.location))),
-        embers: widget.location == '/home',
         // The bar floats over the page: content scrolls under the islands
         // (pages pad their top by PhoenixMetrics.shellBarExtent) instead of
         // being cut at a hard edge.
@@ -345,7 +345,7 @@ class _IslandDivider extends StatelessWidget {
   }
 }
 
-/// The Phoenix flame on a small ember-tinted tile (goes Home).
+/// The Phoenix mark on a small glass tile (goes Home).
 class _BrandTile extends StatelessWidget {
   const _BrandTile({required this.onTap});
 
@@ -366,11 +366,7 @@ class _BrandTile extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(PhoenixRadius.md),
-              gradient: const RadialGradient(
-                center: Alignment(0, -0.4),
-                colors: [Color(0x59FF8A6E), Color(0x1FEF4A3C)],
-              ),
-              border: Border.all(color: const Color(0x40FF8A6E)),
+              color: PhoenixColors.glassFill,
             ),
             child: const PhoenixMark(size: 22),
           ),
@@ -451,26 +447,11 @@ class BrowseSortMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<SortBy>(
+    return PhoenixMenuButton<SortBy>(
       tooltip: context.l10n.sortBy,
-      offset: const Offset(0, 38),
-      initialValue: selected,
+      selected: selected,
       onSelected: onSelected,
-      itemBuilder: (_) => [
-        for (final s in SortBy.values)
-          PopupMenuItem(
-            value: s,
-            height: 36,
-            child: Text(
-              sortLabel(context.l10n, s),
-              style: TextStyle(
-                fontSize: PhoenixType.body,
-                color: selected == s ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                fontWeight: selected == s ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-      ],
+      items: [for (final s in SortBy.values) PhoenixMenuItem(value: s, label: sortLabel(context.l10n, s))],
       child: _GhostDropdownLabel(prefix: context.l10n.sort, value: sortLabel(context.l10n, selected)),
     );
   }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -96,10 +97,10 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                 ),
               ),
               // Right player selector chevron
-              PopupMenuButton<String>(
+              PhoenixMenuButton<String>(
                 tooltip: context.l10n.choosePlayerTooltip,
-                offset: const Offset(0, 42),
-                color: PhoenixColors.glassPopover,
+                width: 220,
+                selected: selected?.id ?? '__builtin__',
                 onSelected: (id) {
                   final notifier = ref.read(selectedExternalPlayerProvider.notifier);
                   if (id == '__builtin__') {
@@ -109,89 +110,16 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                     notifier.select(match);
                   }
                 },
-                itemBuilder: (_) => [
-                  PopupMenuItem<String>(
-                    enabled: false,
-                    height: 28,
-                    child: Text(
-                      context.l10n.playbackEngine.toUpperCase(),
-                      style: TextStyle(
-                        color: PhoenixColors.textDim,
-                        fontSize: PhoenixType.micro,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                  ),
-                  PopupMenuItem<String>(
+                items: [
+                  PhoenixMenuItem.header(context.l10n.playbackEngine),
+                  PhoenixMenuItem(
                     value: '__builtin__',
-                    height: PhoenixMetrics.heroButtonHeight,
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          child: selected == null
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  size: 15,
-                                  color: PhoenixColors.accent,
-                                )
-                              : null,
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(
-                          Icons.play_circle_outline_rounded,
-                          size: 16,
-                          color: PhoenixColors.textPrimary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          context.l10n.builtInPlayer,
-                          style: TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
-                        ),
-                      ],
-                    ),
+                    label: context.l10n.builtInPlayer,
+                    icon: Icons.play_circle_outline_rounded,
                   ),
-                  if (players.isNotEmpty) const PopupMenuDivider(height: 8),
-                  for (final p in players)
-                    PopupMenuItem<String>(
-                      value: p.id,
-                      height: PhoenixMetrics.heroButtonHeight,
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 18,
-                            child: selected?.id == p.id
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    size: 15,
-                                    color: PhoenixColors.accent,
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(
-                            Icons.open_in_new_rounded,
-                            size: 15,
-                            color: PhoenixColors.accent,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            p.name,
-                            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (players.isEmpty)
-                    PopupMenuItem<String>(
-                      enabled: false,
-                      height: 34,
-                      child: Text(
-                        context.l10n.noExternalPlayers,
-                        style: TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
-                      ),
-                    ),
+                  if (players.isNotEmpty) const PhoenixMenuItem.divider(),
+                  for (final p in players) PhoenixMenuItem(value: p.id, label: p.name, icon: Icons.open_in_new_rounded),
+                  if (players.isEmpty) PhoenixMenuItem.note(context.l10n.noExternalPlayers),
                 ],
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,

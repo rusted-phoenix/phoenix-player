@@ -41,6 +41,7 @@ import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/desktop/window_chrome.dart';
+import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
@@ -1739,7 +1740,7 @@ void main() {
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.descendant(of: find.byType(AlertDialog), matching: find.text('Clear cache')),
+        find.descendant(of: find.byType(PhoenixGlassAlert), matching: find.text('Clear cache')),
       );
       await tester.pumpAndSettle();
 
@@ -1810,7 +1811,7 @@ void main() {
       await tester.tap(resetBtn);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.descendant(of: find.byType(AlertDialog), matching: find.text('Reset')),
+        find.descendant(of: find.byType(PhoenixGlassAlert), matching: find.text('Reset')),
       );
       await tester.pumpAndSettle();
       expect(resetCalls, 1);

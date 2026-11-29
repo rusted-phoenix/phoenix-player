@@ -15,7 +15,7 @@ abstract final class PhoenixColors {
   static const bgPopover = Color(0xFF14151B);
 
   /// Dimming behind dialogs.
-  static const scrim = Color(0xA6000000);
+  static const scrim = Color(0x52000000);
   static const surfaceGlass = Color(0xB80E1015);
   static const surfaceCard = Color(0xD60A0B0F);
   static const surfaceControl = Color(0x10FFFFFF);
@@ -70,11 +70,8 @@ abstract final class PhoenixColors {
   /// Top-bar islands and floating chrome.
   static const glassIsland = Color(0x990E0C0F);
 
-  /// Fallback wallpaper glow when a screen has no artwork yet.
-  static const wallpaperEmber = Color(0xFF8A3416);
-
-  /// Soft ember glow behind the active tab / selected item.
-  static const accentGlow = Color(0x4DEF4A3C);
+  /// Fallback wallpaper tint when a screen has no artwork yet (neutral slate).
+  static const wallpaperTint = Color(0xFF2E333D);
 
   /// Menus, dropdown lists, tooltips, snackbars and plain dialogs: nearly
   /// opaque smoked glass (they cannot blur what is behind them).
@@ -731,32 +728,7 @@ class _TiltCard3DState extends State<TiltCard3D> {
                     curve: Curves.easeOutCubic,
                     transformAlignment: Alignment.center,
                     transform: matrix,
-                    child: Stack(
-                      fit: StackFit.passthrough,
-                      children: [
-                        staticChild!,
-                        if (hovered)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(widget.borderRadius),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: RadialGradient(
-                                      center: Alignment(ptr.dx * 0.85, ptr.dy * 0.85),
-                                      radius: 0.9,
-                                      colors: [
-                                        Colors.white.withValues(alpha: 0.11),
-                                        Colors.transparent,
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                    child: staticChild,
                   );
                 },
               ),

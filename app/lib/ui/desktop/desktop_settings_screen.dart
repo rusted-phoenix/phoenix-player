@@ -17,6 +17,7 @@ import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
@@ -131,7 +132,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final size = ref.read(cacheStatsProvider).value?.sizeBytes;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => PhoenixGlassAlert(
         title: Text(
           l.clearCacheConfirmTitle,
           style: const TextStyle(
@@ -195,7 +196,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final l = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => PhoenixGlassAlert(
         title: Text(
           l.resetRecommendationsConfirmTitle,
           style: const TextStyle(
@@ -1082,35 +1083,32 @@ class _SettingDropdownRow<T> extends StatelessWidget {
           const SizedBox(width: 16),
           // Fixed width so every dropdown's edges line up down the page;
           // long labels ellipsize instead of widening one row.
-          Container(
-            width: PhoenixMetrics.settingsDropdownWidth,
-            height: PhoenixMetrics.controlHeight,
-            padding: const EdgeInsets.only(left: 11, right: 8),
-            decoration: BoxDecoration(
-              color: PhoenixColors.glassFill,
-              borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
-              border: Border.all(color: PhoenixColors.glassRimStrong),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<T>(
-                value: value,
-                isExpanded: true,
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: PhoenixColors.textMuted,
-                ),
-                dropdownColor: PhoenixColors.glassPopover,
-                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
-                items: [
-                  for (final o in options)
-                    DropdownMenuItem(
-                      value: o,
-                      child: Text(itemLabel(o), maxLines: 1, overflow: TextOverflow.ellipsis),
+          PhoenixMenuButton<T>(
+            selected: value,
+            matchAnchorWidth: true,
+            onSelected: onChanged,
+            items: [for (final o in options) PhoenixMenuItem(value: o, label: itemLabel(o))],
+            child: Container(
+              width: PhoenixMetrics.settingsDropdownWidth,
+              height: PhoenixMetrics.controlHeight,
+              padding: const EdgeInsets.only(left: 12, right: 8),
+              decoration: BoxDecoration(
+                color: PhoenixColors.glassFill,
+                borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+                border: Border.all(color: PhoenixColors.glassRimStrong),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      itemLabel(value),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                     ),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: PhoenixColors.textMuted),
                 ],
-                onChanged: onChanged,
               ),
             ),
           ),
@@ -1255,10 +1253,11 @@ class _SectionNavItemState extends State<_SectionNavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            color: !active && _hover ? const Color(0x0FFFFFFF) : null,
-            gradient: active
-                ? const LinearGradient(colors: [Color(0x4DEF4A3C), Color(0x0FEF4A3C)])
-                : null,
+            color: active
+                ? const Color(0x1FFFFFFF)
+                : _hover
+                    ? const Color(0x0DFFFFFF)
+                    : const Color(0x00FFFFFF),
           ),
           child: Row(
             children: [
@@ -1267,12 +1266,12 @@ class _SectionNavItemState extends State<_SectionNavItem> {
                 height: 28,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                  color: active ? const Color(0x52EF4A3C) : const Color(0x0FFFFFFF),
+                  color: active ? const Color(0x24FFFFFF) : const Color(0x0FFFFFFF),
                 ),
                 child: Icon(
                   widget.icon,
                   size: 16,
-                  color: active ? const Color(0xFFFFD2C4) : PhoenixColors.textSecondary,
+                  color: active ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
                 ),
               ),
               const SizedBox(width: 12),

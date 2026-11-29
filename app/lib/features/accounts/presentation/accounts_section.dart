@@ -649,7 +649,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
   @override
   Widget build(BuildContext context) {
     final url = _authorizeUrl;
-    return AlertDialog(
+    return PhoenixGlassAlert(
       title: Text(context.l10n.connectTrakt, style: _titleStyle),
       content: SizedBox(
         width: 380,

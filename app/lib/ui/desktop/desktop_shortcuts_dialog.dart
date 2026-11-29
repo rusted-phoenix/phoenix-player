@@ -11,7 +11,6 @@ import '../../l10n/l10n.dart';
 Future<void> showKeyboardShortcutsDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: PhoenixGlassDialog.barrier,
     builder: (ctx) => const _KeyboardShortcutsDialog(),
   );
 }

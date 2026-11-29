@@ -10,6 +10,7 @@ import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
@@ -449,27 +450,11 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                       onTap: () => setState(() => _filter = _LibraryKindFilter.series),
                     ),
                     const SizedBox(width: 6),
-                    PopupMenuButton<_LibrarySort>(
+                    PhoenixMenuButton<_LibrarySort>(
                       tooltip: l.sortLibrary,
-                      initialValue: _sort,
+                      selected: _sort,
                       onSelected: (s) => setState(() => _sort = s),
-                      itemBuilder: (_) => [
-                        for (final s in _LibrarySort.values)
-                          PopupMenuItem(
-                            value: s,
-                            height: 34,
-                            child: Text(
-                              _sortLabel(l, s),
-                              style: TextStyle(
-                                fontSize: PhoenixType.small,
-                                color: _sort == s
-                                    ? PhoenixColors.accent
-                                    : PhoenixColors.textPrimary,
-                                fontWeight: _sort == s ? FontWeight.w600 : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                      ],
+                      items: [for (final s in _LibrarySort.values) PhoenixMenuItem(value: s, label: _sortLabel(l, s))],
                       child: Container(
                         height: 34,
                         padding: const EdgeInsets.only(left: 14, right: 10),

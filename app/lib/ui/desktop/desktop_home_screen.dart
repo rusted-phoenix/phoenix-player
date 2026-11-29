@@ -454,13 +454,9 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
           border: Border.all(
-            color: _hovered ? const Color(0x45FFFFFF) : const Color(0x1AFF8A6E),
+            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.glassRim,
           ),
-          // A warm ember glow spreading from under the featured card.
-          boxShadow: const [
-            BoxShadow(color: Color(0x99EF4A3C), blurRadius: 80, spreadRadius: -28, offset: Offset(0, 34)),
-            BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14)),
-          ],
+          boxShadow: const [BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14))],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
@@ -479,8 +475,6 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('●', style: TextStyle(color: PhoenixColors.accent, fontSize: 9)),
-                      const SizedBox(width: 6),
                       Text(
                         context.l10n.homeNumberOneTrending.toUpperCase(),
                         style: const TextStyle(
@@ -964,14 +958,9 @@ class _RankedPoster extends StatelessWidget {
     // The poster covers the right ~quarter of the digits.
     final overlap = textW * (rank >= 10 ? 0.2 : 0.26);
     final shaderRect = Rect.fromLTWH(0, 0, textW, textH);
-    final outline = rank == 1
-        ? const [Color(0xFFFF8A6E), PhoenixColors.accent, PhoenixColors.accentTintStrong]
-        : const [Color(0x99FFFFFF), Color(0x4DFFFFFF), Color(0x14FFFFFF)];
-    // Glass numerals: a translucent gradient body (ember for #1) instead of a
-    // solid dark one, so the wallpaper glows through the digits.
-    final fill = rank == 1
-        ? const [Color(0xFFFF8A6E), Color(0xE6EF4A3C), Color(0x26EF4A3C)]
-        : const [Color(0x52FFFFFF), Color(0x1FFFFFFF), Color(0x0AFFFFFF)];
+    const outline = [Color(0x99FFFFFF), Color(0x4DFFFFFF), Color(0x14FFFFFF)];
+    // Glass numerals: a translucent body, so the wallpaper shows through.
+    const fill = [Color(0x52FFFFFF), Color(0x1FFFFFFF), Color(0x0AFFFFFF)];
 
     return SizedBox(
       key: ValueKey('top10-rank-$rank'),
@@ -1247,20 +1236,15 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
             border: Border.all(
               color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.glassRim,
             ),
-            color: PhoenixColors.bgElevated,
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (art != null)
-                  PhoenixNetworkImage(
-                    imageUrl: art,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 520,
-                    errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                  ),
+                // Same frosted melt as the Spotlight cards: the caption sits on
+                // the picture, no box.
+                _FrostedMeltArt(art: art, sharpWidth: 520, meltFrom: 0.38),
 
                 if (_hovered)
                   Positioned(
@@ -1310,15 +1294,10 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                     ),
                   ),
                 Positioned(
-                  left: 8,
-                  right: 8,
-                  bottom: 8,
-                  child: PhoenixGlass(
-                    tone: GlassTone.smoke,
-                    radius: PhoenixRadius.md,
-                    shadow: false,
-                    padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
-                    child: Column(
+                  left: 14,
+                  right: 14,
+                  bottom: 12,
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1329,7 +1308,8 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: PhoenixType.bodyLarge,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
+                          shadows: _textShadow,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1345,30 +1325,29 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                           color: Color(0xFFC9CDD6),
                           fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
+                          shadows: _textShadow,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      // Glowing ember progress inside the caption.
-                      Container(
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: const Color(0x2EFFFFFF),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: frac,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(3),
-                              gradient: const LinearGradient(colors: [PhoenixColors.accent, Color(0xFFFF8A6E)]),
-                              boxShadow: const [BoxShadow(color: Color(0xCCEF4A3C), blurRadius: 8)],
-                            ),
+                      const SizedBox(height: 9),
+                      // Solid progress line.
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                        child: SizedBox(
+                          height: 3,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Color(0x33FFFFFF)),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: frac,
+                                child: const ColoredBox(color: PhoenixColors.accent),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ],
-                  ),
                   ),
                 ),
               ],

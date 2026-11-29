@@ -22,6 +22,7 @@ import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
 import '../../../ui/theme/phoenix_glass.dart';
+import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../accounts/application/accounts_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -1840,12 +1841,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: PhoenixGlass(
-                                    tone: GlassTone.smoke,
-                                    radius: PhoenixRadius.pill,
-                                    shadow: false,
-                                    padding: const EdgeInsets.fromLTRB(4, 4, 18, 4),
-                                    child: Row(
+                                  child: PhoenixFrost(radius: PhoenixRadius.pill, sigma: 24, dark: true, shadow: false, child: Padding(padding: const EdgeInsets.fromLTRB(4, 4, 18, 4), child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         _PlayerIconButton(
@@ -1867,8 +1863,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                           ),
                                         ),
                                       ],
-                                    ),
-                                  ),
+                                    ),),),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -2093,13 +2088,9 @@ class _BottomTransportBar extends StatelessWidget {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 18),
-          // Video repaints every frame, so no backdrop blur here: a dark
-          // translucent fill keeps the controls readable at no cost.
-          child: PhoenixGlass(
-            tone: GlassTone.smoke,
-            radius: PhoenixRadius.xl,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Column(
+          // Smoked frost over the video (one backdrop blur while the
+          // controls are visible; they hide during playback).
+          child: PhoenixFrost(radius: PhoenixRadius.xl, sigma: 24, dark: true, shadow: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Scrub bar (detaches live position/buffer streams while hidden)
@@ -2221,30 +2212,16 @@ class _BottomTransportBar extends StatelessWidget {
                       ),
                     ),
                   const Spacer(),
-                  PopupMenuButton<double>(
+                  PhoenixMenuButton<double>(
                     tooltip: context.l10n.playbackSpeedTooltip,
-                    initialValue: playbackRate,
-                    color: PhoenixColors.glassPopover,
+                    width: 120,
+                    selected: const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+                        .where((r) => (playbackRate - r).abs() < 0.01)
+                        .firstOrNull,
                     onSelected: onChangePlaybackRate,
-                    itemBuilder: (_) => [
+                    items: [
                       for (final r in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                        PopupMenuItem<double>(
-                          value: r,
-                          height: 34,
-                          child: Text(
-                            _rateLabel(r),
-                            style: TextStyle(
-                              fontSize: PhoenixType.small,
-                              color: (playbackRate - r).abs() < 0.01
-                                  ? PhoenixColors.accent
-                                  : PhoenixColors.textPrimary,
-                              fontWeight: (playbackRate - r).abs() < 0.01
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
+                        PhoenixMenuItem(value: r, label: _rateLabel(r)),
                     ],
                     child: Container(
                       height: 32,
@@ -2309,8 +2286,7 @@ class _BottomTransportBar extends StatelessWidget {
                 ],
               ),
             ],
-          ),
-          ),
+          ),),),
         ),
       ),
     );

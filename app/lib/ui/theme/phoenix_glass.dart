@@ -121,11 +121,91 @@ BoxDecoration phoenixInsetDecoration({double radius = PhoenixRadius.lg}) => BoxD
       border: Border.all(color: const Color(0x14FFFFFF)),
     );
 
-/// Frosted glass dialog: blurred backdrop, rounded rim, icon tile + title
-/// header with optional [actions] and a close button, then [child].
+/// Real frosted glass: a saturated blur of whatever is behind, a light frost,
+/// a bright rim and a highlight along the top edge. Used for everything that
+/// floats over content: dialogs, menus, the player controls.
 ///
-/// The page behind a dialog is still while it is open, so the one backdrop
-/// blur costs little (ADR 0015).
+/// It costs one backdrop blur each frame its area repaints, so keep it to
+/// floating surfaces, not to cards in a scrolling page (ADR 0015).
+class PhoenixFrost extends StatelessWidget {
+  const PhoenixFrost({
+    super.key,
+    required this.child,
+    this.radius = PhoenixRadius.xxl,
+    this.sigma = 36,
+    this.dark = false,
+    this.shadow = true,
+  });
+
+  final Widget child;
+  final double radius;
+  final double sigma;
+
+  /// Smoked instead of light frost: for surfaces over video or bright art.
+  final bool dark;
+  final bool shadow;
+
+  /// 1.6x saturation (luma-preserving), applied after the blur.
+  static const saturate = _WallpaperArt._saturate;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(radius);
+    Widget body = ClipRRect(
+      borderRadius: r,
+      child: BackdropFilter(
+        // Blur, then lift saturation, so colours glow through the frost
+        // instead of turning to grey mud.
+        filter: ImageFilter.compose(
+          outer: const ColorFilter.matrix(saturate),
+          inner: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: r,
+            border: Border.all(color: const Color(0x33FFFFFF)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: dark
+                  ? const [Color(0x8C16141A), Color(0xA60C0B0F)]
+                  : const [Color(0x40FFFFFF), Color(0x14FFFFFF)],
+            ),
+          ),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: r,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.12],
+                colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+    if (shadow) {
+      body = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: r,
+          boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 48, offset: Offset(0, 18))],
+        ),
+        child: body,
+      );
+    }
+    return body;
+  }
+}
+
+/// Frosted glass dialog: icon tile + title header with optional [actions]
+/// and a close button, then [child], on [PhoenixFrost].
+///
+/// The page behind a dialog is still while it is open, so the backdrop blur
+/// costs little.
 class PhoenixGlassDialog extends StatelessWidget {
   const PhoenixGlassDialog({
     super.key,
@@ -148,13 +228,8 @@ class PhoenixGlassDialog extends StatelessWidget {
   final double maxWidth;
   final double maxHeight;
 
-  /// Light dimming for `showDialog(barrierColor: …)`: the page must stay
-  /// visible behind the glass, or the frost has nothing to show.
-  static const barrier = Color(0x52000000);
-
   @override
   Widget build(BuildContext context) {
-    final r = BorderRadius.circular(PhoenixRadius.xxl);
     return Dialog(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -163,85 +238,112 @@ class PhoenixGlassDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.all(40),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: r,
-            boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 60, offset: Offset(0, 24))],
-          ),
-          child: ClipRRect(
-            borderRadius: r,
-            child: BackdropFilter(
-              // Blur, then lift saturation, so the page's colours glow through
-              // the frost instead of turning to grey mud.
-              filter: ImageFilter.compose(
-                outer: const ColorFilter.matrix(_WallpaperArt._saturate),
-                inner: ImageFilter.blur(sigmaX: 36, sigmaY: 36, tileMode: TileMode.clamp),
-              ),
-              child: DecoratedBox(
-                // Translucent smoke over the blurred page, a bright rim and a
-                // highlight along the top edge: reads as a pane of glass.
-                decoration: BoxDecoration(
-                  borderRadius: r,
-                  border: Border.all(color: const Color(0x33FFFFFF)),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x40FFFFFF), Color(0x14FFFFFF)],
-                  ),
-                ),
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    borderRadius: r,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.0, 0.12],
-                      colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
-                    ),
-                  ),
-                  child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: PhoenixFrost(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 20, 16, 10),
+                child: Row(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 20, 16, 10),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: PhoenixColors.accentTint,
-                              borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                            ),
-                            child: Icon(icon, size: 18, color: const Color(0xFFFF8A6E)),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                color: PhoenixColors.textPrimary,
-                                fontSize: PhoenixType.lead,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                          ),
-                          ...actions,
-                          PhoenixGlassIconButton(
-                            icon: Icons.close_rounded,
-                            tooltip: closeTooltip,
-                            onTap: () => Navigator.of(context).pop(),
-                          ),
-                        ],
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: const Color(0x1FFFFFFF),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                      ),
+                      child: Icon(icon, size: 18, color: PhoenixColors.textPrimary),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.lead,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
                       ),
                     ),
-                    Flexible(child: child),
+                    ...actions,
+                    PhoenixGlassIconButton(
+                      icon: Icons.close_rounded,
+                      tooltip: closeTooltip,
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
                   ],
                 ),
-                ),
+              ),
+              Flexible(child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Frosted replacement for [AlertDialog] (same [title] / [content] /
+/// [actions] shape): confirmations, sign-in progress, imports.
+class PhoenixGlassAlert extends StatelessWidget {
+  const PhoenixGlassAlert({super.key, required this.title, required this.content, this.actions = const []});
+
+  final Widget title;
+  final Widget content;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(40),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 360, maxWidth: 600),
+        child: IntrinsicWidth(
+          child: PhoenixFrost(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DefaultTextStyle.merge(
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.lead,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                    child: title,
+                  ),
+                  const SizedBox(height: 10),
+                  DefaultTextStyle.merge(
+                    style: const TextStyle(
+                      color: PhoenixColors.textSecondary,
+                      fontSize: PhoenixType.body,
+                      height: 1.45,
+                    ),
+                    child: content,
+                  ),
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < actions.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          actions[i],
+                        ],
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -321,8 +423,7 @@ class PhoenixWallpaper extends StatelessWidget {
     super.key,
     required this.child,
     this.imageUrl,
-    this.tint = PhoenixColors.wallpaperEmber,
-    this.embers = false,
+    this.tint = PhoenixColors.wallpaperTint,
   });
 
   final Widget child;
@@ -332,9 +433,6 @@ class PhoenixWallpaper extends StatelessWidget {
 
   /// Glow colour when there is no artwork yet.
   final Color tint;
-
-  /// A few static ember sparks near the top (Home only).
-  final bool embers;
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +462,6 @@ class PhoenixWallpaper extends StatelessWidget {
               ),
             ),
           ),
-          if (embers) const RepaintBoundary(child: IgnorePointer(child: PhoenixEmbers())),
           child,
         ],
       ),
@@ -421,48 +518,7 @@ class _WallpaperArt extends StatelessWidget {
   }
 }
 
-/// A handful of tiny glowing ember sparks (static) behind the top of a screen.
-class PhoenixEmbers extends StatelessWidget {
-  const PhoenixEmbers({super.key});
-
-  static const _sparks = [
-    (0.12, 118.0, 4.0, 0.8),
-    (0.31, 72.0, 3.0, 0.6),
-    (0.47, 140.0, 2.0, 0.7),
-    (0.63, 96.0, 3.0, 0.5),
-    (0.79, 150.0, 4.0, 0.55),
-    (0.88, 64.0, 2.0, 0.7),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) => Stack(
-        children: [
-          for (final (x, y, size, opacity) in _sparks)
-            Positioned(
-              left: c.maxWidth * x,
-              top: y,
-              child: Opacity(
-                opacity: opacity,
-                child: Container(
-                  width: size,
-                  height: size,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFFFFB070),
-                    boxShadow: [BoxShadow(color: Color(0xB3FF8A6E), blurRadius: 12, spreadRadius: 2)],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Section label: a glowing ember dot + spaced capitals ("● FOR YOU").
+/// Section label: small spaced capitals in the accent colour ("FOR YOU").
 class PhoenixEyebrow extends StatelessWidget {
   const PhoenixEyebrow(this.text, {super.key});
 
@@ -470,29 +526,14 @@ class PhoenixEyebrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            color: PhoenixColors.accent,
-            boxShadow: [BoxShadow(color: Color(0xE6EF4A3C), blurRadius: 10)],
-          ),
-        ),
-        const SizedBox(width: 7),
-        Text(
-          text.toUpperCase(),
-          style: const TextStyle(
-            color: PhoenixColors.accent,
-            fontSize: PhoenixType.micro,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.6,
-          ),
-        ),
-      ],
+    return Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        color: PhoenixColors.accent,
+        fontSize: PhoenixType.micro,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.6,
+      ),
     );
   }
 }
