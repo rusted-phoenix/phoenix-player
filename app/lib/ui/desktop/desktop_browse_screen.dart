@@ -587,7 +587,9 @@ class DesktopSearchScreen extends ConsumerWidget {
           // Same column count as the browse grid's delegate below.
           final columns = math.max(1, (constraints.crossAxisExtent / (192 + 18)).ceil());
           final shown = items.take(columns * _rows).toList();
-          final more = items.length > shown.length || (page.value?.hasMore ?? false);
+          // Only when results overflow the rows shown: the catalog's `hasMore`
+          // is true for any non-empty page, even a page of two.
+          final more = items.length > shown.length;
           return SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(

@@ -426,8 +426,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                               }
                               setState(() => _playWhenReady = true);
                             },
-                            playLabel: playLabel,
-                            onPlay: selected == null || activeEp == null ? null : playSelected,
                             fallbackArt: show.fanart ?? show.poster,
                             onToggleEpisodeWatched: (ep) {
                               setState(() {
@@ -584,8 +582,6 @@ class _EpisodesSection extends StatelessWidget {
     required this.onToggleEpisodeWatched,
     required this.onSetSeasonWatched,
     required this.onPlayEpisode,
-    required this.playLabel,
-    required this.onPlay,
     this.fallbackArt,
   });
 
@@ -603,12 +599,6 @@ class _EpisodesSection extends StatelessWidget {
 
   /// Double-click on an episode row: select it and play it.
   final ValueChanged<EpisodeItem> onPlayEpisode;
-
-  /// Label of the panel's play button (same as the hero CTA).
-  final String playLabel;
-
-  /// Plays the selected episode; null while its sources are loading/missing.
-  final VoidCallback? onPlay;
 
   /// Image shown when the episode has no still (the show's backdrop/poster).
   final String? fallbackArt;
@@ -755,12 +745,6 @@ class _EpisodesSection extends StatelessWidget {
                               fontSize: PhoenixType.body,
                               height: 1.55,
                             ),
-                          ),
-                          const SizedBox(height: 18),
-                          // Play right here: the hero CTA is usually scrolled away by now.
-                          WatchNowSplitButton(
-                            label: playLabel,
-                            onPlay: onPlay == null ? null : (_) => onPlay!(),
                           ),
                         ],
                       ),

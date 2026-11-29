@@ -1163,13 +1163,13 @@ void main() {
       expect(find.textContaining('Jane Doe'), findsOneWidget);
       expect(find.textContaining('Lead Actor'), findsOneWidget);
       // Nothing watched yet: opens at the very beginning (S01E01), not the latest season.
-      // Hero CTA + the episode panel's own play button.
-      expect(find.text('Play S01E01'), findsNWidgets(2));
+      // One play button only (the hero CTA); the episode panel has none.
+      expect(find.text('Play S01E01'), findsOneWidget);
       expect(find.text('Mark season watched'), findsOneWidget);
       expect(find.text('Season 1'), findsNWidgets(2)); // section title + chip
       await tester.tap(find.text('Season 2'));
       await tester.pumpAndSettle();
-      expect(find.text('Play S02E01'), findsNWidgets(2));
+      expect(find.text('Play S02E01'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget); // S02E01 has sources
       // Season chips, episode list and synopsis follow the chosen season.
       expect(find.text('Season 2'), findsNWidgets(2)); // section title + chip
@@ -1182,7 +1182,7 @@ void main() {
 
       await tester.tap(find.text('Fallout'));
       await tester.pumpAndSettle();
-      expect(find.text('Play S02E02'), findsNWidgets(2));
+      expect(find.text('Play S02E02'), findsOneWidget);
       // With no stream providers configured by default, Details guides
       // the user straight to Settings → Sources & Addons.
       expect(find.text('No stream sources configured yet'), findsOneWidget);
