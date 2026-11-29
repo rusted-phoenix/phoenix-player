@@ -3035,6 +3035,7 @@ impl SseDecode for crate::api::types::EpisodeItem {
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_overview = <String>::sse_decode(deserializer);
         let mut var_firstAired = <Option<i64>>::sse_decode(deserializer);
+        let mut var_thumbnail = <Option<String>>::sse_decode(deserializer);
         let mut var_sources = <Vec<crate::api::types::SourceItem>>::sse_decode(deserializer);
         return crate::api::types::EpisodeItem {
             season: var_season,
@@ -3042,6 +3043,7 @@ impl SseDecode for crate::api::types::EpisodeItem {
             title: var_title,
             overview: var_overview,
             first_aired: var_firstAired,
+            thumbnail: var_thumbnail,
             sources: var_sources,
         };
     }
@@ -4293,6 +4295,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::EpisodeItem {
             self.title.into_into_dart().into_dart(),
             self.overview.into_into_dart().into_dart(),
             self.first_aired.into_into_dart().into_dart(),
+            self.thumbnail.into_into_dart().into_dart(),
             self.sources.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -5053,6 +5056,7 @@ impl SseEncode for crate::api::types::EpisodeItem {
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.overview, serializer);
         <Option<i64>>::sse_encode(self.first_aired, serializer);
+        <Option<String>>::sse_encode(self.thumbnail, serializer);
         <Vec<crate::api::types::SourceItem>>::sse_encode(self.sources, serializer);
     }
 }

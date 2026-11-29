@@ -41,6 +41,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
         builder: (context, state, navigationShell) => isDesktop
             ? DesktopShell(
                 location: state.uri.path,
+                query: state.uri.queryParameters['q'],
                 onSelectBranch: (i) => navigationShell.goBranch(i),
                 child: navigationShell,
               )
@@ -57,6 +58,17 @@ GoRouter createPhoenixRouter(UiMode mode) {
                   key: state.pageKey,
                   child: isDesktop ? const DesktopHomeScreen() : const MobileHomeScreen(),
                 ),
+                routes: [
+                  // Header search from Home, Favorites or Watched (desktop):
+                  // movies and series together.
+                  GoRoute(
+                    path: 'search',
+                    pageBuilder: (_, state) => NoTransitionPage(
+                      key: state.pageKey,
+                      child: DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

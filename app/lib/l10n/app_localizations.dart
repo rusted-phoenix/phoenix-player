@@ -1739,7 +1739,7 @@ abstract class AppLocalizations {
   /// No description provided for @catalogAddonHint.
   ///
   /// In en, this message translates to:
-  /// **'Defaults to Cinemeta (v3-cinemeta.strem.io). Leave blank for default or enter a Stremio catalog addon URL.'**
+  /// **'Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.'**
   String get catalogAddonHint;
 
   /// No description provided for @catalogAddonPlaceholder.
@@ -1967,7 +1967,7 @@ abstract class AppLocalizations {
   /// No description provided for @traktDescription.
   ///
   /// In en, this message translates to:
-  /// **'Scrobbles what you watch, and keeps Favorites ↔ your Trakt watchlist and Watched movies & episodes ↔ your Trakt history in sync (additive, nothing is deleted).'**
+  /// **'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. It only adds, never deletes.'**
   String get traktDescription;
 
   /// No description provided for @syncNow.
@@ -1997,7 +1997,7 @@ abstract class AppLocalizations {
   /// No description provided for @traktSetupHint.
   ///
   /// In en, this message translates to:
-  /// **'Create a free Trakt OAuth app (PKCE — no Client Secret needed) and paste your Client ID below. Redirect URI: {uri}. Stored securely in {store}.'**
+  /// **'Trakt needs a free app of your own: create one on Trakt, set its redirect URI to {uri}, then paste its Client ID below. No Client Secret is needed. Saved securely in {store}.'**
   String traktSetupHint(String uri, String store);
 
   /// No description provided for @createTraktApp.
@@ -2177,7 +2177,7 @@ abstract class AppLocalizations {
   /// No description provided for @osDescription.
   ///
   /// In en, this message translates to:
-  /// **'Optional last resort — embedded subtitles and the keyless Stremio mirror (no daily limit) are always used first. Save an API key alone for guest fallback (~5/day), or sign in for ~20/day free (more with VIP). Stored securely in {store}.'**
+  /// **'Optional. Subtitles inside the video and free online subtitles are always tried first. An OpenSubtitles.com API key adds about 5 downloads a day; signing in raises that to about 20 (more with VIP). Saved securely in {store}.'**
   String osDescription(String store);
 
   /// No description provided for @username.
@@ -2351,7 +2351,7 @@ abstract class AppLocalizations {
   /// No description provided for @appLanguageSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Language of menus, buttons and messages'**
+  /// **'Language of the whole app: menus, buttons and messages'**
   String get appLanguageSubtitle;
 
   /// No description provided for @systemDefault.
@@ -2363,13 +2363,13 @@ abstract class AppLocalizations {
   /// No description provided for @defaultLanguage.
   ///
   /// In en, this message translates to:
-  /// **'Default language'**
+  /// **'Audio language'**
   String get defaultLanguage;
 
   /// No description provided for @defaultLanguageSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Preferred metadata and audio language'**
+  /// **'Audio track the player picks first when a video has several. Doesn\'t change the app\'s language.'**
   String get defaultLanguageSubtitle;
 
   /// No description provided for @settingsSubtitles.
@@ -2387,7 +2387,7 @@ abstract class AppLocalizations {
   /// No description provided for @defaultSubtitleLanguageSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Prefers embedded subtitles, then keyless Stremio mirror, then OpenSubtitles.com as last resort'**
+  /// **'Turned on when a video starts. Subtitles inside the video come first, then online ones.'**
   String get defaultSubtitleLanguageSubtitle;
 
   /// No description provided for @subtitleSize.
@@ -2525,7 +2525,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBandwidth.
   ///
   /// In en, this message translates to:
-  /// **'Bandwidth & seeding'**
+  /// **'Network'**
   String get settingsBandwidth;
 
   /// No description provided for @allowSeeding.
@@ -2537,7 +2537,7 @@ abstract class AppLocalizations {
   /// No description provided for @allowSeedingSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Share downloaded pieces with peers (turn off to cap upload to minimal handshake traffic)'**
+  /// **'Share what you\'ve downloaded with other people while you watch. When off, almost nothing is uploaded.'**
   String get allowSeedingSubtitle;
 
   /// No description provided for @downloadSpeedLimit.
@@ -2585,7 +2585,7 @@ abstract class AppLocalizations {
   /// No description provided for @keepDownloadedFilesSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Off: deletes video files on exit to save disk space (per-torrent resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.'**
+  /// **'On: videos stay on disk so they resume instantly. Off: videos are deleted when you close the app to save space; your resume position is still remembered.'**
   String get keepDownloadedFilesSubtitle;
 
   /// No description provided for @customCacheDir.
@@ -2657,19 +2657,19 @@ abstract class AppLocalizations {
   /// No description provided for @settingsEngineShortcuts.
   ///
   /// In en, this message translates to:
-  /// **'Engine & shortcuts'**
+  /// **'About & shortcuts'**
   String get settingsEngineShortcuts;
 
   /// No description provided for @settingsEngine.
   ///
   /// In en, this message translates to:
-  /// **'Engine'**
+  /// **'About'**
   String get settingsEngine;
 
   /// No description provided for @engineDescription.
   ///
   /// In en, this message translates to:
-  /// **'Phoenix Player streams through a native Rust BitTorrent engine (librqbit) over local HTTP directly into libmpv (media_kit) for full HEVC, 10-bit HDR, MKV, AC3/DTS, and embedded subtitle support with instant seeking.'**
+  /// **'Phoenix Player streams torrents straight into its built-in player, so playback starts while the video downloads. It plays HEVC, 10-bit HDR, MKV and surround sound (AC3/DTS) with embedded subtitles, and seeking is instant.'**
   String get engineDescription;
 
   /// No description provided for @shortcutsSubtitle.
@@ -3577,6 +3577,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Phoenix Player {version} is available.'**
   String updateAvailableSnack(String version);
+
+  /// Shown next to the season title when every episode of the season is watched; tapping marks it unwatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Season watched'**
+  String get seasonWatchedAction;
+
+  /// Small label above the search results title (shown in capitals).
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get searchEyebrow;
+
+  /// Search results: opens the Movies tab filtered by the same search.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all movies'**
+  String get searchShowAllMovies;
+
+  /// Search results: opens the Series tab filtered by the same search.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all series'**
+  String get searchShowAllSeries;
+
+  /// No description provided for @searchNoResultsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the spelling or try the original title.'**
+  String get searchNoResultsHint;
+
+  /// Button on the empty Favorites / Watched screens; opens the Movies tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse movies'**
+  String get libraryBrowseMovies;
+
+  /// No description provided for @clearCacheConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the torrent cache?'**
+  String get clearCacheConfirmTitle;
+
+  /// Confirmation before clearing the torrent cache; size is formatted like '1.2 GB'.
+  ///
+  /// In en, this message translates to:
+  /// **'Deletes {size} of downloaded video. Resume positions, favorites and history are kept.'**
+  String clearCacheConfirmBody(String size);
+
+  /// No description provided for @clearCacheConfirmBodyUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Deletes all downloaded video. Resume positions, favorites and history are kept.'**
+  String get clearCacheConfirmBodyUnknown;
 }
 
 class _AppLocalizationsDelegate

@@ -984,7 +984,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get catalogAddonHint =>
-      'Cinemeta par défaut (v3-cinemeta.strem.io). Laissez vide pour la valeur par défaut ou saisissez l’URL d’un addon de catalogue Stremio.';
+      'D’où viennent les titres, affiches et descriptions. Laissez vide pour la valeur par défaut (Cinemeta) ou saisissez l’URL d’un autre addon de catalogue Stremio.';
 
   @override
   String catalogAddonPlaceholder(String url) {
@@ -1151,7 +1151,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Scrobble ce que vous regardez et synchronise les Favoris ↔ votre liste Trakt et les films et épisodes vus ↔ votre historique Trakt (ajouts uniquement, rien n’est supprimé).';
+      'Indique à Trakt ce que vous regardez et synchronise les Favoris avec votre liste Trakt et Vus avec votre historique Trakt. Ajoute uniquement, ne supprime jamais rien.';
 
   @override
   String get syncNow => 'Synchroniser';
@@ -1167,7 +1167,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String traktSetupHint(String uri, String store) {
-    return 'Créez une app OAuth Trakt gratuite (PKCE, aucun Client Secret requis) et collez votre Client ID ci-dessous. URI de redirection : $uri. Stocké en sécurité dans $store.';
+    return 'Trakt demande votre propre app gratuite : créez-la sur Trakt, indiquez $uri comme URI de redirection, puis collez son Client ID ci-dessous. Aucun Client Secret n’est nécessaire. Stocké en sécurité dans $store.';
   }
 
   @override
@@ -1283,7 +1283,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String osDescription(String store) {
-    return 'Dernier recours facultatif : les sous-titres intégrés et le miroir Stremio sans clé (sans limite quotidienne) sont toujours utilisés en premier. Enregistrez seulement une clé API pour le mode invité (~5/jour), ou connectez-vous pour ~20/jour gratuitement (plus avec VIP). Stocké en sécurité dans $store.';
+    return 'Facultatif. Les sous-titres de la vidéo et les sous-titres gratuits en ligne sont toujours essayés d’abord. Une clé API OpenSubtitles.com ajoute environ 5 téléchargements par jour ; connecté, environ 20 (plus avec VIP). Stocké en sécurité dans $store.';
   }
 
   @override
@@ -1378,17 +1378,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get appLanguage => 'Langue de l’app';
 
   @override
-  String get appLanguageSubtitle => 'Langue des menus, boutons et messages';
+  String get appLanguageSubtitle =>
+      'Langue de toute l’app : menus, boutons et messages';
 
   @override
   String get systemDefault => 'Langue du système';
 
   @override
-  String get defaultLanguage => 'Langue par défaut';
+  String get defaultLanguage => 'Langue audio';
 
   @override
   String get defaultLanguageSubtitle =>
-      'Langue préférée pour les métadonnées et l’audio';
+      'Piste audio choisie en premier quand une vidéo en a plusieurs. Ne change pas la langue de l’app.';
 
   @override
   String get settingsSubtitles => 'Sous-titres';
@@ -1398,7 +1399,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get defaultSubtitleLanguageSubtitle =>
-      'Privilégie les sous-titres intégrés, puis le miroir Stremio sans clé, et OpenSubtitles.com en dernier recours';
+      'Activés au début d’une vidéo. Les sous-titres intégrés à la vidéo d’abord, puis ceux en ligne.';
 
   @override
   String get subtitleSize => 'Taille des sous-titres';
@@ -1484,14 +1485,14 @@ class AppLocalizationsFr extends AppLocalizations {
       'À utiliser si une vidéo reste noire. Le décodeur vidéo du téléphone l’affiche directement ; les sous-titres ne sont pas affichés dans ce mode. S’applique à la vidéo suivante.';
 
   @override
-  String get settingsBandwidth => 'Bande passante et partage';
+  String get settingsBandwidth => 'Réseau';
 
   @override
   String get allowSeeding => 'Autoriser le partage pendant la lecture';
 
   @override
   String get allowSeedingSubtitle =>
-      'Partage les morceaux téléchargés avec les pairs (désactivez pour limiter l’envoi au strict minimum)';
+      'Partage ce que vous avez téléchargé avec d’autres pendant que vous regardez. Désactivé, presque rien n’est envoyé.';
 
   @override
   String get downloadSpeedLimit => 'Limite de téléchargement';
@@ -1519,7 +1520,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get keepDownloadedFilesSubtitle =>
-      'Désactivé : supprime les vidéos à la fermeture pour libérer de l’espace (la position de reprise de chaque torrent reste mémorisée et la lecture y retourne directement). Activé : garde les morceaux sur le disque pour reprendre ce torrent instantanément.';
+      'Activé : les vidéos restent sur le disque et reprennent instantanément. Désactivé : elles sont supprimées à la fermeture de l’app pour libérer de l’espace ; la position de reprise est quand même mémorisée.';
 
   @override
   String get customCacheDir => 'Dossier de cache personnalisé';
@@ -1559,14 +1560,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String get clearCache => 'Vider le cache';
 
   @override
-  String get settingsEngineShortcuts => 'Moteur et raccourcis';
+  String get settingsEngineShortcuts => 'À propos et raccourcis';
 
   @override
-  String get settingsEngine => 'Moteur';
+  String get settingsEngine => 'À propos';
 
   @override
   String get engineDescription =>
-      'Phoenix Player lit les flux via un moteur BitTorrent natif en Rust (librqbit), en HTTP local directement vers libmpv (media_kit), avec prise en charge complète du HEVC, du HDR 10 bits, du MKV, de l’AC3/DTS et des sous-titres intégrés, et un déplacement instantané dans la vidéo.';
+      'Phoenix Player diffuse les torrents directement dans son lecteur intégré : la lecture démarre pendant le téléchargement. Il lit le HEVC, le HDR 10 bits, le MKV et le son surround (AC3/DTS) avec sous-titres intégrés, et les déplacements dans la vidéo sont instantanés.';
 
   @override
   String get shortcutsSubtitle =>
@@ -2100,4 +2101,35 @@ class AppLocalizationsFr extends AppLocalizations {
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version est disponible.';
   }
+
+  @override
+  String get seasonWatchedAction => 'Saison vue';
+
+  @override
+  String get searchEyebrow => 'Recherche';
+
+  @override
+  String get searchShowAllMovies => 'Voir tous les films';
+
+  @override
+  String get searchShowAllSeries => 'Voir toutes les séries';
+
+  @override
+  String get searchNoResultsHint =>
+      'Vérifiez l\'orthographe ou essayez le titre original.';
+
+  @override
+  String get libraryBrowseMovies => 'Parcourir les films';
+
+  @override
+  String get clearCacheConfirmTitle => 'Vider le cache des torrents ?';
+
+  @override
+  String clearCacheConfirmBody(String size) {
+    return 'Supprime $size de vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.';
+  }
+
+  @override
+  String get clearCacheConfirmBodyUnknown =>
+      'Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.';
 }

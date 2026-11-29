@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,15 +132,6 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         }
       }
     } catch (_) {}
-  }
-
-  Future<void> _pasteClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim();
-    if (text != null && text.isNotEmpty) {
-      _inputCtrl.text = text;
-      setState(() {});
-    }
   }
 
   Future<void> _inspectFiles() async {
@@ -317,13 +307,6 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                   ),
                                   const SizedBox(width: 8),
                                   OutlinedButton.icon(
-                                    onPressed: _pasteClipboard,
-                                    icon: const Icon(Icons.content_paste_rounded, size: 15),
-                                    label: Text(context.l10n.paste),
-                                    style: phoenixOutlinedButtonStyle(),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  OutlinedButton.icon(
                                     onPressed: _inspecting ? null : _inspectFiles,
                                     icon: _inspecting
                                         ? const SizedBox(
@@ -350,8 +333,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                               const SizedBox(height: 10),
                               Row(
                                 children: [
+                                  // A tip, not a handle: the grip icon looked draggable.
                                   Icon(
-                                    Icons.drag_indicator_rounded,
+                                    Icons.lightbulb_outline_rounded,
                                     size: 14,
                                     color: PhoenixColors.textDim,
                                   ),

@@ -39,6 +39,13 @@ fn cinemeta_movies_and_show_parse_fresh_entries() {
     assert!(show.cast.iter().any(|c| c == "Bryan Cranston"));
     assert!(!show.episodes.is_empty());
     assert!(show.episodes[0].season >= 1);
+    // Episode stills come from the video entries' `thumbnail`.
+    assert!(
+        show.episodes[0]
+            .thumbnail
+            .as_deref()
+            .is_some_and(|t| t.starts_with("https://") && t.ends_with(".jpg"))
+    );
 }
 
 #[test]

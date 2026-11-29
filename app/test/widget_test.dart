@@ -931,6 +931,67 @@ void main() {
       expect(find.byTooltip('Remove favorite'), findsOneWidget);
     });
 
+    testWidgets('DesktopSearchScreen shows movies and series together', (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Widget app(String q, {required bool empty}) => ProviderScope(
+            key: ValueKey('$q$empty'),
+            retry: (_, _) => null,
+            overrides: [
+              browseProvider.overrideWith2(
+                (query) => _FakeBrowseNotifier(
+                  query,
+                  (q) async => BrowsePage(
+                    items: empty
+                        ? const []
+                        : [if (q.kind == BrowseKind.movies) _sampleMovie else _sampleShow],
+                    page: 1,
+                    hasMore: false,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: phoenixTheme(),
+              home: Scaffold(body: DesktopSearchScreen(query: q)),
+            ),
+          );
+
+      await tester.pumpWidget(app('sintel', empty: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Search: "sintel"'), findsOneWidget);
+      expect(find.text('Movies'), findsOneWidget);
+      expect(find.text('Series'), findsOneWidget);
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('Mini Series'), findsOneWidget);
+      // Everything fits: no "Show all" links.
+      expect(find.text('Show all movies'), findsNothing);
+
+      await tester.pumpWidget(app('zzz', empty: true));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing found'), findsOneWidget);
+      expect(find.text('Check the spelling or try the original title.'), findsOneWidget);
+    });
+
+    testWidgets('Empty Favorites offers a way to browse movies', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopLibraryScreen(watched: false)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No favorites yet'), findsOneWidget);
+      expect(find.text('Browse movies'), findsOneWidget);
+    });
+
     testWidgets('DesktopMovieDetailsScreen shows inline torrent table and Watch Now', (
       tester,
     ) async {
@@ -1102,11 +1163,13 @@ void main() {
       expect(find.textContaining('Jane Doe'), findsOneWidget);
       expect(find.textContaining('Lead Actor'), findsOneWidget);
       // Nothing watched yet: opens at the very beginning (S01E01), not the latest season.
-      expect(find.text('Play S01E01'), findsOneWidget);
+      // Hero CTA + the episode panel's own play button.
+      expect(find.text('Play S01E01'), findsNWidgets(2));
+      expect(find.text('Mark season watched'), findsOneWidget);
       expect(find.text('Season 1'), findsNWidgets(2)); // section title + chip
       await tester.tap(find.text('Season 2'));
       await tester.pumpAndSettle();
-      expect(find.text('Play S02E01'), findsOneWidget);
+      expect(find.text('Play S02E01'), findsNWidgets(2));
       expect(find.text('Download'), findsOneWidget); // S02E01 has sources
       // Season chips, episode list and synopsis follow the chosen season.
       expect(find.text('Season 2'), findsNWidgets(2)); // section title + chip
@@ -1119,7 +1182,7 @@ void main() {
 
       await tester.tap(find.text('Fallout'));
       await tester.pumpAndSettle();
-      expect(find.text('Play S02E02'), findsOneWidget);
+      expect(find.text('Play S02E02'), findsNWidgets(2));
       // With no stream providers configured by default, Details guides
       // the user straight to Settings → Sources & Addons.
       expect(find.text('No stream sources configured yet'), findsOneWidget);
@@ -1128,7 +1191,7 @@ void main() {
       // Per-episode watched toggle and season watched pill work cleanly.
       await tester.tap(find.text('Mark season watched'));
       await tester.pump();
-      expect(find.text('Season watched ✓'), findsOneWidget);
+      expect(find.text('Season watched'), findsOneWidget);
       expect(find.text('EPISODES · 2  ·  2 WATCHED'), findsOneWidget);
       // Both watched episode rows plus the episode synopsis panel display Watched pills
       // and the season progress bar appears.
@@ -1223,9 +1286,8 @@ void main() {
       final browseH = tester
           .getSize(find.ancestor(of: find.text('Browse .torrent'), matching: find.byType(OutlinedButton)))
           .height;
-      final pasteH = tester
-          .getSize(find.ancestor(of: find.text('Paste'), matching: find.byType(OutlinedButton)))
-          .height;
+      // No Paste button: Ctrl+V into the field does the same.
+      expect(find.text('Paste'), findsNothing);
       final inspectH = tester
           .getSize(find.ancestor(of: find.text('Inspect files'), matching: find.byType(OutlinedButton)))
           .height;
@@ -1234,7 +1296,6 @@ void main() {
           .height;
       expect(inputH, PhoenixMetrics.controlHeight);
       expect(browseH, inputH);
-      expect(pasteH, inputH);
       expect(inspectH, inputH);
       expect(streamH, inputH);
 
@@ -1588,6 +1649,16 @@ void main() {
           expect(h, PhoenixMetrics.controlHeight, reason: '$label should be 36px tall');
         }
       }
+
+      // Everyday sections come first; the section list names every section once.
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('PLAYBACK'), lessThan(top('SUBTITLES')));
+      expect(top('SUBTITLES'), lessThan(top('SOURCES & ADDONS')));
+      expect(top('SOURCES & ADDONS'), lessThan(top('ABOUT & SHORTCUTS')));
+      for (final t in ['Playback', 'Subtitles', 'Language', 'Network', 'About & shortcuts']) {
+        expect(find.text(t), findsOneWidget, reason: 'section list entry "$t"');
+      }
+      expect(find.text('Audio language'), findsOneWidget);
     });
 
     testWidgets('Clear Cache invalidates both cacheStatsProvider and cachedTorrentHashesProvider',
@@ -1661,7 +1732,19 @@ void main() {
 
       final clearBtn = find.text('Clear cache');
       await tester.ensureVisible(clearBtn);
+      // Asks first; Cancel leaves the cache alone.
       await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Clear the torrent cache?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('CACHED_COUNT:1'), findsOneWidget);
+
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('Clear cache')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('CACHED_COUNT:0'), findsOneWidget);

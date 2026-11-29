@@ -135,6 +135,9 @@ pub struct Episode {
     pub overview: String,
     /// First air date (unix seconds).
     pub first_aired: Option<i64>,
+    /// Episode still image URL (16:9), when the catalog has one.
+    #[serde(default)]
+    pub thumbnail: Option<String>,
     /// Torrents for this episode (may be season packs, see `file_hint`).
     pub torrents: Vec<TorrentSource>,
 }

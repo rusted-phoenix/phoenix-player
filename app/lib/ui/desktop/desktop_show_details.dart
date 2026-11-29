@@ -10,6 +10,7 @@ import '../../features/cast/presentation/cast_picker_dialog.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -107,6 +108,9 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   SourceItem? _manualSelection;
   String? _qualityFilter;
   bool _filterTouched = false;
+
+  /// Set by double-clicking an episode: play it as soon as its sources are in.
+  bool _playWhenReady = false;
 
   @override
   void initState() {
@@ -232,6 +236,23 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     }
 
     final loadingSources = activeEp != null && extraAsync.isLoading && allSources.isEmpty;
+
+    void playSelected() {
+      if (selected == null || activeEp == null) return;
+      final ext = ref.read(selectedExternalPlayerProvider);
+      context.push('/player', extra: buildRequest(selected, castDevice: ext));
+    }
+
+    // Double-clicked episode: start it once its sources have loaded (or give
+    // up quietly if none were found; the sources section says why).
+    if (_playWhenReady && activeEp != null && !extraAsync.isLoading) {
+      _playWhenReady = false;
+      if (selected != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) playSelected();
+        });
+      }
+    }
     final similarAsync = ref.watch(similarShowsProvider(show.imdbId));
     final similar = similarAsync.value ?? const <ShowItem>[];
     final showRail = similar.isNotEmpty || similarAsync.isLoading;
@@ -399,6 +420,15 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             progressFor: (ep) => progressByEp[(ep.season, ep.episode)],
                             onSelectSeason: (s) => _selectEpisode(season: s),
                             onSelectEpisode: (ep) => _selectEpisode(episode: ep.episode),
+                            onPlayEpisode: (ep) {
+                              if (ep.episode != activeEp?.episode) {
+                                _selectEpisode(season: ep.season, episode: ep.episode);
+                              }
+                              setState(() => _playWhenReady = true);
+                            },
+                            playLabel: playLabel,
+                            onPlay: selected == null || activeEp == null ? null : playSelected,
+                            fallbackArt: show.fanart ?? show.poster,
                             onToggleEpisodeWatched: (ep) {
                               setState(() {
                                 _season ??= season;
@@ -553,6 +583,10 @@ class _EpisodesSection extends StatelessWidget {
     required this.onSelectEpisode,
     required this.onToggleEpisodeWatched,
     required this.onSetSeasonWatched,
+    required this.onPlayEpisode,
+    required this.playLabel,
+    required this.onPlay,
+    this.fallbackArt,
   });
 
   final List<int> seasons;
@@ -566,6 +600,18 @@ class _EpisodesSection extends StatelessWidget {
   final ValueChanged<EpisodeItem> onSelectEpisode;
   final ValueChanged<EpisodeItem> onToggleEpisodeWatched;
   final ValueChanged<bool> onSetSeasonWatched;
+
+  /// Double-click on an episode row: select it and play it.
+  final ValueChanged<EpisodeItem> onPlayEpisode;
+
+  /// Label of the panel's play button (same as the hero CTA).
+  final String playLabel;
+
+  /// Plays the selected episode; null while its sources are loading/missing.
+  final VoidCallback? onPlay;
+
+  /// Image shown when the episode has no still (the show's backdrop/poster).
+  final String? fallbackArt;
 
 
   @override
@@ -587,18 +633,18 @@ class _EpisodesSection extends StatelessWidget {
         DetailsSectionHeader(
           eyebrow: eyebrow,
           title: season == 0 ? l.specials : l.seasonNumber(season),
+          // An action, not a tab: sits by the season title, away from the season chips.
+          titleAction: episodes.isEmpty
+              ? null
+              : _SeasonWatchedAction(
+                  watched: allSeasonWatched,
+                  onTap: () => onSetSeasonWatched(!allSeasonWatched),
+                ),
           trailing: Wrap(
             spacing: 6,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (episodes.isNotEmpty)
-                FilterPill(
-                  label: allSeasonWatched ? l.seasonWatched : l.markSeasonWatched,
-                  active: allSeasonWatched,
-                  activeColor: PhoenixColors.healthyGreen,
-                  onTap: () => onSetSeasonWatched(!allSeasonWatched),
-                ),
               if (seasons.length > 1)
                 for (final s in seasons)
                   FilterPill(
@@ -647,6 +693,7 @@ class _EpisodesSection extends StatelessWidget {
                             watched: isWatched(e),
                             resumeSecs: p != null && p.positionSecs >= kMinResumeSecs ? p.positionSecs : null,
                             onTap: () => onSelectEpisode(e),
+                            onDoubleTap: () => onPlayEpisode(e),
                             onToggleWatched: () => onToggleEpisodeWatched(e),
                           );
                         }),
@@ -664,7 +711,9 @@ class _EpisodesSection extends StatelessWidget {
                 decoration: _cardDecoration(),
                 child: ep == null
                     ? const SizedBox.shrink()
-                    : Column(
+                    : _EpisodePanelLayout(
+                        image: _EpisodeStill(url: ep.thumbnail ?? fallbackArt),
+                        details: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
@@ -707,7 +756,14 @@ class _EpisodesSection extends StatelessWidget {
                               height: 1.55,
                             ),
                           ),
+                          const SizedBox(height: 18),
+                          // Play right here: the hero CTA is usually scrolled away by now.
+                          WatchNowSplitButton(
+                            label: playLabel,
+                            onPlay: onPlay == null ? null : (_) => onPlay!(),
+                          ),
                         ],
+                      ),
                       ),
               ),
             ),
@@ -817,6 +873,7 @@ class _EpisodeRow extends StatefulWidget {
     required this.watched,
     required this.resumeSecs,
     required this.onTap,
+    required this.onDoubleTap,
     required this.onToggleWatched,
   });
 
@@ -825,6 +882,7 @@ class _EpisodeRow extends StatefulWidget {
   final bool watched;
   final int? resumeSecs;
   final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
   final VoidCallback onToggleWatched;
 
   @override
@@ -833,6 +891,20 @@ class _EpisodeRow extends StatefulWidget {
 
 class _EpisodeRowState extends State<_EpisodeRow> {
   bool _hovered = false;
+  DateTime? _lastTap;
+
+  /// Own double-click detection (like torrent rows): GestureDetector.onDoubleTap
+  /// would delay every single click by the double-tap timeout.
+  void _handleTap() {
+    final now = DateTime.now();
+    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
+      _lastTap = null;
+      widget.onDoubleTap();
+      return;
+    }
+    _lastTap = now;
+    widget.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -866,7 +938,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+        onTap: _handleTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           height: 48,
@@ -953,6 +1025,125 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                 watched: watched,
                 parentHovered: _hovered,
                 onTap: widget.onToggleWatched,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Episode panel: still on the left, details on the right; stacks the still
+/// on top when the panel is narrow.
+class _EpisodePanelLayout extends StatelessWidget {
+  const _EpisodePanelLayout({required this.image, required this.details});
+
+  final Widget image;
+  final Widget details;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [image, const SizedBox(height: 16), details],
+          );
+        }
+        final imageWidth = (c.maxWidth * 0.4).clamp(240.0, 360.0);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: imageWidth, child: image),
+            const SizedBox(width: 22),
+            Expanded(child: details),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 16:9 episode still (or the show art when the episode has none).
+class _EpisodeStill extends StatelessWidget {
+  const _EpisodeStill({required this.url});
+
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final placeholder = Container(
+      color: PhoenixColors.bgSurface,
+      alignment: Alignment.center,
+      child: const Icon(Icons.tv_rounded, size: 28, color: PhoenixColors.textDim),
+    );
+    final u = url;
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(PhoenixRadius.md),
+        child: u == null
+            ? placeholder
+            : PhoenixNetworkImage(
+                imageUrl: u,
+                memCacheWidth: (360 * dpr).round(),
+                errorWidget: (_, _, _) => placeholder,
+              ),
+      ),
+    );
+  }
+}
+
+/// "Mark season watched" as a quiet text action next to the season title.
+class _SeasonWatchedAction extends StatefulWidget {
+  const _SeasonWatchedAction({required this.watched, required this.onTap});
+
+  final bool watched;
+  final VoidCallback onTap;
+
+  @override
+  State<_SeasonWatchedAction> createState() => _SeasonWatchedActionState();
+}
+
+class _SeasonWatchedActionState extends State<_SeasonWatchedAction> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final color = widget.watched
+        ? PhoenixColors.healthyGreen
+        : _hover
+            ? PhoenixColors.textPrimary
+            : PhoenixColors.textMuted;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                widget.watched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+                size: 15,
+                color: color,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                widget.watched ? l.seasonWatchedAction : l.markSeasonWatched,
+                style: TextStyle(
+                  color: color,
+                  fontSize: PhoenixType.small,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),

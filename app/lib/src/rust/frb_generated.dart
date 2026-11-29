@@ -2839,15 +2839,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EpisodeItem dco_decode_episode_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return EpisodeItem(
       season: dco_decode_u_32(arr[0]),
       episode: dco_decode_u_32(arr[1]),
       title: dco_decode_String(arr[2]),
       overview: dco_decode_String(arr[3]),
       firstAired: dco_decode_opt_box_autoadd_i_64(arr[4]),
-      sources: dco_decode_list_source_item(arr[5]),
+      thumbnail: dco_decode_opt_String(arr[5]),
+      sources: dco_decode_list_source_item(arr[6]),
     );
   }
 
@@ -3689,6 +3690,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_title = sse_decode_String(deserializer);
     var var_overview = sse_decode_String(deserializer);
     var var_firstAired = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_thumbnail = sse_decode_opt_String(deserializer);
     var var_sources = sse_decode_list_source_item(deserializer);
     return EpisodeItem(
       season: var_season,
@@ -3696,6 +3698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       title: var_title,
       overview: var_overview,
       firstAired: var_firstAired,
+      thumbnail: var_thumbnail,
       sources: var_sources,
     );
   }
@@ -4812,6 +4815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.title, serializer);
     sse_encode_String(self.overview, serializer);
     sse_encode_opt_box_autoadd_i_64(self.firstAired, serializer);
+    sse_encode_opt_String(self.thumbnail, serializer);
     sse_encode_list_source_item(self.sources, serializer);
   }
 

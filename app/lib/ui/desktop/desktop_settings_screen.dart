@@ -65,6 +65,10 @@ class DesktopSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
+  final _scroll = ScrollController();
+  final _sectionKeys = List.generate(9, (_) => GlobalKey());
+  int _activeSection = 0;
+  bool _jumping = false;
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
@@ -81,8 +85,46 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _cacheDirCtrl.dispose();
     super.dispose();
+  }
+
+  /// Scrolls so section [i] starts at the top of the list.
+  void _jumpTo(int i) {
+    final ctx = _sectionKeys[i].currentContext;
+    if (ctx == null) return;
+    setState(() => _activeSection = i);
+    // Keep the clicked entry highlighted even when the last sections can't
+    // scroll all the way to the top.
+    _jumping = true;
+    unawaited(
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ).whenComplete(() => _jumping = false),
+    );
+  }
+
+  /// Highlights the last section whose header has scrolled past the top
+  /// (the last one once the end is reached).
+  void _updateActiveSection() {
+    if (_jumping || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    var active = 0;
+    if (pos.pixels >= pos.maxScrollExtent - 4) {
+      active = _sectionKeys.length - 1;
+    } else {
+      final viewport = context.findRenderObject();
+      for (var i = 0; i < _sectionKeys.length; i++) {
+        final box = _sectionKeys[i].currentContext?.findRenderObject();
+        if (box is! RenderBox || viewport is! RenderBox) continue;
+        final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (top <= 140) active = i;
+      }
+    }
+    if (active != _activeSection) setState(() => _activeSection = active);
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -102,8 +144,56 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     }
   }
 
+  /// Asks before deleting downloaded video: it can't be undone and a large
+  /// cache takes long to download again.
+  Future<bool> _confirmClearCache() async {
+    final l = context.l10n;
+    final size = ref.read(cacheStatsProvider).value?.sizeBytes;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: PhoenixColors.bgElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+          side: const BorderSide(color: PhoenixColors.borderMedium),
+        ),
+        title: Text(
+          l.clearCacheConfirmTitle,
+          style: const TextStyle(
+            color: PhoenixColors.textPrimary,
+            fontSize: PhoenixType.lead,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: Text(
+          size != null && size > 0
+              ? l.clearCacheConfirmBody(formatBytes(size.toDouble()))
+              : l.clearCacheConfirmBodyUnknown,
+          style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            style: phoenixTextButtonStyle(),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: phoenixAccentButtonStyle().copyWith(
+              backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
+            ),
+            child: Text(l.clearCache),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
   Future<void> _clearCache() async {
     final l = context.l10n;
+    if (!await _confirmClearCache() || !mounted) return;
     setState(() {
       _clearing = true;
       _clearNotice = null;
@@ -142,6 +232,504 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final hPad = desktop ? 32.0 : 16.0;
     final bottomPad = 56.0 + MediaQuery.viewPaddingOf(context).bottom;
 
+    // Everyday settings first, setup and maintenance after.
+    final sections = <({String title, List<Widget> children})>[
+      (
+        title: l.settingsPlayback,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingDropdownRow<int>(
+                      label: l.preferredQuality,
+                      subtitle: l.preferredQualitySubtitle,
+                      value: settings.defaultQualityHeight,
+                      options: const [720, 1080, 2160],
+                      itemLabel: (h) => '${h}p',
+                      onChanged: (v) {
+                        if (v != null) notifier.setDefaultQuality(v);
+                      },
+                    ),
+                    if (desktop) ...[
+                      const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                      _SettingToggleRow(
+                        label: l.startFullscreen,
+                        subtitle: l.startFullscreenSubtitle,
+                        value: settings.startFullscreen,
+                        onChanged: notifier.setStartFullscreen,
+                      ),
+                    ],
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingToggleRow(
+                      label: l.downloadNextEpisode,
+                      subtitle:
+                          l.downloadNextEpisodeSubtitle,
+                      value: settings.downloadNextEpisode,
+                      onChanged: notifier.setDownloadNextEpisode,
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingToggleRow(
+                      label: l.audioPassthrough,
+                      subtitle:
+                          l.audioPassthroughSubtitle,
+                      value: settings.audioPassthrough,
+                      onChanged: notifier.setAudioPassthrough,
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingToggleRow(
+                      label: l.compatibilityVideoMode,
+                      subtitle: desktop
+                          ? l.compatibilityVideoModeDesktop
+                          : l.compatibilityVideoModeMobile,
+                      value: settings.softwareVideoRendering,
+                      onChanged: notifier.setSoftwareVideoRendering,
+                    ),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: l.settingsSubtitles,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingDropdownRow<String>(
+                      label: l.defaultSubtitleLanguage,
+                      subtitle:
+                          l.defaultSubtitleLanguageSubtitle,
+                      value: _subtitleLanguageOptions.any(
+                              (o) => o.$1 == (settings.defaultSubtitleLanguage ?? ''))
+                          ? (settings.defaultSubtitleLanguage ?? '')
+                          : '',
+                      options: [for (final o in _subtitleLanguageOptions) o.$1],
+                      itemLabel: (code) => code.isEmpty
+                          ? l.off
+                          : languageLabel(
+                              l,
+                              _subtitleLanguageOptions
+                                  .firstWhere((o) => o.$1 == code, orElse: () => ('', ''))
+                                  .$2,
+                            ),
+                      onChanged: (v) {
+                        if (v != null) {
+                          notifier.setDefaultSubtitleLanguage(v.isEmpty ? null : v);
+                        }
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<int>(
+                      label: l.subtitleSize,
+                      subtitle: l.subtitleSizeSubtitle,
+                      value: const [75, 100, 125, 150].contains(settings.subtitleScalePct)
+                          ? settings.subtitleScalePct
+                          : 100,
+                      options: const [75, 100, 125, 150],
+                      itemLabel: (pct) => switch (pct) {
+                        75 => l.sizeSmall(75),
+                        125 => l.sizeLarge(125),
+                        150 => l.sizeExtraLarge(150),
+                        _ => l.sizeMedium(100),
+                      },
+                      onChanged: (v) {
+                        if (v != null) notifier.setSubtitleScalePct(v);
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<String>(
+                      label: l.subtitleColor,
+                      subtitle: l.subtitleColorSubtitle,
+                      value: _subtitleColorOptions(l)
+                              .any((o) => o.$1 == settings.subtitleColor)
+                          ? settings.subtitleColor
+                          : '#FFFFFF',
+                      options: [for (final o in _subtitleColorOptions(l)) o.$1],
+                      itemLabel: (hex) => _subtitleColorOptions(l)
+                          .firstWhere((o) => o.$1 == hex, orElse: () => ('#FFFFFF', l.colorWhite))
+                          .$2,
+                      onChanged: (v) {
+                        if (v != null) notifier.setSubtitleColor(v);
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<String>(
+                      label: l.subtitleStyle,
+                      subtitle: l.subtitleStyleSubtitle,
+                      value: _subtitleBgOptions(l)
+                              .any((o) => o.$1 == settings.subtitleBackground)
+                          ? settings.subtitleBackground
+                          : 'outline',
+                      options: [for (final o in _subtitleBgOptions(l)) o.$1],
+                      itemLabel: (id) => _subtitleBgOptions(l)
+                          .firstWhere(
+                            (o) => o.$1 == id,
+                            orElse: () => ('outline', l.subtitleStyleOutline),
+                          )
+                          .$2,
+                      onChanged: (v) {
+                        if (v != null) notifier.setSubtitleBackground(v);
+                      },
+                    ),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: l.settingsLanguage,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingDropdownRow<String>(
+                      label: l.appLanguage,
+                      subtitle: l.appLanguageSubtitle,
+                      value: kUiLanguages.any((o) => o.$1 == settings.uiLanguage)
+                          ? settings.uiLanguage!
+                          : '',
+                      options: ['', for (final o in kUiLanguages) o.$1],
+                      itemLabel: (code) => code.isEmpty
+                          ? l.systemDefault
+                          : kUiLanguages.firstWhere((o) => o.$1 == code).$2,
+                      onChanged: (v) {
+                        if (v != null) notifier.setUiLanguage(v.isEmpty ? null : v);
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<String>(
+                      label: l.defaultLanguage,
+                      subtitle: l.defaultLanguageSubtitle,
+                      value: settings.language,
+                      options: const ['English', 'Spanish', 'French', 'German', 'Italian'],
+                      itemLabel: (v) => languageLabel(l, v),
+                      onChanged: (v) {
+                        if (v != null) notifier.setLanguage(v);
+                      },
+                    ),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: l.settingsSourcesAddons,
+        children: [
+                const SourcesSettingsSection(),
+        ],
+      ),
+      (
+        title: l.settingsAccounts,
+        children: [
+                const AccountsSettingsSection(),
+        ],
+      ),
+      (
+        title: l.settingsBandwidth,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingToggleRow(
+                      label: l.allowSeeding,
+                      subtitle:
+                          l.allowSeedingSubtitle,
+                      value: settings.seedingEnabled,
+                      onChanged: notifier.setSeedingEnabled,
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<int>(
+                      label: l.downloadSpeedLimit,
+                      subtitle: l.downloadSpeedLimitSubtitle,
+                      value: const [0, 2048, 5120, 10240, 25600]
+                              .contains(settings.downloadLimitKbps)
+                          ? settings.downloadLimitKbps
+                          : 0,
+                      options: const [0, 2048, 5120, 10240, 25600],
+                      itemLabel: (k) =>
+                          k == 0 ? l.unlimited : '${(k / 1024).toStringAsFixed(0)} MB/s',
+                      onChanged: (v) {
+                        if (v != null) notifier.setDownloadLimitKbps(v);
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _SettingDropdownRow<int>(
+                      label: l.uploadSpeedLimit,
+                      subtitle: l.uploadSpeedLimitSubtitle,
+                      value: const [0, 256, 512, 1024, 5120]
+                              .contains(settings.uploadLimitKbps)
+                          ? settings.uploadLimitKbps
+                          : 0,
+                      options: const [0, 256, 512, 1024, 5120],
+                      itemLabel: (k) => k == 0
+                          ? l.unlimited
+                          : k >= 1024
+                              ? '${(k / 1024).toStringAsFixed(0)} MB/s'
+                              : '$k KB/s',
+                      onChanged: (v) {
+                        if (v != null) notifier.setUploadLimitKbps(v);
+                      },
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    _KillSwitchRow(
+                      selected: settings.killSwitchInterface,
+                      onChanged: notifier.setKillSwitchInterface,
+                    ),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: l.settingsStorage,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingToggleRow(
+                      label: l.keepDownloadedFiles,
+                      subtitle:
+                          l.keepDownloadedFilesSubtitle,
+                      value: settings.keepCacheAfterPlayback,
+                      onChanged: notifier.setKeepCache,
+                    ),
+                    if (desktop) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    if (desktop) Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l.customCacheDir,
+                            style: TextStyle(
+                              color: PhoenixColors.textPrimary,
+                              fontSize: PhoenixType.body,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            l.customCacheDirSubtitle,
+                            style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: PhoenixTextField(
+                                  controller: _cacheDirCtrl,
+                                  hintText: l.customCacheDirHint,
+                                  fontSize: PhoenixType.small,
+                                  fillColor: const Color(0x88070709),
+                                  borderColor: PhoenixColors.borderSubtle,
+                                  focusedBorderColor: PhoenixColors.borderStrong,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () => _browseCacheDir(notifier),
+                                style: phoenixOutlinedButtonStyle(),
+                                child: Text(l.browse),
+                              ),
+                              const SizedBox(width: 6),
+                              OutlinedButton(
+                                onPressed: () {
+                                  notifier.setCustomCacheDir(_cacheDirCtrl.text);
+                                  setState(
+                                    () => _cacheDirNotice =
+                                        l.cacheDirSaved,
+                                  );
+                                },
+                                style: phoenixOutlinedButtonStyle(),
+                                child: Text(l.save),
+                              ),
+                              if (settings.customCacheDir != null) ...[
+                                const SizedBox(width: 6),
+                                TextButton(
+                                  style: phoenixTextButtonStyle(
+                                    foregroundColor: PhoenixColors.textMuted,
+                                  ),
+                                  onPressed: () {
+                                    _cacheDirCtrl.clear();
+                                    notifier.setCustomCacheDir(null);
+                                    setState(
+                                      () => _cacheDirNotice =
+                                          l.cacheDirReset,
+                                    );
+                                  },
+                                  child: Text(l.reset),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (_cacheDirNotice != null) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              _cacheDirNotice!,
+                              style: const TextStyle(
+                                color: PhoenixColors.accent,
+                                fontSize: PhoenixType.caption,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l.torrentCache,
+                                  style: TextStyle(
+                                    color: PhoenixColors.textPrimary,
+                                    fontSize: PhoenixType.body,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                cacheStats.when(
+                                  loading: () => Text(
+                                    l.calculatingDiskUsage,
+                                    style: TextStyle(
+                                        color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                                  ),
+                                  error: (_, _) => Text(
+                                    l.statusUnavailable,
+                                    style: TextStyle(
+                                        color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                                  ),
+                                  data: (stats) => Text(
+                                    '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: PhoenixColors.textMuted,
+                                      fontSize: PhoenixType.small,
+                                      fontFeatures: [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ),
+                                if (_clearNotice != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _clearNotice!,
+                                    style: const TextStyle(
+                                      color: PhoenixColors.accent,
+                                      fontSize: PhoenixType.caption,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          if (desktop) ...[
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              try {
+                                rust_app.openCacheDir();
+                              } catch (e) {
+                                if (mounted) {
+                                  setState(() => _clearNotice = l.couldNotOpenFolder('$e'));
+                                }
+                              }
+                            },
+                            icon: const Icon(Icons.folder_open_rounded, size: 15),
+                            label: Text(l.openFolder),
+                            style: phoenixOutlinedButtonStyle(),
+                          ),
+                          const SizedBox(width: 8),
+                          ],
+                          OutlinedButton(
+                            onPressed: _clearing ? null : _clearCache,
+                            // Destructive: red text, confirmed in a dialog first.
+                            style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
+                            child: Text(_clearing ? l.clearing : l.clearCache),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: l.settingsUpdates,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    _SettingToggleRow(
+                      label: l.checkForUpdates,
+                      subtitle: l.checkForUpdatesSubtitle,
+                      value: settings.checkForUpdates,
+                      onChanged: notifier.setCheckForUpdates,
+                    ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    const UpdateStatusRow(),
+                  ],
+                ),
+        ],
+      ),
+      (
+        title: desktop ? l.settingsEngineShortcuts : l.settingsEngine,
+        children: [
+                _SettingsContainer(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.all(18),
+                      child: Text(
+                        l.engineDescription,
+                        style: TextStyle(
+                          color: PhoenixColors.textSecondary,
+                          fontSize: PhoenixType.body,
+                          height: 1.55,
+                        ),
+                      ),
+                    ),
+                    if (desktop) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    if (desktop) Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l.shortcutsTitle,
+                                  style: TextStyle(
+                                    color: PhoenixColors.textPrimary,
+                                    fontSize: PhoenixType.body,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  l.shortcutsSubtitle,
+                                  style: TextStyle(
+                                    color: PhoenixColors.textMuted,
+                                    fontSize: PhoenixType.small,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                unawaited(showKeyboardShortcutsDialog(context)),
+                            icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
+                            label: Text(l.viewShortcuts),
+                            style: phoenixOutlinedButtonStyle(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ],
+      ),
+    ];
+
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
       body: PhoenixBackdropCanvas(
@@ -153,483 +741,53 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                 DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
                 const Divider(height: 1, color: PhoenixColors.borderSubtle),
                 Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(hPad, desktop ? 30 : 20, hPad, bottomPad),
-                child: Center(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (desktop)
+                    _SectionNav(
+                      titles: [for (final s in sections) s.title],
+                      active: _activeSection,
+                      onTap: _jumpTo,
+                    ),
+                  Expanded(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) {
+                  _updateActiveSection();
+                  return false;
+                },
+                child: SingleChildScrollView(
+                controller: _scroll,
+                padding: EdgeInsets.fromLTRB(desktop ? 8 : hPad, desktop ? 30 : 20, hPad, bottomPad),
+                child: Align(
+                  alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 780),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _GroupHeader(title: l.settingsSourcesAddons),
-                        const SourcesSettingsSection(),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsAccounts),
-                        const AccountsSettingsSection(),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsLanguage),
-                        _SettingsContainer(
-                          children: [
-                            _SettingDropdownRow<String>(
-                              label: l.appLanguage,
-                              subtitle: l.appLanguageSubtitle,
-                              value: kUiLanguages.any((o) => o.$1 == settings.uiLanguage)
-                                  ? settings.uiLanguage!
-                                  : '',
-                              options: ['', for (final o in kUiLanguages) o.$1],
-                              itemLabel: (code) => code.isEmpty
-                                  ? l.systemDefault
-                                  : kUiLanguages.firstWhere((o) => o.$1 == code).$2,
-                              onChanged: (v) {
-                                if (v != null) notifier.setUiLanguage(v.isEmpty ? null : v);
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<String>(
-                              label: l.defaultLanguage,
-                              subtitle: l.defaultLanguageSubtitle,
-                              value: settings.language,
-                              options: const ['English', 'Spanish', 'French', 'German', 'Italian'],
-                              itemLabel: (v) => languageLabel(l, v),
-                              onChanged: (v) {
-                                if (v != null) notifier.setLanguage(v);
-                              },
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsSubtitles),
-                        _SettingsContainer(
-                          children: [
-                            _SettingDropdownRow<String>(
-                              label: l.defaultSubtitleLanguage,
-                              subtitle:
-                                  l.defaultSubtitleLanguageSubtitle,
-                              value: _subtitleLanguageOptions.any(
-                                      (o) => o.$1 == (settings.defaultSubtitleLanguage ?? ''))
-                                  ? (settings.defaultSubtitleLanguage ?? '')
-                                  : '',
-                              options: [for (final o in _subtitleLanguageOptions) o.$1],
-                              itemLabel: (code) => code.isEmpty
-                                  ? l.off
-                                  : languageLabel(
-                                      l,
-                                      _subtitleLanguageOptions
-                                          .firstWhere((o) => o.$1 == code, orElse: () => ('', ''))
-                                          .$2,
-                                    ),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  notifier.setDefaultSubtitleLanguage(v.isEmpty ? null : v);
-                                }
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<int>(
-                              label: l.subtitleSize,
-                              subtitle: l.subtitleSizeSubtitle,
-                              value: const [75, 100, 125, 150].contains(settings.subtitleScalePct)
-                                  ? settings.subtitleScalePct
-                                  : 100,
-                              options: const [75, 100, 125, 150],
-                              itemLabel: (pct) => switch (pct) {
-                                75 => l.sizeSmall(75),
-                                125 => l.sizeLarge(125),
-                                150 => l.sizeExtraLarge(150),
-                                _ => l.sizeMedium(100),
-                              },
-                              onChanged: (v) {
-                                if (v != null) notifier.setSubtitleScalePct(v);
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<String>(
-                              label: l.subtitleColor,
-                              subtitle: l.subtitleColorSubtitle,
-                              value: _subtitleColorOptions(l)
-                                      .any((o) => o.$1 == settings.subtitleColor)
-                                  ? settings.subtitleColor
-                                  : '#FFFFFF',
-                              options: [for (final o in _subtitleColorOptions(l)) o.$1],
-                              itemLabel: (hex) => _subtitleColorOptions(l)
-                                  .firstWhere((o) => o.$1 == hex, orElse: () => ('#FFFFFF', l.colorWhite))
-                                  .$2,
-                              onChanged: (v) {
-                                if (v != null) notifier.setSubtitleColor(v);
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<String>(
-                              label: l.subtitleStyle,
-                              subtitle: l.subtitleStyleSubtitle,
-                              value: _subtitleBgOptions(l)
-                                      .any((o) => o.$1 == settings.subtitleBackground)
-                                  ? settings.subtitleBackground
-                                  : 'outline',
-                              options: [for (final o in _subtitleBgOptions(l)) o.$1],
-                              itemLabel: (id) => _subtitleBgOptions(l)
-                                  .firstWhere(
-                                    (o) => o.$1 == id,
-                                    orElse: () => ('outline', l.subtitleStyleOutline),
-                                  )
-                                  .$2,
-                              onChanged: (v) {
-                                if (v != null) notifier.setSubtitleBackground(v);
-                              },
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsPlayback),
-                        _SettingsContainer(
-                          children: [
-                            _SettingDropdownRow<int>(
-                              label: l.preferredQuality,
-                              subtitle: l.preferredQualitySubtitle,
-                              value: settings.defaultQualityHeight,
-                              options: const [720, 1080, 2160],
-                              itemLabel: (h) => '${h}p',
-                              onChanged: (v) {
-                                if (v != null) notifier.setDefaultQuality(v);
-                              },
-                            ),
-                            if (desktop) ...[
-                              const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                              _SettingToggleRow(
-                                label: l.startFullscreen,
-                                subtitle: l.startFullscreenSubtitle,
-                                value: settings.startFullscreen,
-                                onChanged: notifier.setStartFullscreen,
-                              ),
-                            ],
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingToggleRow(
-                              label: l.downloadNextEpisode,
-                              subtitle:
-                                  l.downloadNextEpisodeSubtitle,
-                              value: settings.downloadNextEpisode,
-                              onChanged: notifier.setDownloadNextEpisode,
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingToggleRow(
-                              label: l.audioPassthrough,
-                              subtitle:
-                                  l.audioPassthroughSubtitle,
-                              value: settings.audioPassthrough,
-                              onChanged: notifier.setAudioPassthrough,
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingToggleRow(
-                              label: l.compatibilityVideoMode,
-                              subtitle: desktop
-                                  ? l.compatibilityVideoModeDesktop
-                                  : l.compatibilityVideoModeMobile,
-                              value: settings.softwareVideoRendering,
-                              onChanged: notifier.setSoftwareVideoRendering,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsBandwidth),
-                        _SettingsContainer(
-                          children: [
-                            _SettingToggleRow(
-                              label: l.allowSeeding,
-                              subtitle:
-                                  l.allowSeedingSubtitle,
-                              value: settings.seedingEnabled,
-                              onChanged: notifier.setSeedingEnabled,
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<int>(
-                              label: l.downloadSpeedLimit,
-                              subtitle: l.downloadSpeedLimitSubtitle,
-                              value: const [0, 2048, 5120, 10240, 25600]
-                                      .contains(settings.downloadLimitKbps)
-                                  ? settings.downloadLimitKbps
-                                  : 0,
-                              options: const [0, 2048, 5120, 10240, 25600],
-                              itemLabel: (k) =>
-                                  k == 0 ? l.unlimited : '${(k / 1024).toStringAsFixed(0)} MB/s',
-                              onChanged: (v) {
-                                if (v != null) notifier.setDownloadLimitKbps(v);
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _SettingDropdownRow<int>(
-                              label: l.uploadSpeedLimit,
-                              subtitle: l.uploadSpeedLimitSubtitle,
-                              value: const [0, 256, 512, 1024, 5120]
-                                      .contains(settings.uploadLimitKbps)
-                                  ? settings.uploadLimitKbps
-                                  : 0,
-                              options: const [0, 256, 512, 1024, 5120],
-                              itemLabel: (k) => k == 0
-                                  ? l.unlimited
-                                  : k >= 1024
-                                      ? '${(k / 1024).toStringAsFixed(0)} MB/s'
-                                      : '$k KB/s',
-                              onChanged: (v) {
-                                if (v != null) notifier.setUploadLimitKbps(v);
-                              },
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            _KillSwitchRow(
-                              selected: settings.killSwitchInterface,
-                              onChanged: notifier.setKillSwitchInterface,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsStorage),
-                        _SettingsContainer(
-                          children: [
-                            _SettingToggleRow(
-                              label: l.keepDownloadedFiles,
-                              subtitle:
-                                  l.keepDownloadedFilesSubtitle,
-                              value: settings.keepCacheAfterPlayback,
-                              onChanged: notifier.setKeepCache,
-                            ),
-                            if (desktop) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            if (desktop) Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                        for (var i = 0; i < sections.length; i++)
+                          KeyedSubtree(
+                            key: _sectionKeys[i],
+                            child: Padding(
+                              padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text(
-                                    l.customCacheDir,
-                                    style: TextStyle(
-                                      color: PhoenixColors.textPrimary,
-                                      fontSize: PhoenixType.body,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    l.customCacheDirSubtitle,
-                                    style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Expanded(
-                                        child: PhoenixTextField(
-                                          controller: _cacheDirCtrl,
-                                          hintText: l.customCacheDirHint,
-                                          fontSize: PhoenixType.small,
-                                          fillColor: const Color(0x88070709),
-                                          borderColor: PhoenixColors.borderSubtle,
-                                          focusedBorderColor: PhoenixColors.borderStrong,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      OutlinedButton(
-                                        onPressed: () => _browseCacheDir(notifier),
-                                        style: phoenixOutlinedButtonStyle(),
-                                        child: Text(l.browse),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      OutlinedButton(
-                                        onPressed: () {
-                                          notifier.setCustomCacheDir(_cacheDirCtrl.text);
-                                          setState(
-                                            () => _cacheDirNotice =
-                                                l.cacheDirSaved,
-                                          );
-                                        },
-                                        style: phoenixOutlinedButtonStyle(),
-                                        child: Text(l.save),
-                                      ),
-                                      if (settings.customCacheDir != null) ...[
-                                        const SizedBox(width: 6),
-                                        TextButton(
-                                          style: phoenixTextButtonStyle(
-                                            foregroundColor: PhoenixColors.textMuted,
-                                          ),
-                                          onPressed: () {
-                                            _cacheDirCtrl.clear();
-                                            notifier.setCustomCacheDir(null);
-                                            setState(
-                                              () => _cacheDirNotice =
-                                                  l.cacheDirReset,
-                                            );
-                                          },
-                                          child: Text(l.reset),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                  if (_cacheDirNotice != null) ...[
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      _cacheDirNotice!,
-                                      style: const TextStyle(
-                                        color: PhoenixColors.accent,
-                                        fontSize: PhoenixType.caption,
-                                      ),
-                                    ),
-                                  ],
+                                  _GroupHeader(title: sections[i].title),
+                                  ...sections[i].children,
                                 ],
                               ),
                             ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          l.torrentCache,
-                                          style: TextStyle(
-                                            color: PhoenixColors.textPrimary,
-                                            fontSize: PhoenixType.body,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        cacheStats.when(
-                                          loading: () => Text(
-                                            l.calculatingDiskUsage,
-                                            style: TextStyle(
-                                                color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                          ),
-                                          error: (_, _) => Text(
-                                            l.statusUnavailable,
-                                            style: TextStyle(
-                                                color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                          ),
-                                          data: (stats) => Text(
-                                            '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: PhoenixColors.textMuted,
-                                              fontSize: PhoenixType.small,
-                                              fontFeatures: [FontFeature.tabularFigures()],
-                                            ),
-                                          ),
-                                        ),
-                                        if (_clearNotice != null) ...[
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            _clearNotice!,
-                                            style: const TextStyle(
-                                              color: PhoenixColors.accent,
-                                              fontSize: PhoenixType.caption,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  if (desktop) ...[
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      try {
-                                        rust_app.openCacheDir();
-                                      } catch (e) {
-                                        if (mounted) {
-                                          setState(() => _clearNotice = l.couldNotOpenFolder('$e'));
-                                        }
-                                      }
-                                    },
-                                    icon: const Icon(Icons.folder_open_rounded, size: 15),
-                                    label: Text(l.openFolder),
-                                    style: phoenixOutlinedButtonStyle(),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  ],
-                                  OutlinedButton(
-                                    onPressed: _clearing ? null : _clearCache,
-                                    style: phoenixOutlinedButtonStyle(),
-                                    child: Text(_clearing ? l.clearing : l.clearCache),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: l.settingsUpdates),
-                        _SettingsContainer(
-                          children: [
-                            _SettingToggleRow(
-                              label: l.checkForUpdates,
-                              subtitle: l.checkForUpdatesSubtitle,
-                              value: settings.checkForUpdates,
-                              onChanged: notifier.setCheckForUpdates,
-                            ),
-                            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            const UpdateStatusRow(),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _GroupHeader(title: desktop ? l.settingsEngineShortcuts : l.settingsEngine),
-                        _SettingsContainer(
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.all(18),
-                              child: Text(
-                                l.engineDescription,
-                                style: TextStyle(
-                                  color: PhoenixColors.textSecondary,
-                                  fontSize: PhoenixType.body,
-                                  height: 1.55,
-                                ),
-                              ),
-                            ),
-                            if (desktop) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                            if (desktop) Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          l.shortcutsTitle,
-                                          style: TextStyle(
-                                            color: PhoenixColors.textPrimary,
-                                            fontSize: PhoenixType.body,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        SizedBox(height: 2),
-                                        Text(
-                                          l.shortcutsSubtitle,
-                                          style: TextStyle(
-                                            color: PhoenixColors.textMuted,
-                                            fontSize: PhoenixType.small,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        unawaited(showKeyboardShortcutsDialog(context)),
-                                    icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
-                                    label: Text(l.viewShortcuts),
-                                    style: phoenixOutlinedButtonStyle(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
                       ],
                     ),
                   ),
                 ),
+              ),
+              ),
+                  ),
+                ],
               ),
             ),
               ],
@@ -900,6 +1058,86 @@ class _SettingToggleRow extends StatelessWidget {
           // Colors come from the theme's `switchTheme` (borderless off state).
           Switch(value: value, onChanged: onChanged),
         ],
+      ),
+    );
+  }
+}
+
+/// Sticky list of Settings sections (desktop): click to jump, follows scrolling.
+class _SectionNav extends StatelessWidget {
+  const _SectionNav({required this.titles, required this.active, required this.onTap});
+
+  final List<String> titles;
+  final int active;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 220,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 30, 12, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < titles.length; i++)
+              _SectionNavItem(label: titles[i], active: i == active, onTap: () => onTap(i)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionNavItem extends StatefulWidget {
+  const _SectionNavItem({required this.label, required this.active, required this.onTap});
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  State<_SectionNavItem> createState() => _SectionNavItemState();
+}
+
+class _SectionNavItemState extends State<_SectionNavItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.active;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          height: 34,
+          margin: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: active
+                ? PhoenixColors.surfaceControlHover
+                : _hover
+                    ? PhoenixColors.surfaceControl
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(PhoenixRadius.md),
+          ),
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+              fontSize: PhoenixType.body,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+        ),
       ),
     );
   }

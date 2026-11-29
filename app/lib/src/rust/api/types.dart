@@ -118,6 +118,9 @@ class EpisodeItem {
   final String title;
   final String overview;
   final PlatformInt64? firstAired;
+
+  /// Episode still image URL (16:9), if the catalog has one.
+  final String? thumbnail;
   final List<SourceItem> sources;
 
   const EpisodeItem({
@@ -126,6 +129,7 @@ class EpisodeItem {
     required this.title,
     required this.overview,
     this.firstAired,
+    this.thumbnail,
     required this.sources,
   });
 
@@ -136,6 +140,7 @@ class EpisodeItem {
       title.hashCode ^
       overview.hashCode ^
       firstAired.hashCode ^
+      thumbnail.hashCode ^
       sources.hashCode;
 
   @override
@@ -148,6 +153,7 @@ class EpisodeItem {
           title == other.title &&
           overview == other.overview &&
           firstAired == other.firstAired &&
+          thumbnail == other.thumbnail &&
           sources == other.sources;
 }
 

@@ -981,7 +981,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get catalogAddonHint =>
-      'Predefinito: Cinemeta (v3-cinemeta.strem.io). Lascia vuoto per il predefinito o inserisci l\'URL di un addon di catalogo Stremio.';
+      'Da dove arrivano titoli, poster e descrizioni. Lascia vuoto per il predefinito (Cinemeta) o inserisci l\'URL di un altro addon di catalogo Stremio.';
 
   @override
   String catalogAddonPlaceholder(String url) {
@@ -1147,7 +1147,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Registra ciò che guardi e mantiene sincronizzati i Preferiti ↔ la tua watchlist Trakt e i film e gli episodi visti ↔ la tua cronologia Trakt (solo aggiunte, nulla viene eliminato).';
+      'Comunica a Trakt cosa guardi e sincronizza i Preferiti con la tua watchlist Trakt e i Visti con la tua cronologia Trakt. Aggiunge soltanto, non elimina mai.';
 
   @override
   String get syncNow => 'Sincronizza ora';
@@ -1163,7 +1163,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String traktSetupHint(String uri, String store) {
-    return 'Crea un\'app OAuth Trakt gratuita (PKCE, nessun Client Secret necessario) e incolla qui sotto il tuo Client ID. URI di reindirizzamento: $uri. Salvato in modo sicuro in $store.';
+    return 'Trakt richiede un\'app gratuita tua: creala su Trakt, imposta $uri come URI di reindirizzamento e incolla qui sotto il suo Client ID. Il Client Secret non serve. Salvato in modo sicuro in $store.';
   }
 
   @override
@@ -1280,7 +1280,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String osDescription(String store) {
-    return 'Ultima risorsa facoltativa: i sottotitoli integrati e il mirror Stremio senza chiave (senza limite giornaliero) vengono sempre usati per primi. Salva solo una chiave API per la modalità ospite (~5/giorno) oppure accedi per ~20/giorno gratis (di più con VIP). Salvato in modo sicuro in $store.';
+    return 'Facoltativo. I sottotitoli del video e quelli gratuiti online vengono sempre provati per primi. Una chiave API di OpenSubtitles.com aggiunge circa 5 download al giorno; con l\'accesso circa 20 (di più con VIP). Salvato in modo sicuro in $store.';
   }
 
   @override
@@ -1375,16 +1375,18 @@ class AppLocalizationsIt extends AppLocalizations {
   String get appLanguage => 'Lingua dell\'app';
 
   @override
-  String get appLanguageSubtitle => 'Lingua di menu, pulsanti e messaggi';
+  String get appLanguageSubtitle =>
+      'Lingua dell\'intera app: menu, pulsanti e messaggi';
 
   @override
   String get systemDefault => 'Predefinita di sistema';
 
   @override
-  String get defaultLanguage => 'Lingua predefinita';
+  String get defaultLanguage => 'Lingua audio';
 
   @override
-  String get defaultLanguageSubtitle => 'Lingua preferita per metadati e audio';
+  String get defaultLanguageSubtitle =>
+      'Traccia audio scelta per prima quando un video ne ha più di una. Non cambia la lingua dell\'app.';
 
   @override
   String get settingsSubtitles => 'Sottotitoli';
@@ -1394,7 +1396,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get defaultSubtitleLanguageSubtitle =>
-      'Preferisce i sottotitoli integrati, poi il mirror Stremio senza chiave e, come ultima risorsa, OpenSubtitles.com';
+      'Attivati all\'avvio di un video. Prima quelli inclusi nel video, poi quelli online.';
 
   @override
   String get subtitleSize => 'Dimensione sottotitoli';
@@ -1480,14 +1482,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'Usala se un video resta nero. Il decoder video del telefono lo disegna direttamente; in questa modalità i sottotitoli non vengono mostrati. Si applica al video successivo.';
 
   @override
-  String get settingsBandwidth => 'Banda e seeding';
+  String get settingsBandwidth => 'Rete';
 
   @override
   String get allowSeeding => 'Consenti il seeding durante lo streaming';
 
   @override
   String get allowSeedingSubtitle =>
-      'Condividi con i peer i pezzi scaricati (disattiva per limitare l\'upload al traffico minimo di handshake)';
+      'Condividi con altri ciò che hai scaricato mentre guardi. Se disattivato, non viene caricato quasi nulla.';
 
   @override
   String get downloadSpeedLimit => 'Limite di download';
@@ -1515,7 +1517,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get keepDownloadedFilesSubtitle =>
-      'Disattivato: elimina i video all\'uscita per risparmiare spazio (la posizione di ripresa di ogni torrent resta memorizzata e la riproduzione riparte da lì). Attivato: mantiene i pezzi su disco per riprendere subito quel torrent.';
+      'Attivato: i video restano su disco e riprendono subito. Disattivato: vengono eliminati alla chiusura dell\'app per risparmiare spazio; la posizione di ripresa resta memorizzata.';
 
   @override
   String get customCacheDir => 'Cartella cache personalizzata';
@@ -1555,14 +1557,14 @@ class AppLocalizationsIt extends AppLocalizations {
   String get clearCache => 'Svuota cache';
 
   @override
-  String get settingsEngineShortcuts => 'Motore e scorciatoie';
+  String get settingsEngineShortcuts => 'Informazioni e scorciatoie';
 
   @override
-  String get settingsEngine => 'Motore';
+  String get settingsEngine => 'Informazioni';
 
   @override
   String get engineDescription =>
-      'Phoenix Player riproduce tramite un motore BitTorrent nativo in Rust (librqbit) via HTTP locale direttamente in libmpv (media_kit), con pieno supporto a HEVC, HDR a 10 bit, MKV, AC3/DTS e sottotitoli integrati, e salti istantanei.';
+      'Phoenix Player trasmette i torrent direttamente nel suo lettore integrato, così la riproduzione parte mentre il video si scarica. Riproduce HEVC, HDR a 10 bit, MKV e audio surround (AC3/DTS) con sottotitoli integrati, e i salti sono istantanei.';
 
   @override
   String get shortcutsSubtitle =>
@@ -2095,4 +2097,35 @@ class AppLocalizationsIt extends AppLocalizations {
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version è disponibile.';
   }
+
+  @override
+  String get seasonWatchedAction => 'Stagione vista';
+
+  @override
+  String get searchEyebrow => 'Ricerca';
+
+  @override
+  String get searchShowAllMovies => 'Mostra tutti i film';
+
+  @override
+  String get searchShowAllSeries => 'Mostra tutte le serie';
+
+  @override
+  String get searchNoResultsHint =>
+      'Controlla l\'ortografia o prova con il titolo originale.';
+
+  @override
+  String get libraryBrowseMovies => 'Sfoglia i film';
+
+  @override
+  String get clearCacheConfirmTitle => 'Svuotare la cache dei torrent?';
+
+  @override
+  String clearCacheConfirmBody(String size) {
+    return 'Elimina $size di video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.';
+  }
+
+  @override
+  String get clearCacheConfirmBodyUnknown =>
+      'Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.';
 }

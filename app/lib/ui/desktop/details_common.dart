@@ -663,12 +663,16 @@ class DetailsSectionHeader extends StatelessWidget {
     required this.eyebrow,
     required this.title,
     this.loadingText,
+    this.titleAction,
     this.trailing,
   });
 
   final String eyebrow;
   final String title;
   final String? loadingText;
+
+  /// Small action shown right after the title (e.g. "Mark season watched").
+  final Widget? titleAction;
   final Widget? trailing;
 
   @override
@@ -692,6 +696,10 @@ class DetailsSectionHeader extends StatelessWidget {
                     letterSpacing: -0.3,
                   ),
                 ),
+                if (titleAction != null) ...[
+                  const SizedBox(width: 14),
+                  titleAction!,
+                ],
                 if (loadingText != null) ...[
                   const SizedBox(width: 12),
                   const SizedBox(

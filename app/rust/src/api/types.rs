@@ -174,6 +174,8 @@ pub struct EpisodeItem {
     pub title: String,
     pub overview: String,
     pub first_aired: Option<i64>,
+    /// Episode still image URL (16:9), if the catalog has one.
+    pub thumbnail: Option<String>,
     pub sources: Vec<SourceItem>,
 }
 
@@ -210,6 +212,7 @@ impl From<core::Show> for ShowDetail {
                     title: e.title,
                     overview: e.overview,
                     first_aired: e.first_aired,
+                    thumbnail: e.thumbnail,
                 })
                 .collect(),
         }

@@ -974,7 +974,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get catalogAddonHint =>
-      'Defaults to Cinemeta (v3-cinemeta.strem.io). Leave blank for default or enter a Stremio catalog addon URL.';
+      'Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.';
 
   @override
   String catalogAddonPlaceholder(String url) {
@@ -1140,7 +1140,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Scrobbles what you watch, and keeps Favorites ↔ your Trakt watchlist and Watched movies & episodes ↔ your Trakt history in sync (additive, nothing is deleted).';
+      'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. It only adds, never deletes.';
 
   @override
   String get syncNow => 'Sync now';
@@ -1156,7 +1156,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String traktSetupHint(String uri, String store) {
-    return 'Create a free Trakt OAuth app (PKCE — no Client Secret needed) and paste your Client ID below. Redirect URI: $uri. Stored securely in $store.';
+    return 'Trakt needs a free app of your own: create one on Trakt, set its redirect URI to $uri, then paste its Client ID below. No Client Secret is needed. Saved securely in $store.';
   }
 
   @override
@@ -1269,7 +1269,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String osDescription(String store) {
-    return 'Optional last resort — embedded subtitles and the keyless Stremio mirror (no daily limit) are always used first. Save an API key alone for guest fallback (~5/day), or sign in for ~20/day free (more with VIP). Stored securely in $store.';
+    return 'Optional. Subtitles inside the video and free online subtitles are always tried first. An OpenSubtitles.com API key adds about 5 downloads a day; signing in raises that to about 20 (more with VIP). Saved securely in $store.';
   }
 
   @override
@@ -1363,16 +1363,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appLanguage => 'App language';
 
   @override
-  String get appLanguageSubtitle => 'Language of menus, buttons and messages';
+  String get appLanguageSubtitle =>
+      'Language of the whole app: menus, buttons and messages';
 
   @override
   String get systemDefault => 'System default';
 
   @override
-  String get defaultLanguage => 'Default language';
+  String get defaultLanguage => 'Audio language';
 
   @override
-  String get defaultLanguageSubtitle => 'Preferred metadata and audio language';
+  String get defaultLanguageSubtitle =>
+      'Audio track the player picks first when a video has several. Doesn\'t change the app\'s language.';
 
   @override
   String get settingsSubtitles => 'Subtitles';
@@ -1382,7 +1384,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get defaultSubtitleLanguageSubtitle =>
-      'Prefers embedded subtitles, then keyless Stremio mirror, then OpenSubtitles.com as last resort';
+      'Turned on when a video starts. Subtitles inside the video come first, then online ones.';
 
   @override
   String get subtitleSize => 'Subtitle size';
@@ -1467,14 +1469,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Use if a video stays black. The phone\'s video decoder draws it directly; subtitles aren\'t shown in this mode. Applies to the next video.';
 
   @override
-  String get settingsBandwidth => 'Bandwidth & seeding';
+  String get settingsBandwidth => 'Network';
 
   @override
   String get allowSeeding => 'Allow seeding while streaming';
 
   @override
   String get allowSeedingSubtitle =>
-      'Share downloaded pieces with peers (turn off to cap upload to minimal handshake traffic)';
+      'Share what you\'ve downloaded with other people while you watch. When off, almost nothing is uploaded.';
 
   @override
   String get downloadSpeedLimit => 'Download speed limit';
@@ -1501,7 +1503,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keepDownloadedFilesSubtitle =>
-      'Off: deletes video files on exit to save disk space (per-torrent resume timestamps are still remembered and seek straight there on replay). On: keeps pieces cached on disk for instant resume of that torrent.';
+      'On: videos stay on disk so they resume instantly. Off: videos are deleted when you close the app to save space; your resume position is still remembered.';
 
   @override
   String get customCacheDir => 'Custom cache directory';
@@ -1540,14 +1542,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clearCache => 'Clear cache';
 
   @override
-  String get settingsEngineShortcuts => 'Engine & shortcuts';
+  String get settingsEngineShortcuts => 'About & shortcuts';
 
   @override
-  String get settingsEngine => 'Engine';
+  String get settingsEngine => 'About';
 
   @override
   String get engineDescription =>
-      'Phoenix Player streams through a native Rust BitTorrent engine (librqbit) over local HTTP directly into libmpv (media_kit) for full HEVC, 10-bit HDR, MKV, AC3/DTS, and embedded subtitle support with instant seeking.';
+      'Phoenix Player streams torrents straight into its built-in player, so playback starts while the video downloads. It plays HEVC, 10-bit HDR, MKV and surround sound (AC3/DTS) with embedded subtitles, and seeking is instant.';
 
   @override
   String get shortcutsSubtitle =>
@@ -2078,4 +2080,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version is available.';
   }
+
+  @override
+  String get seasonWatchedAction => 'Season watched';
+
+  @override
+  String get searchEyebrow => 'Search';
+
+  @override
+  String get searchShowAllMovies => 'Show all movies';
+
+  @override
+  String get searchShowAllSeries => 'Show all series';
+
+  @override
+  String get searchNoResultsHint =>
+      'Check the spelling or try the original title.';
+
+  @override
+  String get libraryBrowseMovies => 'Browse movies';
+
+  @override
+  String get clearCacheConfirmTitle => 'Clear the torrent cache?';
+
+  @override
+  String clearCacheConfirmBody(String size) {
+    return 'Deletes $size of downloaded video. Resume positions, favorites and history are kept.';
+  }
+
+  @override
+  String get clearCacheConfirmBodyUnknown =>
+      'Deletes all downloaded video. Resume positions, favorites and history are kept.';
 }

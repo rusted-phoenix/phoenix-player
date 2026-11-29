@@ -83,6 +83,7 @@ struct CinemetaVideo {
     overview: Option<String>,
     description: Option<String>,
     pub(crate) released: Option<String>,
+    thumbnail: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -325,12 +326,17 @@ fn meta_to_show(m: CinemetaMeta) -> Option<Show> {
                 .unwrap_or_else(|| format!("Episode {episode}"));
             let overview = v.overview.or(v.description).unwrap_or_default();
             let first_aired = v.released.as_deref().and_then(parse_iso_unix);
+            let thumbnail = v
+                .thumbnail
+                .map(|t| t.trim().to_owned())
+                .filter(|t| t.starts_with("https://") || t.starts_with("http://"));
             Some(Episode {
                 season,
                 episode,
                 title,
                 overview,
                 first_aired,
+                thumbnail,
                 torrents: Vec::new(),
             })
         })

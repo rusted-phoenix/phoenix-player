@@ -193,7 +193,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
                         mainAxisSpacing: 26,
                       ),
                       itemCount: p.items.length,
-                      itemBuilder: (context, i) => _buildCard(context, p.items[i]),
+                      itemBuilder: (context, i) => buildBrowseCard(context, p.items[i]),
                     ),
                   ),
                 ],
@@ -202,7 +202,10 @@ class DesktopBrowseScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCard(BuildContext context, Object item) {
+}
+
+/// Poster card for a browse/search item (`MovieItem` or `ShowItem`).
+Widget buildBrowseCard(BuildContext context, Object item) {
     return switch (item) {
       MovieItem m => _LibraryAwareMediaCard(
           imdbId: m.imdbId,
@@ -218,7 +221,8 @@ class DesktopBrowseScreen extends ConsumerWidget {
           title: s.title,
           subtitle: [
             if (s.year != null) '${s.year}',
-            context.l10n.seasonCount(s.numSeasons),
+            // Search hits don't carry a season count (0): show nothing then.
+            if (s.numSeasons > 0) context.l10n.seasonCount(s.numSeasons),
           ].join(' · '),
           poster: s.poster,
           rating: s.rating,
@@ -227,7 +231,6 @@ class DesktopBrowseScreen extends ConsumerWidget {
         ),
       _ => const SizedBox.shrink(),
     };
-  }
 }
 
 /// Scopes `libraryProvider` rebuilds to a single poster card via `.select(...)`
@@ -306,31 +309,14 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
     final title = widget.watched ? l.navWatched : l.navFavorites;
 
     if (all.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              widget.watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
-              size: 32,
-              color: PhoenixColors.textDim,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              widget.watched ? l.libraryEmptyWatched : l.libraryEmptyFavorites,
-              style: const TextStyle(
-                color: PhoenixColors.textPrimary,
-                fontSize: PhoenixType.lead,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              widget.watched ? l.libraryEmptyWatchedHint : l.libraryEmptyFavoritesHint,
-              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
-            ),
-          ],
-        ),
+      // Not a dead end: offer the way to something worth saving.
+      return DesktopEmptyState(
+        icon: widget.watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
+        title: widget.watched ? l.libraryEmptyWatched : l.libraryEmptyFavorites,
+        hint: widget.watched ? l.libraryEmptyWatchedHint : l.libraryEmptyFavoritesHint,
+        actionLabel: l.libraryBrowseMovies,
+        actionIcon: Icons.movie_outlined,
+        onAction: () => context.go('/movies'),
       );
     }
 
@@ -508,6 +494,231 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Search results for the header search on Home, Favorites and Watched:
+/// movies and series together, two rows each, with "Show all" into the tab.
+class DesktopSearchScreen extends ConsumerWidget {
+  const DesktopSearchScreen({super.key, required this.query});
+
+  final String query;
+
+  /// Rows of posters shown per kind before "Show all".
+  static const _rows = 2;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final q = query.trim();
+    final movies = ref.watch(browseProvider(_searchQuery(BrowseKind.movies, q)));
+    final shows = ref.watch(browseProvider(_searchQuery(BrowseKind.shows, q)));
+    final bothEmpty = (movies.value?.items.isEmpty ?? false) && (shows.value?.items.isEmpty ?? false);
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l.searchEyebrow.toUpperCase(),
+                  style: const TextStyle(
+                    color: PhoenixColors.accent,
+                    fontSize: PhoenixType.micro,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  l.searchHeading(q),
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.title,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (bothEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: DesktopEmptyState(
+              icon: Icons.search_off_rounded,
+              title: l.nothingFound,
+              hint: l.searchNoResultsHint,
+            ),
+          )
+        else ...[
+          _section(context, ref, BrowseKind.movies, movies, q),
+          _section(context, ref, BrowseKind.shows, shows, q),
+          const SliverToBoxAdapter(child: SizedBox(height: 40)),
+        ],
+      ],
+    );
+  }
+
+  static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
+      (kind: kind, keywords: q, sort: SortBy.trending, genre: null);
+
+  Widget _section(
+    BuildContext context,
+    WidgetRef ref,
+    BrowseKind kind,
+    AsyncValue<BrowsePage> page,
+    String q,
+  ) {
+    final l = context.l10n;
+    final title = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
+    final items = page.value?.items ?? const <Object>[];
+    if (page.hasValue && items.isEmpty) return const SliverToBoxAdapter(child: SizedBox.shrink());
+
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(32, 22, 32, 0),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          // Same column count as the browse grid's delegate below.
+          final columns = math.max(1, (constraints.crossAxisExtent / (192 + 18)).ceil());
+          final shown = items.take(columns * _rows).toList();
+          final more = items.length > shown.length || (page.value?.hasMore ?? false);
+          return SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.lead,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (more)
+                        TextButton.icon(
+                          onPressed: () {
+                            ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
+                            context.go(kind == BrowseKind.movies ? '/movies' : '/shows');
+                          },
+                          style: phoenixTextButtonStyle(),
+                          iconAlignment: IconAlignment.end,
+                          icon: const Icon(Icons.chevron_right_rounded, size: 16),
+                          label: Text(
+                            kind == BrowseKind.movies ? l.searchShowAllMovies : l.searchShowAllSeries,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (page.isLoading && items.isEmpty)
+                const SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: PhoenixColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else if (page.hasError && items.isEmpty)
+                SliverToBoxAdapter(
+                  child: Text(
+                    '${page.error}',
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                  ),
+                )
+              else
+                SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 192,
+                    childAspectRatio: 166 / 292,
+                    crossAxisSpacing: 18,
+                    mainAxisSpacing: 26,
+                  ),
+                  itemCount: shown.length,
+                  itemBuilder: (context, i) => buildBrowseCard(context, shown[i]),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Centered empty state: icon, title, hint and an optional action button.
+class DesktopEmptyState extends StatelessWidget {
+  const DesktopEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.hint,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String hint;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 30, color: PhoenixColors.textMuted),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.bodyLarge,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: onAction,
+                style: phoenixAccentButtonStyle(),
+                icon: Icon(actionIcon ?? Icons.arrow_forward_rounded, size: 16),
+                label: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

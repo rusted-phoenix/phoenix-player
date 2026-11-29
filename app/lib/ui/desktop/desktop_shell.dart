@@ -14,6 +14,9 @@ import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
+/// Route of the combined movies + series search results (desktop).
+const kSearchRoute = '/home/search';
+
 /// Active callback set by [DesktopShell] so `Ctrl+F` focuses the catalog search bar.
 VoidCallback? activeDesktopSearchFocusHandler;
 
@@ -27,9 +30,13 @@ class DesktopShell extends ConsumerStatefulWidget {
     required this.location,
     required this.child,
     this.onSelectBranch,
+    this.query,
   });
 
   final String location;
+
+  /// `q` of the current URL (search results page).
+  final String? query;
   final Widget child;
   final ValueChanged<int>? onSelectBranch;
 
@@ -40,7 +47,7 @@ class DesktopShell extends ConsumerStatefulWidget {
 class _DesktopShellState extends ConsumerState<DesktopShell> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
-  BrowseKind? _syncedKind;
+  String? _syncedSearchKey;
   Timer? _warmUpTimer;
 
   BrowseKind? get _activeBrowseKind {
@@ -48,6 +55,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     if (widget.location.startsWith('/shows')) return BrowseKind.shows;
     return null;
   }
+
+  bool get _onSearchPage => widget.location.startsWith(kSearchRoute);
 
   void _focusSearch() {
     if (!mounted) return;
@@ -95,12 +104,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     // One Trakt sync per launch when an account is connected (never throws).
     ref.watch(traktStartupSyncProvider);
     final kind = _activeBrowseKind;
-    if (kind != null && kind != _syncedKind) {
-      _syncedKind = kind;
-      final saved = ref.read(browseFilterProvider(kind)).keywords;
-      if (_searchCtrl.text != saved) {
-        _searchCtrl.text = saved;
-      }
+    // The field shows the active tab's query: the browse filter on Movies /
+    // Series, the results page's query there, empty on the other tabs.
+    final searchQuery = _onSearchPage ? (widget.query ?? '') : null;
+    final syncKey = kind?.name ?? (searchQuery != null ? 'search:$searchQuery' : 'none');
+    if (syncKey != _syncedSearchKey) {
+      _syncedSearchKey = syncKey;
+      final text = kind != null ? ref.read(browseFilterProvider(kind)).keywords : (searchQuery ?? '');
+      if (_searchCtrl.text != text) _searchCtrl.text = text;
     }
 
     return Scaffold(
@@ -218,8 +229,9 @@ class _TopNavBar extends ConsumerWidget {
                       for (var i = 0; i < _tabs.length; i++)
                         _NavTab(
                           label: _tabs[i].label(context.l10n),
-                          active: location == _tabs[i].path ||
-                              location.startsWith('${_tabs[i].path}/'),
+                          active: !location.startsWith(kSearchRoute) &&
+                              (location == _tabs[i].path ||
+                                  location.startsWith('${_tabs[i].path}/')),
                           onTap: () => onSelectBranch != null
                               ? onSelectBranch!(i)
                               : context.go(_tabs[i].path),
@@ -248,20 +260,32 @@ class _TopNavBar extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (kind != null && filter != null) ...[
-                const SizedBox(width: 10),
-                _CommandSearchField(
-                  controller: searchCtrl,
-                  focusNode: searchFocus,
-                  hasKeywords: filter.keywords.isNotEmpty,
-                  onSubmitted: (v) =>
-                      ref.read(browseFilterProvider(kind).notifier).setKeywords(v.trim()),
-                  onClear: () {
-                    searchCtrl.clear();
+              const SizedBox(width: 10),
+              // On Movies / Series it filters that grid; anywhere else it opens
+              // the combined movies + series results page.
+              _CommandSearchField(
+                controller: searchCtrl,
+                focusNode: searchFocus,
+                hasKeywords: kind != null && filter != null
+                    ? filter.keywords.isNotEmpty
+                    : location.startsWith(kSearchRoute),
+                onSubmitted: (v) {
+                  final q = v.trim();
+                  if (kind != null) {
+                    ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
+                  } else if (q.isNotEmpty) {
+                    context.go(Uri(path: kSearchRoute, queryParameters: {'q': q}).toString());
+                  }
+                },
+                onClear: () {
+                  searchCtrl.clear();
+                  if (kind != null) {
                     ref.read(browseFilterProvider(kind).notifier).clearSearch();
-                  },
-                ),
-              ],
+                  } else if (location.startsWith(kSearchRoute)) {
+                    context.go('/home');
+                  }
+                },
+              ),
               const SizedBox(width: 8),
               _HeaderIconTrigger(
                 icon: Icons.keyboard_alt_outlined,

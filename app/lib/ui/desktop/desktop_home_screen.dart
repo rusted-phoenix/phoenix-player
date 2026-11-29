@@ -542,13 +542,16 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (meta.isNotEmpty) ...[
+                      // Light text with a soft shadow: thin red text vanished on
+                      // bright artwork (snow, sky) above the gradient.
                       Text(
-                        meta,
+                        meta.toUpperCase(),
                         style: const TextStyle(
-                          color: PhoenixColors.accent,
-                          fontSize: PhoenixType.caption,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.2,
+                          color: Color(0xE6F4F4F6),
+                          fontSize: PhoenixType.micro,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.1,
+                          shadows: [Shadow(color: Color(0xB3000000), blurRadius: 8)],
                         ),
                       ),
                       const SizedBox(height: 5),

@@ -980,7 +980,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get catalogAddonHint =>
-      'Standard ist Cinemeta (v3-cinemeta.strem.io). Leer lassen für den Standard oder die URL eines Stremio-Katalog-Addons eingeben.';
+      'Woher Titel, Poster und Beschreibungen kommen. Leer lassen für den Standard (Cinemeta) oder die URL eines anderen Stremio-Katalog-Addons eingeben.';
 
   @override
   String catalogAddonPlaceholder(String url) {
@@ -1147,7 +1147,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Scrobbelt, was du schaust, und hält Favoriten ↔ deine Trakt-Watchlist sowie gesehene Filme & Folgen ↔ deinen Trakt-Verlauf synchron (nur hinzufügend, nichts wird gelöscht).';
+      'Meldet Trakt, was du schaust, und hält Favoriten mit deiner Trakt-Watchlist und Gesehen mit deinem Trakt-Verlauf synchron. Es wird nur hinzugefügt, nie gelöscht.';
 
   @override
   String get syncNow => 'Jetzt synchronisieren';
@@ -1163,7 +1163,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String traktSetupHint(String uri, String store) {
-    return 'Leg eine kostenlose Trakt-OAuth-App an (PKCE – kein Client Secret nötig) und füge unten deine Client-ID ein. Weiterleitungs-URI: $uri. Sicher gespeichert in $store.';
+    return 'Trakt braucht eine eigene kostenlose App: Leg sie bei Trakt an, trage $uri als Redirect URI ein und füge dann unten ihre Client-ID ein. Ein Client Secret ist nicht nötig. Sicher gespeichert in $store.';
   }
 
   @override
@@ -1279,7 +1279,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String osDescription(String store) {
-    return 'Optionale letzte Wahl – eingebettete Untertitel und der Stremio-Spiegel ohne Schlüssel (ohne Tageslimit) werden immer zuerst genutzt. Speichere nur einen API-Schlüssel für den Gastmodus (~5/Tag) oder melde dich an für ~20/Tag kostenlos (mehr mit VIP). Sicher gespeichert in $store.';
+    return 'Optional. Untertitel im Video und kostenlose Online-Untertitel werden immer zuerst versucht. Ein API-Schlüssel von OpenSubtitles.com bringt etwa 5 Downloads pro Tag, mit Anmeldung etwa 20 (mehr mit VIP). Sicher gespeichert in $store.';
   }
 
   @override
@@ -1375,17 +1375,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get appLanguageSubtitle =>
-      'Sprache von Menüs, Schaltflächen und Meldungen';
+      'Sprache der ganzen App: Menüs, Schaltflächen und Meldungen';
 
   @override
   String get systemDefault => 'Systemstandard';
 
   @override
-  String get defaultLanguage => 'Standardsprache';
+  String get defaultLanguage => 'Audiosprache';
 
   @override
   String get defaultLanguageSubtitle =>
-      'Bevorzugte Sprache für Metadaten und Audio';
+      'Tonspur, die der Player zuerst wählt, wenn ein Video mehrere hat. Ändert nicht die Sprache der App.';
 
   @override
   String get settingsSubtitles => 'Untertitel';
@@ -1395,7 +1395,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get defaultSubtitleLanguageSubtitle =>
-      'Bevorzugt eingebettete Untertitel, dann den Stremio-Spiegel ohne Schlüssel, zuletzt OpenSubtitles.com';
+      'Werden beim Start eines Videos eingeschaltet. Zuerst die im Video enthaltenen, dann Online-Untertitel.';
 
   @override
   String get subtitleSize => 'Untertitelgröße';
@@ -1479,14 +1479,14 @@ class AppLocalizationsDe extends AppLocalizations {
       'Nutze ihn, wenn ein Video schwarz bleibt. Der Videodecoder des Telefons zeichnet es direkt; Untertitel werden in diesem Modus nicht angezeigt. Gilt ab dem nächsten Video.';
 
   @override
-  String get settingsBandwidth => 'Bandbreite & Seeding';
+  String get settingsBandwidth => 'Netzwerk';
 
   @override
   String get allowSeeding => 'Seeding beim Streamen erlauben';
 
   @override
   String get allowSeedingSubtitle =>
-      'Heruntergeladene Teile mit Peers teilen (ausschalten, um den Upload auf minimalen Handshake-Verkehr zu begrenzen)';
+      'Teile Heruntergeladenes beim Schauen mit anderen. Ausgeschaltet wird fast nichts hochgeladen.';
 
   @override
   String get downloadSpeedLimit => 'Download-Limit';
@@ -1514,7 +1514,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get keepDownloadedFilesSubtitle =>
-      'Aus: Videodateien werden beim Beenden gelöscht, um Platz zu sparen (die Fortsetzen-Position pro Torrent bleibt gespeichert und springt beim erneuten Abspielen direkt dorthin). An: Teile bleiben auf der Festplatte, damit dieser Torrent sofort weiterläuft.';
+      'An: Videos bleiben auf der Festplatte und laufen sofort weiter. Aus: Videos werden beim Schließen der App gelöscht, um Platz zu sparen; die Fortsetzen-Position bleibt gespeichert.';
 
   @override
   String get customCacheDir => 'Eigener Cache-Ordner';
@@ -1554,14 +1554,14 @@ class AppLocalizationsDe extends AppLocalizations {
   String get clearCache => 'Cache leeren';
 
   @override
-  String get settingsEngineShortcuts => 'Engine & Tastenkürzel';
+  String get settingsEngineShortcuts => 'Info & Tastenkürzel';
 
   @override
-  String get settingsEngine => 'Engine';
+  String get settingsEngine => 'Info';
 
   @override
   String get engineDescription =>
-      'Phoenix Player streamt über eine native BitTorrent-Engine in Rust (librqbit) per lokalem HTTP direkt in libmpv (media_kit) – mit voller Unterstützung für HEVC, 10-Bit-HDR, MKV, AC3/DTS und eingebettete Untertitel sowie sofortigem Spulen.';
+      'Phoenix Player streamt Torrents direkt in den eingebauten Player, die Wiedergabe startet also schon während des Downloads. Er spielt HEVC, 10-Bit-HDR, MKV und Raumklang (AC3/DTS) mit eingebetteten Untertiteln, und Spulen geht sofort.';
 
   @override
   String get shortcutsSubtitle =>
@@ -2094,4 +2094,35 @@ class AppLocalizationsDe extends AppLocalizations {
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version ist verfügbar.';
   }
+
+  @override
+  String get seasonWatchedAction => 'Staffel gesehen';
+
+  @override
+  String get searchEyebrow => 'Suche';
+
+  @override
+  String get searchShowAllMovies => 'Alle Filme anzeigen';
+
+  @override
+  String get searchShowAllSeries => 'Alle Serien anzeigen';
+
+  @override
+  String get searchNoResultsHint =>
+      'Prüfe die Schreibweise oder versuche es mit dem Originaltitel.';
+
+  @override
+  String get libraryBrowseMovies => 'Filme entdecken';
+
+  @override
+  String get clearCacheConfirmTitle => 'Torrent-Cache leeren?';
+
+  @override
+  String clearCacheConfirmBody(String size) {
+    return 'Löscht $size heruntergeladene Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.';
+  }
+
+  @override
+  String get clearCacheConfirmBodyUnknown =>
+      'Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.';
 }
