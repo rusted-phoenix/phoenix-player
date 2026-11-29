@@ -1830,7 +1830,30 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           colors: [Color(0x66000000), Color(0x1A000000), Colors.transparent],
                         ),
                       ),
-                      child: SafeArea(
+                      // Desktop: the app's shared page bar (same Back, title and
+                      // window buttons as every other screen).
+                      child: isDesktopHost
+                          ? DesktopDetailTopBar(
+                              onBack: () => unawaited(_closePlayer()),
+                              title: _active.title,
+                              backTooltip: context.l10n.backEsc,
+                              showWindowButtons: !_isFullScreen,
+                              trailing: [
+                                if (hasNext)
+                                  _PlayerPillButton(
+                                    icon: Icons.skip_next_rounded,
+                                    label: context.l10n.nextEpisode,
+                                    highlight: true,
+                                    onTap: _playNextEpisode,
+                                  ),
+                                ValueListenableBuilder<StreamProgress?>(
+                                  valueListenable: _progressNotifier,
+                                  builder: (_, p, _) =>
+                                      p == null ? const SizedBox.shrink() : _ProgressBadge(progress: p, margin: false),
+                                ),
+                              ],
+                            )
+                          : SafeArea(
                         bottom: false,
                         child: SizedBox(
                           height: 66,
@@ -3542,9 +3565,12 @@ class _BackPillState extends State<_BackPill> {
 }
 
 class _ProgressBadge extends StatelessWidget {
-  const _ProgressBadge({required this.progress});
+  const _ProgressBadge({required this.progress, this.margin = true});
 
   final StreamProgress progress;
+
+  /// Right margin (off in the shared page bar, which spaces its items).
+  final bool margin;
 
   @override
   Widget build(BuildContext context) {
@@ -3554,7 +3580,7 @@ class _ProgressBadge extends StatelessWidget {
         : '${pct.toStringAsFixed(0)}%  ·  ↓ ${formatBytes(progress.downloadBps)}/s  ·  '
             '${context.l10n.peerCount(progress.peersLive)}';
     return Padding(
-      padding: const EdgeInsets.only(right: 10),
+      padding: EdgeInsets.only(right: margin ? 10 : 0),
       child: PhoenixFrost(
         radius: PhoenixRadius.pill,
         sigma: 20,

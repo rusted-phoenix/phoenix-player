@@ -835,23 +835,13 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     ];
     final description = active < descriptions.length ? descriptions[active] : null;
 
-    return Scaffold(
-      backgroundColor: PhoenixColors.bg,
-      body: PhoenixWallpaper(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Column(
-              children: [
-                DesktopDetailTopBar(
-                  title: l.settings,
-                  onBack: () => context.pop(),
-                  centredWidth: desktop ? PhoenixMetrics.utilityPageMax : null,
-                ),
-                Expanded(
-                  // Desktop: list + pane centred together, so wide windows
-                  // don't leave them hugging the left edge.
-                  child: Align(
+    return DesktopSubpage(
+      title: l.settings,
+      onBack: () => context.pop(),
+      overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
+      // Desktop: list + pane centred together, so wide windows don't leave
+      // them hugging the left edge.
+      child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: desktop ? PhoenixMetrics.utilityPageMax : double.infinity),
@@ -918,14 +908,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                   ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            if (!desktop)
-              const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -1,5 +1,4 @@
 import 'dart:io' show Platform;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_widgets.dart' show MobilePageTitle, MobileRoundButton;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -145,27 +145,127 @@ class DesktopWindowDragArea extends StatelessWidget {
 /// places them seamlessly inside our top navigation bar.
 double get macOsTrafficLightInset => (!kIsWeb && Platform.isMacOS) ? 76.0 : 0.0;
 
-/// Full-width 48px seamless header strip for full-screen detail & settings views:
-/// puts the `Back` control cleanly on the LEFT (never next to window close!)
-/// and native Windows/Linux caption controls flush on the right.
+/// The app's Back control, the same everywhere (detail pages, Settings,
+/// Downloads, the player): a glass island the size of the shell's top-bar
+/// islands, always at the top-left on the page gutter.
+class PhoenixBackButton extends StatefulWidget {
+  const PhoenixBackButton({super.key, required this.onTap, this.label, this.tooltip});
+
+  final VoidCallback onTap;
+
+  /// Defaults to the translated "Back".
+  final String? label;
+
+  /// Optional hint, e.g. "Back (Esc)".
+  final String? tooltip;
+
+  @override
+  State<PhoenixBackButton> createState() => _PhoenixBackButtonState();
+}
+
+class _PhoenixBackButtonState extends State<PhoenixBackButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: PhoenixGlass(
+          tone: GlassTone.island,
+          radius: PhoenixRadius.lg,
+          blur: true,
+          shadow: false,
+          padding: const EdgeInsets.all(_islandInset),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            height: PhoenixMetrics.controlHeight,
+            padding: const EdgeInsets.only(left: 8, right: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(PhoenixRadius.md),
+              color: _hovered ? const Color(0x14FFFFFF) : const Color(0x00FFFFFF),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.chevron_left_rounded, size: 22, color: PhoenixColors.textPrimary),
+                const SizedBox(width: 4),
+                Text(
+                  widget.label ?? context.l10n.back,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.body,
+                    fontWeight: FontWeight.w600,
+                    height: 1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
+    return button;
+  }
+}
+
+/// Gap between an island's rim and its 40 px controls (island = 52 px).
+const double _islandInset = (PhoenixMetrics.islandHeight - PhoenixMetrics.controlHeight) / 2;
+
+/// The window buttons (minimise, maximise, close) in their glass island; the
+/// same on every screen. Nothing on macOS or phones.
+class DesktopWindowIsland extends StatelessWidget {
+  const DesktopWindowIsland({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasDesktopCaptionButtons) return const SizedBox.shrink();
+    return const PhoenixGlass(
+      tone: GlassTone.island,
+      radius: PhoenixRadius.lg,
+      blur: true,
+      shadow: false,
+      padding: EdgeInsets.all(_islandInset),
+      child: DesktopWindowButtons(compact: true),
+    );
+  }
+}
+
+/// The page bar of every screen that is not a shell tab (detail pages,
+/// Settings, Downloads, the player): [PhoenixBackButton] at the top-left of
+/// the page gutter, the [title] beside it, optional [trailing] items, and the
+/// [DesktopWindowIsland] at the top-right. Same height and position as the
+/// shell's top bar.
 class DesktopDetailTopBar extends StatelessWidget {
   const DesktopDetailTopBar({
     super.key,
     required this.onBack,
     this.title,
     this.backLabel,
-    this.centredWidth,
+    this.backTooltip,
+    this.trailing = const [],
+    this.showWindowButtons = true,
   });
 
   final VoidCallback onBack;
   final String? title;
 
-  /// When the page centres its content at this width, Back and the title move
-  /// in to line up with it (the window buttons stay at the window's edge).
-  final double? centredWidth;
-
   /// Back control label (defaults to the translated "Back").
   final String? backLabel;
+
+  /// Optional hint on the Back control.
+  final String? backTooltip;
+
+  /// Extra items before the window buttons (e.g. the player's Next episode).
+  final List<Widget> trailing;
+
+  /// Off where the window buttons would be in the way (fullscreen player).
+  final bool showWindowButtons;
 
   @override
   Widget build(BuildContext context) {
@@ -195,126 +295,76 @@ class DesktopDetailTopBar extends StatelessWidget {
         ),
       );
     }
-    // Same line as the shell's top bar: a rounded glass Back pill on the page
-    // gutter, the title beside it, window buttons in a small glass island.
-    final centred = centredWidth;
     return SizedBox(
-      height: 14 + PhoenixMetrics.islandHeight,
+      height: PhoenixMetrics.shellBarExtent,
       child: DesktopWindowDragArea(
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final inset = centred == null ? 0.0 : ((c.maxWidth - centred) / 2).clamp(0.0, double.infinity);
-            return Padding(
-          padding: EdgeInsets.fromLTRB(
-            PhoenixMetrics.pageGutter + macOsTrafficLightInset,
-            14,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter,
+            PhoenixMetrics.shellBarTop,
             PhoenixMetrics.pageGutter,
             0,
           ),
           child: Row(
             children: [
-              SizedBox(width: (inset - macOsTrafficLightInset).clamp(0.0, double.infinity)),
-              _BackPillButton(label: backLabel, onTap: onBack),
-              if (title != null) ...[
-                const SizedBox(width: 14),
-                Text(
-                  title!,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.title,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
-              const Spacer(),
-              if (hasDesktopCaptionButtons)
-                // Real blur: page content scrolls under these small surfaces.
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      height: PhoenixMetrics.islandHeight,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: PhoenixColors.glassIsland,
-                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                        border: Border.all(color: PhoenixColors.glassRim),
+              SizedBox(width: macOsTrafficLightInset),
+              PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
+              const SizedBox(width: 16),
+              Expanded(
+                child: title == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.title,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          // Readable over artwork and video too.
+                          shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                        ),
                       ),
-                      child: const Center(child: DesktopWindowButtons(compact: true)),
-                    ),
-                  ),
-                ),
+              ),
+              for (final t in trailing) ...[t, const SizedBox(width: 10)],
+              if (showWindowButtons) const DesktopWindowIsland(),
             ],
           ),
-            );
-          },
         ),
       ),
     );
   }
 }
 
-class _BackPillButton extends StatefulWidget {
-  const _BackPillButton({required this.label, required this.onTap});
+/// A full-screen page outside the shell tabs (Settings, Downloads): the
+/// screen's wallpaper, the shared [DesktopDetailTopBar], then [child].
+class DesktopSubpage extends StatelessWidget {
+  const DesktopSubpage({super.key, required this.title, required this.onBack, required this.child, this.overlay});
 
-  final String label;
-  final VoidCallback onTap;
+  final String title;
+  final VoidCallback onBack;
+  final Widget child;
 
-  @override
-  State<_BackPillButton> createState() => _BackPillButtonState();
-}
-
-class _BackPillButtonState extends State<_BackPillButton> {
-  bool _hovered = false;
+  /// Drawn over everything (e.g. the Android navigation-bar scrim).
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          height: 40,
-          padding: const EdgeInsets.only(left: 12, right: 16),
-          decoration: BoxDecoration(
-            color: _hovered ? const Color(0xB3181A20) : PhoenixColors.glassIsland,
-            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-            border: Border.all(
-              color: _hovered ? const Color(0x40FFFFFF) : PhoenixColors.glassRim,
+    return Scaffold(
+      backgroundColor: PhoenixColors.bg,
+      body: PhoenixWallpaper(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
+              children: [
+                DesktopDetailTopBar(title: title, onBack: onBack),
+                Expanded(child: child),
+              ],
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chevron_left_rounded,
-                size: 20,
-                color: _hovered ? Colors.white : PhoenixColors.textPrimary,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: _hovered ? Colors.white : PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: FontWeight.w600,
-                  height: 1,
-                ),
-              ),
-            ],
-          ),
-        ),
-          ),
+            ?overlay,
+          ],
         ),
       ),
     );

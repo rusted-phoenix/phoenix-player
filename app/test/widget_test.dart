@@ -1249,6 +1249,9 @@ void main() {
       );
       await tester.pump();
 
+      // Same shared Back control as every other non-tab screen.
+      expect(find.byType(PhoenixBackButton), findsOneWidget);
+
       expect(find.text('Downloads & custom torrents'), findsOneWidget);
       expect(find.text('Browse .torrent'), findsOneWidget);
       expect(find.text('Inspect files'), findsOneWidget);
@@ -1612,6 +1615,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      // Same shared Back control as every other non-tab screen.
+      expect(find.byType(PhoenixBackButton), findsOneWidget);
 
       // Everyday sections come first in the section list.
       double top(String t) => tester.getTopLeft(find.text(t).first).dy;
