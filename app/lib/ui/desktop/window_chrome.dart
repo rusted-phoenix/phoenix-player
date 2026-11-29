@@ -65,6 +65,10 @@ void restoreDesktopWindowBounds() {
   } catch (_) {}
 }
 
+/// Whether the app draws its own minimize / maximize / close buttons
+/// (Windows and Linux; macOS keeps its traffic lights).
+bool get hasDesktopCaptionButtons => !kIsWeb && (Platform.isWindows || Platform.isLinux);
+
 bool get isDesktopHost =>
     !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
@@ -275,7 +279,11 @@ class _BackPillButtonState extends State<_BackPillButton> {
 /// full-height 46×48 hit targets, Win 11 Snap Layouts via [MaximizeButtonArea],
 /// exact `#C42B1C` close hover). Renders nothing on macOS or mobile.
 class DesktopWindowButtons extends StatefulWidget {
-  const DesktopWindowButtons({super.key});
+  const DesktopWindowButtons({super.key, this.compact = false});
+
+  /// Rounded 40x40 buttons that sit inside a top-bar island (redesign),
+  /// instead of the flush 46x48 Windows strip.
+  final bool compact;
 
   @override
   State<DesktopWindowButtons> createState() => _DesktopWindowButtonsState();
@@ -335,12 +343,14 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
         _WinCaptionButton(
           kind: _CaptionGlyph.minimize,
           tooltip: context.l10n.windowMinimize,
+          compact: widget.compact,
           onTap: () => _window?.minimize(),
         ),
         MaximizeButtonArea(
           child: _WinCaptionButton(
             kind: _maximized ? _CaptionGlyph.restore : _CaptionGlyph.maximize,
             tooltip: _maximized ? context.l10n.windowRestore : context.l10n.windowMaximize,
+            compact: widget.compact,
             onTap: () {
               final w = _window;
               if (w == null) return;
@@ -356,6 +366,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           kind: _CaptionGlyph.close,
           tooltip: context.l10n.close,
           isClose: true,
+          compact: widget.compact,
           onTap: () => _window?.close(),
         ),
       ],
@@ -371,12 +382,14 @@ class _WinCaptionButton extends StatefulWidget {
     required this.tooltip,
     required this.onTap,
     this.isClose = false,
+    this.compact = false,
   });
 
   final _CaptionGlyph kind;
   final String tooltip;
   final VoidCallback onTap;
   final bool isClose;
+  final bool compact;
 
   @override
   State<_WinCaptionButton> createState() => _WinCaptionButtonState();
@@ -404,9 +417,12 @@ class _WinCaptionButtonState extends State<_WinCaptionButton> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            width: 46,
-            height: 48,
-            color: bg,
+            width: widget.compact ? 40 : 46,
+            height: widget.compact ? 40 : 48,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: widget.compact ? BorderRadius.circular(PhoenixRadius.md) : null,
+            ),
             child: Center(
               child: CustomPaint(
                 size: const Size(10, 10),

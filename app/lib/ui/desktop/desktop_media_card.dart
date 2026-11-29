@@ -51,7 +51,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         ? const Color(0x52FFFFFF)
         : widget.isWatched
             ? PhoenixColors.borderAccent
-            : PhoenixColors.borderSubtle;
+            : PhoenixColors.glassRim;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,14 +59,14 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         Expanded(
           child: TiltCard3D(
             onTap: widget.onTap,
-            borderRadius: 9,
+            borderRadius: PhoenixRadius.lg,
             maxTilt: 0.045,
             hoverScale: 1.024,
             hoverLiftY: -4,
             onHoverChanged: (v) => setState(() => _hovered = v),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                 border: Border.all(color: borderColor, width: 1),
                 color: PhoenixColors.bgElevated,
                 boxShadow: _hovered
@@ -86,11 +86,24 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                       ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     _PosterImage(url: widget.poster, dimmed: widget.isWatched && !_hovered),
+                    // Sheen: light catching the top edge, like a glossy print.
+                    const IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.0, 0.28],
+                            colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
+                          ),
+                        ),
+                      ),
+                    ),
                     // Subtle hover scrim
                     AnimatedOpacity(
                       duration: const Duration(milliseconds: 140),

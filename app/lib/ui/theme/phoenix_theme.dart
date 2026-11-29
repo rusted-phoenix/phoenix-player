@@ -58,16 +58,40 @@ abstract final class PhoenixColors {
   static const healthyGreen = Color(0xFF34C759);
   static const mediumYellow = Color(0xFFE8B959);
   static const badRed = Color(0xFFE5484D);
+
+  // Redesign glass (see phoenix_glass.dart, ADR 0015).
+  /// Rim of every glass surface.
+  static const glassRim = Color(0x1CFFFFFF);
+
+  /// Dark smoked glass over artwork (captions, chips). No real blur, so it is
+  /// opaque enough to keep text readable on bright art.
+  static const glassSmoke = Color(0xA60C0A0E);
+
+  /// Top-bar islands and floating chrome.
+  static const glassIsland = Color(0x990E0C0F);
+
+  /// Fallback wallpaper glow when a screen has no artwork yet.
+  static const wallpaperEmber = Color(0xFF8A3416);
+
+  /// Soft ember glow behind the active tab / selected item.
+  static const accentGlow = Color(0x4DEF4A3C);
 }
 
 /// Shared desktop control dimensions so inputs, buttons, and dropdowns align
 /// on the exact same pixel grid across every screen.
 abstract final class PhoenixMetrics {
   /// Standard height for form inputs, toolbar buttons, and Settings dropdowns.
-  static const double controlHeight = 36.0;
+  static const double controlHeight = 40.0;
 
   /// Height for hero action bar buttons (`WatchNowSplitButton`, `GhostActionButton`).
-  static const double heroButtonHeight = 38.0;
+  static const double heroButtonHeight = 42.0;
+
+  /// Left/right page margin shared by the top bar and every section, so all
+  /// edges line up from screen to screen.
+  static const double pageGutter = 40.0;
+
+  /// Height of the top-bar islands.
+  static const double islandHeight = 52.0;
 
   /// Standard corner radius for form inputs, buttons, and dropdowns.
   static const double controlRadius = PhoenixRadius.md;
@@ -80,19 +104,22 @@ abstract final class PhoenixMetrics {
 /// of element is rounded the same everywhere.
 abstract final class PhoenixRadius {
   /// Tiny chips: keycaps, inline badges, progress tracks.
-  static const double xs = 4.0;
+  static const double xs = 5.0;
 
   /// Small elements: tags, thumbnails, compact menu rows.
-  static const double sm = 6.0;
+  static const double sm = 8.0;
 
-  /// Controls: buttons, inputs, dropdowns, posters, icon tiles.
-  static const double md = 8.0;
+  /// Controls: buttons, inputs, dropdowns, icon tiles.
+  static const double md = 12.0;
 
-  /// Cards, panels, lists, menus.
-  static const double lg = 12.0;
+  /// Posters, cards, panels, lists, menus, top-bar islands.
+  static const double lg = 18.0;
 
-  /// Dialogs and large overlays.
-  static const double xl = 16.0;
+  /// Dialogs, large panels and feature cards.
+  static const double xl = 22.0;
+
+  /// Feature cards (Spotlight).
+  static const double xxl = 26.0;
 
   /// Fully rounded (pills, switches, rating badges).
   static const double pill = 999.0;
@@ -529,14 +556,15 @@ class RatingPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Small smoked-glass pill (redesign), amber star + value.
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xC2070709),
-        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-        border: Border.all(color: const Color(0x22FFFFFF)),
+        color: PhoenixColors.glassSmoke,
+        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+        border: Border.all(color: PhoenixColors.glassRim),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -545,9 +573,9 @@ class RatingPill extends StatelessWidget {
             Text(
               rating.toStringAsFixed(1),
               style: const TextStyle(
-                color: PhoenixColors.textPrimary,
+                color: PhoenixColors.rating,
                 fontSize: PhoenixType.caption,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
                 height: 1,
               ),
