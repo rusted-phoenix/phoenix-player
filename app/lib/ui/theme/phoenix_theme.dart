@@ -66,10 +66,10 @@ abstract final class PhoenixColors {
 
   /// Dark smoked glass over artwork (captions, chips). No real blur, so it is
   /// opaque enough to keep text readable on bright art.
-  static const glassSmoke = Color(0xA60C0A0E);
+  static const glassSmoke = Color(0x8C0C0A0E);
 
   /// Top-bar islands and floating chrome.
-  static const glassIsland = Color(0x990E0C0F);
+  static const glassIsland = Color(0x660E0D11);
 
   /// Fallback wallpaper tint when a screen has no artwork yet (neutral slate).
   static const wallpaperTint = Color(0xFF2E333D);

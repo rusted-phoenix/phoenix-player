@@ -250,9 +250,9 @@ class _PhoenixGlassButtonState extends State<PhoenixGlassButton> {
           // would stretch it across a Wrap.
           alignment: label == null ? Alignment.center : null,
           decoration: BoxDecoration(
-            color: _hovered ? const Color(0xB31C1A20) : PhoenixColors.glassIsland,
+            color: _hovered ? const Color(0x8C1C1A20) : PhoenixColors.glassIsland,
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(color: _hovered ? const Color(0x40FFFFFF) : PhoenixColors.glassRimStrong),
+            border: Border.all(color: _hovered ? const Color(0x3DFFFFFF) : PhoenixGlass.rim),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

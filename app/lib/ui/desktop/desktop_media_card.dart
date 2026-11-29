@@ -91,19 +91,6 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                   fit: StackFit.expand,
                   children: [
                     _PosterImage(url: widget.poster, dimmed: widget.isWatched && !_hovered),
-                    // Sheen: light catching the top edge, like a glossy print.
-                    const IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [0.0, 0.28],
-                            colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
-                          ),
-                        ),
-                      ),
-                    ),
                     // Subtle hover scrim
                     AnimatedOpacity(
                       duration: const Duration(milliseconds: 140),

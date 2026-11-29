@@ -52,51 +52,43 @@ class PhoenixGlass extends StatelessWidget {
   /// Overrides the rim colour (e.g. an accent rim for a selected item).
   final Color? borderColor;
 
-  static const _panelGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0x14FFFFFF), Color(0x08FFFFFF)],
-  );
+  /// Panels: a light neutral-dark tint, so the wallpaper's colour shows through.
+  static const _panelFill = Color(0x38111115);
+
+  /// The rim of every glass surface: one quiet, even line (no bright corner).
+  static const rim = Color(0x24FFFFFF);
 
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
     final decoration = BoxDecoration(
-      gradient: tone == GlassTone.panel ? _panelGradient : null,
       color: switch (tone) {
-        GlassTone.panel => null,
+        GlassTone.panel => _panelFill,
         GlassTone.smoke => PhoenixColors.glassSmoke,
         GlassTone.island => PhoenixColors.glassIsland,
       },
       borderRadius: r,
-      border: Border.all(color: borderColor ?? PhoenixColors.glassRim),
+      border: Border.all(color: borderColor ?? rim),
       boxShadow: shadow
           ? const [BoxShadow(color: Color(0x47000000), blurRadius: 36, offset: Offset(0, 12))]
           : null,
     );
-    // Faint top highlight: light catching the upper edge of the glass.
-    final highlight = BoxDecoration(
-      borderRadius: r,
-      gradient: const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: [0.0, 0.06],
-        colors: [Color(0x12FFFFFF), Color(0x00FFFFFF)],
-      ),
-    );
     Widget body = DecoratedBox(
       decoration: decoration,
-      position: DecorationPosition.background,
-      child: DecoratedBox(
-        decoration: highlight,
-        position: DecorationPosition.foreground,
-        child: padding == null ? child : Padding(padding: padding!, child: child),
-      ),
+      child: padding == null ? child : Padding(padding: padding!, child: child),
     );
     if (blur) {
+      // Real glass: what is behind, blurred and a little more saturated, so
+      // its colour comes through the light tint.
       body = ClipRRect(
         borderRadius: r,
-        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), child: body),
+        child: BackdropFilter(
+          filter: ImageFilter.compose(
+            outer: const ColorFilter.matrix(_WallpaperArt._saturate),
+            inner: ImageFilter.blur(sigmaX: 24, sigmaY: 24, tileMode: TileMode.clamp),
+          ),
+          child: body,
+        ),
       );
     }
     return body;
@@ -107,9 +99,9 @@ class PhoenixGlass extends StatelessWidget {
 /// already own their decoration (lists, cards).
 BoxDecoration phoenixPanelDecoration({double radius = PhoenixRadius.xl, bool shadow = true}) =>
     BoxDecoration(
-      gradient: PhoenixGlass._panelGradient,
+      color: PhoenixGlass._panelFill,
       borderRadius: BorderRadius.circular(radius),
-      border: Border.all(color: PhoenixColors.glassRim),
+      border: Border.all(color: PhoenixGlass.rim),
       boxShadow: shadow
           ? const [BoxShadow(color: Color(0x47000000), blurRadius: 36, offset: Offset(0, 12))]
           : null,
@@ -174,28 +166,12 @@ class PhoenixFrost extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: r,
-            border: Border.all(color: const Color(0x33FFFFFF)),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: dark
-                  ? const [Color(0x8C16141A), Color(0xA60C0B0F)]
-                  : const [Color(0x40FFFFFF), Color(0x14FFFFFF)],
-            ),
+            border: Border.all(color: PhoenixGlass.rim),
+            // Neutral dark tint, never a white wash: the blurred colours of
+            // what is behind carry the glass.
+            color: dark ? const Color(0x99100E13) : const Color(0x5C121116),
           ),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: r,
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.12],
-                colors: [Color(0x1FFFFFFF), Color(0x00FFFFFF)],
-              ),
-            ),
-            child: child,
-          ),
+          child: child,
         ),
       ),
     );
