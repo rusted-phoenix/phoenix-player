@@ -9,6 +9,7 @@ import '../../features/cast/presentation/cast_picker_dialog.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -104,7 +105,10 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: Stack(
+      // The movie's own art, blurred, under the whole page (the hero fades into it).
+      body: PhoenixWallpaper(
+        imageUrl: m.fanart ?? m.poster,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           CustomScrollView(
@@ -214,7 +218,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
               ),
               // 2. AVAILABLE SOURCES (shared with Show Details)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(36, 14, 36, 0),
+                padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 14, PhoenixMetrics.pageGutter, 0),
                 sliver: SliverToBoxAdapter(
                   child: SourcesSection(
                     allSources: allSources,
@@ -250,7 +254,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
               // 3. FULL-WIDTH "MORE LIKE THIS" RAIL (ranked in Rust; same 166×292 scale as Home)
               if (similar.isNotEmpty || similarAsync.isLoading)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(36, 36, 36, 52),
+                  padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 36, PhoenixMetrics.pageGutter, 52),
                   sliver: SliverToBoxAdapter(
                     child: SimilarTitlesRail(
                       loading: similarAsync.isLoading && similar.isEmpty,
@@ -289,13 +293,14 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xC2070709), Colors.transparent],
+                  colors: [Color(0xB3070709), Colors.transparent],
                 ),
               ),
               child: DesktopDetailTopBar(onBack: () => context.pop()),
             ),
           ),
         ],
+      ),
       ),
     );
   }

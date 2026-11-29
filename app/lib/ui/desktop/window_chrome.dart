@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -189,27 +190,54 @@ class DesktopDetailTopBar extends StatelessWidget {
         ),
       );
     }
+    // Same line as the shell's top bar: a rounded glass Back pill on the page
+    // gutter, the title beside it, window buttons in a small glass island.
     return SizedBox(
-      height: 48,
+      height: 14 + PhoenixMetrics.islandHeight,
       child: DesktopWindowDragArea(
-        child: Row(
-          children: [
-            SizedBox(width: 36 + macOsTrafficLightInset),
-            _BackPillButton(label: backLabel, onTap: onBack),
-            if (title != null) ...[
-              const SizedBox(width: 16),
-              Text(
-                title!,
-                style: const TextStyle(
-                  color: PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: FontWeight.w500,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter + macOsTrafficLightInset,
+            14,
+            PhoenixMetrics.pageGutter,
+            0,
+          ),
+          child: Row(
+            children: [
+              _BackPillButton(label: backLabel, onTap: onBack),
+              if (title != null) ...[
+                const SizedBox(width: 14),
+                Text(
+                  title!,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.title,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
                 ),
-              ),
+              ],
+              const Spacer(),
+              if (hasDesktopCaptionButtons)
+                // Real blur: page content scrolls under these small surfaces.
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      height: PhoenixMetrics.islandHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: PhoenixColors.glassIsland,
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                        border: Border.all(color: PhoenixColors.glassRim),
+                      ),
+                      child: const Center(child: DesktopWindowButtons(compact: true)),
+                    ),
+                  ),
+                ),
             ],
-            const Spacer(),
-            const DesktopWindowButtons(),
-          ],
+          ),
         ),
       ),
     );
@@ -238,36 +266,42 @@ class _BackPillButtonState extends State<_BackPillButton> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        child: AnimatedContainer(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          height: 40,
+          padding: const EdgeInsets.only(left: 12, right: 16),
           decoration: BoxDecoration(
-            color: _hovered ? const Color(0x22FFFFFF) : PhoenixColors.surfaceControl,
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
+            color: _hovered ? const Color(0xB3181A20) : PhoenixColors.glassIsland,
+            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
             border: Border.all(
-              color: _hovered ? const Color(0x32FFFFFF) : const Color(0x16FFFFFF),
+              color: _hovered ? const Color(0x40FFFFFF) : PhoenixColors.glassRim,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.arrow_back_rounded,
-                size: 14,
-                color: _hovered ? Colors.white : PhoenixColors.textSecondary,
+                Icons.chevron_left_rounded,
+                size: 20,
+                color: _hovered ? Colors.white : PhoenixColors.textPrimary,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               Text(
                 widget.label,
                 style: TextStyle(
-                  color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
+                  color: _hovered ? Colors.white : PhoenixColors.textPrimary,
+                  fontSize: PhoenixType.body,
+                  fontWeight: FontWeight.w600,
                   height: 1,
                 ),
               ),
             ],
+          ),
+        ),
           ),
         ),
       ),

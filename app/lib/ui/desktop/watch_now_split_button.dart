@@ -55,7 +55,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                   onTap: enabled ? () => widget.onPlay!(selected) : null,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 110),
-                    height: 38,
+                    height: PhoenixMetrics.heroButtonHeight,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     color: _leftHover && enabled
                         ? PhoenixColors.ctaPrimaryHover
@@ -86,7 +86,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
               // Short inset hairline instead of a full-height cut.
               const SizedBox(
                 width: 1,
-                height: 38,
+                height: PhoenixMetrics.heroButtonHeight,
                 child: Center(
                   child: SizedBox(
                     width: 1,
@@ -125,7 +125,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                   ),
                   PopupMenuItem<String>(
                     value: '__builtin__',
-                    height: 38,
+                    height: PhoenixMetrics.heroButtonHeight,
                     child: Row(
                       children: [
                         SizedBox(
@@ -156,7 +156,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                   for (final p in players)
                     PopupMenuItem<String>(
                       value: p.id,
-                      height: 38,
+                      height: PhoenixMetrics.heroButtonHeight,
                       child: Row(
                         children: [
                           SizedBox(
@@ -200,7 +200,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 110),
                     width: 32,
-                    height: 38,
+                    height: PhoenixMetrics.heroButtonHeight,
                     color: _rightHover ? PhoenixColors.ctaPrimaryHover : PhoenixColors.ctaPrimary,
                     child: const Icon(
                       Icons.keyboard_arrow_down_rounded,

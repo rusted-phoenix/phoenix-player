@@ -102,6 +102,18 @@ class PhoenixGlass extends StatelessWidget {
   }
 }
 
+/// [PhoenixGlass] panel look as a plain [BoxDecoration], for containers that
+/// already own their decoration (lists, cards).
+BoxDecoration phoenixPanelDecoration({double radius = PhoenixRadius.xl, bool shadow = true}) =>
+    BoxDecoration(
+      gradient: PhoenixGlass._panelGradient,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: PhoenixColors.glassRim),
+      boxShadow: shadow
+          ? const [BoxShadow(color: Color(0x47000000), blurRadius: 36, offset: Offset(0, 12))]
+          : null,
+    );
+
 /// A screen's background: its artwork, heavily blurred and darkened, under the
 /// whole page. Frosted [PhoenixGlass] surfaces take their colour from it, so
 /// every screen is tinted by what it shows.
