@@ -6,6 +6,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show
 import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/sources.dart' as sources_api;
+import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
@@ -132,11 +133,6 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: PhoenixColors.bgElevated,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-            side: const BorderSide(color: PhoenixColors.borderMedium),
-          ),
           title: Text(
             context.l10n.importSourcesTitle,
             style: TextStyle(
@@ -173,11 +169,11 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     fillColor: const Color(0x0DFFFFFF),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                      borderSide: const BorderSide(color: PhoenixColors.borderMedium),
+                      borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                      borderSide: const BorderSide(color: PhoenixColors.borderMedium),
+                      borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(PhoenixRadius.md),
@@ -329,11 +325,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          decoration: BoxDecoration(
-            color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-            border: Border.all(color: PhoenixColors.borderSubtle),
-          ),
+          decoration: phoenixPanelDecoration(),
           padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -407,14 +399,15 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     height: PhoenixMetrics.controlHeight,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      color: PhoenixColors.bgSurface,
+                      color: PhoenixColors.glassFill,
                       borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
-                      border: Border.all(color: PhoenixColors.borderMedium),
+                      border: Border.all(color: PhoenixColors.glassRimStrong),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<_SourceKind>(
                         value: _kind,
-                        dropdownColor: PhoenixColors.bgSurface,
+                        dropdownColor: PhoenixColors.glassPopover,
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                         style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                         icon: const Icon(
                           Icons.keyboard_arrow_down_rounded,
@@ -488,11 +481,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               if (installed.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Container(
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.bgSurface,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                    border: Border.all(color: PhoenixColors.borderSubtle),
-                  ),
+                  decoration: phoenixInsetDecoration(radius: PhoenixRadius.md),
                   child: Column(
                     children: [
                       for (int i = 0; i < installed.length; i++) ...[
@@ -527,11 +516,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
         ),
         const SizedBox(height: 12),
         Container(
-          decoration: BoxDecoration(
-            color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-            border: Border.all(color: PhoenixColors.borderSubtle),
-          ),
+          decoration: phoenixPanelDecoration(),
           padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

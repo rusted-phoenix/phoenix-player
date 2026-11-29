@@ -1277,9 +1277,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: const Color(0xCC070709),
+                                color: PhoenixColors.glassSmoke,
                                 borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.borderMedium),
+                                border: Border.all(color: PhoenixColors.glassRimStrong),
                               ),
                               child: const Icon(
                                 Icons.info_outline_rounded,
@@ -1298,9 +1298,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: const Color(0xCC070709),
+                                color: PhoenixColors.glassSmoke,
                                 borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.borderMedium),
+                                border: Border.all(color: PhoenixColors.glassRimStrong),
                               ),
                               child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
                             ),

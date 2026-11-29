@@ -99,7 +99,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
               PopupMenuButton<String>(
                 tooltip: context.l10n.choosePlayerTooltip,
                 offset: const Offset(0, 42),
-                color: PhoenixColors.bgPopover,
+                color: PhoenixColors.glassPopover,
                 onSelected: (id) {
                   final notifier = ref.read(selectedExternalPlayerProvider.notifier);
                   if (id == '__builtin__') {

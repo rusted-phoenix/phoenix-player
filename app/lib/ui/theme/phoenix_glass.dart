@@ -114,6 +114,178 @@ BoxDecoration phoenixPanelDecoration({double radius = PhoenixRadius.xl, bool sha
           : null,
     );
 
+/// Inset panel inside a glass surface (grouped rows in dialogs, sub-lists).
+BoxDecoration phoenixInsetDecoration({double radius = PhoenixRadius.lg}) => BoxDecoration(
+      color: PhoenixColors.glassFill,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: const Color(0x14FFFFFF)),
+    );
+
+/// Frosted glass dialog: blurred backdrop, rounded rim, icon tile + title
+/// header with optional [actions] and a close button, then [child].
+///
+/// The page behind a dialog is still while it is open, so the one backdrop
+/// blur costs little (ADR 0015).
+class PhoenixGlassDialog extends StatelessWidget {
+  const PhoenixGlassDialog({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.closeTooltip,
+    required this.child,
+    this.actions = const [],
+    this.maxWidth = 520,
+    this.maxHeight = 640,
+  });
+
+  final IconData icon;
+  final String title;
+  final String closeTooltip;
+  final Widget child;
+
+  /// Extra header buttons, left of the close button.
+  final List<Widget> actions;
+  final double maxWidth;
+  final double maxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(PhoenixRadius.xxl);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(40),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: r,
+            boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 60, offset: Offset(0, 24))],
+          ),
+          child: ClipRRect(
+            borderRadius: r,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: r,
+                  border: Border.all(color: PhoenixColors.glassRimStrong),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xD91C181D), Color(0xE60F0D11)],
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 20, 16, 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: PhoenixColors.accentTint,
+                              borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                            ),
+                            child: Icon(icon, size: 18, color: const Color(0xFFFF8A6E)),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                color: PhoenixColors.textPrimary,
+                                fontSize: PhoenixType.lead,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          ...actions,
+                          PhoenixGlassIconButton(
+                            icon: Icons.close_rounded,
+                            tooltip: closeTooltip,
+                            onTap: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Flexible(child: child),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small round icon button for glass headers (close, refresh).
+class PhoenixGlassIconButton extends StatefulWidget {
+  const PhoenixGlassIconButton({super.key, required this.icon, required this.tooltip, this.onTap, this.child});
+
+  final IconData icon;
+  final String tooltip;
+
+  /// Null = disabled.
+  final VoidCallback? onTap;
+
+  /// Replaces the icon (e.g. a progress spinner).
+  final Widget? child;
+
+  @override
+  State<PhoenixGlassIconButton> createState() => _PhoenixGlassIconButtonState();
+}
+
+class _PhoenixGlassIconButtonState extends State<PhoenixGlassIconButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(PhoenixRadius.md),
+              color: _hover && enabled ? const Color(0x14FFFFFF) : const Color(0x00FFFFFF),
+            ),
+            child: widget.child ??
+                Icon(
+                  widget.icon,
+                  size: 18,
+                  color: !enabled
+                      ? PhoenixColors.textDim
+                      : _hover
+                          ? PhoenixColors.textPrimary
+                          : PhoenixColors.textSecondary,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A screen's background: its artwork, heavily blurred and darkened, under the
 /// whole page. Frosted [PhoenixGlass] surfaces take their colour from it, so
 /// every screen is tinted by what it shows.

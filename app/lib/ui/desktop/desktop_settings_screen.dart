@@ -122,12 +122,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: PhoenixColors.bgElevated,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-          side: const BorderSide(color: PhoenixColors.borderMedium),
-        ),
         title: Text(
           l.clearCacheConfirmTitle,
           style: const TextStyle(
@@ -483,7 +477,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                   hintText: l.customCacheDirHint,
                                   fontSize: PhoenixType.small,
                                   fillColor: const Color(0x88070709),
-                                  borderColor: PhoenixColors.borderSubtle,
                                   focusedBorderColor: PhoenixColors.borderStrong,
                                 ),
                               ),
@@ -969,9 +962,9 @@ class _SettingDropdownRow<T> extends StatelessWidget {
             height: PhoenixMetrics.controlHeight,
             padding: const EdgeInsets.only(left: 11, right: 8),
             decoration: BoxDecoration(
-              color: PhoenixColors.surfaceControl,
+              color: PhoenixColors.glassFill,
               borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
-              border: Border.all(color: PhoenixColors.borderSubtle),
+              border: Border.all(color: PhoenixColors.glassRimStrong),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<T>(
@@ -982,8 +975,8 @@ class _SettingDropdownRow<T> extends StatelessWidget {
                   size: 16,
                   color: PhoenixColors.textMuted,
                 ),
-                dropdownColor: PhoenixColors.bgPopover,
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                dropdownColor: PhoenixColors.glassPopover,
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                 style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                 items: [
                   for (final o in options)

@@ -269,7 +269,7 @@ class _PosterPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ColoredBox(
-      color: PhoenixColors.bgPopover,
+      color: PhoenixColors.glassPopover,
       child: Center(child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28)),
     );
   }

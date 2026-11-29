@@ -197,7 +197,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         ..showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 3),
-            backgroundColor: PhoenixColors.bgSurface,
+            backgroundColor: PhoenixColors.glassPopover,
             behavior: SnackBarBehavior.floating,
             content: Text(
               context.l10n.queuedForDownload(name),
@@ -295,9 +295,6 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                       controller: _inputCtrl,
                                       hintText:
                                           context.l10n.magnetInputHint,
-                                      fillColor: const Color(0x88070709),
-                                      borderColor: PhoenixColors.borderSubtle,
-                                      focusedBorderColor: PhoenixColors.borderStrong,
                                       onSubmitted: (_) => _inspectFiles(),
                                     ),
                                   ),
@@ -387,11 +384,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                                 ConstrainedBox(
                                   constraints: const BoxConstraints(maxHeight: 280),
                                   child: Container(
-                                    decoration: BoxDecoration(
-                                      color: const Color(0x88070709),
-                                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                                      border: Border.all(color: PhoenixColors.borderSubtle),
-                                    ),
+                                    decoration: phoenixInsetDecoration(radius: PhoenixRadius.md),
                                     child: ListView.separated(
                                       shrinkWrap: true,
                                       itemCount: _listing!.files.length,

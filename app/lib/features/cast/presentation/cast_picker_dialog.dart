@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/types.dart';
+import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../../l10n/l10n.dart';
 
@@ -67,63 +68,28 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: PhoenixColors.bgElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-        side: const BorderSide(color: PhoenixColors.borderMedium),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 500),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-              child: Row(
-                children: [
-                  const Icon(Icons.cast_rounded, size: 19, color: PhoenixColors.accent),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      context.l10n.castToTv,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: PhoenixType.lead,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.l10n.rescanNetwork,
-                    onPressed: _scanning ? null : _scan,
-                    icon: _scanning
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: PhoenixColors.accent,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.refresh_rounded,
-                            size: 18,
-                            color: PhoenixColors.textSecondary,
-                          ),
-                  ),
-                  IconButton(
-                    tooltip: context.l10n.close,
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 18, color: PhoenixColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-            Flexible(
-              child: _scanning && _devices.isEmpty
+    return PhoenixGlassDialog(
+      icon: Icons.cast_rounded,
+      title: context.l10n.castToTv,
+      closeTooltip: context.l10n.close,
+      maxWidth: 440,
+      maxHeight: 500,
+      actions: [
+        PhoenixGlassIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: context.l10n.rescanNetwork,
+          onTap: _scanning ? null : _scan,
+          child: _scanning
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.accent),
+                )
+              : null,
+        ),
+        const SizedBox(width: 2),
+      ],
+      child: _scanning && _devices.isEmpty
                   ? Padding(
                       padding: EdgeInsets.symmetric(vertical: 44, horizontal: 24),
                       child: Column(
@@ -190,16 +156,19 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                             )
                           : ListView.separated(
                               shrinkWrap: true,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
                               itemCount: _devices.length,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                              separatorBuilder: (_, _) => const SizedBox(height: 2),
                               itemBuilder: (_, i) {
                                 final d = _devices[i];
                                 final isCast = d.kind == 'chromecast';
                                 return ListTile(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                                  ),
+                                  hoverColor: const Color(0x0DFFFFFF),
                                   contentPadding:
-                                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                                      const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                                   leading: Container(
                                     width: 36,
                                     height: 36,
@@ -249,10 +218,6 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                                 );
                               },
                             ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

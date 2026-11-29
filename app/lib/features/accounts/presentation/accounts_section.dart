@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../ui/mobile/mobile_platform.dart' show isMobileHost, openExternalLink;
+import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/accounts_providers.dart';
 import '../../../l10n/l10n.dart';
@@ -39,11 +40,7 @@ class AccountsSettingsSection extends StatelessWidget {
   }
 }
 
-BoxDecoration _card() => BoxDecoration(
-      color: PhoenixColors.bgElevated,
-      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-      border: Border.all(color: PhoenixColors.borderSubtle),
-    );
+BoxDecoration _card() => phoenixPanelDecoration();
 
 const _titleStyle = TextStyle(
   color: PhoenixColors.textPrimary,
@@ -653,12 +650,6 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
   Widget build(BuildContext context) {
     final url = _authorizeUrl;
     return AlertDialog(
-      backgroundColor: PhoenixColors.bgElevated,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-        side: const BorderSide(color: PhoenixColors.borderMedium),
-      ),
       title: Text(context.l10n.connectTrakt, style: _titleStyle),
       content: SizedBox(
         width: 380,

@@ -75,6 +75,16 @@ abstract final class PhoenixColors {
 
   /// Soft ember glow behind the active tab / selected item.
   static const accentGlow = Color(0x4DEF4A3C);
+
+  /// Menus, dropdown lists, tooltips, snackbars and plain dialogs: nearly
+  /// opaque smoked glass (they cannot blur what is behind them).
+  static const glassPopover = Color(0xF2141217);
+
+  /// Rim of controls and floating glass (a touch brighter than [glassRim]).
+  static const glassRimStrong = Color(0x24FFFFFF);
+
+  /// Fill of glass controls and inset panels (buttons, inputs, grouped rows).
+  static const glassFill = Color(0x0AFFFFFF);
 }
 
 /// Shared desktop control dimensions so inputs, buttons, and dropdowns align
@@ -177,7 +187,7 @@ class PhoenixTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: PhoenixColors.surfaceControl,
+        color: const Color(0x0FFFFFFF),
         borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: PhoenixColors.borderSubtle),
       ),
@@ -203,8 +213,9 @@ ButtonStyle phoenixOutlinedButtonStyle({
 }) =>
     OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
+      backgroundColor: PhoenixColors.glassFill,
       disabledForegroundColor: PhoenixColors.textDim,
-      side: const BorderSide(color: PhoenixColors.borderMedium),
+      side: const BorderSide(color: PhoenixColors.glassRimStrong),
       minimumSize: Size(0, height),
       maximumSize: Size(double.infinity, height),
       fixedSize: Size.fromHeight(height),
@@ -284,8 +295,8 @@ class PhoenixTextField extends StatefulWidget {
     this.suffixIcon,
     this.height = PhoenixMetrics.controlHeight,
     this.fillColor = const Color(0x0DFFFFFF),
-    this.borderColor = PhoenixColors.borderMedium,
-    this.focusedBorderColor = PhoenixColors.accent,
+    this.borderColor = const Color(0x1FFFFFFF),
+    this.focusedBorderColor = const Color(0x99EF4A3C),
     this.fontSize = PhoenixType.body,
   });
 
@@ -438,16 +449,58 @@ ThemeData phoenixTheme() {
       radius: const Radius.circular(PhoenixRadius.pill),
       thickness: WidgetStateProperty.all(5),
     ),
-    // One scrim for every dialog (Shortcuts, Cast, Trakt, …).
-    dialogTheme: const DialogThemeData(barrierColor: PhoenixColors.scrim),
+    // One scrim and one glass frame for every plain dialog (confirmations,
+    // Trakt, import); the bigger ones use PhoenixGlassDialog.
+    dialogTheme: DialogThemeData(
+      barrierColor: PhoenixColors.scrim,
+      backgroundColor: PhoenixColors.glassPopover,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
+      ),
+      titleTextStyle: const TextStyle(
+        color: PhoenixColors.textPrimary,
+        fontSize: PhoenixType.lead,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+      ),
+      contentTextStyle: const TextStyle(
+        color: PhoenixColors.textSecondary,
+        fontSize: PhoenixType.body,
+        height: 1.45,
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
-      color: PhoenixColors.bgPopover,
+      color: PhoenixColors.glassPopover,
       surfaceTintColor: Colors.transparent,
       elevation: 16,
+      shadowColor: const Color(0xB3000000),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        side: const BorderSide(color: PhoenixColors.borderMedium),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
       ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: PhoenixColors.glassPopover,
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+        border: Border.all(color: PhoenixColors.glassRimStrong),
+      ),
+      textStyle: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.caption),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      waitDuration: const Duration(milliseconds: 400),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: PhoenixColors.glassPopover,
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
+      ),
+      contentTextStyle: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
+      actionTextColor: PhoenixColors.accentHover,
     ),
   );
 }

@@ -2224,7 +2224,7 @@ class _BottomTransportBar extends StatelessWidget {
                   PopupMenuButton<double>(
                     tooltip: context.l10n.playbackSpeedTooltip,
                     initialValue: playbackRate,
-                    color: PhoenixColors.bgPopover,
+                    color: PhoenixColors.glassPopover,
                     onSelected: onChangePlaybackRate,
                     itemBuilder: (_) => [
                       for (final r in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
@@ -3468,9 +3468,9 @@ class _ProgressBadge extends StatelessWidget {
       margin: const EdgeInsets.only(right: 10),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0x880B0C10),
-        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-        border: Border.all(color: PhoenixColors.borderSubtle),
+        color: PhoenixColors.glassSmoke,
+        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+        border: Border.all(color: PhoenixColors.glassRim),
       ),
       child: Text(
         label,
@@ -3509,9 +3509,9 @@ class _CastRemoteOverlay extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 460),
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
-            color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-            border: Border.all(color: PhoenixColors.borderMedium),
+            color: PhoenixColors.glassPopover,
+            borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+            border: Border.all(color: PhoenixColors.glassRimStrong),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

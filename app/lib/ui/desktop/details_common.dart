@@ -34,7 +34,7 @@ Future<void> queueTorrentDownload(
   messenger?.showSnackBar(
     SnackBar(
       duration: Duration(seconds: 2),
-      backgroundColor: PhoenixColors.bgSurface,
+      backgroundColor: PhoenixColors.glassPopover,
       behavior: SnackBarBehavior.floating,
       content: Text(
         l.addingToDownloads,
@@ -62,7 +62,7 @@ Future<void> queueTorrentDownload(
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 4),
-          backgroundColor: PhoenixColors.bgSurface,
+          backgroundColor: PhoenixColors.glassPopover,
           behavior: SnackBarBehavior.floating,
           content: Text(
             l.downloadingName(display),
