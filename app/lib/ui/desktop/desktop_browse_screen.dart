@@ -9,9 +9,12 @@ import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
+import 'desktop_shell.dart' show BrowseSortMenu;
+import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
 
 /// Opens a persisted [LibraryEntry], fetching full live movie torrents when
@@ -40,6 +43,13 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
     }
   }
 }
+
+/// Backdrop URL of a browse item (`MovieItem` or `ShowItem`).
+String? browseFanartOf(Object item) => switch (item) {
+      MovieItem m => m.fanart,
+      ShowItem s => s.fanart,
+      _ => null,
+    };
 
 /// Poster URL of a browse item (`MovieItem` or `ShowItem`).
 String? browsePosterOf(Object item) => switch (item) {
@@ -94,12 +104,16 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final page = ref.watch(browseProvider(query));
 
     final l = context.l10n;
-    final kicker = (kind == BrowseKind.movies ? l.navMovies : l.navSeries).toUpperCase();
+    final kicker = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final heading = filter.keywords.isNotEmpty
         ? l.searchHeading(filter.keywords)
         : filter.genre != null
             ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
             : sortLabel(l, filter.sort);
+    final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
+    final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
+    final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
+    final first = page.value?.items.firstOrNull;
 
     bool onScroll(ScrollNotification n) {
       // Fetch the next page ~1.5 screens ahead so fast wheel scrolling on a
@@ -155,36 +169,69 @@ class DesktopBrowseScreen extends ConsumerWidget {
                 scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                 slivers: [
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 18),
+                    padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, PhoenixMetrics.pageGutter, 22),
                     sliver: SliverToBoxAdapter(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            kicker,
-                            style: const TextStyle(
-                              color: PhoenixColors.accent,
-                              fontSize: PhoenixType.micro,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.4,
-                            ),
+                          // The first title's art is this tab's blurred wallpaper.
+                          SetShellWallpaper(
+                            tab: tab,
+                            url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            heading,
-                            style: const TextStyle(
-                              color: PhoenixColors.textPrimary,
-                              fontSize: PhoenixType.title,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.4,
-                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PhoenixEyebrow(kicker),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      heading,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: PhoenixColors.textPrimary,
+                                        fontSize: PhoenixType.display,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.8,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              BrowseSortMenu(selected: filter.sort, onSelected: filterNotifier.setSort),
+                            ],
                           ),
+                          if (genres.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            // Genres as one row of glass chips (ember = active).
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilterPill(
+                                  label: l.filterAll,
+                                  active: filter.genre == null,
+                                  onTap: () => filterNotifier.setGenre(null),
+                                ),
+                                for (final g in genres)
+                                  FilterPill(
+                                    label: genreLabel(l, g.title),
+                                    active: filter.genre == g.key,
+                                    onTap: () => filterNotifier.setGenre(g.key),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(32, 2, 32, 48),
+                    padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 2, PhoenixMetrics.pageGutter, 48),
                     sliver: SliverGrid.builder(
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 192,
@@ -344,7 +391,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(32, 24, 32, 18),
+          padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 24, PhoenixMetrics.pageGutter, 18),
           sliver: SliverToBoxAdapter(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -352,23 +399,20 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l.library.toUpperCase(),
-                      style: const TextStyle(
-                        color: PhoenixColors.accent,
-                        fontSize: PhoenixType.micro,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 1.4,
-                      ),
+                    // Wallpaper: the most recently added title's art.
+                    SetShellWallpaper(
+                      tab: widget.watched ? '/watched' : '/favorites',
+                      url: all.isEmpty ? null : all.last.stored.fanart ?? all.last.stored.poster,
                     ),
-                    const SizedBox(height: 3),
+                    PhoenixEyebrow(l.library),
+                    const SizedBox(height: 4),
                     Text(
-                      '$title (${entries.length})',
+                      title,
                       style: const TextStyle(
                         color: PhoenixColors.textPrimary,
-                        fontSize: PhoenixType.title,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.4,
+                        fontSize: PhoenixType.display,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
                       ),
                     ),
                   ],
@@ -417,12 +461,12 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                           ),
                       ],
                       child: Container(
-                        height: 28,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        height: 34,
+                        padding: const EdgeInsets.only(left: 14, right: 10),
                         decoration: BoxDecoration(
-                          color: PhoenixColors.surfaceControl,
-                          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                          border: Border.all(color: PhoenixColors.borderSubtle),
+                          color: PhoenixColors.glassIsland,
+                          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                          border: Border.all(color: const Color(0x1FFFFFFF)),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -464,7 +508,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(32, 2, 32, 48),
+            padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 2, PhoenixMetrics.pageGutter, 48),
             sliver: SliverGrid.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 192,
@@ -519,28 +563,27 @@ class DesktopSearchScreen extends ConsumerWidget {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(32, 24, 32, 6),
+          padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 24, PhoenixMetrics.pageGutter, 6),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  l.searchEyebrow.toUpperCase(),
-                  style: const TextStyle(
-                    color: PhoenixColors.accent,
-                    fontSize: PhoenixType.micro,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.4,
-                  ),
+                SetShellWallpaper(
+                  tab: '/home/search',
+                  url: () {
+                    final first = movies.value?.items.firstOrNull ?? shows.value?.items.firstOrNull;
+                    return first == null ? null : browseFanartOf(first) ?? browsePosterOf(first);
+                  }(),
                 ),
-                const SizedBox(height: 3),
+                PhoenixEyebrow(l.searchEyebrow),
+                const SizedBox(height: 4),
                 Text(
                   l.searchHeading(q),
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.title,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.4,
+                    fontSize: PhoenixType.display,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
                   ),
                 ),
               ],
@@ -581,7 +624,7 @@ class DesktopSearchScreen extends ConsumerWidget {
     if (page.hasValue && items.isEmpty) return const SliverToBoxAdapter(child: SizedBox.shrink());
 
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(32, 22, 32, 0),
+      padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 22, PhoenixMetrics.pageGutter, 0),
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
           // Same column count as the browse grid's delegate below.

@@ -908,10 +908,10 @@ class FilterPill extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
+        // No alignment: an aligned Container grows to fill a Wrap row.
         child: Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? color.withValues(alpha: 0.24) : PhoenixColors.glassIsland,
             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
