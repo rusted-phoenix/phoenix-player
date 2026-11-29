@@ -12,6 +12,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
@@ -256,31 +257,33 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: PhoenixBackdropCanvas(
+      body: PhoenixWallpaper(
         child: Column(
           children: [
             DesktopDetailTopBar(
               title: context.l10n.downloadsTitle,
               onBack: () => context.pop(),
             ),
-            const Divider(height: 1, color: PhoenixColors.borderSubtle),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(36, 28, 36, 56),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 960),
+                padding: const EdgeInsets.fromLTRB(
+                  PhoenixMetrics.pageGutter,
+                  30,
+                  PhoenixMetrics.pageGutter,
+                  56,
+                ),
+                // Full width on the shared page gutter, like every other page.
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: double.infinity,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _SectionLabel(title: context.l10n.streamMagnetOrTorrent.toUpperCase()),
+                        _SectionLabel(title: context.l10n.streamMagnetOrTorrent),
                         Container(
                           padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: PhoenixColors.bgElevated,
-                            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                            border: Border.all(color: PhoenixColors.borderSubtle),
-                          ),
+                          decoration: phoenixPanelDecoration(),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -480,15 +483,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                             children: [
                               Padding(
                                 padding: const EdgeInsets.only(left: 2),
-                                child: Text(
-                                  context.l10n.activeDownloads(_torrents.length).toUpperCase(),
-                                  style: const TextStyle(
-                                    color: PhoenixColors.textMuted,
-                                    fontSize: PhoenixType.caption,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
+                                child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
                               ),
                               const Spacer(),
                               OutlinedButton.icon(
@@ -508,11 +503,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 24),
-                            decoration: BoxDecoration(
-                              color: PhoenixColors.bgElevated,
-                              borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                              border: Border.all(color: PhoenixColors.borderSubtle),
-                            ),
+                            decoration: phoenixPanelDecoration(),
                             child: Column(
                               children: [
                                 Icon(
@@ -539,11 +530,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                           )
                         else
                           Container(
-                            decoration: BoxDecoration(
-                              color: PhoenixColors.bgElevated,
-                              borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                              border: Border.all(color: PhoenixColors.borderSubtle),
-                            ),
+                            decoration: phoenixPanelDecoration(),
                             child: ListView.separated(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
@@ -659,16 +646,8 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 10),
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: PhoenixColors.textMuted,
-          fontSize: PhoenixType.caption,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 1.2,
-        ),
-      ),
+      padding: const EdgeInsets.only(left: 2, bottom: 12),
+      child: PhoenixEyebrow(title),
     );
   }
 }

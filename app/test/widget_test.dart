@@ -690,27 +690,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Phoenix'), findsOneWidget);
-      expect(find.text('Player'), findsOneWidget);
+      expect(find.byType(PhoenixMark), findsOneWidget);
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Movies'), findsOneWidget);
       expect(find.text('Series'), findsOneWidget);
       expect(find.text('Favorites'), findsOneWidget);
       expect(find.text('Watched'), findsOneWidget);
-      expect(find.text('Genre: '), findsOneWidget);
-      expect(find.text('Sort: '), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
-
-      // Genre dropdown hides bogus 0 counters (Cinemeta doesn't expose genre totals)
-      // while still showing positive counts when available.
-      await tester.tap(find.text('Genre: '));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-      expect(find.text('Action'), findsOneWidget);
-      expect(find.text('120'), findsOneWidget);
-      expect(find.text('Drama'), findsOneWidget);
-      expect(find.text('0'), findsNothing);
     });
 
     testWidgets('DesktopHomeScreen renders Spotlight and Top 10 sections', (tester) async {
@@ -1591,7 +1578,7 @@ void main() {
       expect(find.text('Save key'), findsOneWidget);
     });
 
-    testWidgets('DesktopSettingsScreen aligns cache input, buttons, and dropdowns at 36px', (
+    testWidgets('DesktopSettingsScreen shows one section at a time with aligned controls', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1280, 1400);
@@ -1633,31 +1620,40 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (final label in [
-        'Import JSON / URL',
-        'Export config',
-        'Browse…',
-        'Save',
-        'Open folder',
-        'Clear cache',
-        'View shortcuts',
-      ]) {
-        final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
-        expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
-        for (final el in buttons.evaluate()) {
-          final h = (el.renderObject! as RenderBox).size.height;
-          expect(h, PhoenixMetrics.controlHeight, reason: '$label should be 36px tall');
+      // Everyday sections come first in the section list.
+      double top(String t) => tester.getTopLeft(find.text(t).first).dy;
+      expect(top('Playback'), lessThan(top('Subtitles')));
+      expect(top('Subtitles'), lessThan(top('Sources & addons')));
+      expect(top('Sources & addons'), lessThan(top('About & shortcuts')));
+
+      // Playback is shown first, alone: its title appears in the list and as the heading.
+      expect(find.text('Playback'), findsNWidgets(2));
+      expect(find.text('Audio language'), findsNothing);
+
+      // Picking an entry swaps the shown section.
+      await tester.tap(find.text('Subtitles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitles'), findsNWidgets(2));
+      expect(find.text('Playback'), findsOneWidget);
+
+      Future<void> expectButtons(String section, List<String> labels) async {
+        await tester.tap(find.text(section).first);
+        await tester.pumpAndSettle();
+        for (final label in labels) {
+          final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
+          expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
+          for (final el in buttons.evaluate()) {
+            final h = (el.renderObject! as RenderBox).size.height;
+            expect(h, PhoenixMetrics.controlHeight, reason: '$label should be control height');
+          }
         }
       }
 
-      // Everyday sections come first; the section list names every section once.
-      double top(String t) => tester.getTopLeft(find.text(t)).dy;
-      expect(top('PLAYBACK'), lessThan(top('SUBTITLES')));
-      expect(top('SUBTITLES'), lessThan(top('SOURCES & ADDONS')));
-      expect(top('SOURCES & ADDONS'), lessThan(top('ABOUT & SHORTCUTS')));
-      for (final t in ['Playback', 'Subtitles', 'Language', 'Network', 'About & shortcuts']) {
-        expect(find.text(t), findsOneWidget, reason: 'section list entry "$t"');
-      }
+      await expectButtons('Sources & addons', ['Import JSON / URL', 'Export config']);
+      await expectButtons('Storage & cache', ['Browse…', 'Save', 'Open folder', 'Clear cache']);
+      await expectButtons('About & shortcuts', ['View shortcuts']);
+      await tester.tap(find.text('Language').first);
+      await tester.pumpAndSettle();
       expect(find.text('Audio language'), findsOneWidget);
     });
 
@@ -1730,6 +1726,8 @@ void main() {
       expect(find.text('CACHED_COUNT:1'), findsOneWidget);
       final readsBefore = cachedHashReads;
 
+      await tester.tap(find.text('Storage & cache'));
+      await tester.pumpAndSettle();
       final clearBtn = find.text('Clear cache');
       await tester.ensureVisible(clearBtn);
       // Asks first; Cancel leaves the cache alone.

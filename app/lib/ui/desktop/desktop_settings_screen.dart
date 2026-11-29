@@ -15,6 +15,7 @@ import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
@@ -66,9 +67,9 @@ class DesktopSettingsScreen extends ConsumerStatefulWidget {
 
 class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   final _scroll = ScrollController();
-  final _sectionKeys = List.generate(9, (_) => GlobalKey());
+
+  /// Desktop: the one section shown on the right (the list on the left picks it).
   int _activeSection = 0;
-  bool _jumping = false;
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
@@ -90,41 +91,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     super.dispose();
   }
 
-  /// Scrolls so section [i] starts at the top of the list.
-  void _jumpTo(int i) {
-    final ctx = _sectionKeys[i].currentContext;
-    if (ctx == null) return;
+  /// Shows section [i] (desktop two-pane layout), starting at its top.
+  void _select(int i) {
     setState(() => _activeSection = i);
-    // Keep the clicked entry highlighted even when the last sections can't
-    // scroll all the way to the top.
-    _jumping = true;
-    unawaited(
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      ).whenComplete(() => _jumping = false),
-    );
-  }
-
-  /// Highlights the last section whose header has scrolled past the top
-  /// (the last one once the end is reached).
-  void _updateActiveSection() {
-    if (_jumping || !_scroll.hasClients) return;
-    final pos = _scroll.position;
-    var active = 0;
-    if (pos.pixels >= pos.maxScrollExtent - 4) {
-      active = _sectionKeys.length - 1;
-    } else {
-      final viewport = context.findRenderObject();
-      for (var i = 0; i < _sectionKeys.length; i++) {
-        final box = _sectionKeys[i].currentContext?.findRenderObject();
-        if (box is! RenderBox || viewport is! RenderBox) continue;
-        final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-        if (top <= 140) active = i;
-      }
-    }
-    if (active != _activeSection) setState(() => _activeSection = active);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -730,66 +700,86 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
     ];
 
+    final active = _activeSection.clamp(0, sections.length - 1);
+    final section = sections[active];
+
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: PhoenixBackdropCanvas(
+      body: PhoenixWallpaper(
         child: Stack(
           fit: StackFit.expand,
           children: [
             Column(
               children: [
                 DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
-                const Divider(height: 1, color: PhoenixColors.borderSubtle),
                 Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (desktop)
-                    _SectionNav(
-                      titles: [for (final s in sections) s.title],
-                      active: _activeSection,
-                      onTap: _jumpTo,
-                    ),
-                  Expanded(
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (_) {
-                  _updateActiveSection();
-                  return false;
-                },
-                child: SingleChildScrollView(
-                controller: _scroll,
-                padding: EdgeInsets.fromLTRB(desktop ? 8 : hPad, desktop ? 30 : 20, hPad, bottomPad),
-                child: Align(
-                  alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 780),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < sections.length; i++)
-                          KeyedSubtree(
-                            key: _sectionKeys[i],
-                            child: Padding(
-                              padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _GroupHeader(title: sections[i].title),
-                                  ...sections[i].children,
-                                ],
-                              ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (desktop)
+                        _SectionNav(
+                          titles: [for (final s in sections) s.title],
+                          active: active,
+                          onTap: _select,
+                        ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          controller: _scroll,
+                          padding: EdgeInsets.fromLTRB(
+                            desktop ? 28 : hPad,
+                            desktop ? 30 : 20,
+                            desktop ? PhoenixMetrics.pageGutter : hPad,
+                            bottomPad,
+                          ),
+                          child: Align(
+                            alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 860),
+                              child: desktop
+                                  // Desktop: only the chosen section, under a big heading.
+                                  ? Column(
+                                      key: ValueKey('settings-section-$active'),
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        PhoenixEyebrow(l.settings),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          section.title,
+                                          style: const TextStyle(
+                                            color: PhoenixColors.textPrimary,
+                                            fontSize: PhoenixType.display,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.8,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 18),
+                                        ...section.children,
+                                      ],
+                                    )
+                                  // Phones: every section in one list.
+                                  : Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        for (var i = 0; i < sections.length; i++)
+                                          Padding(
+                                            padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                _GroupHeader(title: sections[i].title),
+                                                ...sections[i].children,
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              ),
-                  ),
-                ],
-              ),
-            ),
               ],
             ),
             if (!desktop)
@@ -919,11 +909,7 @@ class _SettingsContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color: PhoenixColors.bgElevated,
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderSubtle),
-      ),
+      decoration: phoenixPanelDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -1064,6 +1050,20 @@ class _SettingToggleRow extends StatelessWidget {
 }
 
 /// Sticky list of Settings sections (desktop): click to jump, follows scrolling.
+/// Icons for the Settings sections, in the order the sections are listed.
+const _sectionIcons = <IconData>[
+  Icons.play_circle_outline_rounded,
+  Icons.subtitles_outlined,
+  Icons.translate_rounded,
+  Icons.extension_outlined,
+  Icons.person_outline_rounded,
+  Icons.swap_vert_rounded,
+  Icons.folder_outlined,
+  Icons.system_update_alt_rounded,
+  Icons.info_outline_rounded,
+];
+
+/// Desktop Settings section list: picks which section is shown on the right.
 class _SectionNav extends StatelessWidget {
   const _SectionNav({required this.titles, required this.active, required this.onTap});
 
@@ -1073,16 +1073,27 @@ class _SectionNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 220,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 30, 12, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < titles.length; i++)
-              _SectionNavItem(label: titles[i], active: i == active, onTap: () => onTap(i)),
-          ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, 0, 24),
+      child: SizedBox(
+        width: 260,
+        child: PhoenixGlass(
+          tone: GlassTone.island,
+          radius: PhoenixRadius.xl,
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < titles.length; i++)
+                _SectionNavItem(
+                  label: titles[i],
+                  icon: _sectionIcons[i % _sectionIcons.length],
+                  active: i == active,
+                  onTap: () => onTap(i),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1090,9 +1101,15 @@ class _SectionNav extends StatelessWidget {
 }
 
 class _SectionNavItem extends StatefulWidget {
-  const _SectionNavItem({required this.label, required this.active, required this.onTap});
+  const _SectionNavItem({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
 
   final String label;
+  final IconData icon;
   final bool active;
   final VoidCallback onTap;
 
@@ -1114,28 +1131,46 @@ class _SectionNavItemState extends State<_SectionNavItem> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          height: 34,
+          duration: const Duration(milliseconds: 120),
+          height: 46,
           margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: active
-                ? PhoenixColors.surfaceControlHover
-                : _hover
-                    ? PhoenixColors.surfaceControl
-                    : Colors.transparent,
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
+            color: !active && _hover ? const Color(0x0FFFFFFF) : null,
+            gradient: active
+                ? const LinearGradient(colors: [Color(0x4DEF4A3C), Color(0x0FEF4A3C)])
+                : null,
           ),
-          child: Text(
-            widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
-              fontSize: PhoenixType.body,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+                  color: active ? const Color(0x52EF4A3C) : const Color(0x0FFFFFFF),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: 16,
+                  color: active ? const Color(0xFFFFD2C4) : PhoenixColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.body,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -21,6 +21,7 @@ import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safeP
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
+import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../accounts/application/accounts_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -1793,9 +1794,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                       decoration: BoxDecoration(
-                        color: const Color(0xCC0A0B0F),
-                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                        border: Border.all(color: PhoenixColors.borderMedium),
+                        color: PhoenixColors.glassSmoke,
+                        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                        border: Border.all(color: const Color(0x24FFFFFF)),
                       ),
                       child: Text(
                         _osdMessage!,
@@ -1825,34 +1826,52 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Color(0xDC050507), Color(0x70050507), Colors.transparent],
+                          colors: [Color(0x99050507), Color(0x33050507), Colors.transparent],
                         ),
                       ),
                       child: SafeArea(
                         bottom: false,
                         child: SizedBox(
-                          height: 54,
+                          height: 66,
                           child: Row(
                             children: [
-                              SizedBox(width: 12 + macOsTrafficLightInset),
-                              _PlayerIconButton(
-                                icon: Icons.arrow_back_rounded,
-                                tooltip: context.l10n.backEsc,
-                                onTap: () => unawaited(_closePlayer()),
-                              ),
-                              const SizedBox(width: 10),
+                              SizedBox(width: 20 + macOsTrafficLightInset),
+                              // Back + title share one smoked-glass pill.
                               Expanded(
-                                child: Text(
-                                  _active.title,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: PhoenixType.bodyLarge,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.2,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: PhoenixGlass(
+                                    tone: GlassTone.smoke,
+                                    radius: PhoenixRadius.pill,
+                                    shadow: false,
+                                    padding: const EdgeInsets.fromLTRB(4, 4, 18, 4),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _PlayerIconButton(
+                                          icon: Icons.arrow_back_rounded,
+                                          tooltip: context.l10n.backEsc,
+                                          onTap: () => unawaited(_closePlayer()),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            _active.title,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: PhoenixType.bodyLarge,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: -0.2,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              const SizedBox(width: 12),
                               if (hasNext)
                                 Padding(
                                   padding: const EdgeInsets.only(right: 10),
@@ -2067,14 +2086,20 @@ class _BottomTransportBar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.bottomCenter,
           end: Alignment.topCenter,
-          colors: [Color(0xEC050507), Color(0x9A050507), Colors.transparent],
+          colors: [Color(0xB3050507), Color(0x4D050507), Colors.transparent],
         ),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 18),
+          // Video repaints every frame, so no backdrop blur here: a dark
+          // translucent fill keeps the controls readable at no cost.
+          child: PhoenixGlass(
+            tone: GlassTone.smoke,
+            radius: PhoenixRadius.xl,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Scrub bar (detaches live position/buffer streams while hidden)
@@ -2284,6 +2309,7 @@ class _BottomTransportBar extends StatelessWidget {
                 ],
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -2532,9 +2558,9 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xF00B0C10),
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderMedium),
+        color: const Color(0xEB0C0A0E),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+        border: Border.all(color: const Color(0x24FFFFFF)),
         boxShadow: const [
           BoxShadow(color: Color(0xA6000000), blurRadius: 32, offset: Offset(0, 12)),
         ],
@@ -3252,9 +3278,9 @@ class _StallCard extends StatelessWidget {
       width: 340,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xEC0C0D12),
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderMedium),
+        color: const Color(0xE60C0A0E),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+        border: Border.all(color: const Color(0x24FFFFFF)),
         boxShadow: const [
           BoxShadow(color: Color(0x99000000), blurRadius: 28, offset: Offset(0, 10)),
         ],
@@ -3332,9 +3358,9 @@ class _UpNextCard extends StatelessWidget {
       width: 320,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xEC0C0D12),
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderMedium),
+        color: const Color(0xE60C0A0E),
+        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+        border: Border.all(color: const Color(0x24FFFFFF)),
         boxShadow: const [
           BoxShadow(color: Color(0x99000000), blurRadius: 28, offset: Offset(0, 10)),
         ],

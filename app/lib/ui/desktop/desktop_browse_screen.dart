@@ -407,7 +407,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                     PhoenixEyebrow(l.library),
                     const SizedBox(height: 4),
                     Text(
-                      title,
+                      '$title (${entries.length})',
                       style: const TextStyle(
                         color: PhoenixColors.textPrimary,
                         fontSize: PhoenixType.display,
