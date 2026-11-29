@@ -153,6 +153,10 @@ class _TopNavBar extends ConsumerWidget {
   final FocusNode searchFocus;
   final ValueChanged<int>? onSelectBranch;
 
+  /// Gap between an island's rim and the controls in it; with 40px controls
+  /// this makes the island exactly [PhoenixMetrics.islandHeight].
+  static const _islandInset = (PhoenixMetrics.islandHeight - PhoenixMetrics.controlHeight) / 2;
+
   static const _tabs = [
     (path: '/home', label: _navHome),
     (path: '/movies', label: _navMovies),
@@ -188,7 +192,7 @@ class _TopNavBar extends ConsumerWidget {
                   tone: GlassTone.island,
                   radius: PhoenixRadius.lg,
                   shadow: false,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.all(_islandInset),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -211,7 +215,7 @@ class _TopNavBar extends ConsumerWidget {
                   tone: GlassTone.island,
                   radius: PhoenixRadius.lg,
                   shadow: false,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.all(_islandInset),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -351,50 +355,27 @@ class _NavTabState extends State<_NavTab> {
           duration: const Duration(milliseconds: 150),
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            color: !active && _hovered ? const Color(0x0FFFFFFF) : null,
-            // Active: a soft ember glow rising from under the label.
-            gradient: active
-                ? const RadialGradient(
-                    center: Alignment(0, 1),
-                    radius: 0.9,
-                    colors: [PhoenixColors.accentGlow, Color(0x00EF4A3C)],
-                  )
-                : null,
+            color: active
+                ? const Color(0x1FFFFFFF)
+                : _hovered
+                    ? const Color(0x0DFFFFFF)
+                    : const Color(0x00FFFFFF),
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: active
-                      ? Colors.white
-                      : _hovered
-                          ? PhoenixColors.textPrimary
-                          : PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  letterSpacing: -0.1,
-                ),
-              ),
-              if (active)
-                // The spark: a tiny glowing dot under the label.
-                Positioned(
-                  bottom: 3,
-                  child: Container(
-                    width: 5,
-                    height: 5,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xFFFF8A6E),
-                      boxShadow: [BoxShadow(color: Color(0xD9EF4A3C), blurRadius: 8, spreadRadius: 2)],
-                    ),
-                  ),
-                ),
-            ],
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              color: active
+                  ? Colors.white
+                  : _hovered
+                      ? PhoenixColors.textPrimary
+                      : PhoenixColors.textSecondary,
+              fontSize: PhoenixType.body,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              letterSpacing: -0.1,
+            ),
           ),
         ),
       ),
@@ -555,14 +536,9 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
       height: 40,
       padding: const EdgeInsets.only(left: 14, right: 8),
       decoration: BoxDecoration(
-        color: _focused ? const Color(0x14FFFFFF) : const Color(0x0DFFFFFF),
+        color: _focused ? const Color(0x17FFFFFF) : const Color(0x0DFFFFFF),
         borderRadius: BorderRadius.circular(PhoenixRadius.md),
-        boxShadow: _focused
-            ? const [
-                BoxShadow(color: Color(0x99EF4A3C), spreadRadius: 1),
-                BoxShadow(color: Color(0x40EF4A3C), blurRadius: 20),
-              ]
-            : null,
+        border: Border.all(color: _focused ? const Color(0x80EF4A3C) : const Color(0x00FFFFFF)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -570,7 +546,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
           Icon(
             Icons.search_rounded,
             size: 18,
-            color: _focused ? const Color(0xFFFF8A6E) : PhoenixColors.textMuted,
+            color: _focused ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
           ),
           const SizedBox(width: 10),
           Expanded(
