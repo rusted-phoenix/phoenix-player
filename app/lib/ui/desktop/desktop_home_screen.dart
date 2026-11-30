@@ -444,8 +444,13 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
       if (m.genres.isNotEmpty) m.genres.take(2).map((g) => genreLabel(context.l10n, g)).join(' · '),
     ].join('  ·  ');
 
-    return ParallaxCard(
+    return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
+      borderRadius: PhoenixRadius.xxl,
+      // Wide card: a smaller angle keeps its far edge clear of the side cards.
+      maxTilt: 0.022,
+      hoverScale: 1.006,
+      hoverLiftY: -2,
       onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -460,10 +465,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ParallaxLayer(
-                zoom: 0.035,
-                child: _FrostedMeltArt(art: art, sharpWidth: 1280, meltFrom: 0.42, leftShade: true),
-              ),
+              _FrostedMeltArt(art: art, sharpWidth: 1280, meltFrom: 0.42, leftShade: true),
               Positioned(
                 top: 16,
                 left: 16,
@@ -571,8 +573,12 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
   Widget build(BuildContext context) {
     final m = widget.movie;
     final art = m.fanart ?? m.poster;
-    return ParallaxCard(
+    return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
+      borderRadius: PhoenixRadius.xl,
+      maxTilt: 0.05,
+      hoverScale: 1.015,
+      hoverLiftY: -3,
       onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -586,7 +592,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ParallaxLayer(child: _FrostedMeltArt(art: art, sharpWidth: 640, meltFrom: 0.5)),
+              _FrostedMeltArt(art: art, sharpWidth: 640, meltFrom: 0.5),
               if (m.rating != null)
                 Positioned(top: 10, right: 10, child: RatingPill(rating: m.rating!)),
               Positioned(
