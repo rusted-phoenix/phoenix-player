@@ -62,10 +62,15 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             hoverScale: 1.024,
             hoverLiftY: -4,
             onHoverChanged: (v) => setState(() => _hovered = v),
-            child: DecoratedBox(
+            child: Container(
+              // Rim on top of the clipped art: drawn underneath, the art's antialiased
+              // rounded edge left a thin dark seam along the curve.
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                border: Border.all(color: borderColor),
+              ),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                border: Border.all(color: borderColor, width: 1),
                 color: PhoenixColors.bgElevated,
                 boxShadow: _hovered
                     ? const [

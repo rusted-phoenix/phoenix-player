@@ -458,12 +458,15 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
       maxTilt: 0.022,
       hoverScale: 1.006,
       hoverLiftY: -2,
-      child: DecoratedBox(
+      child: Container(
+        // Rim on top of the clipped art: drawn underneath, the art's antialiased
+        // rounded edge left a thin dark seam along the curve.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+          border: Border.all(color: PhoenixColors.glassRim),
+        ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
-          border: Border.all(
-            color: PhoenixColors.glassRim,
-          ),
           boxShadow: const [BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14))],
         ),
         child: ClipRRect(
@@ -584,11 +587,12 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
       hoverScale: 1.015,
       hoverLiftY: -3,
       child: DecoratedBox(
+        // Rim on top of the clipped art: drawn underneath, the art's antialiased
+        // rounded edge left a thin dark seam along the curve.
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-          border: Border.all(
-            color: PhoenixColors.glassRim,
-          ),
+          border: Border.all(color: PhoenixColors.glassRim),
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(PhoenixRadius.xl),
@@ -1350,7 +1354,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           width: 300,
-          decoration: BoxDecoration(
+          // Rim on top of the clipped art: drawn underneath, the art's antialiased
+          // rounded edge left a thin dark seam along the curve.
+          foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             border: Border.all(
               color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.glassRim,
