@@ -15,11 +15,17 @@ app/lib/
     cast/                     # Cast picker dialog (Chromecast / DLNA)
     details/                  # Shared showDetailProvider & formatBytes helper
     downloads/                # Drag-and-drop file classifier & dropped-torrent / player-subtitle handoff
-    player/                   # Cinema Noir libmpv PlayerScreen, subtitle/audio panel, track_labels.dart
+    player/                   # libmpv PlayerScreen (glass control islands), subtitle/audio panel, track_labels.dart
   ui/
-    theme/phoenix_theme.dart  # Cinema Noir tokens, PhoenixMark (Option C icon), PhoenixMetrics (36px/38px),
-                              #   PhoenixTextField, PhoenixGoldButton, shared button style builders
-    desktop/                  # Windows/macOS surface (DesktopShell, DesktopDropHost, window_chrome,
+    theme/phoenix_theme.dart  # Tokens (PhoenixColors, PhoenixMetrics, PhoenixRadius, PhoenixType), PhoenixMark,
+                              #   PhoenixTextField, PhoenixGoldButton, TiltCard3D, button style builders
+    theme/phoenix_glass.dart  # PhoenixWallpaper (blurred artwork behind a screen), PhoenixGlass / PhoenixFrost,
+                              #   PhoenixGlassDialog, PhoenixGlassAlert, PhoenixEyebrow
+    theme/phoenix_controls.dart # The shared glass controls: PhoenixIsland, PhoenixIconButton,
+                              #   PhoenixTextButton, PhoenixGlassButton
+    theme/phoenix_menu.dart   # PhoenixMenuButton / showPhoenixMenu: frosted dropdowns and menus
+    desktop/                  # Windows/macOS surface (DesktopShell, DesktopDropHost, window_chrome (page bar:
+                              #   PhoenixBackButton, DesktopWindowIsland, DesktopDetailTopBar, DesktopSubpage),
                               #   details_common (SimilarTitlesRail), Movie/Show details, Home (ranked Top 10,
                               #   personal rails w/ per-card reasons), Browse/Library, Downloads,
                               #   Settings, desktop_shortcuts_dialog, watch_now_split_button)
@@ -29,8 +35,9 @@ app/lib/
 
 ## UI & Coding Conventions
 
-- **Design system:** Cinema Noir (`#070709` film black, `#EF4A3C` Phoenix ember-red accent, `#E8B959` amber star ratings, `#34C759` emerald watched/cached status).
-- **Control sizing:** Desktop toolbar/form inputs, buttons, and Settings dropdowns use `PhoenixMetrics.controlHeight` (`36px`) via `PhoenixTextField`, `phoenixOutlinedButtonStyle()`, `phoenixAccentButtonStyle()`, `phoenixTextButtonStyle()`, and `PhoenixGoldButton(compact: true)`. Hero action buttons use `PhoenixMetrics.heroButtonHeight` (`38px`).
+- **Design system:** dark glass over `#070709` film black. Each screen draws its artwork once as a blurred wallpaper (`PhoenixWallpaper`); panels are light translucent tints over it, and only floating parts (top-bar islands, page bar, dialogs, menus, player controls) use a real backdrop blur. `#EF4A3C` ember red marks selection only; `#E8B959` amber is for star ratings. No glows, sparks or white highlights.
+- **Shared pieces first:** top-level page chrome comes from `window_chrome.dart` (one Back button, one window-buttons island, one page bar) and controls from `phoenix_controls.dart`; don't add per-screen copies.
+- **Control sizing:** controls are `PhoenixMetrics.controlHeight` (`40px`) and sit in `52px` islands (`islandHeight`); hero action buttons use `heroButtonHeight` (`42px`); pages use the `40px` `pageGutter`.
 - **Desktop root host:** `DesktopDropHost` wraps `MaterialApp.router` on desktop to handle `.torrent`/subtitle drag-and-drop, debounced window bounds persistence, Mouse Back button navigation, and global shortcuts (`Esc`, `Ctrl+F`, `Ctrl+,`, `?`).
 - **Riverpod 3.5 rule:** Never call `ref.read(...)` inside `State.dispose()` — cache settings in `initState()` or use plain Dart callbacks.
 - **Translations:** UI text lives in `lib/l10n/app_*.arb` (`app_en.arb` is the template; `de`, `es`, `fr`, `it` translations). Use `context.l10n.someKey` in widgets, add every new key to all five files, and run `flutter gen-l10n` (or `flutter pub get`) to regenerate `app_localizations*.dart`. Settings → Language → App language picks the language (default: the system language).

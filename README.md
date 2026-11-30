@@ -27,8 +27,11 @@ libmpv. There is no server behind it, no account to create and no telemetry.
   OpenSubtitles.com account, or from an `.srt`/`.vtt` you drop on the window.
   Size, color and timing can be adjusted while you watch.
 - Movie and show pages with episode lists, watched markers and resume points.
-- Recommendations ("For You", "Because you watched", "More Like This") worked
-  out on your device from what you watched and liked.
+- Recommendations (personal top picks, each with the reason it was picked, and
+  "More like this" on every title) worked out on your device from what you
+  watched and liked.
+- A dark, frosted-glass interface that takes its colours from the artwork on
+  screen, with keyboard shortcuts for everything (press `?`).
 - Background downloads, optional Trakt.tv sync, Chromecast and DLNA casting,
   and handoff to VLC or mpv if you prefer an external player.
 
@@ -56,7 +59,7 @@ Phoenix Player comes with no stream sources. Out of the box you can:
   catalog.
 
 To see streams on movie and show pages, add a Stremio addon under
-**Settings → Sources & Addons**. You can use a public addon you trust or run your
+**Settings → Sources & addons**. You can use a public addon you trust or run your
 own, for example `http://127.0.0.1:7000/manifest.json`. Your list can be exported
 as plain JSON and imported on another device:
 

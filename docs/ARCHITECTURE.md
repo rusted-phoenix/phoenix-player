@@ -75,10 +75,13 @@ app/lib/
     application/                # Riverpod providers / notifiers (shared by Desktop & Mobile)
     presentation/               # shared player screen & helpers
   ui/
-    theme/                      # Cinema Noir tokens: film black #070709, Phoenix ember-red
-                                #   accent #EF4A3C, amber ratings; PhoenixMetrics (36px controls,
-                                #   PhoenixTextField, button styles); PhoenixMark = Option C icon
-    desktop/                    # Windows/macOS UI (top bar, DesktopDropHost window bounds/drop/
+    theme/                      # Tokens (film black #070709, ember-red accent #EF4A3C for
+                                #   selection, amber ratings; PhoenixMetrics: 40px controls,
+                                #   52px islands, 40px page gutter); glass (PhoenixWallpaper,
+                                #   PhoenixGlass/Frost, glass dialogs), shared controls
+                                #   (phoenix_controls.dart), frosted menus (phoenix_menu.dart)
+    desktop/                    # Windows/macOS UI (top bar, page bar + Back button + window
+                                #   buttons in window_chrome.dart, DesktopDropHost window bounds/drop/
                                 #   shortcuts, Spotlight, media cards, Downloads, settings);
                                 #   details_common.dart = shared Movie/Show details parts
     mobile/                     # iOS-first Liquid Glass UI (floating glass capsule dock,
