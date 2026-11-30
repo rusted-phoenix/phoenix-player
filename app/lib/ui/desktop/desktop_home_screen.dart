@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -342,13 +343,24 @@ class _EditorialSectionHeader extends StatelessWidget {
   }
 }
 
-class _SpotlightGrid extends StatelessWidget {
+class _SpotlightGrid extends StatefulWidget {
   const _SpotlightGrid({required this.items});
 
   final List<MovieItem> items;
 
   @override
+  State<_SpotlightGrid> createState() => _SpotlightGridState();
+}
+
+class _SpotlightGridState extends State<_SpotlightGrid> {
+  /// The card painted above the others: the last one the pointer entered. It
+  /// stays on top while its tilt eases back, so a raised edge never slips
+  /// under the card next to it.
+  int _top = 0;
+
+  @override
   Widget build(BuildContext context) {
+    final items = widget.items;
     final hero = items.first;
     final side = items.skip(1).take(4).toList();
 
@@ -374,47 +386,44 @@ class _SpotlightGrid extends StatelessWidget {
             ],
           );
         }
+        // Wide: hero on the left, up to four minis in a 2x2 block on the right,
+        // laid out by hand in a Stack so the paint order can follow the pointer.
+        const height = 460.0;
+        const gap = 14.0;
+        final w = constraints.maxWidth;
+        final heroW = side.isEmpty ? w : (w - gap) * 135 / 235;
+        final sideX = heroW + gap;
+        final sideW = w - sideX;
+        final twoRows = side.length > 2;
+        final rowH = twoRows ? (height - gap) / 2 : height;
+        Rect miniRect(int i) {
+          final row = i ~/ 2;
+          final inRow = (twoRows && row == 1) ? side.length - 2 : math.min(side.length, 2);
+          final cellW = inRow > 1 ? (sideW - gap) / 2 : sideW;
+          return Rect.fromLTWH(sideX + (i % 2) * (cellW + gap), row * (rowH + gap), cellW, rowH);
+        }
+
+        final cards = <(int, Rect, Widget)>[
+          (0, Rect.fromLTWH(0, 0, heroW, height), _SpotlightHeroCard(movie: hero)),
+          for (var i = 0; i < side.length; i++) (i + 1, miniRect(i), _SpotlightMiniCard(movie: side[i])),
+        ];
+        final top = cards.where((c) => c.$1 == _top);
         return SizedBox(
-          height: 460,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              Expanded(flex: 135, child: _SpotlightHeroCard(movie: hero)),
-              if (side.isNotEmpty) ...[
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 100,
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Expanded(child: _SpotlightMiniCard(movie: side[0])),
-                            if (side.length > 1) ...[
-                              const SizedBox(width: 14),
-                              Expanded(child: _SpotlightMiniCard(movie: side[1])),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (side.length > 2) ...[
-                        const SizedBox(height: 14),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Expanded(child: _SpotlightMiniCard(movie: side[2])),
-                              if (side.length > 3) ...[
-                                const SizedBox(width: 14),
-                                Expanded(child: _SpotlightMiniCard(movie: side[3])),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
+              for (final c in [...cards.where((c) => c.$1 != _top), ...top])
+                Positioned.fromRect(
+                  key: ValueKey('spotlight-${c.$1}'),
+                  rect: c.$2,
+                  child: MouseRegion(
+                    onEnter: (_) {
+                      if (_top != c.$1) setState(() => _top = c.$1);
+                    },
+                    child: c.$3,
                   ),
                 ),
-              ],
             ],
           ),
         );
