@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -15,7 +16,7 @@ abstract final class PhoenixColors {
   static const bgPopover = Color(0xFF14151B);
 
   /// Dimming behind dialogs.
-  static const scrim = Color(0xA6000000);
+  static const scrim = Color(0x52000000);
   static const surfaceGlass = Color(0xB80E1015);
   static const surfaceCard = Color(0xD60A0B0F);
   static const surfaceControl = Color(0x10FFFFFF);
@@ -58,16 +59,58 @@ abstract final class PhoenixColors {
   static const healthyGreen = Color(0xFF34C759);
   static const mediumYellow = Color(0xFFE8B959);
   static const badRed = Color(0xFFE5484D);
+
+  // Redesign glass (see phoenix_glass.dart, ADR 0015).
+  /// Rim of every glass surface.
+  static const glassRim = Color(0x1CFFFFFF);
+
+  /// Dark smoked glass over artwork (captions, chips). No real blur, so it is
+  /// opaque enough to keep text readable on bright art.
+  static const glassSmoke = Color(0x8C0C0A0E);
+
+  /// Top-bar islands and floating chrome.
+  static const glassIsland = Color(0x660E0D11);
+
+  /// Fallback wallpaper tint when a screen has no artwork yet (neutral slate).
+  static const wallpaperTint = Color(0xFF2E333D);
+
+  /// Menus, dropdown lists, tooltips, snackbars and plain dialogs: nearly
+  /// opaque smoked glass (they cannot blur what is behind them).
+  static const glassPopover = Color(0xF2141217);
+
+  /// Rim of controls and floating glass (a touch brighter than [glassRim]).
+  static const glassRimStrong = Color(0x24FFFFFF);
+
+  /// Fill of glass controls and inset panels (buttons, inputs, grouped rows).
+  static const glassFill = Color(0x0AFFFFFF);
 }
 
 /// Shared desktop control dimensions so inputs, buttons, and dropdowns align
 /// on the exact same pixel grid across every screen.
 abstract final class PhoenixMetrics {
   /// Standard height for form inputs, toolbar buttons, and Settings dropdowns.
-  static const double controlHeight = 36.0;
+  static const double controlHeight = 40.0;
 
-  /// Height for hero action bar buttons (`WatchNowSplitButton`, `GhostActionButton`).
-  static const double heroButtonHeight = 38.0;
+  /// Height for hero action bar buttons (`WatchNowSplitButton`, `PhoenixGlassButton`).
+  static const double heroButtonHeight = 42.0;
+
+  /// Left/right page margin shared by the top bar and every section, so all
+  /// edges line up from screen to screen.
+  static const double pageGutter = 40.0;
+
+  /// Height of the top-bar islands.
+  static const double islandHeight = 52.0;
+
+  /// Gap above the shell's floating top-bar islands.
+  static const double shellBarTop = 14.0;
+
+  /// Height of the shell's floating top bar. Tab pages start their scroll
+  /// content this far down, so it begins below the bar and scrolls under it.
+  static const double shellBarExtent = shellBarTop + islandHeight;
+
+  /// Settings and Downloads centre at this width on large windows; their Back
+  /// pill lines up with the centred content (`DesktopDetailTopBar.centredWidth`).
+  static const double utilityPageMax = 1280.0;
 
   /// Standard corner radius for form inputs, buttons, and dropdowns.
   static const double controlRadius = PhoenixRadius.md;
@@ -80,19 +123,22 @@ abstract final class PhoenixMetrics {
 /// of element is rounded the same everywhere.
 abstract final class PhoenixRadius {
   /// Tiny chips: keycaps, inline badges, progress tracks.
-  static const double xs = 4.0;
+  static const double xs = 5.0;
 
   /// Small elements: tags, thumbnails, compact menu rows.
-  static const double sm = 6.0;
+  static const double sm = 8.0;
 
-  /// Controls: buttons, inputs, dropdowns, posters, icon tiles.
-  static const double md = 8.0;
+  /// Controls: buttons, inputs, dropdowns, icon tiles.
+  static const double md = 12.0;
 
-  /// Cards, panels, lists, menus.
-  static const double lg = 12.0;
+  /// Posters, cards, panels, lists, menus, top-bar islands.
+  static const double lg = 18.0;
 
-  /// Dialogs and large overlays.
-  static const double xl = 16.0;
+  /// Dialogs, large panels and feature cards.
+  static const double xl = 22.0;
+
+  /// Feature cards (Spotlight).
+  static const double xxl = 26.0;
 
   /// Fully rounded (pills, switches, rating badges).
   static const double pill = 999.0;
@@ -143,7 +189,7 @@ class PhoenixTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: PhoenixColors.surfaceControl,
+        color: const Color(0x0FFFFFFF),
         borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         border: Border.all(color: PhoenixColors.borderSubtle),
       ),
@@ -169,8 +215,9 @@ ButtonStyle phoenixOutlinedButtonStyle({
 }) =>
     OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
+      backgroundColor: PhoenixColors.glassFill,
       disabledForegroundColor: PhoenixColors.textDim,
-      side: const BorderSide(color: PhoenixColors.borderMedium),
+      side: const BorderSide(color: PhoenixColors.glassRimStrong),
       minimumSize: Size(0, height),
       maximumSize: Size(double.infinity, height),
       fixedSize: Size.fromHeight(height),
@@ -250,8 +297,8 @@ class PhoenixTextField extends StatefulWidget {
     this.suffixIcon,
     this.height = PhoenixMetrics.controlHeight,
     this.fillColor = const Color(0x0DFFFFFF),
-    this.borderColor = PhoenixColors.borderMedium,
-    this.focusedBorderColor = PhoenixColors.accent,
+    this.borderColor = const Color(0x1FFFFFFF),
+    this.focusedBorderColor = const Color(0x99EF4A3C),
     this.fontSize = PhoenixType.body,
   });
 
@@ -404,16 +451,58 @@ ThemeData phoenixTheme() {
       radius: const Radius.circular(PhoenixRadius.pill),
       thickness: WidgetStateProperty.all(5),
     ),
-    // One scrim for every dialog (Shortcuts, Cast, Trakt, …).
-    dialogTheme: const DialogThemeData(barrierColor: PhoenixColors.scrim),
+    // One scrim and one glass frame for every plain dialog (confirmations,
+    // Trakt, import); the bigger ones use PhoenixGlassDialog.
+    dialogTheme: DialogThemeData(
+      barrierColor: PhoenixColors.scrim,
+      backgroundColor: PhoenixColors.glassPopover,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
+      ),
+      titleTextStyle: const TextStyle(
+        color: PhoenixColors.textPrimary,
+        fontSize: PhoenixType.lead,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+      ),
+      contentTextStyle: const TextStyle(
+        color: PhoenixColors.textSecondary,
+        fontSize: PhoenixType.body,
+        height: 1.45,
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
-      color: PhoenixColors.bgPopover,
+      color: PhoenixColors.glassPopover,
       surfaceTintColor: Colors.transparent,
       elevation: 16,
+      shadowColor: const Color(0xB3000000),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        side: const BorderSide(color: PhoenixColors.borderMedium),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
       ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: PhoenixColors.glassPopover,
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+        border: Border.all(color: PhoenixColors.glassRimStrong),
+      ),
+      textStyle: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.caption),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      waitDuration: const Duration(milliseconds: 400),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: PhoenixColors.glassPopover,
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+        side: const BorderSide(color: PhoenixColors.glassRimStrong),
+      ),
+      contentTextStyle: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
+      actionTextColor: PhoenixColors.accentHover,
     ),
   );
 }
@@ -529,14 +618,15 @@ class RatingPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Small smoked-glass pill (redesign), amber star + value.
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xC2070709),
-        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-        border: Border.all(color: const Color(0x22FFFFFF)),
+        color: PhoenixColors.glassSmoke,
+        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+        border: Border.all(color: PhoenixColors.glassRim),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -545,9 +635,9 @@ class RatingPill extends StatelessWidget {
             Text(
               rating.toStringAsFixed(1),
               style: const TextStyle(
-                color: PhoenixColors.textPrimary,
+                color: PhoenixColors.rating,
                 fontSize: PhoenixType.caption,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
                 height: 1,
               ),
@@ -559,8 +649,9 @@ class RatingPill extends StatelessWidget {
   }
 }
 
-/// Restrained GPU-accelerated 3D perspective tilt + brushed-glass specular sweep.
-/// Local [ValueNotifier] inside [RepaintBoundary] = zero subtree rebuilds.
+/// Restrained 3D perspective tilt that follows the pointer smoothly (eased
+/// per frame), with a small lift and scale on hover. A local [ValueNotifier]
+/// inside a [RepaintBoundary] keeps it to a transform: no subtree rebuilds.
 class TiltCard3D extends StatefulWidget {
   const TiltCard3D({
     super.key,
@@ -585,25 +676,54 @@ class TiltCard3D extends StatefulWidget {
   State<TiltCard3D> createState() => _TiltCard3DState();
 }
 
-class _TiltCard3DState extends State<TiltCard3D> {
-  final ValueNotifier<Offset?> _pointer = ValueNotifier<Offset?>(null);
+class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateMixin {
+  /// Current tilt (-1..1 on each axis) and hover amount (0..1), eased every
+  /// frame towards the pointer, so the card glides after the mouse instead of
+  /// restarting a tween on each pointer event.
+  final _state = ValueNotifier<(Offset, double)>((Offset.zero, 0.0));
+  late final _ticker = createTicker(_tick);
+  Offset _target = Offset.zero;
+  double _targetHover = 0;
+  Duration _last = Duration.zero;
 
   @override
   void dispose() {
-    _pointer.dispose();
+    _ticker.dispose();
+    _state.dispose();
     super.dispose();
   }
 
-  void _update(PointerEvent e, Size size) {
+  void _tick(Duration now) {
+    final dt = _last == Duration.zero ? 1 / 60 : (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    // Frame-rate independent smoothing (~70 ms to close most of the gap).
+    final k = 1 - math.exp(-dt * 16);
+    final (cur, hover) = _state.value;
+    final next = Offset.lerp(cur, _target, k)!;
+    final nextHover = hover + (_targetHover - hover) * k;
+    if ((next - _target).distanceSquared < 1e-6 && (nextHover - _targetHover).abs() < 1e-3) {
+      _state.value = (_target, _targetHover);
+      _ticker.stop();
+      _last = Duration.zero;
+      return;
+    }
+    _state.value = (next, nextHover);
+  }
+
+  void _run() {
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _aim(PointerEvent e, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-    final nx = ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0);
-    final ny = ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0);
-    final next = Offset(nx, ny);
-    final prev = _pointer.value;
-    // Ignore sub-pixel jitter from high-polling-rate mice so AnimatedContainer
-    // doesn't restart its matrix tween on every 1000Hz pointer sample.
-    if (prev != null && (next - prev).distanceSquared < 0.0004) return;
-    _pointer.value = next;
+    _target = Offset(
+      ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0),
+      ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0),
+    );
+    _run();
   }
 
   @override
@@ -615,60 +735,39 @@ class _TiltCard3DState extends State<TiltCard3D> {
           return MouseRegion(
             cursor: SystemMouseCursors.click,
             onEnter: (e) {
-              _update(e, size);
+              _targetHover = 1;
+              _aim(e, size);
               widget.onHoverChanged?.call(true);
             },
-            onHover: (e) => _update(e, size),
+            onHover: (e) => _aim(e, size),
             onExit: (_) {
-              _pointer.value = null;
+              _target = Offset.zero;
+              _targetHover = 0;
+              _run();
               widget.onHoverChanged?.call(false);
             },
             child: GestureDetector(
               onTap: widget.onTap,
-              child: ValueListenableBuilder<Offset?>(
-                valueListenable: _pointer,
+              child: ValueListenableBuilder<(Offset, double)>(
+                valueListenable: _state,
                 child: widget.child,
-                builder: (context, ptr, staticChild) {
-                  final hovered = ptr != null;
-                  final matrix = Matrix4.identity()..setEntry(3, 2, 0.0010);
-                  if (hovered) {
-                    matrix
-                      ..translateByDouble(0.0, widget.hoverLiftY, 0.0, 1.0)
-                      ..rotateX(-ptr.dy * widget.maxTilt)
-                      ..rotateY(ptr.dx * widget.maxTilt)
-                      ..scaleByDouble(widget.hoverScale, widget.hoverScale, 1.0, 1.0);
-                  }
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOutCubic,
-                    transformAlignment: Alignment.center,
+                builder: (context, v, staticChild) {
+                  final (tilt, hover) = v;
+                  final scale = 1 + (widget.hoverScale - 1) * hover;
+                  final matrix = Matrix4.identity()
+                    ..setEntry(3, 2, 0.0010)
+                    ..translateByDouble(0.0, widget.hoverLiftY * hover, 0.0, 1.0)
+                    ..rotateX(-tilt.dy * widget.maxTilt)
+                    ..rotateY(tilt.dx * widget.maxTilt)
+                    ..scaleByDouble(scale, scale, 1.0, 1.0);
+                  // While tilted, draw the card as a filtered texture: drawn
+                  // straight through the perspective its rounded edges came
+                  // out jagged, like unfiltered textures in a game.
+                  return Transform(
+                    alignment: Alignment.center,
                     transform: matrix,
-                    child: Stack(
-                      fit: StackFit.passthrough,
-                      children: [
-                        staticChild!,
-                        if (hovered)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(widget.borderRadius),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: RadialGradient(
-                                      center: Alignment(ptr.dx * 0.85, ptr.dy * 0.85),
-                                      radius: 0.9,
-                                      colors: [
-                                        Colors.white.withValues(alpha: 0.11),
-                                        Colors.transparent,
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                    filterQuality: hover > 0.001 ? FilterQuality.medium : null,
+                    child: staticChild,
                   );
                 },
               ),
@@ -690,6 +789,7 @@ class PhoenixGoldButton extends StatefulWidget {
     required this.onPressed,
     this.compact = false,
     this.height,
+    this.expand = false,
   });
 
   final String label;
@@ -697,6 +797,9 @@ class PhoenixGoldButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final bool compact;
   final double? height;
+
+  /// Fill the available width (label stays centred).
+  final bool expand;
 
   @override
   State<PhoenixGoldButton> createState() => _PhoenixGoldButtonState();
@@ -741,7 +844,7 @@ class _PhoenixGoldButtonState extends State<PhoenixGoldButton> {
                 : null,
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (widget.icon != null) ...[

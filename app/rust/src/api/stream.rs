@@ -183,9 +183,14 @@ pub async fn stop_stream(id: String, delete_files: bool) -> Result<()> {
 }
 
 /// Lists every active or paused torrent managed by the engine (Downloads view).
-#[flutter_rust_bridge::frb(sync)]
-pub fn list_active_torrents() -> Result<Vec<ManagedTorrentItem>> {
-    let list = state()?.engine.list_managed();
+///
+/// Async: it checks the files of every torrent on disk, which must not block
+/// the UI thread (Downloads polls it every 1.5 s).
+pub async fn list_active_torrents() -> Result<Vec<ManagedTorrentItem>> {
+    let engine = state()?.engine.clone();
+    let list =
+        run(async move { Ok(tokio::task::spawn_blocking(move || engine.list_managed()).await?) })
+            .await?;
     Ok(list
         .into_iter()
         .map(|t| ManagedTorrentItem {

@@ -534,14 +534,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeNewReleases => 'Nouveautés';
 
   @override
-  String get homeKickerMoreLikeIt => 'Dans le même esprit';
-
-  @override
-  String get homeBecauseYouWatchedPlaceholder => 'Parce que vous avez regardé…';
-
-  @override
   String becauseYouWatched(String title) {
     return 'Parce que vous avez regardé $title';
+  }
+
+  @override
+  String becauseYouLiked(String title) {
+    return 'Parce que vous avez aimé $title';
   }
 
   @override
@@ -2132,4 +2131,67 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.';
+
+  @override
+  String get personalRecommendations => 'Recommandations personnelles';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Remet à zéro votre profil de goûts pour que « Sélection pour vous » reparte de zéro. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+
+  @override
+  String get resetRecommendations => 'Réinitialiser les recommandations';
+
+  @override
+  String get resetRecommendationsConfirmTitle =>
+      'Réinitialiser les recommandations ?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Remet à zéro l’algorithme de recommandation et masque les sélections personnalisées jusqu’à ce que vous regardiez ou ajoutiez un nouveau favori. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Recommandations réinitialisées — elles apprendront de vos prochains visionnages et favoris.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Impossible de réinitialiser les recommandations : $error';
+  }
+
+  @override
+  String get settingsDescPlayback =>
+      'Qualité d\'image, plein écran et lecture de la vidéo et du son.';
+
+  @override
+  String get settingsDescSubtitles =>
+      'Langue des sous-titres par défaut et leur apparence à l\'écran.';
+
+  @override
+  String get settingsDescLanguage =>
+      'La langue de l\'application et votre langue audio préférée.';
+
+  @override
+  String get settingsDescSources =>
+      'Le catalogue que vous parcourez et les extensions qui trouvent flux et sous-titres.';
+
+  @override
+  String get settingsDescAccounts =>
+      'Synchronisation Trakt et votre compte OpenSubtitles.';
+
+  @override
+  String get settingsDescNetwork =>
+      'Limites de vitesse, partage et coupure de sécurité VPN.';
+
+  @override
+  String get settingsDescStorage =>
+      'Où les vidéos sont gardées, le cache des torrents et l\'historique de vos recommandations.';
+
+  @override
+  String get settingsDescUpdates =>
+      'Rechercher de nouvelles versions de l\'application.';
+
+  @override
+  String get settingsDescAbout =>
+      'Ce qui fait fonctionner la lecture, et tous les raccourcis clavier.';
 }

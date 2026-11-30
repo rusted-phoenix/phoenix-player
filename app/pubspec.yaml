@@ -50,6 +50,8 @@ dependencies:
   flutter_cache_manager: ^3.5.0
   flutter_rust_bridge: 2.13.0
   window_manager: ^0.7.1
+  # Cursor position for the maximize button's hover (snap layouts own its area).
+  nativeapi: ^0.6.2
   file_selector: ^1.1.0
   desktop_drop: ^0.8.4
   url_launcher: ^6.3.3

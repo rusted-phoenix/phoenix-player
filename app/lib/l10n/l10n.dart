@@ -84,12 +84,14 @@ String showStatusLabel(AppLocalizations l, String status) {
 }
 
 /// Translated "why this pick" line for a personal recommendation. [kind] and
-/// [values] come from the bridge (`because_you_watched` / `from` / `starring` /
-/// `genres`); [fallback] is Rust's English label for unknown kinds.
+/// [values] come from the bridge (`because_you_watched` / `because_you_liked` /
+/// `from` / `starring` / `genres`); [fallback] is Rust's English label for
+/// unknown kinds.
 String pickReasonLabel(AppLocalizations l, String kind, List<String> values, String fallback) {
   final first = values.isEmpty ? '' : values.first;
   return switch (kind) {
     'because_you_watched' when first.isNotEmpty => l.becauseYouWatched(first),
+    'because_you_liked' when first.isNotEmpty => l.becauseYouLiked(first),
     'from' when first.isNotEmpty => l.reasonFrom(first),
     'starring' when first.isNotEmpty => l.reasonStarring(first),
     'genres' when values.isNotEmpty => values.map((g) => genreLabel(l, g)).join(' · '),

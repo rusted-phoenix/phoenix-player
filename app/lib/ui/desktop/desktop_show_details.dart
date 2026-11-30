@@ -11,6 +11,8 @@ import '../../features/details/presentation/show_details_screen.dart' show showD
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -115,8 +117,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   @override
   void initState() {
     super.initState();
-    // Local interest signal for the personal "For You" picks.
-    recordTitleView(LibraryEntry.show(widget.show));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.invalidate(cachedTorrentHashesProvider);
     });
@@ -267,7 +267,10 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: Stack(
+      // The show's own art, blurred, under the whole page (the hero fades into it).
+      body: PhoenixWallpaper(
+        imageUrl: show.fanart ?? show.poster,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           CustomScrollView(
@@ -311,7 +314,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                               ),
                     ),
                     if (selected != null && canResume)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.replay_rounded,
                         label: l.startOver,
                         onTap: () {
@@ -323,7 +326,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         },
                       ),
                     if (selected != null && activeEp != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.download_rounded,
                         label: l.download,
                         onTap: () => unawaited(
@@ -338,7 +341,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         ),
                       ),
                     if (selected != null && activeEp != null)
-                      GhostActionButton(
+                      PhoenixGlassButton(
                         icon: Icons.cast_rounded,
                         label: l.cast,
                         onTap: () async {
@@ -351,7 +354,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           }
                         },
                       ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                       iconColor: isFav ? PhoenixColors.favorite : null,
                       label: isFav ? l.inFavorites : l.addToFavorites,
@@ -359,7 +362,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           .read(libraryProvider.notifier)
                           .toggleFavorite(LibraryEntry.show(show)),
                     ),
-                    GhostActionButton(
+                    PhoenixGlassButton(
                       icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
                       iconColor: isWatched ? PhoenixColors.accent : null,
                       label: isWatched ? l.watched : l.markWatched,
@@ -372,7 +375,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
               ),
               // 2. EPISODES (season chips + episode list + episode synopsis)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(36, 14, 36, 0),
+                padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 14, PhoenixMetrics.pageGutter, 0),
                 sliver: SliverToBoxAdapter(
                   child: detail.when(
                     loading: () => const _SectionPlaceholder(
@@ -455,7 +458,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
               // 3. AVAILABLE SOURCES for the selected episode (shared with Movie Details)
               if (activeEp != null)
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(36, 30, 36, showRail ? 0 : 52),
+                  padding: EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, PhoenixMetrics.pageGutter, showRail ? 0 : 52),
                   sliver: SliverToBoxAdapter(
                     child: SourcesSection(
                       allSources: allSources,
@@ -495,7 +498,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
               // 4. FULL-WIDTH "MORE LIKE THIS" RAIL (ranked in Rust; same as Movie Details)
               if (showRail)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(36, 36, 36, 52),
+                  padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 36, PhoenixMetrics.pageGutter, 52),
                   sliver: SliverToBoxAdapter(
                     child: SimilarTitlesRail(
                       loading: similarAsync.isLoading && similar.isEmpty,
@@ -532,7 +535,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xC2070709), Colors.transparent],
+                  colors: [Color(0xB3070709), Colors.transparent],
                 ),
               ),
               child: DesktopDetailTopBar(onBack: () => context.pop()),
@@ -540,17 +543,14 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
           ),
         ],
       ),
+      ),
     );
   }
 }
 
 /// Card surface shared by the episode list and episode synopsis (matches the
 /// torrent sources list).
-BoxDecoration _cardDecoration() => BoxDecoration(
-      color: PhoenixColors.bgElevated,
-      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-      border: Border.all(color: PhoenixColors.borderSubtle),
-    );
+BoxDecoration _cardDecoration() => phoenixPanelDecoration();
 
 class _SectionPlaceholder extends StatelessWidget {
   const _SectionPlaceholder({required this.child});
@@ -899,13 +899,13 @@ class _EpisodeRowState extends State<_EpisodeRow> {
 
     final Color bgColor;
     if (active && watched) {
-      bgColor = const Color(0xFF131D19);
+      bgColor = const Color(0x2634C759);
     } else if (active) {
-      bgColor = PhoenixColors.bgSurface;
+      bgColor = const Color(0x1FEF4A3C);
     } else if (watched) {
       bgColor = _hovered ? const Color(0x2234C759) : const Color(0x1334C759);
     } else if (_hovered) {
-      bgColor = PhoenixColors.bgPopover;
+      bgColor = const Color(0x0DFFFFFF);
     } else {
       bgColor = Colors.transparent;
     }

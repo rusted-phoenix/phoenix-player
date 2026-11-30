@@ -533,14 +533,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeNewReleases => 'Nuove uscite';
 
   @override
-  String get homeKickerMoreLikeIt => 'Altri simili';
-
-  @override
-  String get homeBecauseYouWatchedPlaceholder => 'Perché hai guardato…';
-
-  @override
   String becauseYouWatched(String title) {
     return 'Perché hai guardato $title';
+  }
+
+  @override
+  String becauseYouLiked(String title) {
+    return 'Perché ti è piaciuto $title';
   }
 
   @override
@@ -2128,4 +2127,65 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.';
+
+  @override
+  String get personalRecommendations => 'Consigli personali';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Azzera il tuo profilo di gusti così «I consigli per te» riparte da capo. Preferiti, visti e Continua a guardare vengono mantenuti.';
+
+  @override
+  String get resetRecommendations => 'Reimposta consigli';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Reimpostare i consigli?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Azzera l’algoritmo dei consigli e nasconde le sezioni personalizzate finché non guardi o aggiungi ai preferiti qualcosa di nuovo. I tuoi preferiti, visti e Continua a guardare rimangono intatti.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Consigli reimpostati — impareranno da ciò che guarderai o aggiungerai ai preferiti d’ora in poi.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Impossibile reimpostare i consigli: $error';
+  }
+
+  @override
+  String get settingsDescPlayback =>
+      'Qualità dell\'immagine, schermo intero e riproduzione di video e audio.';
+
+  @override
+  String get settingsDescSubtitles =>
+      'Lingua predefinita dei sottotitoli e il loro aspetto sullo schermo.';
+
+  @override
+  String get settingsDescLanguage =>
+      'La lingua dell\'app e la lingua audio che preferisci.';
+
+  @override
+  String get settingsDescSources =>
+      'Il catalogo che sfogli e i componenti aggiuntivi che trovano stream e sottotitoli.';
+
+  @override
+  String get settingsDescAccounts =>
+      'Sincronizzazione con Trakt e il tuo account OpenSubtitles.';
+
+  @override
+  String get settingsDescNetwork =>
+      'Limiti di velocità, condivisione e interruttore di sicurezza VPN.';
+
+  @override
+  String get settingsDescStorage =>
+      'Dove vengono conservati i video, la cache dei torrent e la cronologia dei consigli.';
+
+  @override
+  String get settingsDescUpdates => 'Cerca nuove versioni dell\'app.';
+
+  @override
+  String get settingsDescAbout =>
+      'Cosa alimenta la riproduzione e tutte le scorciatoie da tastiera.';
 }

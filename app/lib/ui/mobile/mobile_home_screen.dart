@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/player/presentation/player_screen.dart';
-import '../../src/rust/api/discover.dart' show BecauseYouWatchedRail;
 import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
@@ -59,7 +58,6 @@ class MobileHomeScreen extends ConsumerWidget {
                   ),
                 ),
               const SliverToBoxAdapter(child: _MobileNewReleasesSection()),
-              const SliverToBoxAdapter(child: _MobileBecauseYouWatchedSection()),
               const SliverToBoxAdapter(child: _MobileForYouShowsSection()),
               const SliverToBoxAdapter(child: _MobileTopRatedSection()),
               if (data.trendingShows.isNotEmpty)
@@ -150,34 +148,6 @@ class _MobileNewReleasesSection extends ConsumerWidget {
         items: d,
         onTap: (m) => context.push('/movie', extra: m),
       ),
-    );
-  }
-}
-
-class _MobileBecauseYouWatchedSection extends ConsumerWidget {
-  const _MobileBecauseYouWatchedSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(hasTasteHistoryProvider)) return const SizedBox.shrink();
-    final because = ref.watch(becauseYouWatchedProvider);
-    return _mobileAsyncRailSlot<BecauseYouWatchedRail?>(
-      value: because,
-      title: context.l10n.homeBecauseYouWatchedPlaceholder,
-      isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
-      build: (d) => d!.movies.isNotEmpty
-          ? _MobilePosterRail(
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              titleMaxLines: 2,
-              items: d.movies,
-              onTap: (m) => context.push('/movie', extra: m),
-            )
-          : _MobileShowRail(
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              titleMaxLines: 2,
-              items: d.shows,
-              onTap: (s) => context.push('/show', extra: s),
-            ),
     );
   }
 }
@@ -489,14 +459,12 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
-    this.titleMaxLines = 1,
   });
 
   final String title;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
-  final int titleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +476,7 @@ class _MobilePosterRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: MobileSectionTitle(title, maxLines: titleMaxLines),
+            child: MobileSectionTitle(title),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -544,14 +512,12 @@ class _MobileShowRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
-    this.titleMaxLines = 1,
   });
 
   final String title;
   final List<ShowItem> items;
   final ValueChanged<ShowItem> onTap;
   final List<String>? subtitles;
-  final int titleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -563,7 +529,7 @@ class _MobileShowRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: MobileSectionTitle(title, maxLines: titleMaxLines),
+            child: MobileSectionTitle(title),
           ),
           const SizedBox(height: 12),
           SizedBox(

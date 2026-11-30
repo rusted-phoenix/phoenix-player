@@ -47,9 +47,9 @@ swapped) and works the same on mobile.
 |---|---|---|
 | `phoenix-core` | Pure domain types (`Movie` w/ `directors`/`cast`, `Show` w/ `creators`/`cast`, `Episode`, `TorrentSource`, `Quality`), peer-health-prioritized `best_source`, the media-file picker (`pick_video_file`), shared error types. No I/O, no async. | serde, thiserror |
 | `phoenix-catalog` | `CatalogClient`: Stremio metadata catalog client (defaults to Cinemeta `v3-cinemeta.strem.io`, runtime-configurable custom catalog addon URL), bounded memory + persistent disk cache (`catalog_cache/`, 7d movie / 6h show / 30m listings), per-host `429`/`403`/`503` cooldowns, bounded hydration concurrency (`6`), `similar.rs` keyless content-based "More Like This" ranking, and `discover.rs` Home "New Releases" / "Top Rated on IMDb". | core, reqwest |
-| `phoenix-recommend` | `Recommender`: on-device personal picks learned only from the user's own history (favorites, watched titles/episodes, progress, details views). `taste.rs` builds a `TasteProfile`, `rank.rs` scores/explains/diversifies candidates. Bridge: `api/discover.rs`. | catalog, core |
+| `phoenix-recommend` | `Recommender`: on-device personal picks learned only from the user's real watch, playback progress (`>= 10%`), and favorite history (browsing/details views are ignored). `taste.rs` builds a `TasteProfile` with `LikeOrigin` (`Watched`/`Favorited`), `rank.rs` scores, honestly explains (`BecauseYouWatched`/`BecauseYouLiked`/`From`/`Starring`/`Genres`), and diversifies via MMR across genres, makers, and franchises using `Arc`-backed TTL caches. Bridge: `api/discover.rs`. | catalog, core |
 | `phoenix-sources` | `TorrentSourceProvider` trait + `SourceAggregator`. Ships with no providers: queries the Stremio stream addons the user added, in parallel, with per-host `429`/`403`/`503` cooldowns, a straggler grace window, `/manifest.json` inspection, deduplication by `(info_hash, file_index)`, and swarm-health sorting. Magnets carry only trackers the addon supplied; otherwise peers come from DHT. | core, reqwest, tokio |
-| `phoenix-store` | `AppStore` trait + atomic `JsonFileStore` for persisted settings (rate limits, seeding toggle, custom cache dir, preferred quality, compatibility video mode, default subtitle language & styling, `audio_passthrough`, window bounds/maximized state, user-configured stream/subtitle/catalog addons), favorites, watched titles, per-episode `watched_episodes` (auto-marked at ≥ 90%), per-torrent resume positions (`MIN_RESUME_SECS = 2`), a details-page view log (`TitleView`, newest 300, recommender signal), insert-missing imports (Trakt), and best-effort torrent cache disk stats/cleanup. | serde, thiserror |
+| `phoenix-store` | `AppStore` trait + atomic `JsonFileStore` for persisted settings (rate limits, seeding toggle, custom cache dir, preferred quality, compatibility video mode, default subtitle language & styling, `audio_passthrough`, window bounds/maximized state, user-configured stream/subtitle/catalog addons), favorites, watched titles, per-episode `watched_episodes` with `watched_episode_dates` timestamps (auto-marked at ≥ 90%), per-torrent resume positions (`MIN_RESUME_SECS = 2`), non-destructive recommendation reset (`recommendations_reset_at`, `reset_recommendations`, zero-alloc `has_recommendation_history`), insert-missing imports (Trakt), and best-effort torrent cache disk stats/cleanup. | serde, thiserror |
 | `phoenix-subtitles` | `SubtitleProvider` trait + keyless Stremio subtitle client (`opensubtitles-v3.strem.io` removable default + any user-configured Stremio subtitle addons, with 5-min in-memory search cache and `429`/`403`/`503` cooldown) + optional `OpenSubtitlesComProvider` (official API, guest key or signed-in), preferred-language ranking, SSRF-validated caching download, SRT→WebVTT. | reqwest, serde, tokio |
 | `phoenix-secrets` | `SecretStore` trait + `KeyringSecretStore` (OS keychain: Windows Credential Manager / Apple Keychain) for user-entered API keys, account tokens, and logins. | keyring |
 | `phoenix-trakt` | Trakt.tv: OAuth 2.0 Authorization Code + PKCE (`S256`, Client ID only, desktop `127.0.0.1` loopback listener + mobile `phoenix://trakt/callback`), token refresh, scrobble start/pause/stop, watchlist/history, additive two-way movie & per-episode sync (`plan_two_way`, `plan_two_way_episodes`). | secrets, axum, reqwest, tokio, sha2, base64, rand, url |
@@ -75,10 +75,13 @@ app/lib/
     application/                # Riverpod providers / notifiers (shared by Desktop & Mobile)
     presentation/               # shared player screen & helpers
   ui/
-    theme/                      # Cinema Noir tokens: film black #070709, Phoenix ember-red
-                                #   accent #EF4A3C, amber ratings; PhoenixMetrics (36px controls,
-                                #   PhoenixTextField, button styles); PhoenixMark = Option C icon
-    desktop/                    # Windows/macOS UI (top bar, DesktopDropHost window bounds/drop/
+    theme/                      # Tokens (film black #070709, ember-red accent #EF4A3C for
+                                #   selection, amber ratings; PhoenixMetrics: 40px controls,
+                                #   52px islands, 40px page gutter); glass (PhoenixWallpaper,
+                                #   PhoenixGlass/Frost, glass dialogs), shared controls
+                                #   (phoenix_controls.dart), frosted menus (phoenix_menu.dart)
+    desktop/                    # Windows/macOS UI (top bar, page bar + Back button + window
+                                #   buttons in window_chrome.dart, DesktopDropHost window bounds/drop/
                                 #   shortcuts, Spotlight, media cards, Downloads, settings);
                                 #   details_common.dart = shared Movie/Show details parts
     mobile/                     # iOS-first Liquid Glass UI (floating glass capsule dock,

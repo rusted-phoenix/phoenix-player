@@ -1,11 +1,16 @@
 import 'dart:io' show Platform;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
 
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_widgets.dart' show MobilePageTitle, MobileRoundButton;
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -64,6 +69,10 @@ void restoreDesktopWindowBounds() {
     }
   } catch (_) {}
 }
+
+/// Whether the app draws its own minimize / maximize / close buttons
+/// (Windows and Linux; macOS keeps its traffic lights).
+bool get hasDesktopCaptionButtons => !kIsWeb && (Platform.isWindows || Platform.isLinux);
 
 bool get isDesktopHost =>
     !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
@@ -140,15 +149,72 @@ class DesktopWindowDragArea extends StatelessWidget {
 /// places them seamlessly inside our top navigation bar.
 double get macOsTrafficLightInset => (!kIsWeb && Platform.isMacOS) ? 76.0 : 0.0;
 
-/// Full-width 48px seamless header strip for full-screen detail & settings views:
-/// puts the `Back` control cleanly on the LEFT (never next to window close!)
-/// and native Windows/Linux caption controls flush on the right.
+/// The app's Back control, the same everywhere (detail pages, Settings,
+/// Downloads, the player): a glass island the size of the shell's top-bar
+/// islands, always at the top-left on the page gutter.
+class PhoenixBackButton extends StatefulWidget {
+  const PhoenixBackButton({super.key, required this.onTap, this.label, this.tooltip});
+
+  final VoidCallback onTap;
+
+  /// Defaults to the translated "Back".
+  final String? label;
+
+  /// Optional hint, e.g. "Back (Esc)".
+  final String? tooltip;
+
+  @override
+  State<PhoenixBackButton> createState() => _PhoenixBackButtonState();
+}
+
+class _PhoenixBackButtonState extends State<PhoenixBackButton> {
+  @override
+  Widget build(BuildContext context) {
+    // The whole island is the button, not only the label inside it.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: PhoenixIsland(
+        children: [
+          PhoenixTextButton(
+            icon: Icons.chevron_left_rounded,
+            label: widget.label ?? context.l10n.back,
+            tooltip: widget.tooltip,
+            onTap: widget.onTap,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// The window buttons (minimise, maximise, close) in their glass island; the
+/// same on every screen. Nothing on macOS or phones.
+class DesktopWindowIsland extends StatelessWidget {
+  const DesktopWindowIsland({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasDesktopCaptionButtons) return const SizedBox.shrink();
+    return const PhoenixIsland(children: [DesktopWindowButtons(compact: true)]);
+  }
+}
+
+/// The page bar of every screen that is not a shell tab (detail pages,
+/// Settings, Downloads, the player): [PhoenixBackButton] at the top-left of
+/// the page gutter, the [title] beside it, optional [trailing] items, and the
+/// [DesktopWindowIsland] at the top-right. Same height and position as the
+/// shell's top bar.
 class DesktopDetailTopBar extends StatelessWidget {
   const DesktopDetailTopBar({
     super.key,
     required this.onBack,
     this.title,
     this.backLabel,
+    this.backTooltip,
+    this.trailing = const [],
+    this.showWindowButtons = true,
   });
 
   final VoidCallback onBack;
@@ -156,6 +222,15 @@ class DesktopDetailTopBar extends StatelessWidget {
 
   /// Back control label (defaults to the translated "Back").
   final String? backLabel;
+
+  /// Optional hint on the Back control.
+  final String? backTooltip;
+
+  /// Extra items before the window buttons (e.g. the player's Next episode).
+  final List<Widget> trailing;
+
+  /// Off where the window buttons would be in the way (fullscreen player).
+  final bool showWindowButtons;
 
   @override
   Widget build(BuildContext context) {
@@ -186,85 +261,75 @@ class DesktopDetailTopBar extends StatelessWidget {
       );
     }
     return SizedBox(
-      height: 48,
+      height: PhoenixMetrics.shellBarExtent,
       child: DesktopWindowDragArea(
-        child: Row(
-          children: [
-            SizedBox(width: 36 + macOsTrafficLightInset),
-            _BackPillButton(label: backLabel, onTap: onBack),
-            if (title != null) ...[
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter,
+            PhoenixMetrics.shellBarTop,
+            PhoenixMetrics.pageGutter,
+            0,
+          ),
+          child: Row(
+            children: [
+              SizedBox(width: macOsTrafficLightInset),
+              PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
               const SizedBox(width: 16),
-              Text(
-                title!,
-                style: const TextStyle(
-                  color: PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: FontWeight.w500,
-                ),
+              Expanded(
+                child: title == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.title,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          // Readable over artwork and video too.
+                          shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                        ),
+                      ),
               ),
+              for (final t in trailing) ...[t, const SizedBox(width: 10)],
+              if (showWindowButtons) const DesktopWindowIsland(),
             ],
-            const Spacer(),
-            const DesktopWindowButtons(),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _BackPillButton extends StatefulWidget {
-  const _BackPillButton({required this.label, required this.onTap});
+/// A full-screen page outside the shell tabs (Settings, Downloads): the
+/// screen's wallpaper, the shared [DesktopDetailTopBar], then [child].
+class DesktopSubpage extends StatelessWidget {
+  const DesktopSubpage({super.key, required this.title, required this.onBack, required this.child, this.overlay});
 
-  final String label;
-  final VoidCallback onTap;
+  final String title;
+  final VoidCallback onBack;
+  final Widget child;
 
-  @override
-  State<_BackPillButton> createState() => _BackPillButtonState();
-}
-
-class _BackPillButtonState extends State<_BackPillButton> {
-  bool _hovered = false;
+  /// Drawn over everything (e.g. the Android navigation-bar scrim).
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          decoration: BoxDecoration(
-            color: _hovered ? const Color(0x22FFFFFF) : PhoenixColors.surfaceControl,
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(
-              color: _hovered ? const Color(0x32FFFFFF) : const Color(0x16FFFFFF),
+    return Scaffold(
+      backgroundColor: PhoenixColors.bg,
+      body: PhoenixWallpaper(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
+              children: [
+                DesktopDetailTopBar(title: title, onBack: onBack),
+                Expanded(child: child),
+              ],
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.arrow_back_rounded,
-                size: 14,
-                color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
-                  height: 1,
-                ),
-              ),
-            ],
-          ),
+            ?overlay,
+          ],
         ),
       ),
     );
@@ -275,7 +340,11 @@ class _BackPillButtonState extends State<_BackPillButton> {
 /// full-height 46×48 hit targets, Win 11 Snap Layouts via [MaximizeButtonArea],
 /// exact `#C42B1C` close hover). Renders nothing on macOS or mobile.
 class DesktopWindowButtons extends StatefulWidget {
-  const DesktopWindowButtons({super.key});
+  const DesktopWindowButtons({super.key, this.compact = false});
+
+  /// Rounded 40x40 buttons that sit inside a top-bar island (redesign),
+  /// instead of the flush 46x48 Windows strip.
+  final bool compact;
 
   @override
   State<DesktopWindowButtons> createState() => _DesktopWindowButtonsState();
@@ -284,6 +353,48 @@ class DesktopWindowButtons extends StatefulWidget {
 class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
   ListenerId? _listenerId;
   bool _maximized = false;
+
+  /// Windows 11 takes the maximize button's area for its snap layouts, so the
+  /// app gets no pointer events there (no hover, no tooltip). While the pointer
+  /// is around these buttons, the cursor position is polled instead.
+  Timer? _poll;
+  bool _pointerInRow = false;
+  bool _maxHovered = false;
+  int _idleTicks = 0;
+  final _maxTooltip = GlobalKey<TooltipState>();
+
+  void _startPolling() {
+    _idleTicks = 0;
+    _poll ??= Timer.periodic(const Duration(milliseconds: 30), (_) => _checkMaxHover());
+  }
+
+  void _checkMaxHover() {
+    final w = _window;
+    var inside = false;
+    if (w != null) {
+      try {
+        final cursor = na.DisplayManager.instance.getCursorPosition();
+        final content = w.contentBounds;
+        final max = w.maximizeButtonBounds;
+        final x = cursor.x - content.x;
+        final y = cursor.y - content.y;
+        inside = max.width > 0 && x >= max.x && x < max.x + max.width && y >= max.y && y < max.y + max.height;
+      } catch (_) {}
+    }
+    if (inside != _maxHovered && mounted) {
+      setState(() => _maxHovered = inside);
+      if (inside) {
+        _maxTooltip.currentState?.ensureTooltipVisible();
+      } else {
+        Tooltip.dismissAllToolTips();
+      }
+    }
+    // Stop once the pointer has left both the buttons and the maximize area.
+    if (!inside && !_pointerInRow && ++_idleTicks > 10) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
 
   Window? get _window {
     if (!isDesktopHost) return null;
@@ -314,6 +425,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
 
   @override
   void dispose() {
+    _poll?.cancel();
     final id = _listenerId;
     if (id != null) {
       try {
@@ -329,18 +441,33 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
       return const SizedBox.shrink();
     }
 
-    return Row(
+    return MouseRegion(
+      onEnter: (_) {
+        _pointerInRow = true;
+        _startPolling();
+      },
+      onExit: (_) {
+        // Also fires when the pointer moves onto the maximize button, which
+        // Windows takes over: keep polling a moment to catch that.
+        _pointerInRow = false;
+        _startPolling();
+      },
+      child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _WinCaptionButton(
           kind: _CaptionGlyph.minimize,
           tooltip: context.l10n.windowMinimize,
+          compact: widget.compact,
           onTap: () => _window?.minimize(),
         ),
         MaximizeButtonArea(
           child: _WinCaptionButton(
             kind: _maximized ? _CaptionGlyph.restore : _CaptionGlyph.maximize,
             tooltip: _maximized ? context.l10n.windowRestore : context.l10n.windowMaximize,
+            tooltipKey: _maxTooltip,
+            externalHover: _maxHovered,
+            compact: widget.compact,
             onTap: () {
               final w = _window;
               if (w == null) return;
@@ -356,9 +483,11 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           kind: _CaptionGlyph.close,
           tooltip: context.l10n.close,
           isClose: true,
+          compact: widget.compact,
           onTap: () => _window?.close(),
         ),
       ],
+      ),
     );
   }
 }
@@ -371,12 +500,20 @@ class _WinCaptionButton extends StatefulWidget {
     required this.tooltip,
     required this.onTap,
     this.isClose = false,
+    this.compact = false,
+    this.externalHover = false,
+    this.tooltipKey,
   });
 
   final _CaptionGlyph kind;
+
+  /// Hovered according to the cursor position (see the maximize button).
+  final bool externalHover;
+  final GlobalKey<TooltipState>? tooltipKey;
   final String tooltip;
   final VoidCallback onTap;
   final bool isClose;
+  final bool compact;
 
   @override
   State<_WinCaptionButton> createState() => _WinCaptionButtonState();
@@ -387,12 +524,14 @@ class _WinCaptionButtonState extends State<_WinCaptionButton> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = _hovered
+    final hovered = _hovered || widget.externalHover;
+    final bg = hovered
         ? (widget.isClose ? const Color(0xFFC42B1C) : const Color(0x16FFFFFF))
         : Colors.transparent;
-    final fg = _hovered ? Colors.white : const Color(0xFFB4B8C2);
+    final fg = hovered ? Colors.white : const Color(0xFFB4B8C2);
 
     return Tooltip(
+      key: widget.tooltipKey,
       message: widget.tooltip,
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
@@ -404,9 +543,12 @@ class _WinCaptionButtonState extends State<_WinCaptionButton> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            width: 46,
-            height: 48,
-            color: bg,
+            width: widget.compact ? 40 : 46,
+            height: widget.compact ? 40 : 48,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: widget.compact ? BorderRadius.circular(PhoenixRadius.md) : null,
+            ),
             child: Center(
               child: CustomPaint(
                 size: const Size(10, 10),

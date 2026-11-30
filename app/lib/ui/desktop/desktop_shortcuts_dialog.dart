@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -45,77 +46,23 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: PhoenixColors.bgElevated,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-        side: const BorderSide(color: PhoenixColors.borderMedium),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 680),
+    final l = context.l10n;
+    return PhoenixGlassDialog(
+      icon: Icons.keyboard_alt_outlined,
+      title: l.shortcutsTitle,
+      closeTooltip: l.closeEsc,
+      maxWidth: 620,
+      maxHeight: 680,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 8, 22, 22),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 14, 14),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.keyboard_alt_outlined,
-                    size: 18,
-                    color: PhoenixColors.accent,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      context.l10n.shortcutsTitle,
-                      style: TextStyle(
-                        color: PhoenixColors.textPrimary,
-                        fontSize: PhoenixType.lead,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.l10n.closeEsc,
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: PhoenixColors.textSecondary,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: PhoenixColors.borderSubtle),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ShortcutGroup(
-                      title: context.l10n.shortcutsNavigation.toUpperCase(),
-                      rows: _navigation(context.l10n),
-                    ),
-                    const SizedBox(height: 20),
-                    _ShortcutGroup(
-                      title: context.l10n.shortcutsVideoPlayer.toUpperCase(),
-                      rows: _playback(context.l10n),
-                    ),
-                    const SizedBox(height: 20),
-                    _ShortcutGroup(
-                      title: context.l10n.shortcutsSubtitlesTorrents.toUpperCase(),
-                      rows: _subtitles(context.l10n),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            _ShortcutGroup(title: l.shortcutsNavigation, rows: _navigation(l)),
+            const SizedBox(height: 20),
+            _ShortcutGroup(title: l.shortcutsVideoPlayer, rows: _playback(l)),
+            const SizedBox(height: 20),
+            _ShortcutGroup(title: l.shortcutsSubtitlesTorrents, rows: _subtitles(l)),
           ],
         ),
       ),
@@ -134,28 +81,16 @@ class _ShortcutGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: PhoenixColors.accent,
-            fontSize: PhoenixType.micro,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.3,
-          ),
-        ),
-        const SizedBox(height: 8),
+        PhoenixEyebrow(title),
+        const SizedBox(height: 10),
         Container(
-          decoration: BoxDecoration(
-            color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-            border: Border.all(color: PhoenixColors.borderSubtle),
-          ),
+          decoration: phoenixInsetDecoration(),
           child: Column(
             children: [
               for (var i = 0; i < rows.length; i++) ...[
-                if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                if (i > 0) const Divider(height: 1, color: Color(0x0DFFFFFF)),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
                     children: [
                       Expanded(
@@ -205,11 +140,15 @@ class _KeyCap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      constraints: const BoxConstraints(minWidth: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: PhoenixColors.surfaceControlHover,
+        color: const Color(0x14FFFFFF),
         borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-        border: Border.all(color: PhoenixColors.borderMedium),
+        border: Border.all(color: const Color(0x24FFFFFF)),
+        // A hard dark edge under the cap, like a real key.
+        boxShadow: const [BoxShadow(color: Color(0x66000000), offset: Offset(0, 1.5))],
       ),
       child: Text(
         label,

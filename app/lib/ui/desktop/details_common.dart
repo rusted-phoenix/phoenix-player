@@ -13,6 +13,7 @@ import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
@@ -33,7 +34,7 @@ Future<void> queueTorrentDownload(
   messenger?.showSnackBar(
     SnackBar(
       duration: Duration(seconds: 2),
-      backgroundColor: PhoenixColors.bgSurface,
+      backgroundColor: PhoenixColors.glassPopover,
       behavior: SnackBarBehavior.floating,
       content: Text(
         l.addingToDownloads,
@@ -61,7 +62,7 @@ Future<void> queueTorrentDownload(
       ..showSnackBar(
         SnackBar(
           duration: const Duration(seconds: 4),
-          backgroundColor: PhoenixColors.bgSurface,
+          backgroundColor: PhoenixColors.glassPopover,
           behavior: SnackBarBehavior.floating,
           content: Text(
             l.downloadingName(display),
@@ -308,50 +309,48 @@ class DetailsHeroStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: credits != null ? 452 : 430,
+      height: credits != null ? 492 : 470,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (heroArt != null)
-            RepaintBoundary(
-              child: PhoenixNetworkImage(
-                imageUrl: heroArt!,
-                fit: BoxFit.cover,
-                alignment: const Alignment(0.2, -0.25),
-                memCacheWidth: 1600,
-                errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-              ),
-            )
-          else
-            const ColoredBox(color: PhoenixColors.bgElevated),
-          // Left-to-right readability gradient (keeps right side artwork vivid)
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                stops: [0.0, 0.45, 0.80, 1.0],
-                colors: [
-                  Color(0xF5070709),
-                  Color(0xCC070709),
-                  Color(0x3D070709),
-                  Color(0x18070709),
-                ],
-              ),
-            ),
-          ),
-          // Bottom-to-top melt into film black canvas
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                stops: [0.0, 0.36, 0.82, 1.0],
-                colors: [
-                  PhoenixColors.bg,
-                  Color(0xBA070709),
-                  Colors.transparent,
-                  Color(0x66070709),
+          // The art and its text shade fade out over the lower part (mask), so
+          // the hero melts into the screen's blurred wallpaper with no edge.
+          RepaintBoundary(
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.5, 0.78, 1.0],
+                colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
+              ).createShader(rect),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (heroArt != null)
+                    PhoenixNetworkImage(
+                      imageUrl: heroArt!,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0.2, -0.25),
+                      memCacheWidth: 1600,
+                      errorWidget: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  // Left-to-right shade so the title stays readable.
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        stops: [0.0, 0.45, 0.80, 1.0],
+                        colors: [
+                          Color(0xE6070709),
+                          Color(0x99070709),
+                          Color(0x1F070709),
+                          Color(0x00070709),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -359,7 +358,7 @@ class DetailsHeroStage extends StatelessWidget {
           Align(
             alignment: Alignment.bottomLeft,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(36, 68, 36, 26),
+              padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 80, PhoenixMetrics.pageGutter, 26),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -379,7 +378,7 @@ class DetailsHeroStage extends StatelessWidget {
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                         child: poster != null
                             ? PhoenixNetworkImage(
                                 imageUrl: poster!,
@@ -819,72 +818,6 @@ class DetailsFallbackArt extends StatelessWidget {
       );
 }
 
-/// Secondary hero action (outlined ghost button) shared by movie & show details.
-class GhostActionButton extends StatefulWidget {
-  const GhostActionButton({
-    super.key,
-    required this.icon,
-    this.iconColor,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color? iconColor;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  State<GhostActionButton> createState() => _GhostActionButtonState();
-}
-
-class _GhostActionButtonState extends State<GhostActionButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: _hovered ? const Color(0xCC1A1C24) : const Color(0x990C0D12),
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(
-              color: _hovered ? PhoenixColors.borderStrong : PhoenixColors.borderMedium,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                widget.icon,
-                size: 15,
-                color: widget.iconColor ?? PhoenixColors.textSecondary,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                widget.label,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Compact chip used for quality filters and season pickers.
 class FilterPill extends StatelessWidget {
   const FilterPill({
@@ -911,15 +844,15 @@ class FilterPill extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
+        // No alignment: an aligned Container grows to fill a Wrap row.
         child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: active ? color.withValues(alpha: 0.17) : PhoenixColors.surfaceControl,
-            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+            color: active ? color.withValues(alpha: 0.24) : PhoenixColors.glassIsland,
+            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
             border: Border.all(
-              color: active ? color : PhoenixColors.borderSubtle,
+              color: active ? color.withValues(alpha: 0.6) : const Color(0x1FFFFFFF),
             ),
           ),
           child: Row(
@@ -928,7 +861,7 @@ class FilterPill extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  color: active ? color : PhoenixColors.textSecondary,
+                  color: active ? Colors.white : PhoenixColors.textSecondary,
                   fontSize: PhoenixType.small,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -1001,11 +934,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       return Container(
         height: 84,
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: PhoenixColors.bgElevated,
-          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-          border: Border.all(color: PhoenixColors.borderSubtle),
-        ),
+        decoration: phoenixPanelDecoration(),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1028,11 +957,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       if (!widget.hasConfiguredProviders) {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-          decoration: BoxDecoration(
-            color: PhoenixColors.bgElevated,
-            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-            border: Border.all(color: PhoenixColors.borderSubtle),
-          ),
+          decoration: phoenixPanelDecoration(),
           child: Row(
             children: [
               const Icon(Icons.extension_outlined, size: 22, color: PhoenixColors.accent),
@@ -1075,11 +1000,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
           : context.l10n.noSourcesFound;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-        decoration: BoxDecoration(
-          color: PhoenixColors.bgElevated,
-          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-          border: Border.all(color: PhoenixColors.borderSubtle),
-        ),
+        decoration: phoenixPanelDecoration(),
         child: Text(
           hint,
           style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body, height: 1.4),
@@ -1095,11 +1016,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
         : math.min(sources.length, math.max(_collapsedRows, selIndex + 1));
     final hidden = sources.length - shown;
     return Container(
-      decoration: BoxDecoration(
-        color: PhoenixColors.bgElevated,
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderSubtle),
-      ),
+      decoration: phoenixPanelDecoration(),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(PhoenixRadius.lg),
         child: Column(
@@ -1270,9 +1187,9 @@ class _TorrentRowState extends State<_TorrentRow> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: widget.active
-                ? PhoenixColors.bgSurface
+                ? const Color(0x1AEF4A3C)
                 : _hovered
-                    ? PhoenixColors.bgPopover
+                    ? const Color(0x0DFFFFFF)
                     : Colors.transparent,
             border: widget.active
                 ? const Border(left: BorderSide(color: PhoenixColors.accent, width: 2.5))

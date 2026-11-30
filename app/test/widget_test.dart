@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:phoenix/app/app.dart';
+import 'package:phoenix/app/provider_cache.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
@@ -41,6 +42,7 @@ import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/desktop/window_chrome.dart';
+import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
@@ -662,6 +664,34 @@ void main() {
       expect(req.imdbId, isNull);
       expect(parseLaunchPlayRequest(['--play', 'magnet:?x', '--imdb', 'tt42'])!.imdbId, 'tt42');
     });
+
+    test('library reload with unchanged titles does not notify watchers', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      var notifications = 0;
+      container.listen(libraryProvider, (_, _) => notifications++);
+      final before = container.read(libraryProvider);
+      // No bridge in tests: the store reads come back empty, like the empty state.
+      container.read(libraryProvider.notifier)
+        ..reload()
+        ..reload();
+      expect(notifications, 0);
+      expect(identical(container.read(libraryProvider), before), isTrue);
+    });
+
+    testWidgets('per-title results are kept briefly after their page closes, then released',
+        (tester) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final p = movieSourcesProvider('tt-cache-test');
+      final sub = container.listen(p, (_, _) {});
+      await tester.pump();
+      sub.close();
+      await tester.pump(perTitleCacheDuration - const Duration(seconds: 10));
+      expect(container.read(p.exists), isTrue, reason: 'still cached for going back');
+      await tester.pump(const Duration(seconds: 20));
+      expect(container.read(p.exists), isFalse, reason: 'released after the cache time');
+    });
   });
 
   group('Desktop UI (Cinema Noir)', () {
@@ -690,27 +720,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Phoenix'), findsOneWidget);
-      expect(find.text('Player'), findsOneWidget);
+      expect(find.byType(PhoenixMark), findsOneWidget);
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Movies'), findsOneWidget);
       expect(find.text('Series'), findsOneWidget);
       expect(find.text('Favorites'), findsOneWidget);
       expect(find.text('Watched'), findsOneWidget);
-      expect(find.text('Genre: '), findsOneWidget);
-      expect(find.text('Sort: '), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
-
-      // Genre dropdown hides bogus 0 counters (Cinemeta doesn't expose genre totals)
-      // while still showing positive counts when available.
-      await tester.tap(find.text('Genre: '));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-      expect(find.text('Action'), findsOneWidget);
-      expect(find.text('120'), findsOneWidget);
-      expect(find.text('Drama'), findsOneWidget);
-      expect(find.text('0'), findsNothing);
     });
 
     testWidgets('DesktopHomeScreen renders Spotlight and Top 10 sections', (tester) async {
@@ -828,14 +845,6 @@ void main() {
                 ),
               ],
             ),
-            becauseYouWatchedProvider.overrideWith(
-              (ref) async => const BecauseYouWatchedRail(
-                anchorTitle: 'Arrival',
-                anchorImdbId: 'tt2543164',
-                movies: [classic],
-                shows: [],
-              ),
-            ),
             newReleasesProvider.overrideWith((ref) async => const [fresh]),
             topRatedMoviesProvider.overrideWith((ref) async => const [classic]),
           ],
@@ -854,11 +863,11 @@ void main() {
       expect(find.text('Because you watched Dune'), findsOneWidget); // per-card reason
       expect(find.text('New releases'), findsOneWidget);
       expect(find.text('Fresh Release'), findsOneWidget);
-      expect(find.text('Because you watched Arrival'), findsOneWidget); // rail header
+      expect(find.text('Because you watched Arrival'), findsNothing); // no separate rail
       expect(find.text('Series picked for you'), findsOneWidget);
       expect(find.text('From Denis Villeneuve'), findsOneWidget);
       expect(find.text('Top rated on IMDb'), findsOneWidget);
-      expect(find.text('All-Time Classic'), findsNWidgets(2)); // Because-rail + Top Rated
+      expect(find.text('All-Time Classic'), findsOneWidget); // Top Rated only
       expect(find.text('Best Trending Movies'), findsNothing);
     });
 
@@ -1269,6 +1278,9 @@ void main() {
       );
       await tester.pump();
 
+      // Same shared Back control as every other non-tab screen.
+      expect(find.byType(PhoenixBackButton), findsOneWidget);
+
       expect(find.text('Downloads & custom torrents'), findsOneWidget);
       expect(find.text('Browse .torrent'), findsOneWidget);
       expect(find.text('Inspect files'), findsOneWidget);
@@ -1591,7 +1603,7 @@ void main() {
       expect(find.text('Save key'), findsOneWidget);
     });
 
-    testWidgets('DesktopSettingsScreen aligns cache input, buttons, and dropdowns at 36px', (
+    testWidgets('DesktopSettingsScreen shows one section at a time with aligned controls', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1280, 1400);
@@ -1633,31 +1645,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (final label in [
-        'Import JSON / URL',
-        'Export config',
+      // Same shared Back control as every other non-tab screen.
+      expect(find.byType(PhoenixBackButton), findsOneWidget);
+
+      // Everyday sections come first in the section list.
+      double top(String t) => tester.getTopLeft(find.text(t).first).dy;
+      expect(top('Playback'), lessThan(top('Subtitles')));
+      expect(top('Subtitles'), lessThan(top('Sources & addons')));
+      expect(top('Sources & addons'), lessThan(top('About & shortcuts')));
+
+      // Playback is shown first, alone: its title appears in the list and as the heading.
+      expect(find.text('Playback'), findsNWidgets(2));
+      expect(find.text('Audio language'), findsNothing);
+
+      // Picking an entry swaps the shown section.
+      await tester.tap(find.text('Subtitles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitles'), findsNWidgets(2));
+      expect(find.text('Playback'), findsOneWidget);
+
+      Future<void> expectButtons(String section, List<String> labels) async {
+        await tester.tap(find.text(section).first);
+        await tester.pumpAndSettle();
+        for (final label in labels) {
+          final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
+          expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
+          for (final el in buttons.evaluate()) {
+            final h = (el.renderObject! as RenderBox).size.height;
+            expect(h, PhoenixMetrics.controlHeight, reason: '$label should be control height');
+          }
+        }
+      }
+
+      await expectButtons('Sources & addons', ['Import JSON / URL', 'Export config']);
+      await expectButtons('Storage & cache', [
         'Browse…',
         'Save',
         'Open folder',
         'Clear cache',
-        'View shortcuts',
-      ]) {
-        final buttons = find.ancestor(of: find.text(label), matching: find.byType(OutlinedButton));
-        expect(buttons, findsAtLeastNWidgets(1), reason: 'Expected OutlinedButton "$label"');
-        for (final el in buttons.evaluate()) {
-          final h = (el.renderObject! as RenderBox).size.height;
-          expect(h, PhoenixMetrics.controlHeight, reason: '$label should be 36px tall');
-        }
-      }
-
-      // Everyday sections come first; the section list names every section once.
-      double top(String t) => tester.getTopLeft(find.text(t)).dy;
-      expect(top('PLAYBACK'), lessThan(top('SUBTITLES')));
-      expect(top('SUBTITLES'), lessThan(top('SOURCES & ADDONS')));
-      expect(top('SOURCES & ADDONS'), lessThan(top('ABOUT & SHORTCUTS')));
-      for (final t in ['Playback', 'Subtitles', 'Language', 'Network', 'About & shortcuts']) {
-        expect(find.text(t), findsOneWidget, reason: 'section list entry "$t"');
-      }
+        'Reset recommendations',
+      ]);
+      await expectButtons('About & shortcuts', ['View shortcuts']);
+      await tester.tap(find.text('Language').first);
+      await tester.pumpAndSettle();
       expect(find.text('Audio language'), findsOneWidget);
     });
 
@@ -1730,6 +1760,8 @@ void main() {
       expect(find.text('CACHED_COUNT:1'), findsOneWidget);
       final readsBefore = cachedHashReads;
 
+      await tester.tap(find.text('Storage & cache'));
+      await tester.pumpAndSettle();
       final clearBtn = find.text('Clear cache');
       await tester.ensureVisible(clearBtn);
       // Asks first; Cancel leaves the cache alone.
@@ -1743,13 +1775,83 @@ void main() {
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.descendant(of: find.byType(AlertDialog), matching: find.text('Clear cache')),
+        find.descendant(of: find.byType(PhoenixGlassAlert), matching: find.text('Clear cache')),
       );
       await tester.pumpAndSettle();
 
       expect(find.text('CACHED_COUNT:0'), findsOneWidget);
       expect(cachedHashReads, greaterThan(readsBefore));
       expect(find.textContaining('Cleared 4.0 KB'), findsOneWidget);
+    });
+
+    testWidgets('Reset recommendations confirms first and bumps recommendationResetEpochProvider',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var resetCalls = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cacheStatsProvider.overrideWith(
+              (ref) async => const CacheStatsItem(path: r'C:\Cache', sizeBytes: 0),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: Consumer(
+              builder: (context, ref, _) {
+                final epoch = ref.watch(recommendationResetEpochProvider);
+                return Stack(
+                  children: [
+                    DesktopSettingsScreen(
+                      resetRecommendationsAction: () async {
+                        resetCalls += 1;
+                      },
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Text('RESET_EPOCH:$epoch'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('RESET_EPOCH:0'), findsOneWidget);
+
+      await tester.tap(find.text('Storage & cache'));
+      await tester.pumpAndSettle();
+      final resetBtn = find.text('Reset recommendations');
+      await tester.ensureVisible(resetBtn);
+
+      // Cancel leaves the recommendation state untouched.
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Reset recommendations?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(resetCalls, 0);
+      expect(find.text('RESET_EPOCH:0'), findsOneWidget);
+
+      // Confirm invokes the reset and bumps the epoch.
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byType(PhoenixGlassAlert), matching: find.text('Reset')),
+      );
+      await tester.pumpAndSettle();
+      expect(resetCalls, 1);
+      expect(find.text('RESET_EPOCH:1'), findsOneWidget);
+      expect(find.textContaining('Recommendations reset'), findsOneWidget);
     });
   });
 
@@ -1926,16 +2028,6 @@ void main() {
           numSeasons: 2,
           rating: 8.7,
         );
-        const similar = MovieItem(
-          imdbId: 'tt9100003',
-          title: 'Related Sci-Fi',
-          year: 2014,
-          synopsis: '',
-          genres: ['Sci-Fi'],
-          directors: [],
-          cast: [],
-          sources: [],
-        );
 
         await tester.pumpWidget(
           ProviderScope(
@@ -1968,14 +2060,6 @@ void main() {
                   ),
                 ],
               ),
-              becauseYouWatchedProvider.overrideWith(
-                (ref) async => const BecauseYouWatchedRail(
-                  anchorTitle: 'Arrival',
-                  anchorImdbId: 'tt2543164',
-                  movies: [similar],
-                  shows: [],
-                ),
-              ),
               newReleasesProvider.overrideWith((ref) async => const [_sampleMovie]),
               topRatedMoviesProvider.overrideWith((ref) async => const [_sampleMovie]),
             ],
@@ -1992,8 +2076,7 @@ void main() {
         expect(find.text('Top picks for you'), findsOneWidget);
         expect(find.text('Picked Mobile Movie'), findsOneWidget);
         expect(find.text('Because you watched Dune'), findsOneWidget);
-        expect(find.text('Because you watched Arrival'), findsOneWidget);
-        expect(find.text('Related Sci-Fi'), findsOneWidget);
+        expect(find.text('Because you watched Arrival'), findsNothing);
         expect(find.text('Series picked for you'), findsOneWidget);
         expect(find.text('Picked Mobile Series'), findsOneWidget);
         expect(find.text('From Denis Villeneuve'), findsOneWidget);
@@ -2252,6 +2335,7 @@ void main() {
       expect(showStatusLabel(de, 'Ended'), 'Beendet');
       expect(showStatusLabel(de, 'Pilot'), 'Pilot');
       expect(pickReasonLabel(de, 'because_you_watched', ['Dune'], 'x'), 'Weil du Dune gesehen hast');
+      expect(pickReasonLabel(de, 'because_you_liked', ['Dune'], 'x'), 'Weil dir Dune gefallen hat');
       expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
       expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
     });

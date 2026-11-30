@@ -1004,23 +1004,17 @@ abstract class AppLocalizations {
   /// **'New releases'**
   String get homeNewReleases;
 
-  /// No description provided for @homeKickerMoreLikeIt.
-  ///
-  /// In en, this message translates to:
-  /// **'More like it'**
-  String get homeKickerMoreLikeIt;
-
-  /// No description provided for @homeBecauseYouWatchedPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'Because you watched…'**
-  String get homeBecauseYouWatchedPlaceholder;
-
   /// No description provided for @becauseYouWatched.
   ///
   /// In en, this message translates to:
   /// **'Because you watched {title}'**
   String becauseYouWatched(String title);
+
+  /// Recommendation reason: close match to a favorited (unwatched) title
+  ///
+  /// In en, this message translates to:
+  /// **'Because you liked {title}'**
+  String becauseYouLiked(String title);
 
   /// No description provided for @homeSeriesForYou.
   ///
@@ -3631,6 +3625,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Deletes all downloaded video. Resume positions, favorites and history are kept.'**
   String get clearCacheConfirmBodyUnknown;
+
+  /// No description provided for @personalRecommendations.
+  ///
+  /// In en, this message translates to:
+  /// **'Personal recommendations'**
+  String get personalRecommendations;
+
+  /// No description provided for @personalRecommendationsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.'**
+  String get personalRecommendationsSubtitle;
+
+  /// No description provided for @resetRecommendations.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendations'**
+  String get resetRecommendations;
+
+  /// No description provided for @resetRecommendationsConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendations?'**
+  String get resetRecommendationsConfirmTitle;
+
+  /// No description provided for @resetRecommendationsConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.'**
+  String get resetRecommendationsConfirmBody;
+
+  /// No description provided for @recommendationsResetDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommendations reset — Top picks will learn from what you watch and favorite next.'**
+  String get recommendationsResetDone;
+
+  /// No description provided for @resetRecommendationsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to reset recommendations: {error}'**
+  String resetRecommendationsFailed(String error);
+
+  /// One-line description under the Settings > Playback heading
+  ///
+  /// In en, this message translates to:
+  /// **'Picture quality, fullscreen and how video and sound play.'**
+  String get settingsDescPlayback;
+
+  /// One-line description under the Settings > Subtitles heading
+  ///
+  /// In en, this message translates to:
+  /// **'Default subtitle language and how subtitles look on screen.'**
+  String get settingsDescSubtitles;
+
+  /// One-line description under the Settings > Language heading
+  ///
+  /// In en, this message translates to:
+  /// **'The language of the app and the audio language you prefer.'**
+  String get settingsDescLanguage;
+
+  /// One-line description under the Settings > Sources & addons heading
+  ///
+  /// In en, this message translates to:
+  /// **'The catalog you browse and the addons that find streams and subtitles.'**
+  String get settingsDescSources;
+
+  /// One-line description under the Settings > Accounts heading
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt sync and your OpenSubtitles account.'**
+  String get settingsDescAccounts;
+
+  /// One-line description under the Settings > Network heading
+  ///
+  /// In en, this message translates to:
+  /// **'Speed limits, seeding and the VPN kill switch.'**
+  String get settingsDescNetwork;
+
+  /// One-line description under the Settings > Storage & cache heading
+  ///
+  /// In en, this message translates to:
+  /// **'Where videos are kept, the torrent cache and your recommendations history.'**
+  String get settingsDescStorage;
+
+  /// One-line description under the Settings > Updates heading
+  ///
+  /// In en, this message translates to:
+  /// **'Check for new versions of the app.'**
+  String get settingsDescUpdates;
+
+  /// One-line description under the Settings > About & shortcuts heading
+  ///
+  /// In en, this message translates to:
+  /// **'What powers playback, and every keyboard shortcut.'**
+  String get settingsDescAbout;
 }
 
 class _AppLocalizationsDelegate

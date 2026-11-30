@@ -47,11 +47,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = _hovered
-        ? const Color(0x52FFFFFF)
-        : widget.isWatched
-            ? PhoenixColors.borderAccent
-            : PhoenixColors.borderSubtle;
+    // The rim keeps its colour on hover: a bright 1 px line around a tilted
+    // card aliased and crawled along the edge.
+    final borderColor = widget.isWatched ? PhoenixColors.borderAccent : PhoenixColors.glassRim;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,15 +57,20 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         Expanded(
           child: TiltCard3D(
             onTap: widget.onTap,
-            borderRadius: 9,
+            borderRadius: PhoenixRadius.lg,
             maxTilt: 0.045,
             hoverScale: 1.024,
             hoverLiftY: -4,
             onHoverChanged: (v) => setState(() => _hovered = v),
-            child: DecoratedBox(
+            child: Container(
+              // Rim on top of the clipped art: drawn underneath, the art's antialiased
+              // rounded edge left a thin dark seam along the curve.
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                border: Border.all(color: borderColor),
+              ),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                border: Border.all(color: borderColor, width: 1),
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                 color: PhoenixColors.bgElevated,
                 boxShadow: _hovered
                     ? const [
@@ -86,7 +89,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                       ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                borderRadius: BorderRadius.circular(PhoenixRadius.lg),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -256,7 +259,7 @@ class _PosterPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ColoredBox(
-      color: PhoenixColors.bgPopover,
+      color: PhoenixColors.glassPopover,
       child: Center(child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28)),
     );
   }

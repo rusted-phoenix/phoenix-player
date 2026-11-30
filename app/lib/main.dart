@@ -117,13 +117,21 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
         body: Column(
           children: [
             const SizedBox(
-              height: 48,
+              height: PhoenixMetrics.shellBarExtent,
               child: DesktopWindowDragArea(
-                child: Row(
-                  children: [
-                    Spacer(),
-                    DesktopWindowButtons(),
-                  ],
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    PhoenixMetrics.pageGutter,
+                    PhoenixMetrics.shellBarTop,
+                    PhoenixMetrics.pageGutter,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Spacer(),
+                      DesktopWindowIsland(),
+                    ],
+                  ),
                 ),
               ),
             ),

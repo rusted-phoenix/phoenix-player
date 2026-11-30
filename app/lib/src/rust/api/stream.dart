@@ -80,7 +80,10 @@ Future<void> stopStream({required String id, required bool deleteFiles}) =>
     );
 
 /// Lists every active or paused torrent managed by the engine (Downloads view).
-List<ManagedTorrentItem> listActiveTorrents() =>
+///
+/// Async: it checks the files of every torrent on disk, which must not block
+/// the UI thread (Downloads polls it every 1.5 s).
+Future<List<ManagedTorrentItem>> listActiveTorrents() =>
     RustLib.instance.api.crateApiStreamListActiveTorrents();
 
 /// Pauses an active torrent in Downloads.

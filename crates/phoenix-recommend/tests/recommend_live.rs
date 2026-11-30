@@ -1,10 +1,10 @@
-//! Opt-in live check of personal picks for a synthetic history:
+//! Opt-in live check of personal picks for synthetic histories:
 //! `cargo test -p phoenix-recommend --test recommend_live -- --ignored --nocapture`
 #![allow(clippy::unwrap_used, missing_docs, clippy::print_stdout)]
 
 use phoenix_catalog::{CatalogClient, Title};
 use phoenix_core::ContentKind;
-use phoenix_recommend::{HistoryEntry, Recommender, Signals};
+use phoenix_recommend::{HistoryEntry, Reason, Recommender, Signals};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -121,10 +121,16 @@ async fn personal_picks_live() {
             println!("  {}  <- {}", name(&p.title), p.reason.label());
         }
         assert!(picks.len() >= 10);
+        // Watched / favorited / in-progress titles never return; view-only (Joker) is NOT seen.
+        let seen_ids: Vec<&str> = history
+            .iter()
+            .filter(|e| e.signals.is_seen())
+            .map(|e| e.imdb_id.as_str())
+            .collect();
+        assert!(picks.iter().all(|p| !seen_ids.contains(&p.title.imdb_id())));
         assert!(
-            picks
-                .iter()
-                .all(|p| history.iter().all(|h| h.imdb_id != p.title.imdb_id()))
+            picks.iter().all(|p| !p.reason.label().contains("Joker")),
+            "view-only title must never appear in reasons"
         );
     }
     let t = std::time::Instant::now();
@@ -139,4 +145,100 @@ async fn personal_picks_live() {
     for t in &byw.titles {
         println!("  {}", name(t));
     }
+}
+
+#[tokio::test]
+#[ignore = "hits the live Cinemeta API"]
+async fn review_user_scenarios_live() {
+    let n = now();
+    let rec = Recommender::new(Arc::new(CatalogClient::new().unwrap()));
+
+    // Scenario A: watched MobLand S1E1 today; opened Gladiator & The Odyssey (never watched).
+    let mobland_only = vec![
+        h(
+            "tt31510819",
+            "MobLand",
+            ContentKind::Show,
+            Signals {
+                episodes_watched: 1,
+                last_activity: n - 60,
+                ..Signals::default()
+            },
+        ),
+        h(
+            "tt0172495",
+            "Gladiator",
+            ContentKind::Movie,
+            Signals {
+                views: 2,
+                last_activity: n - 120,
+                ..Signals::default()
+            },
+        ),
+        h(
+            "tt33764258",
+            "The Odyssey",
+            ContentKind::Movie,
+            Signals {
+                views: 3,
+                last_activity: n - 180,
+                ..Signals::default()
+            },
+        ),
+    ];
+    println!("\n=== Scenario A: Only MobLand S1E1 watched (+ Gladiator/Odyssey viewed) ===");
+    for kind in [ContentKind::Movie, ContentKind::Show] {
+        let picks = rec.for_you(kind, &mobland_only, n, 10).await;
+        println!("\n  {kind:?}:");
+        for p in &picks {
+            println!("    {}  <- {}", name(&p.title), p.reason.label());
+            assert!(
+                !p.reason.label().contains("Gladiator") && !p.reason.label().contains("Odyssey"),
+                "unwatched viewed title leaked into reason: {}",
+                p.reason.label()
+            );
+        }
+        assert!(!picks.is_empty());
+    }
+
+    // Scenario B: Only LOTR: Fellowship favorited (nothing watched).
+    let lotr_fav = vec![h(
+        "tt0120737",
+        "The Lord of the Rings: The Fellowship of the Ring",
+        ContentKind::Movie,
+        Signals {
+            favorite: true,
+            last_activity: n - 60,
+            ..Signals::default()
+        },
+    )];
+    println!("\n=== Scenario B: Only LOTR Fellowship favorited (nothing watched) ===");
+    let fav_picks = rec.for_you(ContentKind::Movie, &lotr_fav, n, 10).await;
+    for p in &fav_picks {
+        println!("    {}  <- {}", name(&p.title), p.reason.label());
+        assert!(
+            !matches!(p.reason, Reason::BecauseYouWatched(_)),
+            "favorited-only history must never say 'Because you watched': {:?}",
+            p.reason
+        );
+    }
+    assert!(!fav_picks.is_empty());
+
+    // Scenario C: Brief 2% stream check only -> empty picks.
+    let brief_only = vec![h(
+        "tt0172495",
+        "Gladiator",
+        ContentKind::Movie,
+        Signals {
+            progress: Some(0.02),
+            last_activity: n - 30,
+            ..Signals::default()
+        },
+    )];
+    assert!(
+        rec.for_you(ContentKind::Movie, &brief_only, n, 10)
+            .await
+            .is_empty(),
+        "a brief < 10% stream test should not generate picks"
+    );
 }

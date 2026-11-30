@@ -11,10 +11,13 @@ import '../../features/details/presentation/source_picker.dart' show formatBytes
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../src/rust/api/app.dart' as rust_app;
+import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
@@ -55,10 +58,17 @@ List<(String, String)> _subtitleBgOptions(AppLocalizations l) => [
 /// Minimalist Cinema Noir Settings screen backed by `phoenix-store` persistence
 /// and real torrent cache inspection & cleanup.
 class DesktopSettingsScreen extends ConsumerStatefulWidget {
-  const DesktopSettingsScreen({super.key, this.clearCacheAction});
+  const DesktopSettingsScreen({
+    super.key,
+    this.clearCacheAction,
+    this.resetRecommendationsAction,
+  });
 
   /// Optional override for clearing torrent cache (used in widget tests).
   final Future<int> Function()? clearCacheAction;
+
+  /// Optional override for resetting recommendations (used in widget tests).
+  final Future<void> Function()? resetRecommendationsAction;
 
   @override
   ConsumerState<DesktopSettingsScreen> createState() => _DesktopSettingsScreenState();
@@ -66,13 +76,15 @@ class DesktopSettingsScreen extends ConsumerStatefulWidget {
 
 class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   final _scroll = ScrollController();
-  final _sectionKeys = List.generate(9, (_) => GlobalKey());
+
+  /// Desktop: the one section shown on the right (the list on the left picks it).
   int _activeSection = 0;
-  bool _jumping = false;
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
   String? _clearNotice;
+  bool _resettingRecs = false;
+  String? _resetRecsNotice;
   String? _cacheDirNotice;
 
   @override
@@ -90,41 +102,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     super.dispose();
   }
 
-  /// Scrolls so section [i] starts at the top of the list.
-  void _jumpTo(int i) {
-    final ctx = _sectionKeys[i].currentContext;
-    if (ctx == null) return;
+  /// Shows section [i] (desktop two-pane layout), starting at its top.
+  void _select(int i) {
     setState(() => _activeSection = i);
-    // Keep the clicked entry highlighted even when the last sections can't
-    // scroll all the way to the top.
-    _jumping = true;
-    unawaited(
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      ).whenComplete(() => _jumping = false),
-    );
-  }
-
-  /// Highlights the last section whose header has scrolled past the top
-  /// (the last one once the end is reached).
-  void _updateActiveSection() {
-    if (_jumping || !_scroll.hasClients) return;
-    final pos = _scroll.position;
-    var active = 0;
-    if (pos.pixels >= pos.maxScrollExtent - 4) {
-      active = _sectionKeys.length - 1;
-    } else {
-      final viewport = context.findRenderObject();
-      for (var i = 0; i < _sectionKeys.length; i++) {
-        final box = _sectionKeys[i].currentContext?.findRenderObject();
-        if (box is! RenderBox || viewport is! RenderBox) continue;
-        final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-        if (top <= 140) active = i;
-      }
-    }
-    if (active != _activeSection) setState(() => _activeSection = active);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -151,13 +132,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final size = ref.read(cacheStatsProvider).value?.sizeBytes;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: PhoenixColors.bgElevated,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-          side: const BorderSide(color: PhoenixColors.borderMedium),
-        ),
+      builder: (ctx) => PhoenixGlassAlert(
         title: Text(
           l.clearCacheConfirmTitle,
           style: const TextStyle(
@@ -213,6 +188,73 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (mounted) setState(() => _clearNotice = l.clearCacheFailed('$e'));
     } finally {
       if (mounted) setState(() => _clearing = false);
+    }
+  }
+
+  /// Confirms before zeroing learned recommendation history.
+  Future<bool> _confirmResetRecommendations() async {
+    final l = context.l10n;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => PhoenixGlassAlert(
+        title: Text(
+          l.resetRecommendationsConfirmTitle,
+          style: const TextStyle(
+            color: PhoenixColors.textPrimary,
+            fontSize: PhoenixType.lead,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: Text(
+          l.resetRecommendationsConfirmBody,
+          style: const TextStyle(
+            color: PhoenixColors.textSecondary,
+            fontSize: PhoenixType.body,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            style: phoenixTextButtonStyle(),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: phoenixAccentButtonStyle().copyWith(
+              backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
+            ),
+            child: Text(l.reset),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _resetRecommendations() async {
+    final l = context.l10n;
+    if (!await _confirmResetRecommendations() || !mounted) return;
+    setState(() {
+      _resettingRecs = true;
+      _resetRecsNotice = null;
+    });
+    try {
+      if (widget.resetRecommendationsAction != null) {
+        await widget.resetRecommendationsAction!();
+      } else {
+        discover_api.resetRecommendations();
+      }
+      ref.read(recommendationResetEpochProvider.notifier).bump();
+      ref.invalidate(recommendedMoviesProvider);
+      ref.invalidate(recommendedShowsProvider);
+      if (mounted) {
+        setState(() => _resetRecsNotice = l.recommendationsResetDone);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _resetRecsNotice = l.resetRecommendationsFailed('$e'));
+    } finally {
+      if (mounted) setState(() => _resettingRecs = false);
     }
   }
 
@@ -513,7 +555,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                   hintText: l.customCacheDirHint,
                                   fontSize: PhoenixType.small,
                                   fillColor: const Color(0x88070709),
-                                  borderColor: PhoenixColors.borderSubtle,
                                   focusedBorderColor: PhoenixColors.borderStrong,
                                 ),
                               ),
@@ -648,6 +689,54 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                         ],
                       ),
                     ),
+                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l.personalRecommendations,
+                                  style: const TextStyle(
+                                    color: PhoenixColors.textPrimary,
+                                    fontSize: PhoenixType.body,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  l.personalRecommendationsSubtitle,
+                                  style: const TextStyle(
+                                    color: PhoenixColors.textMuted,
+                                    fontSize: PhoenixType.small,
+                                  ),
+                                ),
+                                if (_resetRecsNotice != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _resetRecsNotice!,
+                                    style: const TextStyle(
+                                      color: PhoenixColors.accent,
+                                      fontSize: PhoenixType.caption,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          OutlinedButton(
+                            onPressed: _resettingRecs ? null : _resetRecommendations,
+                            style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
+                            child: Text(l.resetRecommendations),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
         ],
@@ -730,73 +819,95 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
     ];
 
-    return Scaffold(
-      backgroundColor: PhoenixColors.bg,
-      body: PhoenixBackdropCanvas(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Column(
-              children: [
-                DesktopDetailTopBar(title: l.settings, onBack: () => context.pop()),
-                const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (desktop)
-                    _SectionNav(
-                      titles: [for (final s in sections) s.title],
-                      active: _activeSection,
-                      onTap: _jumpTo,
-                    ),
-                  Expanded(
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (_) {
-                  _updateActiveSection();
-                  return false;
-                },
-                child: SingleChildScrollView(
-                controller: _scroll,
-                padding: EdgeInsets.fromLTRB(desktop ? 8 : hPad, desktop ? 30 : 20, hPad, bottomPad),
-                child: Align(
-                  alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 780),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < sections.length; i++)
-                          KeyedSubtree(
-                            key: _sectionKeys[i],
-                            child: Padding(
-                              padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _GroupHeader(title: sections[i].title),
-                                  ...sections[i].children,
-                                ],
-                              ),
+    final active = _activeSection.clamp(0, sections.length - 1);
+    final section = sections[active];
+    // One line under each section heading, in the order of `sections`.
+    final descriptions = [
+      l.settingsDescPlayback,
+      l.settingsDescSubtitles,
+      l.settingsDescLanguage,
+      l.settingsDescSources,
+      l.settingsDescAccounts,
+      l.settingsDescNetwork,
+      l.settingsDescStorage,
+      l.settingsDescUpdates,
+      l.settingsDescAbout,
+    ];
+    final description = active < descriptions.length ? descriptions[active] : null;
+
+    return DesktopSubpage(
+      title: l.settings,
+      onBack: () => context.pop(),
+      overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
+      // Desktop: list + pane centred together, so wide windows don't leave
+      // them hugging the left edge.
+      child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: desktop ? PhoenixMetrics.utilityPageMax : double.infinity),
+                      child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (desktop)
+                        _SectionNav(
+                          titles: [for (final s in sections) s.title],
+                          active: active,
+                          onTap: _select,
+                        ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          controller: _scroll,
+                          padding: EdgeInsets.fromLTRB(
+                            desktop ? 28 : hPad,
+                            desktop ? 30 : 20,
+                            desktop ? PhoenixMetrics.pageGutter : hPad,
+                            bottomPad,
+                          ),
+                          child: Align(
+                            alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 920),
+                              child: desktop
+                                  // Desktop: only the chosen section, under a big heading.
+                                  ? Column(
+                                      key: ValueKey('settings-section-$active'),
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        _SectionHeading(
+                                          icon: _sectionIcons[active % _sectionIcons.length],
+                                          eyebrow: l.settings,
+                                          title: section.title,
+                                          description: description,
+                                        ),
+                                        const SizedBox(height: 22),
+                                        ...section.children,
+                                      ],
+                                    )
+                                  // Phones: every section in one list.
+                                  : Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        for (var i = 0; i < sections.length; i++)
+                                          Padding(
+                                            padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                _GroupHeader(title: sections[i].title),
+                                                ...sections[i].children,
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                             ),
                           ),
-                      ],
+                        ),
+                      ),
+                    ],
+                  ),
                     ),
                   ),
-                ),
-              ),
-              ),
-                  ),
-                ],
-              ),
-            ),
-              ],
-            ),
-            if (!desktop)
-              const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -834,13 +945,27 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
     try {
       final ifaces = stream_api.listNetworkInterfaces();
       final tripped = stream_api.killSwitchStatus().tripped;
-      if (mounted) {
+      // Polled every 2 s: rebuild only when an interface or the switch changed.
+      if (mounted && (tripped != _tripped || !_sameInterfaces(ifaces, _ifaces))) {
         setState(() {
           _ifaces = ifaces;
           _tripped = tripped;
         });
       }
     } catch (_) {}
+  }
+
+  /// Field-wise compare (the generated `==` compares `addresses` by identity).
+  static bool _sameInterfaces(List<NetInterfaceItem> a, List<NetInterfaceItem> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.name != y.name || x.isUp != y.isUp || x.addresses.join(',') != y.addresses.join(',')) {
+        return false;
+      }
+    }
+    return true;
   }
 
   NetInterfaceItem? _find(String name) {
@@ -919,11 +1044,7 @@ class _SettingsContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color: PhoenixColors.bgElevated,
-        borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-        border: Border.all(color: PhoenixColors.borderSubtle),
-      ),
+      decoration: phoenixPanelDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -978,35 +1099,32 @@ class _SettingDropdownRow<T> extends StatelessWidget {
           const SizedBox(width: 16),
           // Fixed width so every dropdown's edges line up down the page;
           // long labels ellipsize instead of widening one row.
-          Container(
-            width: PhoenixMetrics.settingsDropdownWidth,
-            height: PhoenixMetrics.controlHeight,
-            padding: const EdgeInsets.only(left: 11, right: 8),
-            decoration: BoxDecoration(
-              color: PhoenixColors.surfaceControl,
-              borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
-              border: Border.all(color: PhoenixColors.borderSubtle),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<T>(
-                value: value,
-                isExpanded: true,
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: PhoenixColors.textMuted,
-                ),
-                dropdownColor: PhoenixColors.bgPopover,
-                borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
-                items: [
-                  for (final o in options)
-                    DropdownMenuItem(
-                      value: o,
-                      child: Text(itemLabel(o), maxLines: 1, overflow: TextOverflow.ellipsis),
+          PhoenixMenuButton<T>(
+            selected: value,
+            matchAnchorWidth: true,
+            onSelected: onChanged,
+            items: [for (final o in options) PhoenixMenuItem(value: o, label: itemLabel(o))],
+            child: Container(
+              width: PhoenixMetrics.settingsDropdownWidth,
+              height: PhoenixMetrics.controlHeight,
+              padding: const EdgeInsets.only(left: 12, right: 8),
+              decoration: BoxDecoration(
+                color: PhoenixColors.glassFill,
+                borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
+                border: Border.all(color: PhoenixColors.glassRimStrong),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      itemLabel(value),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
                     ),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: PhoenixColors.textMuted),
                 ],
-                onChanged: onChanged,
               ),
             ),
           ),
@@ -1064,6 +1182,73 @@ class _SettingToggleRow extends StatelessWidget {
 }
 
 /// Sticky list of Settings sections (desktop): click to jump, follows scrolling.
+/// Heading of the shown Settings section: its icon on a glass tile, the
+/// title and one line on what the section covers.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.icon, required this.eyebrow, required this.title, this.description});
+
+  final IconData icon;
+  final String eyebrow;
+  final String title;
+  final String? description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: phoenixPanelDecoration(radius: PhoenixRadius.lg, shadow: false),
+          child: Icon(icon, size: 28, color: PhoenixColors.textPrimary),
+        ),
+        const SizedBox(width: 18),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PhoenixEyebrow(eyebrow),
+              const SizedBox(height: 2),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: PhoenixColors.textPrimary,
+                  fontSize: PhoenixType.display,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                  height: 1.1,
+                ),
+              ),
+              if (description != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  description!,
+                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Icons for the Settings sections, in the order the sections are listed.
+const _sectionIcons = <IconData>[
+  Icons.play_circle_outline_rounded,
+  Icons.subtitles_outlined,
+  Icons.translate_rounded,
+  Icons.extension_outlined,
+  Icons.person_outline_rounded,
+  Icons.swap_vert_rounded,
+  Icons.folder_outlined,
+  Icons.system_update_alt_rounded,
+  Icons.info_outline_rounded,
+];
+
+/// Desktop Settings section list: picks which section is shown on the right.
 class _SectionNav extends StatelessWidget {
   const _SectionNav({required this.titles, required this.active, required this.onTap});
 
@@ -1073,16 +1258,27 @@ class _SectionNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 220,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 30, 12, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < titles.length; i++)
-              _SectionNavItem(label: titles[i], active: i == active, onTap: () => onTap(i)),
-          ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, 0, 24),
+      child: SizedBox(
+        width: 260,
+        child: PhoenixGlass(
+          tone: GlassTone.island,
+          radius: PhoenixRadius.xl,
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < titles.length; i++)
+                _SectionNavItem(
+                  label: titles[i],
+                  icon: _sectionIcons[i % _sectionIcons.length],
+                  active: i == active,
+                  onTap: () => onTap(i),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1090,9 +1286,15 @@ class _SectionNav extends StatelessWidget {
 }
 
 class _SectionNavItem extends StatefulWidget {
-  const _SectionNavItem({required this.label, required this.active, required this.onTap});
+  const _SectionNavItem({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
 
   final String label;
+  final IconData icon;
   final bool active;
   final VoidCallback onTap;
 
@@ -1114,28 +1316,47 @@ class _SectionNavItemState extends State<_SectionNavItem> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          height: 34,
+          duration: const Duration(milliseconds: 120),
+          height: 46,
           margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: active
-                ? PhoenixColors.surfaceControlHover
-                : _hover
-                    ? PhoenixColors.surfaceControl
-                    : Colors.transparent,
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
+            color: active
+                ? const Color(0x1FFFFFFF)
+                : _hover
+                    ? const Color(0x0DFFFFFF)
+                    : const Color(0x00FFFFFF),
           ),
-          child: Text(
-            widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
-              fontSize: PhoenixType.body,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+                  color: active ? const Color(0x24FFFFFF) : const Color(0x0FFFFFFF),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: 16,
+                  color: active ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.body,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

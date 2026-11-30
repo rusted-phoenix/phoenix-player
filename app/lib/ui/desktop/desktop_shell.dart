@@ -8,7 +8,11 @@ import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_menu.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
+import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show warmUpBrowsePosters;
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
@@ -57,6 +61,21 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   }
 
   bool get _onSearchPage => widget.location.startsWith(kSearchRoute);
+
+  /// Tabs whose page is scrolled away from the top (each tab keeps its own
+  /// scroll position in the indexed stack). Drives the fade under the top bar.
+  final _scrolledTabs = <String>{};
+
+  bool _onPageScroll(ScrollNotification n) {
+    // Only the page itself; horizontal rails scroll on their own.
+    if (n.metrics.axis != Axis.vertical) return false;
+    final tab = wallpaperKeyFor(widget.location);
+    final scrolled = n.metrics.pixels > 2;
+    if (scrolled != _scrolledTabs.contains(tab)) {
+      setState(() => scrolled ? _scrolledTabs.add(tab) : _scrolledTabs.remove(tab));
+    }
+    return false;
+  }
 
   void _focusSearch() {
     if (!mounted) return;
@@ -116,17 +135,54 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: PhoenixBackdropCanvas(
-        child: Column(
+      body: PhoenixWallpaper(
+        imageUrl: ref.watch(shellWallpaperProvider(wallpaperKeyFor(widget.location))),
+        // The bar floats over the page: content scrolls under the islands
+        // (pages pad their top by PhoenixMetrics.shellBarExtent) instead of
+        // being cut at a hard edge.
+        child: Stack(
           children: [
-            _TopNavBar(
-              location: widget.location,
-              activeKind: kind,
-              searchCtrl: _searchCtrl,
-              searchFocus: _searchFocus,
-              onSelectBranch: widget.onSelectBranch,
+            Positioned.fill(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onPageScroll,
+                child: widget.child,
+              ),
             ),
-            Expanded(child: widget.child),
+            // Once the page moves, it fades out into the dark behind the bar.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: PhoenixMetrics.shellBarExtent + 48,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _scrolledTabs.contains(wallpaperKeyFor(widget.location)) ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.5, 1.0],
+                        colors: [Color(0xF0070709), Color(0xB3070709), Color(0x00070709)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _TopNavBar(
+                location: widget.location,
+                activeKind: kind,
+                searchCtrl: _searchCtrl,
+                searchFocus: _searchFocus,
+                onSelectBranch: widget.onSelectBranch,
+              ),
+            ),
           ],
         ),
       ),
@@ -149,6 +205,10 @@ class _TopNavBar extends ConsumerWidget {
   final FocusNode searchFocus;
   final ValueChanged<int>? onSelectBranch;
 
+  /// Gap between an island's rim and the controls in it; with 40px controls
+  /// this makes the island exactly [PhoenixMetrics.islandHeight].
+  static const _islandInset = (PhoenixMetrics.islandHeight - PhoenixMetrics.controlHeight) / 2;
+
   static const _tabs = [
     (path: '/home', label: _navHome),
     (path: '/movies', label: _navMovies),
@@ -161,216 +221,109 @@ class _TopNavBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = activeKind;
     final filter = kind != null ? ref.watch(browseFilterProvider(kind)) : null;
-    final genres = kind != null
-        ? (ref.watch(genresProvider(kind)).value ?? const <GenreItem>[])
-        : const <GenreItem>[];
+    final onSearch = location.startsWith(kSearchRoute);
 
+    // Two floating glass islands on the page gutter: navigation on the left,
+    // search + tools + window buttons on the right. The space between them is
+    // the window's drag area (the whole strip is), so the wallpaper shows
+    // through like an open title bar.
     return RepaintBoundary(
       child: DesktopWindowDragArea(
-        child: Container(
-          height: 48,
-          decoration: const BoxDecoration(
-            color: Color(0xEB0A0B0E),
-            border: Border(bottom: BorderSide(color: PhoenixColors.borderSubtle)),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter + macOsTrafficLightInset,
+            PhoenixMetrics.shellBarTop,
+            PhoenixMetrics.pageGutter,
+            0,
           ),
-          child: Row(
-            children: [
-              SizedBox(width: 18 + macOsTrafficLightInset),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            height: PhoenixMetrics.islandHeight,
+            child: Row(
+              children: [
+                PhoenixGlass(
+                  tone: GlassTone.island,
+                  radius: PhoenixRadius.lg,
+                  shadow: false,
+                  blur: true,
+                  padding: const EdgeInsets.all(_islandInset),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Minimal brand lockup
-                      MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () =>
-                              onSelectBranch != null ? onSelectBranch!(0) : context.go('/home'),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                PhoenixMark(size: 24),
-                                SizedBox(width: 9),
-                                Text(
-                                  'Phoenix',
-                                  style: TextStyle(
-                                    color: PhoenixColors.textPrimary,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                                SizedBox(width: 5),
-                                Text(
-                                  'Player',
-                                  style: TextStyle(
-                                    color: PhoenixColors.accent,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Container(
-                        width: 1,
-                        height: 16,
-                        margin: const EdgeInsets.symmetric(horizontal: 18),
-                        color: PhoenixColors.borderSubtle,
-                      ),
-                      // Architectural text tabs with crisp underline indicator
-                      for (var i = 0; i < _tabs.length; i++)
-                        _NavTab(
+                      const _BrandMark(),
+                      const SizedBox(width: 4),
+                      for (var i = 0; i < _tabs.length; i++) ...[
+                        // A little air so a hovered tab never touches the active one.
+                        if (i > 0) const SizedBox(width: 4),
+                        PhoenixTextButton(
                           label: _tabs[i].label(context.l10n),
-                          active: !location.startsWith(kSearchRoute) &&
-                              (location == _tabs[i].path ||
-                                  location.startsWith('${_tabs[i].path}/')),
-                          onTap: () => onSelectBranch != null
-                              ? onSelectBranch!(i)
-                              : context.go(_tabs[i].path),
-                        ),
-                      if (kind != null && filter != null) ...[
-                        Container(
-                          width: 1,
-                          height: 16,
-                          margin: const EdgeInsets.symmetric(horizontal: 14),
-                          color: PhoenixColors.borderSubtle,
-                        ),
-                        _GenreGhostMenu(
-                          genres: genres,
-                          selectedKey: filter.genre,
-                          onSelected: (g) =>
-                              ref.read(browseFilterProvider(kind).notifier).setGenre(g),
-                        ),
-                        const SizedBox(width: 6),
-                        _SortGhostMenu(
-                          selected: filter.sort,
-                          onSelected: (s) =>
-                              ref.read(browseFilterProvider(kind).notifier).setSort(s),
+                          active: !onSearch &&
+                              (location == _tabs[i].path || location.startsWith('${_tabs[i].path}/')),
+                          onTap: () => onSelectBranch != null ? onSelectBranch!(i) : context.go(_tabs[i].path),
                         ),
                       ],
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              // On Movies / Series it filters that grid; anywhere else it opens
-              // the combined movies + series results page.
-              _CommandSearchField(
-                controller: searchCtrl,
-                focusNode: searchFocus,
-                hasKeywords: kind != null && filter != null
-                    ? filter.keywords.isNotEmpty
-                    : location.startsWith(kSearchRoute),
-                onSubmitted: (v) {
-                  final q = v.trim();
-                  if (kind != null) {
-                    ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
-                  } else if (q.isNotEmpty) {
-                    context.go(Uri(path: kSearchRoute, queryParameters: {'q': q}).toString());
-                  }
-                },
-                onClear: () {
-                  searchCtrl.clear();
-                  if (kind != null) {
-                    ref.read(browseFilterProvider(kind).notifier).clearSearch();
-                  } else if (location.startsWith(kSearchRoute)) {
-                    context.go('/home');
-                  }
-                },
-              ),
-              const SizedBox(width: 8),
-              _HeaderIconTrigger(
-                icon: Icons.keyboard_alt_outlined,
-                tooltip: context.l10n.shellShortcutsTooltip,
-                active: false,
-                onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
-              ),
-              const SizedBox(width: 4),
-              _HeaderIconTrigger(
-                icon: Icons.downloading_rounded,
-                tooltip: context.l10n.shellDownloadsTooltip,
-                active: location == '/downloads',
-                onTap: () => context.push('/downloads'),
-              ),
-              const SizedBox(width: 4),
-              _HeaderIconTrigger(
-                icon: Icons.tune_rounded,
-                tooltip: context.l10n.shellSettingsTooltip,
-                active: location == '/settings',
-                onTap: () => context.push('/settings'),
-              ),
-              const SizedBox(width: 4),
-              const DesktopWindowButtons(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavTab extends StatefulWidget {
-  const _NavTab({required this.label, required this.active, required this.onTap});
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_NavTab> createState() => _NavTabState();
-}
-
-class _NavTabState extends State<_NavTab> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: SizedBox(
-          height: 48,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Text(
-                  widget.label,
-                  style: TextStyle(
-                    color: widget.active
-                        ? PhoenixColors.textPrimary
-                        : _hovered
-                            ? const Color(0xFFD8DCE4)
-                            : PhoenixColors.textMuted,
-                    fontSize: PhoenixType.body,
-                    fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
-                    letterSpacing: -0.1,
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    height: 2,
-                    decoration: BoxDecoration(
-                      color: widget.active ? PhoenixColors.accent : Colors.transparent,
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
-                    ),
+                const Spacer(),
+                PhoenixGlass(
+                  tone: GlassTone.island,
+                  radius: PhoenixRadius.lg,
+                  shadow: false,
+                  blur: true,
+                  padding: const EdgeInsets.all(_islandInset),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // On Movies / Series it filters that grid; anywhere else it
+                      // opens the combined movies + series results page.
+                      _CommandSearchField(
+                        controller: searchCtrl,
+                        focusNode: searchFocus,
+                        hasKeywords: kind != null && filter != null ? filter.keywords.isNotEmpty : onSearch,
+                        onSubmitted: (v) {
+                          final q = v.trim();
+                          if (kind != null) {
+                            ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
+                          } else if (q.isNotEmpty) {
+                            context.go(Uri(path: kSearchRoute, queryParameters: {'q': q}).toString());
+                          }
+                        },
+                        onClear: () {
+                          searchCtrl.clear();
+                          if (kind != null) {
+                            ref.read(browseFilterProvider(kind).notifier).clearSearch();
+                          } else if (onSearch) {
+                            context.go('/home');
+                          }
+                        },
+                      ),
+                      const _IslandDivider(),
+                      PhoenixIconButton(
+                        icon: Icons.keyboard_alt_outlined,
+                        iconSize: 18,
+                        tooltip: context.l10n.shellShortcutsTooltip,
+                        active: false,
+                        onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
+                      ),
+                      PhoenixIconButton(
+                        icon: Icons.downloading_rounded,
+                        iconSize: 18,
+                        tooltip: context.l10n.shellDownloadsTooltip,
+                        active: location == '/downloads',
+                        onTap: () => context.push('/downloads'),
+                      ),
+                      PhoenixIconButton(
+                        icon: Icons.tune_rounded,
+                        iconSize: 18,
+                        tooltip: context.l10n.shellSettingsTooltip,
+                        active: location == '/settings',
+                        onTap: () => context.push('/settings'),
+                      ),
+                      if (hasDesktopCaptionButtons) ...[
+                        const _IslandDivider(),
+                        const DesktopWindowButtons(compact: true),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -378,6 +331,35 @@ class _NavTabState extends State<_NavTab> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Hairline between groups inside an island.
+class _IslandDivider extends StatelessWidget {
+  const _IslandDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 22,
+      margin: const EdgeInsets.symmetric(horizontal: 6),
+      color: const Color(0x1AFFFFFF),
+    );
+  }
+}
+
+/// The Phoenix mark at the start of the left island (brand only, no action).
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 44,
+      height: PhoenixMetrics.controlHeight,
+      child: Center(child: PhoenixMark(size: 32)),
     );
   }
 }
@@ -388,119 +370,20 @@ String _navSeries(AppLocalizations l) => l.navSeries;
 String _navFavorites(AppLocalizations l) => l.navFavorites;
 String _navWatched(AppLocalizations l) => l.navWatched;
 
-class _GenreGhostMenu extends StatelessWidget {
-  const _GenreGhostMenu({
-    required this.genres,
-    required this.selectedKey,
-    required this.onSelected,
-  });
-
-  final List<GenreItem> genres;
-  final String? selectedKey;
-  final ValueChanged<String?> onSelected;
-
-  String _selectedLabel(AppLocalizations l) {
-    if (selectedKey == null) return l.filterAll;
-    for (final g in genres) {
-      if (g.key == selectedKey) return genreLabel(l, g.title);
-    }
-    return genreLabel(l, selectedKey!);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: context.l10n.genre,
-      offset: const Offset(0, 38),
-      onSelected: (v) => onSelected(v == '__all__' ? null : v),
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: '__all__',
-          height: 36,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.l10n.filterAll,
-                style: TextStyle(
-                  fontSize: PhoenixType.body,
-                  color: selectedKey == null ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                  fontWeight: selectedKey == null ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-              if (selectedKey == null) ...[
-                const SizedBox(width: 16),
-                const Icon(Icons.check_rounded, size: 14, color: PhoenixColors.accent),
-              ],
-            ],
-          ),
-        ),
-        for (final g in genres)
-          PopupMenuItem(
-            value: g.key,
-            height: 36,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  genreLabel(context.l10n, g.title),
-                  style: TextStyle(
-                    fontSize: PhoenixType.body,
-                    color: selectedKey == g.key ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                    fontWeight: selectedKey == g.key ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                if (g.count > 0) ...[
-                  const SizedBox(width: 18),
-                  Text(
-                    '${g.count}',
-                    style: const TextStyle(
-                      color: PhoenixColors.textDim,
-                      fontSize: PhoenixType.caption,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ] else if (selectedKey == g.key) ...[
-                  const SizedBox(width: 16),
-                  const Icon(Icons.check_rounded, size: 14, color: PhoenixColors.accent),
-                ],
-              ],
-            ),
-          ),
-      ],
-      child: _GhostDropdownLabel(prefix: context.l10n.genre, value: _selectedLabel(context.l10n)),
-    );
-  }
-}
-
-class _SortGhostMenu extends StatelessWidget {
-  const _SortGhostMenu({required this.selected, required this.onSelected});
+/// Sort picker for the Movies / Series toolbar.
+class BrowseSortMenu extends StatelessWidget {
+  const BrowseSortMenu({super.key, required this.selected, required this.onSelected});
 
   final SortBy selected;
   final ValueChanged<SortBy> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<SortBy>(
+    return PhoenixMenuButton<SortBy>(
       tooltip: context.l10n.sortBy,
-      offset: const Offset(0, 38),
-      initialValue: selected,
+      selected: selected,
       onSelected: onSelected,
-      itemBuilder: (_) => [
-        for (final s in SortBy.values)
-          PopupMenuItem(
-            value: s,
-            height: 36,
-            child: Text(
-              sortLabel(context.l10n, s),
-              style: TextStyle(
-                fontSize: PhoenixType.body,
-                color: selected == s ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                fontWeight: selected == s ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-      ],
+      items: [for (final s in SortBy.values) PhoenixMenuItem(value: s, label: sortLabel(context.l10n, s))],
       child: _GhostDropdownLabel(prefix: context.l10n.sort, value: sortLabel(context.l10n, selected)),
     );
   }
@@ -525,32 +408,34 @@ class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 110),
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: _hovered ? const Color(0x14FFFFFF) : Colors.transparent,
-          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${widget.prefix}: ',
-              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+      child: PhoenixGlass(
+        radius: PhoenixRadius.md,
+        shadow: false,
+        borderColor: _hovered ? const Color(0x40FFFFFF) : null,
+        child: SizedBox(
+          height: PhoenixMetrics.controlHeight,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 14, right: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${widget.prefix}  ',
+                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                ),
+                Text(
+                  widget.value,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.small,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(Icons.keyboard_arrow_down_rounded, color: PhoenixColors.textSecondary, size: 16),
+              ],
             ),
-            Text(
-              widget.value,
-              style: const TextStyle(
-                color: PhoenixColors.textPrimary,
-                fontSize: PhoenixType.small,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(width: 3),
-            const Icon(Icons.keyboard_arrow_down_rounded, color: PhoenixColors.textMuted, size: 15),
-          ],
+          ),
         ),
       ),
     );
@@ -610,34 +495,34 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
   @override
   Widget build(BuildContext context) {
     final showClear = widget.hasKeywords || widget.controller.text.isNotEmpty;
+    // A quietly tinted field inside the right island; focus lights an ember ring.
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
-      width: _focused ? 236 : 196,
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
+      width: 320,
+      height: 40,
+      padding: const EdgeInsets.only(left: 14, right: 8),
       decoration: BoxDecoration(
-        color: _focused ? const Color(0x18FFFFFF) : const Color(0x0DFFFFFF),
+        color: _focused ? const Color(0x17FFFFFF) : const Color(0x0DFFFFFF),
         borderRadius: BorderRadius.circular(PhoenixRadius.md),
-        border: Border.all(
-          color: _focused ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
-        ),
+        border: Border.all(color: _focused ? const Color(0x80EF4A3C) : const Color(0x00FFFFFF)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(
             Icons.search_rounded,
-            size: 14,
+            size: 18,
             color: _focused ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 10),
           Expanded(
             child: TextField(
               focusNode: widget.focusNode,
               controller: widget.controller,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: PhoenixType.small,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
                 height: 1.1,
               ),
               textInputAction: TextInputAction.search,
@@ -645,13 +530,26 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               onSubmitted: widget.onSubmitted,
               decoration: InputDecoration(
                 hintText: context.l10n.searchTitlesHint,
-                hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
+                hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
                 border: InputBorder.none,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
               ),
             ),
           ),
+          if (!showClear && !_focused)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                '${context.l10n.keyCtrl} F',
+                style: const TextStyle(
+                  color: PhoenixColors.textMuted,
+                  fontSize: PhoenixType.micro,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
           if (showClear)
             MouseRegion(
               cursor: SystemMouseCursors.click,
@@ -659,9 +557,12 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
                 onTap: widget.onClear,
                 child: Tooltip(
                   message: context.l10n.clearSearch,
-                  child: const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: Icon(Icons.close_rounded, size: 13, color: PhoenixColors.textMuted),
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    margin: const EdgeInsets.only(left: 4),
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x1AFFFFFF)),
+                    child: const Icon(Icons.close_rounded, size: 14, color: PhoenixColors.textSecondary),
                   ),
                 ),
               ),
@@ -672,53 +573,3 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
   }
 }
 
-class _HeaderIconTrigger extends StatefulWidget {
-  const _HeaderIconTrigger({
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_HeaderIconTrigger> createState() => _HeaderIconTriggerState();
-}
-
-class _HeaderIconTriggerState extends State<_HeaderIconTrigger> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: _hovered || widget.active ? const Color(0x16FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-            ),
-            child: Icon(
-              widget.icon,
-              size: 16,
-              color: widget.active || _hovered ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

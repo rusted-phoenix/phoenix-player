@@ -69,7 +69,7 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
     final l = currentL10n;
     widget.messengerKey.currentState?.showSnackBar(
       SnackBar(
-        backgroundColor: PhoenixColors.bgSurface,
+        backgroundColor: PhoenixColors.glassPopover,
         behavior: SnackBarBehavior.floating,
         content: Text(
           l.updateAvailableSnack(version),

@@ -1,13 +1,18 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/player/presentation/player_screen.dart';
-import '../../src/rust/api/discover.dart' show BecauseYouWatchedRail;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
+import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
@@ -52,18 +57,33 @@ class DesktopHomeScreen extends ConsumerWidget {
         ),
       ),
       data: (data) => ListView(
-        padding: const EdgeInsets.fromLTRB(32, 26, 32, 56),
+        padding: const EdgeInsets.fromLTRB(
+          PhoenixMetrics.pageGutter,
+          PhoenixMetrics.shellBarExtent + 30,
+          PhoenixMetrics.pageGutter,
+          56,
+        ),
         children: [
+          // The featured title's art becomes Home's blurred wallpaper.
+          SetShellWallpaper(
+            tab: '/home',
+            url: data.spotlight.isEmpty ? null : data.spotlight.first.fanart ?? data.spotlight.first.poster,
+          ),
           if (data.spotlight.isNotEmpty) ...[
             _EditorialSectionHeader(
               kicker: context.l10n.homeKickerFeatured,
               title: context.l10n.homeSpotlight,
-              trailing: Text(
-                context.l10n.homeSpotlightCount(data.spotlight.length),
-                style: const TextStyle(
-                  color: PhoenixColors.textDim,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
+              trailing: PhoenixGlass(
+                radius: PhoenixRadius.pill,
+                shadow: false,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  context.l10n.homeSpotlightCount(data.spotlight.length),
+                  style: const TextStyle(
+                    color: PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.caption,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -84,7 +104,6 @@ class DesktopHomeScreen extends ConsumerWidget {
             const SizedBox(height: 40),
           ],
           const _HomeNewReleasesSection(),
-          const _HomeBecauseYouWatchedSection(),
           const _HomeForYouShowsSection(),
           const _HomeTopRatedSection(),
           if (data.trendingShows.isNotEmpty)
@@ -234,40 +253,6 @@ class _HomeNewReleasesSection extends ConsumerWidget {
   }
 }
 
-class _HomeBecauseYouWatchedSection extends ConsumerWidget {
-  const _HomeBecauseYouWatchedSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hasHistory = ref.watch(hasTasteHistoryProvider);
-    if (!hasHistory) return const SizedBox.shrink();
-    final because = ref.watch(becauseYouWatchedProvider);
-    final library = ref.watch(libraryProvider);
-    return _asyncRailSlot<BecauseYouWatchedRail?>(
-      value: because,
-      kicker: context.l10n.homeKickerMoreLikeIt,
-      title: context.l10n.homeBecauseYouWatchedPlaceholder,
-      isEmpty: (d) => d == null || (d.movies.isEmpty && d.shows.isEmpty),
-      build: (d) => d!.movies.isNotEmpty
-          ? _HorizontalMovieRow(
-              kicker: context.l10n.homeKickerMoreLikeIt,
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              movies: d.movies,
-              library: library,
-              posterOnly: false,
-              ref: ref,
-            )
-          : _HorizontalShowRow(
-              kicker: context.l10n.homeKickerMoreLikeIt,
-              title: context.l10n.becauseYouWatched(d.anchorTitle),
-              shows: d.shows,
-              library: library,
-              ref: ref,
-            ),
-    );
-  }
-}
-
 class _HomeForYouShowsSection extends ConsumerWidget {
   const _HomeForYouShowsSection();
 
@@ -337,23 +322,14 @@ class _EditorialSectionHeader extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              kicker.toUpperCase(),
-              style: const TextStyle(
-                color: PhoenixColors.accent,
-                fontSize: PhoenixType.micro,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.4,
-                height: 1.2,
-              ),
-            ),
-            const SizedBox(height: 3),
+            PhoenixEyebrow(kicker),
+            const SizedBox(height: 4),
             Text(
               title,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
                 fontSize: PhoenixType.title,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.4,
                 height: 1.15,
               ),
@@ -367,13 +343,24 @@ class _EditorialSectionHeader extends StatelessWidget {
   }
 }
 
-class _SpotlightGrid extends StatelessWidget {
+class _SpotlightGrid extends StatefulWidget {
   const _SpotlightGrid({required this.items});
 
   final List<MovieItem> items;
 
   @override
+  State<_SpotlightGrid> createState() => _SpotlightGridState();
+}
+
+class _SpotlightGridState extends State<_SpotlightGrid> {
+  /// The card painted above the others: the last one the pointer entered. It
+  /// stays on top while its tilt eases back, so a raised edge never slips
+  /// under the card next to it.
+  int _top = 0;
+
+  @override
   Widget build(BuildContext context) {
+    final items = widget.items;
     final hero = items.first;
     final side = items.skip(1).take(4).toList();
 
@@ -383,7 +370,7 @@ class _SpotlightGrid extends StatelessWidget {
         if (!wide) {
           return Column(
             children: [
-              SizedBox(height: 340, child: _SpotlightHeroCard(movie: hero)),
+              SizedBox(height: 360, child: _SpotlightHeroCard(movie: hero)),
               if (side.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 GridView.count(
@@ -399,47 +386,44 @@ class _SpotlightGrid extends StatelessWidget {
             ],
           );
         }
+        // Wide: hero on the left, up to four minis in a 2x2 block on the right,
+        // laid out by hand in a Stack so the paint order can follow the pointer.
+        const height = 460.0;
+        const gap = 14.0;
+        final w = constraints.maxWidth;
+        final heroW = side.isEmpty ? w : (w - gap) * 135 / 235;
+        final sideX = heroW + gap;
+        final sideW = w - sideX;
+        final twoRows = side.length > 2;
+        final rowH = twoRows ? (height - gap) / 2 : height;
+        Rect miniRect(int i) {
+          final row = i ~/ 2;
+          final inRow = (twoRows && row == 1) ? side.length - 2 : math.min(side.length, 2);
+          final cellW = inRow > 1 ? (sideW - gap) / 2 : sideW;
+          return Rect.fromLTWH(sideX + (i % 2) * (cellW + gap), row * (rowH + gap), cellW, rowH);
+        }
+
+        final cards = <(int, Rect, Widget)>[
+          (0, Rect.fromLTWH(0, 0, heroW, height), _SpotlightHeroCard(movie: hero)),
+          for (var i = 0; i < side.length; i++) (i + 1, miniRect(i), _SpotlightMiniCard(movie: side[i])),
+        ];
+        final top = cards.where((c) => c.$1 == _top);
         return SizedBox(
-          height: 416,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              Expanded(flex: 135, child: _SpotlightHeroCard(movie: hero)),
-              if (side.isNotEmpty) ...[
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 100,
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Expanded(child: _SpotlightMiniCard(movie: side[0])),
-                            if (side.length > 1) ...[
-                              const SizedBox(width: 14),
-                              Expanded(child: _SpotlightMiniCard(movie: side[1])),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (side.length > 2) ...[
-                        const SizedBox(height: 14),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Expanded(child: _SpotlightMiniCard(movie: side[2])),
-                              if (side.length > 3) ...[
-                                const SizedBox(width: 14),
-                                Expanded(child: _SpotlightMiniCard(movie: side[3])),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
+              for (final c in [...cards.where((c) => c.$1 != _top), ...top])
+                Positioned.fromRect(
+                  key: ValueKey('spotlight-${c.$1}'),
+                  rect: c.$2,
+                  child: MouseRegion(
+                    onEnter: (_) {
+                      if (_top != c.$1) setState(() => _top = c.$1);
+                    },
+                    child: c.$3,
                   ),
                 ),
-              ],
             ],
           ),
         );
@@ -458,8 +442,6 @@ class _SpotlightHeroCard extends StatefulWidget {
 }
 
 class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
@@ -471,71 +453,58 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
 
     return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
-      borderRadius: 11,
-      maxTilt: 0.018,
-      hoverScale: 1.008,
+      borderRadius: PhoenixRadius.xxl,
+      // Wide card: a smaller angle keeps its far edge clear of the side cards.
+      maxTilt: 0.022,
+      hoverScale: 1.006,
       hoverLiftY: -2,
-      onHoverChanged: (v) => setState(() => _hovered = v),
-      child: DecoratedBox(
+      child: Container(
+        // Rim on top of the clipped art: drawn underneath, the art's antialiased
+        // rounded edge left a thin dark seam along the curve.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+          border: Border.all(color: PhoenixColors.glassRim),
+        ),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-          border: Border.all(
-            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
-          ),
-          boxShadow: const [
-            BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14)),
-          ],
+          borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+          boxShadow: const [BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14))],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (art != null)
-                PhoenixNetworkImage(
-                  imageUrl: art,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 1280,
-                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                )
-              else
-                const ColoredBox(color: PhoenixColors.bgElevated),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    stops: [0.0, 0.52, 1.0],
-                    colors: [Color(0xF0060709), Color(0x4D060709), Color(0x0D060709)],
-                  ),
-                ),
-              ),
+              _FrostedMeltArt(art: art, sharpWidth: 1280, meltFrom: 0.42, leftShade: true),
               Positioned(
                 top: 16,
                 left: 16,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xC2070709),
-                    borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                    border: Border.all(color: const Color(0x24FFFFFF)),
-                  ),
-                  child: Text(
-                    context.l10n.homeNumberOneTrending.toUpperCase(),
-                    style: TextStyle(
-                      color: PhoenixColors.textPrimary,
-                      fontSize: PhoenixType.micro,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.8,
-                    ),
+                child: PhoenixGlass(
+                  tone: GlassTone.smoke,
+                  radius: PhoenixRadius.pill,
+                  shadow: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.l10n.homeNumberOneTrending.toUpperCase(),
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.micro,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
               if (m.rating != null)
                 Positioned(top: 14, right: 14, child: RatingPill(rating: m.rating!)),
+              // Text sits straight on the melted, frosted lower part of the art.
               Positioned(
-                left: 26,
-                right: 26,
+                left: 28,
+                right: 28,
                 bottom: 24,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -547,14 +516,14 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                       Text(
                         meta.toUpperCase(),
                         style: const TextStyle(
-                          color: Color(0xE6F4F4F6),
+                          color: Color(0xD9F4F4F6),
                           fontSize: PhoenixType.micro,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 1.1,
-                          shadows: [Shadow(color: Color(0xB3000000), blurRadius: 8)],
+                          shadows: _textShadow,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                     ],
                     Text(
                       m.title,
@@ -563,23 +532,25 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: PhoenixType.display,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -0.8,
                         height: 1.08,
+                        shadows: _textShadow,
                       ),
                     ),
                     if (m.synopsis.isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 620),
+                        constraints: const BoxConstraints(maxWidth: 560),
                         child: Text(
                           m.synopsis,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xC2E4E6EC),
+                            color: Color(0xE0E4E6EC),
                             fontSize: PhoenixType.body,
                             height: 1.48,
+                            shadows: _textShadow,
                           ),
                         ),
                       ),
@@ -605,50 +576,30 @@ class _SpotlightMiniCard extends StatefulWidget {
 }
 
 class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
     final art = m.fanart ?? m.poster;
     return TiltCard3D(
       onTap: () => context.push('/movie', extra: m),
-      borderRadius: 10,
-      maxTilt: 0.03,
+      borderRadius: PhoenixRadius.xl,
+      maxTilt: 0.05,
       hoverScale: 1.015,
       hoverLiftY: -3,
-      onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
+        // Rim on top of the clipped art: drawn underneath, the art's antialiased
+        // rounded edge left a thin dark seam along the curve.
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-          border: Border.all(
-            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.borderSubtle,
-          ),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+          border: Border.all(color: PhoenixColors.glassRim),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(PhoenixRadius.md),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xl),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (art != null)
-                PhoenixNetworkImage(
-                  imageUrl: art,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 640,
-                  errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                )
-              else
-                const ColoredBox(color: PhoenixColors.bgElevated),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    stops: [0.0, 0.62, 1.0],
-                    colors: [Color(0xEB060709), Color(0x28060709), Color(0x08060709)],
-                  ),
-                ),
-              ),
+              _FrostedMeltArt(art: art, sharpWidth: 640, meltFrom: 0.5),
               if (m.rating != null)
                 Positioned(top: 10, right: 10, child: RatingPill(rating: m.rating!)),
               Positioned(
@@ -666,8 +617,9 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: PhoenixType.lead,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: -0.3,
+                        shadows: _textShadow,
                       ),
                     ),
                     if (m.year != null) ...[
@@ -675,9 +627,10 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                       Text(
                         '${m.year}',
                         style: const TextStyle(
-                          color: PhoenixColors.textSecondary,
+                          color: Color(0xFFC9CDD6),
                           fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
+                          shadows: _textShadow,
                         ),
                       ),
                     ],
@@ -688,6 +641,210 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Soft shadow that keeps caption text legible where the art is still bright.
+const _textShadow = [Shadow(color: Color(0x80000000), blurRadius: 12)];
+
+/// Spotlight card artwork whose lower part melts into frosted glass: a blurred
+/// copy of the same art fades in from [meltFrom] (fraction of the height) to the
+/// bottom, under a deepening shade, so the caption sits on the picture itself.
+///
+/// The blurred copy is decoded small and never changes, so it costs one blur
+/// when the image arrives, unlike a live [BackdropFilter] (ADR 0015).
+class _FrostedMeltArt extends StatelessWidget {
+  const _FrostedMeltArt({
+    required this.art,
+    required this.sharpWidth,
+    required this.meltFrom,
+    this.leftShade = false,
+  });
+
+  final String? art;
+
+  /// Decode width of the sharp image.
+  final int sharpWidth;
+
+  /// Where the frost starts, as a fraction of the card height.
+  final double meltFrom;
+
+  /// Extra shade on the left (long captions on the wide hero card).
+  final bool leftShade;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = art;
+    if (url == null) return const ColoredBox(color: PhoenixColors.bgElevated);
+    final mid = meltFrom + (1 - meltFrom) * 0.45;
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PhoenixNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.cover,
+            memCacheWidth: sharpWidth,
+            errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+          ),
+          // The frost: the same art, blurred, revealed towards the bottom.
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [meltFrom, mid, 1.0],
+              colors: const [Color(0x00000000), Color(0xE6000000), Color(0xFF000000)],
+            ).createShader(rect),
+            // Blurred once into a plain image: a live blur inside a card that
+            // tilts in 3D is redrawn through the changing perspective every
+            // frame and flickered.
+            child: _BakedBlurImage(url: url, sigma: 22),
+          ),
+          // Deepening shade over the frost, for the text.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [meltFrom - 0.08, 1.0],
+                colors: const [Color(0x00070709), Color(0xB3070709)],
+              ),
+            ),
+          ),
+          if (leftShade)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomLeft,
+                  end: Alignment.topRight,
+                  stops: [0.0, 0.55],
+                  colors: [Color(0x66070709), Color(0x00070709)],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [url] decoded small, blurred by [sigma] logical pixels (at the size it is
+/// shown) once, and drawn as a plain image that covers its box. Cheap to move,
+/// scale or tilt: nothing is re-blurred per frame.
+class _BakedBlurImage extends StatefulWidget {
+  const _BakedBlurImage({required this.url, required this.sigma});
+
+  final String url;
+  final double sigma;
+
+  @override
+  State<_BakedBlurImage> createState() => _BakedBlurImageState();
+}
+
+class _BakedBlurImageState extends State<_BakedBlurImage> {
+  static const _decodeWidth = 320;
+
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  ui.Image? _source;
+  ui.Image? _baked;
+  double _bakedSigma = -1;
+  Size _size = Size.zero;
+  int _generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_BakedBlurImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _resolve();
+  }
+
+  void _resolve() {
+    final stream = PhoenixNetworkImage.provider(widget.url, _decodeWidth).resolve(createLocalImageConfiguration(context));
+    if (stream.key == _stream?.key) return;
+    _stopListening();
+    _stream = stream;
+    _listener = ImageStreamListener((info, _) {
+      _source?.dispose();
+      _source = info.image.clone();
+      info.dispose();
+      _bakedSigma = -1;
+      _bake();
+    });
+    stream.addListener(_listener!);
+  }
+
+  void _stopListening() {
+    final l = _listener;
+    if (l != null) _stream?.removeListener(l);
+    _listener = null;
+  }
+
+  /// Blur radius in source pixels for the current box (BoxFit.cover scale).
+  double _sourceSigma() {
+    final src = _source;
+    if (src == null || _size.isEmpty) return -1;
+    final scale = (_size.width / src.width) > (_size.height / src.height)
+        ? _size.width / src.width
+        : _size.height / src.height;
+    return widget.sigma / scale;
+  }
+
+  Future<void> _bake() async {
+    final src = _source;
+    final sigma = _sourceSigma();
+    if (src == null || sigma <= 0 || (sigma - _bakedSigma).abs() < 0.25) return;
+    final gen = ++_generation;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawImage(
+      src,
+      Offset.zero,
+      Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+    );
+    final picture = recorder.endRecording();
+    final baked = await picture.toImage(src.width, src.height);
+    picture.dispose();
+    if (!mounted || gen != _generation) {
+      baked.dispose();
+      return;
+    }
+    setState(() {
+      _baked?.dispose();
+      _baked = baked;
+      _bakedSigma = sigma;
+    });
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    _source?.dispose();
+    _baked?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final size = c.biggest;
+        if (size != _size) {
+          _size = size;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _bake();
+          });
+        }
+        final img = _baked;
+        return img == null ? const SizedBox.shrink() : RawImage(image: img, fit: BoxFit.cover);
+      },
     );
   }
 }
@@ -924,9 +1081,9 @@ class _RankedPoster extends StatelessWidget {
     // The poster covers the right ~quarter of the digits.
     final overlap = textW * (rank >= 10 ? 0.2 : 0.26);
     final shaderRect = Rect.fromLTWH(0, 0, textW, textH);
-    final outline = rank == 1
-        ? const [Color(0xFFFF7A5C), PhoenixColors.accent, PhoenixColors.accentTintStrong]
-        : const [Color(0xF2FFFFFF), Color(0x99FFFFFF), Color(0x24FFFFFF)];
+    const outline = [Color(0x99FFFFFF), Color(0x4DFFFFFF), Color(0x14FFFFFF)];
+    // Glass numerals: a translucent body, so the wallpaper shows through.
+    const fill = [Color(0x52FFFFFF), Color(0x1FFFFFFF), Color(0x0AFFFFFF)];
 
     return SizedBox(
       key: ValueKey('top10-rank-$rank'),
@@ -947,10 +1104,11 @@ class _RankedPoster extends StatelessWidget {
                     label,
                     style: style.copyWith(
                       foreground: Paint()
-                        ..shader = const LinearGradient(
+                        ..shader = LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Color(0xFF26272F), Color(0xFF0B0C10)],
+                          stops: const [0.0, 0.55, 1.0],
+                          colors: fill,
                         ).createShader(shaderRect),
                     ),
                   ),
@@ -959,7 +1117,7 @@ class _RankedPoster extends StatelessWidget {
                     style: style.copyWith(
                       foreground: Paint()
                         ..style = PaintingStyle.stroke
-                        ..strokeWidth = 3.2
+                        ..strokeWidth = 1.6
                         ..strokeJoin = StrokeJoin.round
                         ..shader = LinearGradient(
                           begin: Alignment.topCenter,
@@ -1136,7 +1294,7 @@ class _ContinueWatchingRow extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         SizedBox(
-          height: 162,
+          height: 172,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
@@ -1195,36 +1353,24 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          width: 268,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+          width: 300,
+          // Rim on top of the clipped art: drawn underneath, the art's antialiased
+          // rounded edge left a thin dark seam along the curve.
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             border: Border.all(
-              color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.borderSubtle,
+              color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.glassRim,
             ),
-            color: PhoenixColors.bgElevated,
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
+            borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (art != null)
-                  PhoenixNetworkImage(
-                    imageUrl: art,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 520,
-                    errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-                  ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      stops: [0.0, 0.65, 1.0],
-                      colors: [Color(0xEB070709), Color(0x38070709), Color(0x14070709)],
-                    ),
-                  ),
-                ),
+                // Same frosted melt as the Spotlight cards: the caption sits on
+                // the picture, no box.
+                _FrostedMeltArt(art: art, sharpWidth: 520, meltFrom: 0.38),
+
                 if (_hovered)
                   Positioned(
                     top: 8,
@@ -1240,9 +1386,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: const Color(0xCC070709),
+                                color: PhoenixColors.glassSmoke,
                                 borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.borderMedium),
+                                border: Border.all(color: PhoenixColors.glassRimStrong),
                               ),
                               child: const Icon(
                                 Icons.info_outline_rounded,
@@ -1261,9 +1407,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: const Color(0xCC070709),
+                                color: PhoenixColors.glassSmoke,
                                 borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.borderMedium),
+                                border: Border.all(color: PhoenixColors.glassRimStrong),
                               ),
                               child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
                             ),
@@ -1275,7 +1421,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                 Positioned(
                   left: 14,
                   right: 14,
-                  bottom: 14,
+                  bottom: 12,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -1287,7 +1433,8 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: PhoenixType.bodyLarge,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
+                          shadows: _textShadow,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1300,26 +1447,32 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: PhoenixColors.textSecondary,
+                          color: Color(0xFFC9CDD6),
                           fontSize: PhoenixType.caption,
                           fontFeatures: [FontFeature.tabularFigures()],
+                          shadows: _textShadow,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      // Solid progress line.
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                        child: SizedBox(
+                          height: 3,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Color(0x33FFFFFF)),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: frac,
+                                child: const ColoredBox(color: PhoenixColors.accent),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    height: 3,
-                    color: const Color(0x28FFFFFF),
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: frac,
-                      child: const ColoredBox(color: PhoenixColors.accent),
-                    ),
                   ),
                 ),
               ],
@@ -1342,53 +1495,11 @@ class _RowArrows extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _HairlineArrow(icon: Icons.chevron_left_rounded, onTap: onPrev),
+        PhoenixGlassButton(icon: Icons.chevron_left_rounded, onTap: onPrev, height: 36),
         const SizedBox(width: 6),
-        _HairlineArrow(icon: Icons.chevron_right_rounded, onTap: onNext),
+        PhoenixGlassButton(icon: Icons.chevron_right_rounded, onTap: onNext, height: 36),
       ],
     );
   }
 }
 
-class _HairlineArrow extends StatefulWidget {
-  const _HairlineArrow({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  State<_HairlineArrow> createState() => _HairlineArrowState();
-}
-
-class _HairlineArrowState extends State<_HairlineArrow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: _hovered ? const Color(0x1EFFFFFF) : const Color(0x0BFFFFFF),
-            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-            border: Border.all(
-              color: _hovered ? const Color(0x38FFFFFF) : PhoenixColors.borderSubtle,
-            ),
-          ),
-          child: Icon(
-            widget.icon,
-            size: 17,
-            color: _hovered ? Colors.white : PhoenixColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}

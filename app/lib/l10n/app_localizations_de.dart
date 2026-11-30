@@ -534,14 +534,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get homeNewReleases => 'Neuerscheinungen';
 
   @override
-  String get homeKickerMoreLikeIt => 'Mehr davon';
-
-  @override
-  String get homeBecauseYouWatchedPlaceholder => 'Weil du … gesehen hast';
-
-  @override
   String becauseYouWatched(String title) {
     return 'Weil du $title gesehen hast';
+  }
+
+  @override
+  String becauseYouLiked(String title) {
+    return 'Weil dir $title gefallen hat';
   }
 
   @override
@@ -2125,4 +2124,65 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.';
+
+  @override
+  String get personalRecommendations => 'Persönliche Empfehlungen';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Setzt dein gelerntes Geschmacksprofil zurück, sodass „Top-Tipps für dich“ neu beginnt. Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+
+  @override
+  String get resetRecommendations => 'Empfehlungen zurücksetzen';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Empfehlungen zurücksetzen?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Setzt den Empfehlungsalgorithmus auf null und blendet „Top-Tipps für dich“ aus, bis du etwas Neues ansiehst oder favorisierst. Deine Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Empfehlungen zurückgesetzt — Top-Tipps lernen ab jetzt neu.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Zurücksetzen fehlgeschlagen: $error';
+  }
+
+  @override
+  String get settingsDescPlayback =>
+      'Bildqualität, Vollbild und wie Bild und Ton abgespielt werden.';
+
+  @override
+  String get settingsDescSubtitles =>
+      'Standardsprache für Untertitel und wie sie auf dem Bildschirm aussehen.';
+
+  @override
+  String get settingsDescLanguage =>
+      'Die Sprache der App und deine bevorzugte Audiosprache.';
+
+  @override
+  String get settingsDescSources =>
+      'Der Katalog, den du durchsuchst, und die Add-ons, die Streams und Untertitel finden.';
+
+  @override
+  String get settingsDescAccounts =>
+      'Trakt-Synchronisierung und dein OpenSubtitles-Konto.';
+
+  @override
+  String get settingsDescNetwork =>
+      'Geschwindigkeitslimits, Seeding und der VPN-Notschalter.';
+
+  @override
+  String get settingsDescStorage =>
+      'Wo Videos gespeichert werden, der Torrent-Cache und dein Empfehlungsverlauf.';
+
+  @override
+  String get settingsDescUpdates => 'Nach neuen Versionen der App suchen.';
+
+  @override
+  String get settingsDescAbout =>
+      'Was die Wiedergabe antreibt, und alle Tastenkürzel.';
 }

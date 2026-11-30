@@ -531,14 +531,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNewReleases => 'New releases';
 
   @override
-  String get homeKickerMoreLikeIt => 'More like it';
-
-  @override
-  String get homeBecauseYouWatchedPlaceholder => 'Because you watched…';
-
-  @override
   String becauseYouWatched(String title) {
     return 'Because you watched $title';
+  }
+
+  @override
+  String becauseYouLiked(String title) {
+    return 'Because you liked $title';
   }
 
   @override
@@ -2111,4 +2110,65 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get clearCacheConfirmBodyUnknown =>
       'Deletes all downloaded video. Resume positions, favorites and history are kept.';
+
+  @override
+  String get personalRecommendations => 'Personal recommendations';
+
+  @override
+  String get personalRecommendationsSubtitle =>
+      'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.';
+
+  @override
+  String get resetRecommendations => 'Reset recommendations';
+
+  @override
+  String get resetRecommendationsConfirmTitle => 'Reset recommendations?';
+
+  @override
+  String get resetRecommendationsConfirmBody =>
+      'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.';
+
+  @override
+  String get recommendationsResetDone =>
+      'Recommendations reset — Top picks will learn from what you watch and favorite next.';
+
+  @override
+  String resetRecommendationsFailed(String error) {
+    return 'Failed to reset recommendations: $error';
+  }
+
+  @override
+  String get settingsDescPlayback =>
+      'Picture quality, fullscreen and how video and sound play.';
+
+  @override
+  String get settingsDescSubtitles =>
+      'Default subtitle language and how subtitles look on screen.';
+
+  @override
+  String get settingsDescLanguage =>
+      'The language of the app and the audio language you prefer.';
+
+  @override
+  String get settingsDescSources =>
+      'The catalog you browse and the addons that find streams and subtitles.';
+
+  @override
+  String get settingsDescAccounts =>
+      'Trakt sync and your OpenSubtitles account.';
+
+  @override
+  String get settingsDescNetwork =>
+      'Speed limits, seeding and the VPN kill switch.';
+
+  @override
+  String get settingsDescStorage =>
+      'Where videos are kept, the torrent cache and your recommendations history.';
+
+  @override
+  String get settingsDescUpdates => 'Check for new versions of the app.';
+
+  @override
+  String get settingsDescAbout =>
+      'What powers playback, and every keyboard shortcut.';
 }

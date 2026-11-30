@@ -19,7 +19,9 @@ mod similar;
 
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
-pub use similar::{TitleProfile, genre_similarity, genre_similarity_sets};
+pub use similar::{
+    TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets, same_franchise,
+};
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
