@@ -52,8 +52,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   @override
   void initState() {
     super.initState();
-    _refresh();
-    _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _refresh());
+    unawaited(_refresh());
+    _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => unawaited(_refresh()));
     _dropSub = ref.listenManual<DroppedTorrentRequest?>(
       droppedTorrentProvider,
       (_, next) => _consumeDrop(next),
@@ -113,9 +113,20 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     return true;
   }
 
-  void _refresh() {
+  /// True while a listing is running, so a slow disk check never stacks polls.
+  bool _refreshing = false;
+
+  /// A refresh was asked for (e.g. after Pause) while one was running: run once more.
+  bool _refreshAgain = false;
+
+  Future<void> _refresh() async {
+    if (_refreshing) {
+      _refreshAgain = true;
+      return;
+    }
+    _refreshing = true;
     try {
-      final list = stream.listActiveTorrents();
+      final list = await stream.listActiveTorrents();
       final nextCached = {
         for (final t in list)
           if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),
@@ -131,7 +142,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
           ref.invalidate(cacheStatsProvider);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _refreshing = false;
+    }
+    if (_refreshAgain && mounted) {
+      _refreshAgain = false;
+      await _refresh();
+    }
   }
 
   Future<void> _inspectFiles() async {
@@ -179,7 +197,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     if (raw.isEmpty) return;
     try {
       final name = await stream.queueDownload(magnet: raw, fileIndex: fileIndex);
-      _refresh();
+      unawaited(_refresh());
       if (mounted) {
         ref.invalidate(cachedTorrentHashesProvider);
         ref.invalidate(cacheStatsProvider);
@@ -220,14 +238,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       } else {
         await stream.pauseTorrent(torrentId: t.torrentId);
       }
-      _refresh();
+      unawaited(_refresh());
     } catch (_) {}
   }
 
   Future<void> _remove(ManagedTorrentItem t, {required bool deleteFiles}) async {
     try {
       await stream.removeTorrent(torrentId: t.torrentId, deleteFiles: deleteFiles);
-      _refresh();
+      unawaited(_refresh());
       if (mounted) {
         ref.invalidate(cachedTorrentHashesProvider);
         ref.invalidate(cacheStatsProvider);

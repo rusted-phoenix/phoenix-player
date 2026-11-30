@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/provider_cache.dart';
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/discover.dart' as discover;
@@ -199,8 +200,9 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
 /// "More Like This" movies for a movie's IMDb id, ranked in Rust by genre
 /// overlap, director, cast, franchise, year and rating (`phoenix-catalog`
 /// `similar.rs`). Empty on failure so the rail simply hides.
-final similarMoviesProvider = FutureProvider.family<List<MovieItem>, String>(
+final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>, String>(
   (ref, imdbId) async {
+    ref.cacheFor(perTitleCacheDuration);
     try {
       return await catalog.similarMovies(imdbId: imdbId);
     } catch (_) {
@@ -211,8 +213,9 @@ final similarMoviesProvider = FutureProvider.family<List<MovieItem>, String>(
 
 /// "More Like This" shows for a show's IMDb id (same ranking; creators in place
 /// of directors). Empty on failure so the rail simply hides.
-final similarShowsProvider = FutureProvider.family<List<ShowItem>, String>(
+final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, String>(
   (ref, imdbId) async {
+    ref.cacheFor(perTitleCacheDuration);
     try {
       return await catalog.similarShows(imdbId: imdbId);
     } catch (_) {
@@ -223,8 +226,9 @@ final similarShowsProvider = FutureProvider.family<List<ShowItem>, String>(
 
 /// Aggregates multi-provider torrents across user-configured providers
 /// for a movie, sorted by swarm health (seeds + peers).
-final movieSourcesProvider = FutureProvider.family<List<SourceItem>, String>(
+final movieSourcesProvider = FutureProvider.autoDispose.family<List<SourceItem>, String>(
   (ref, imdbId) async {
+    ref.cacheFor(perTitleCacheDuration);
     try {
       return await catalog.fetchMovieSources(imdbId: imdbId);
     } catch (_) {
@@ -237,8 +241,10 @@ final movieSourcesProvider = FutureProvider.family<List<SourceItem>, String>(
 typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
 
 /// Aggregates multi-provider torrents across user-configured providers for an episode.
-final episodeSourcesProvider = FutureProvider.family<List<SourceItem>, EpisodeSourcesQuery>(
+final episodeSourcesProvider =
+    FutureProvider.autoDispose.family<List<SourceItem>, EpisodeSourcesQuery>(
   (ref, q) async {
+    ref.cacheFor(perTitleCacheDuration);
     try {
       return await catalog.fetchEpisodeSources(
         imdbId: q.imdbId,
@@ -382,6 +388,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// Reloads Favorites, Watched & watched episodes from Rust storage.
   void reload() {
     final disk = _loadFromStore();
+    // Same titles and episodes as in memory: the merged state would be identical
+    // (known entries are kept as they are), so don't notify every watcher.
+    if (_sameKeys(disk.favorites, state.favorites) &&
+        _sameKeys(disk.watched, state.watched) &&
+        setEquals(disk.watchedEpisodes, state.watchedEpisodes)) {
+      return;
+    }
     // Preserve in-memory full MovieItem references when already known.
     final mergedFavs = <String, LibraryEntry>{};
     for (final e in disk.favorites.entries) {
@@ -397,6 +410,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       watchedEpisodes: disk.watchedEpisodes,
     );
   }
+
+  static bool _sameKeys(Map<String, LibraryEntry> a, Map<String, LibraryEntry> b) =>
+      a.length == b.length && a.keys.every(b.containsKey);
 
   void toggleFavorite(LibraryEntry entry) {
     final next = Map<String, LibraryEntry>.from(state.favorites);
@@ -536,7 +552,11 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
     }
   }
 
-  void refresh() => state = _load();
+  /// Reloads from the store; keeps the current list (no rebuilds) when nothing changed.
+  void refresh() {
+    final next = _load();
+    if (!listEquals(next, state)) state = next;
+  }
 
   WatchProgressItem? forKey(String key) {
     for (final p in state) {
@@ -617,7 +637,7 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
 /// Lowercase info-hashes of torrents currently cached/retained in Downloads.
 final cachedTorrentHashesProvider = FutureProvider<Set<String>>((ref) async {
   try {
-    final managed = stream_api.listActiveTorrents();
+    final managed = await stream_api.listActiveTorrents();
     return {
       for (final t in managed)
         if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),

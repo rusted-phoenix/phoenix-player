@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:phoenix/app/app.dart';
+import 'package:phoenix/app/provider_cache.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
@@ -662,6 +663,34 @@ void main() {
       expect(req.infoHash, _hash1080);
       expect(req.imdbId, isNull);
       expect(parseLaunchPlayRequest(['--play', 'magnet:?x', '--imdb', 'tt42'])!.imdbId, 'tt42');
+    });
+
+    test('library reload with unchanged titles does not notify watchers', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      var notifications = 0;
+      container.listen(libraryProvider, (_, _) => notifications++);
+      final before = container.read(libraryProvider);
+      // No bridge in tests: the store reads come back empty, like the empty state.
+      container.read(libraryProvider.notifier)
+        ..reload()
+        ..reload();
+      expect(notifications, 0);
+      expect(identical(container.read(libraryProvider), before), isTrue);
+    });
+
+    testWidgets('per-title results are kept briefly after their page closes, then released',
+        (tester) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final p = movieSourcesProvider('tt-cache-test');
+      final sub = container.listen(p, (_, _) {});
+      await tester.pump();
+      sub.close();
+      await tester.pump(perTitleCacheDuration - const Duration(seconds: 10));
+      expect(container.read(p.exists), isTrue, reason: 'still cached for going back');
+      await tester.pump(const Duration(seconds: 20));
+      expect(container.read(p.exists), isFalse, reason: 'released after the cache time');
     });
   });
 

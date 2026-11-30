@@ -410,6 +410,14 @@ class _WallpaperArt extends StatelessWidget {
     0, 0, 0, 1, 0,
   ];
 
+  /// [_saturate] with alpha scaled to 0.85 (the wallpaper art's opacity).
+  static const _saturateAt85 = <double>[
+    1.4721, -0.4290, -0.0430, 0, 0, //
+    -0.1279, 1.1710, -0.0430, 0, 0, //
+    -0.1279, -0.4290, 1.5570, 0, 0, //
+    0, 0, 0, 0.85, 0,
+  ];
+
   final String? url;
   final Color tint;
 
@@ -427,21 +435,20 @@ class _WallpaperArt extends StatelessWidget {
     final u = url;
     if (u == null) return SizedBox.expand(child: glow);
     return SizedBox.expand(
-      child: Opacity(
-        opacity: 0.85,
-        child: ImageFiltered(
-          // Blur, then push saturation so a pale image still yields its colour.
-          imageFilter: ImageFilter.compose(
-            outer: const ColorFilter.matrix(_saturate),
-            inner: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
-          ),
-          child: PhoenixNetworkImage(
-            imageUrl: u,
-            // Tiny decode: it is blurred to a colour field anyway.
-            memCacheWidth: 96,
-            fit: BoxFit.cover,
-            errorWidget: (_, _, _) => glow,
-          ),
+      child: ImageFiltered(
+        // Blur, then push saturation so a pale image still yields its colour.
+        // The colour matrix also applies the 85 % opacity, so no extra
+        // full-screen Opacity layer is needed.
+        imageFilter: ImageFilter.compose(
+          outer: const ColorFilter.matrix(_saturateAt85),
+          inner: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
+        ),
+        child: PhoenixNetworkImage(
+          imageUrl: u,
+          // Tiny decode: it is blurred to a colour field anyway.
+          memCacheWidth: 96,
+          fit: BoxFit.cover,
+          errorWidget: (_, _, _) => glow,
         ),
       ),
     );

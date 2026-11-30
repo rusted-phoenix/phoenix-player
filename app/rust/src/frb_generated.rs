@@ -901,15 +901,16 @@ fn wire__crate__api__stream__kill_switch_status_impl(
     )
 }
 fn wire__crate__api__stream__list_active_torrents_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "list_active_torrents",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -922,12 +923,15 @@ fn wire__crate__api__stream__list_active_torrents_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             deserializer.end();
-            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                (move || {
-                    let output_ok = crate::api::stream::list_active_torrents()?;
-                    std::result::Result::Ok(output_ok)
-                })(),
-            )
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::stream::list_active_torrents().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -4117,6 +4121,9 @@ fn pde_ffi_dispatcher_primary_impl(
         23 => {
             wire__crate__api__sources__inspect_stremio_addon_impl(port, ptr, rust_vec_len, data_len)
         }
+        25 => {
+            wire__crate__api__stream__list_active_torrents_impl(port, ptr, rust_vec_len, data_len)
+        }
         29 => wire__crate__api__catalog__list_genres_impl(port, ptr, rust_vec_len, data_len),
         30 => wire__crate__api__catalog__list_movies_impl(port, ptr, rust_vec_len, data_len),
         32 => wire__crate__api__catalog__list_shows_impl(port, ptr, rust_vec_len, data_len),
@@ -4225,7 +4232,6 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__discover__has_recommendation_history_impl(ptr, rust_vec_len, data_len)
         }
         24 => wire__crate__api__stream__kill_switch_status_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__stream__list_active_torrents_impl(ptr, rust_vec_len, data_len),
         26 => wire__crate__api__store__list_continue_watching_impl(ptr, rust_vec_len, data_len),
         27 => wire__crate__api__cast__list_external_players_impl(ptr, rust_vec_len, data_len),
         28 => wire__crate__api__store__list_favorites_impl(ptr, rust_vec_len, data_len),

@@ -163,7 +163,7 @@ abstract class RustLibApi extends BaseApi {
 
   KillSwitchStatusItem crateApiStreamKillSwitchStatus();
 
-  List<ManagedTorrentItem> crateApiStreamListActiveTorrents();
+  Future<List<ManagedTorrentItem>> crateApiStreamListActiveTorrents();
 
   List<WatchProgressItem> crateApiStoreListContinueWatching();
 
@@ -1063,12 +1063,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "kill_switch_status", argNames: []);
 
   @override
-  List<ManagedTorrentItem> crateApiStreamListActiveTorrents() {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<List<ManagedTorrentItem>> crateApiStreamListActiveTorrents() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_managed_torrent_item,

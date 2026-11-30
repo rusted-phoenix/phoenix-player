@@ -614,10 +614,14 @@ impl AppStore for JsonFileStore {
         };
         match show_imdb_id {
             Some(id) => {
+                // Keys sort by show id, so one show's episodes are a contiguous range.
                 let prefix = format!("{}:", id.trim());
                 g.watched_episodes
-                    .iter()
-                    .filter(|k| k.starts_with(&prefix))
+                    .range::<str, _>((
+                        std::ops::Bound::Included(prefix.as_str()),
+                        std::ops::Bound::Unbounded,
+                    ))
+                    .take_while(|k| k.starts_with(&prefix))
                     .cloned()
                     .collect()
             }
@@ -700,24 +704,48 @@ impl AppStore for JsonFileStore {
             if progress.is_completed() {
                 let scope = progress.media_scope_prefix();
                 let scoped_prefix = format!("{scope}#");
+                let before = g.progress.len();
                 g.progress.retain(|k, _| {
                     k != &progress.key && k != &scope && !k.starts_with(&scoped_prefix)
                 });
-                if progress.media.kind == MediaKind::Movie {
-                    let mut m = progress.media;
-                    m.added_at = progress.updated_at;
-                    g.watched.insert(m.imdb_id.clone(), m);
+                // The player saves every few seconds until it closes: once the title is
+                // marked watched and its resume points are gone, later saves change nothing
+                // (and must not re-stamp the watch date), so they skip the disk.
+                let removed = g.progress.len() != before;
+                let changed = if progress.media.kind == MediaKind::Movie {
+                    if removed || !g.watched.contains_key(&progress.media.imdb_id) {
+                        let mut m = progress.media;
+                        m.added_at = progress.updated_at;
+                        g.watched.insert(m.imdb_id.clone(), m);
+                        true
+                    } else {
+                        false
+                    }
                 } else if let (Some(s), Some(e)) = (progress.season, progress.episode) {
                     let ep_key = episode_watched_key(&progress.media.imdb_id, s, e);
-                    g.watched_episodes.insert(ep_key.clone());
-                    g.watched_episode_dates.insert(ep_key, progress.updated_at);
-                }
-                ((), true)
+                    let newly = g.watched_episodes.insert(ep_key.clone());
+                    if newly || removed {
+                        g.watched_episode_dates.insert(ep_key, progress.updated_at);
+                    }
+                    newly || removed
+                } else {
+                    removed
+                };
+                ((), changed)
             } else if progress.position_secs >= MIN_RESUME_SECS {
                 // Remove any legacy non-torrent-scoped key for this same title/episode
                 // once a specific torrent progress is saved.
-                if progress.info_hash.is_some() {
-                    g.progress.remove(&progress.media_scope_prefix());
+                let legacy_removed = progress.info_hash.is_some()
+                    && g.progress.remove(&progress.media_scope_prefix()).is_some();
+                // A paused player re-saves the same position: nothing to write.
+                let unchanged = !legacy_removed
+                    && g.progress.get(&progress.key).is_some_and(|old| {
+                        let mut same = progress.clone();
+                        same.updated_at = old.updated_at;
+                        *old == same
+                    });
+                if unchanged {
+                    return ((), false);
                 }
                 g.progress.insert(progress.key.clone(), progress);
                 ((), true)
@@ -1397,6 +1425,75 @@ mod tests {
         };
         store.save_settings(s).unwrap();
         assert!(file.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repeated_progress_saves_skip_disk_once_nothing_changes() {
+        let dir = temp_path("repeat-progress");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        let at = |pos: u64| WatchProgress {
+            key: "tt1#abc".into(),
+            media: sample_movie("tt1"),
+            season: None,
+            episode: None,
+            info_hash: Some("abc".into()),
+            magnet: None,
+            file_index: None,
+            source_label: None,
+            position_secs: pos,
+            duration_secs: 3600,
+            updated_at: 0,
+        };
+
+        // Paused player: the same position again writes nothing.
+        store.save_progress(at(600)).unwrap();
+        assert!(file.exists());
+        std::fs::remove_file(&file).unwrap();
+        store.save_progress(at(600)).unwrap();
+        assert!(
+            !file.exists(),
+            "unchanged position must not rewrite the store"
+        );
+        store.save_progress(at(605)).unwrap();
+        assert!(file.exists(), "a new position is saved");
+
+        // Completion marks the movie watched once; later saves past 90 % write nothing
+        // and keep the first watch date.
+        store.save_progress(at(3300)).unwrap();
+        let first_watched_at = store.list_watched()[0].added_at;
+        assert!(store.get_progress("tt1#abc").is_none());
+        std::fs::remove_file(&file).unwrap();
+        store.save_progress(at(3305)).unwrap();
+        store.save_progress(at(3310)).unwrap();
+        assert!(
+            !file.exists(),
+            "repeat completions must not rewrite the store"
+        );
+        assert_eq!(store.list_watched()[0].added_at, first_watched_at);
+
+        // Same for an episode.
+        let ep = |pos: u64| WatchProgress {
+            key: "tt9:S01E02#abc".into(),
+            media: StoredMedia {
+                kind: MediaKind::Show,
+                ..sample_movie("tt9")
+            },
+            season: Some(1),
+            episode: Some(2),
+            ..at(pos)
+        };
+        store.save_progress(ep(3300)).unwrap();
+        assert!(file.exists());
+        std::fs::remove_file(&file).unwrap();
+        store.save_progress(ep(3310)).unwrap();
+        assert!(
+            !file.exists(),
+            "repeat episode completions must not rewrite the store"
+        );
+        assert_eq!(store.list_watched_episodes(Some("tt9")), vec!["tt9:S01E02"]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

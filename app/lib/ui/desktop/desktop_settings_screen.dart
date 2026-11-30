@@ -945,13 +945,27 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
     try {
       final ifaces = stream_api.listNetworkInterfaces();
       final tripped = stream_api.killSwitchStatus().tripped;
-      if (mounted) {
+      // Polled every 2 s: rebuild only when an interface or the switch changed.
+      if (mounted && (tripped != _tripped || !_sameInterfaces(ifaces, _ifaces))) {
         setState(() {
           _ifaces = ifaces;
           _tripped = tripped;
         });
       }
     } catch (_) {}
+  }
+
+  /// Field-wise compare (the generated `==` compares `addresses` by identity).
+  static bool _sameInterfaces(List<NetInterfaceItem> a, List<NetInterfaceItem> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.name != y.name || x.isUp != y.isUp || x.addresses.join(',') != y.addresses.join(',')) {
+        return false;
+      }
+    }
+    return true;
   }
 
   NetInterfaceItem? _find(String name) {

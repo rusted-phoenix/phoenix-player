@@ -186,6 +186,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String _subtitleBackground = 'outline';
   bool _audioPassthrough = false;
   int _ticks = 0;
+
+  /// What the last progress save stored (key, position, duration, file), so
+  /// repeat saves of the same state are skipped.
+  String? _lastSavedProgress;
+
+  /// Progress key the library was last reloaded for after passing 90 %.
+  String? _libraryReloadedFor;
   double _lastNonZeroVolume = 100;
   double _playbackRate = 1.0;
   bool _cropToFill = false;
@@ -1343,6 +1350,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (dur <= 0) return;
     final pos = forceCompleted ? dur : rawPos;
     if (pos < kMinResumeSecs && !forceCompleted) return;
+    final fileIndex = _active.fileIndex ?? _active.source.fileIndex;
+    // Paused, or the same second as the last save: nothing new to store, so
+    // skip the store write and the Continue Watching reload.
+    final signature = '$key|$pos|$dur|$fileIndex|${_active.source.magnet}';
+    if (signature == _lastSavedProgress) return;
+    _lastSavedProgress = signature;
     try {
       ref.read(continueWatchingProvider.notifier).save(
             WatchProgressItem(
@@ -1352,14 +1365,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               episode: _active.episode,
               infoHash: _active.infoHash,
               magnet: _active.source.magnet,
-              fileIndex: _active.fileIndex ?? _active.source.fileIndex,
+              fileIndex: fileIndex,
               sourceLabel: sourceSummaryLabel(_active.source),
               positionSecs: pos,
               durationSecs: dur,
               updatedAt: 0,
             ),
           );
-      if (pos / dur >= 0.90) {
+      // Past 90 % the store marks the title / episode watched: reload the
+      // library once for it, not on every later save.
+      if (pos / dur >= 0.90 && _libraryReloadedFor != key) {
+        _libraryReloadedFor = key;
         ref.read(libraryProvider.notifier).reload();
       }
     } catch (e) {
