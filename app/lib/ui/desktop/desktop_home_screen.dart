@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -699,15 +699,10 @@ class _FrostedMeltArt extends StatelessWidget {
               stops: [meltFrom, mid, 1.0],
               colors: const [Color(0x00000000), Color(0xE6000000), Color(0xFF000000)],
             ).createShader(rect),
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
-              child: PhoenixNetworkImage(
-                imageUrl: url,
-                fit: BoxFit.cover,
-                memCacheWidth: 320,
-                errorWidget: (_, _, _) => const SizedBox.shrink(),
-              ),
-            ),
+            // Blurred once into a plain image: a live blur inside a card that
+            // tilts in 3D is redrawn through the changing perspective every
+            // frame and flickered.
+            child: _BakedBlurImage(url: url, sigma: 22),
           ),
           // Deepening shade over the frost, for the text.
           DecoratedBox(
@@ -733,6 +728,125 @@ class _FrostedMeltArt extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// [url] decoded small, blurred by [sigma] logical pixels (at the size it is
+/// shown) once, and drawn as a plain image that covers its box. Cheap to move,
+/// scale or tilt: nothing is re-blurred per frame.
+class _BakedBlurImage extends StatefulWidget {
+  const _BakedBlurImage({required this.url, required this.sigma});
+
+  final String url;
+  final double sigma;
+
+  @override
+  State<_BakedBlurImage> createState() => _BakedBlurImageState();
+}
+
+class _BakedBlurImageState extends State<_BakedBlurImage> {
+  static const _decodeWidth = 320;
+
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  ui.Image? _source;
+  ui.Image? _baked;
+  double _bakedSigma = -1;
+  Size _size = Size.zero;
+  int _generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_BakedBlurImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) _resolve();
+  }
+
+  void _resolve() {
+    final stream = PhoenixNetworkImage.provider(widget.url, _decodeWidth).resolve(createLocalImageConfiguration(context));
+    if (stream.key == _stream?.key) return;
+    _stopListening();
+    _stream = stream;
+    _listener = ImageStreamListener((info, _) {
+      _source?.dispose();
+      _source = info.image.clone();
+      info.dispose();
+      _bakedSigma = -1;
+      _bake();
+    });
+    stream.addListener(_listener!);
+  }
+
+  void _stopListening() {
+    final l = _listener;
+    if (l != null) _stream?.removeListener(l);
+    _listener = null;
+  }
+
+  /// Blur radius in source pixels for the current box (BoxFit.cover scale).
+  double _sourceSigma() {
+    final src = _source;
+    if (src == null || _size.isEmpty) return -1;
+    final scale = (_size.width / src.width) > (_size.height / src.height)
+        ? _size.width / src.width
+        : _size.height / src.height;
+    return widget.sigma / scale;
+  }
+
+  Future<void> _bake() async {
+    final src = _source;
+    final sigma = _sourceSigma();
+    if (src == null || sigma <= 0 || (sigma - _bakedSigma).abs() < 0.25) return;
+    final gen = ++_generation;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawImage(
+      src,
+      Offset.zero,
+      Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+    );
+    final picture = recorder.endRecording();
+    final baked = await picture.toImage(src.width, src.height);
+    picture.dispose();
+    if (!mounted || gen != _generation) {
+      baked.dispose();
+      return;
+    }
+    setState(() {
+      _baked?.dispose();
+      _baked = baked;
+      _bakedSigma = sigma;
+    });
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    _source?.dispose();
+    _baked?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final size = c.biggest;
+        if (size != _size) {
+          _size = size;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _bake();
+          });
+        }
+        final img = _baked;
+        return img == null ? const SizedBox.shrink() : RawImage(image: img, fit: BoxFit.cover);
+      },
     );
   }
 }
