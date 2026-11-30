@@ -760,7 +760,15 @@ class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateM
                     ..rotateX(-tilt.dy * widget.maxTilt)
                     ..rotateY(tilt.dx * widget.maxTilt)
                     ..scaleByDouble(scale, scale, 1.0, 1.0);
-                  return Transform(alignment: Alignment.center, transform: matrix, child: staticChild);
+                  // While tilted, draw the card as a filtered texture: drawn
+                  // straight through the perspective its rounded edges came
+                  // out jagged, like unfiltered textures in a game.
+                  return Transform(
+                    alignment: Alignment.center,
+                    transform: matrix,
+                    filterQuality: hover > 0.001 ? FilterQuality.medium : null,
+                    child: staticChild,
+                  );
                 },
               ),
             ),

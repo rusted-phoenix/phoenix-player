@@ -47,11 +47,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = _hovered
-        ? const Color(0x52FFFFFF)
-        : widget.isWatched
-            ? PhoenixColors.borderAccent
-            : PhoenixColors.glassRim;
+    // The rim keeps its colour on hover: a bright 1 px line around a tilted
+    // card aliased and crawled along the edge.
+    final borderColor = widget.isWatched ? PhoenixColors.borderAccent : PhoenixColors.glassRim;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

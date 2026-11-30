@@ -442,8 +442,6 @@ class _SpotlightHeroCard extends StatefulWidget {
 }
 
 class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
@@ -460,12 +458,11 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
       maxTilt: 0.022,
       hoverScale: 1.006,
       hoverLiftY: -2,
-      onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
           border: Border.all(
-            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.glassRim,
+            color: PhoenixColors.glassRim,
           ),
           boxShadow: const [BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14))],
         ),
@@ -576,8 +573,6 @@ class _SpotlightMiniCard extends StatefulWidget {
 }
 
 class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
@@ -588,12 +583,11 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
       maxTilt: 0.05,
       hoverScale: 1.015,
       hoverLiftY: -3,
-      onHoverChanged: (v) => setState(() => _hovered = v),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xl),
           border: Border.all(
-            color: _hovered ? const Color(0x45FFFFFF) : PhoenixColors.glassRim,
+            color: PhoenixColors.glassRim,
           ),
         ),
         child: ClipRRect(
