@@ -771,6 +771,136 @@ class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateM
   }
 }
 
+/// A card that stays put while the picture inside it follows the pointer: on
+/// hover the [ParallaxLayer] below it zooms in a little and drifts towards the
+/// mouse, eased every frame. The card's own edges never move, so they stay
+/// crisp, never overlap a neighbour, and blur layers inside are never drawn
+/// under a 3D transform (which flickered when a tilt switched on and off).
+class ParallaxCard extends StatefulWidget {
+  const ParallaxCard({super.key, required this.child, required this.onTap, this.onHoverChanged});
+
+  final Widget child;
+  final VoidCallback onTap;
+  final ValueChanged<bool>? onHoverChanged;
+
+  @override
+  State<ParallaxCard> createState() => _ParallaxCardState();
+}
+
+class _ParallaxCardState extends State<ParallaxCard> with SingleTickerProviderStateMixin {
+  /// Pointer position (-1..1 on each axis) and hover amount (0..1), eased.
+  final _state = ValueNotifier<(Offset, double)>((Offset.zero, 0.0));
+  late final _ticker = createTicker(_tick);
+  Offset _target = Offset.zero;
+  double _targetHover = 0;
+  Duration _last = Duration.zero;
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _state.dispose();
+    super.dispose();
+  }
+
+  void _tick(Duration now) {
+    final dt = _last == Duration.zero ? 1 / 60 : (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    final k = 1 - math.exp(-dt * 10);
+    final (cur, hover) = _state.value;
+    final next = Offset.lerp(cur, _target, k)!;
+    final nextHover = hover + (_targetHover - hover) * k;
+    if ((next - _target).distanceSquared < 1e-6 && (nextHover - _targetHover).abs() < 1e-3) {
+      _state.value = (_target, _targetHover);
+      _ticker.stop();
+      _last = Duration.zero;
+      return;
+    }
+    _state.value = (next, nextHover);
+  }
+
+  void _run() {
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  void _aim(PointerEvent e, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    _target = Offset(
+      ((e.localPosition.dx / size.width) * 2 - 1).clamp(-1.0, 1.0),
+      ((e.localPosition.dy / size.height) * 2 - 1).clamp(-1.0, 1.0),
+    );
+    _run();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (e) {
+            _targetHover = 1;
+            _aim(e, size);
+            widget.onHoverChanged?.call(true);
+          },
+          onHover: (e) => _aim(e, size),
+          onExit: (_) {
+            _target = Offset.zero;
+            _targetHover = 0;
+            _run();
+            widget.onHoverChanged?.call(false);
+          },
+          child: GestureDetector(
+            onTap: widget.onTap,
+            child: _ParallaxScope(notifier: _state, child: widget.child),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ParallaxScope extends InheritedNotifier<ValueNotifier<(Offset, double)>> {
+  const _ParallaxScope({required super.notifier, required super.child});
+}
+
+/// The part of a [ParallaxCard] that moves: zooms up to [zoom] on hover and
+/// drifts towards the pointer within the zoomed margin, so its edges never
+/// show. Put the card's artwork in it, inside the card's clip.
+class ParallaxLayer extends StatelessWidget {
+  const ParallaxLayer({super.key, required this.child, this.zoom = 0.05});
+
+  final Widget child;
+
+  /// Extra scale at full hover (0.05 = 5 %).
+  final double zoom;
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = context.dependOnInheritedWidgetOfExactType<_ParallaxScope>()?.notifier;
+    if (notifier == null) return child;
+    final (pointer, hover) = notifier.value;
+    final scale = 1 + zoom * hover;
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Drift at most 80 % of the margin the zoom adds on each side.
+        final maxDx = c.maxWidth * (scale - 1) / 2 * 0.8;
+        final maxDy = c.maxHeight * (scale - 1) / 2 * 0.8;
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..translateByDouble(pointer.dx * maxDx, pointer.dy * maxDy, 0.0, 1.0)
+            ..scaleByDouble(scale, scale, 1.0, 1.0),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
 /// Crisp, editorial primary button (`Watch Now`) — pure matte white `#F5F5F7`
 /// with obsidian ink (or disabled muted slate), like Apple TV+ / Linear.
 class PhoenixGoldButton extends StatefulWidget {
