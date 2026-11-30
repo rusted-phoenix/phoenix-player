@@ -1,7 +1,10 @@
 import 'dart:io' show Platform;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
 
 import '../../src/rust/api/store.dart' as store;
@@ -351,6 +354,48 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
   ListenerId? _listenerId;
   bool _maximized = false;
 
+  /// Windows 11 takes the maximize button's area for its snap layouts, so the
+  /// app gets no pointer events there (no hover, no tooltip). While the pointer
+  /// is around these buttons, the cursor position is polled instead.
+  Timer? _poll;
+  bool _pointerInRow = false;
+  bool _maxHovered = false;
+  int _idleTicks = 0;
+  final _maxTooltip = GlobalKey<TooltipState>();
+
+  void _startPolling() {
+    _idleTicks = 0;
+    _poll ??= Timer.periodic(const Duration(milliseconds: 30), (_) => _checkMaxHover());
+  }
+
+  void _checkMaxHover() {
+    final w = _window;
+    var inside = false;
+    if (w != null) {
+      try {
+        final cursor = na.DisplayManager.instance.getCursorPosition();
+        final content = w.contentBounds;
+        final max = w.maximizeButtonBounds;
+        final x = cursor.x - content.x;
+        final y = cursor.y - content.y;
+        inside = max.width > 0 && x >= max.x && x < max.x + max.width && y >= max.y && y < max.y + max.height;
+      } catch (_) {}
+    }
+    if (inside != _maxHovered && mounted) {
+      setState(() => _maxHovered = inside);
+      if (inside) {
+        _maxTooltip.currentState?.ensureTooltipVisible();
+      } else {
+        Tooltip.dismissAllToolTips();
+      }
+    }
+    // Stop once the pointer has left both the buttons and the maximize area.
+    if (!inside && !_pointerInRow && ++_idleTicks > 10) {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
   Window? get _window {
     if (!isDesktopHost) return null;
     try {
@@ -380,6 +425,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
 
   @override
   void dispose() {
+    _poll?.cancel();
     final id = _listenerId;
     if (id != null) {
       try {
@@ -395,7 +441,18 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
       return const SizedBox.shrink();
     }
 
-    return Row(
+    return MouseRegion(
+      onEnter: (_) {
+        _pointerInRow = true;
+        _startPolling();
+      },
+      onExit: (_) {
+        // Also fires when the pointer moves onto the maximize button, which
+        // Windows takes over: keep polling a moment to catch that.
+        _pointerInRow = false;
+        _startPolling();
+      },
+      child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _WinCaptionButton(
@@ -408,6 +465,8 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           child: _WinCaptionButton(
             kind: _maximized ? _CaptionGlyph.restore : _CaptionGlyph.maximize,
             tooltip: _maximized ? context.l10n.windowRestore : context.l10n.windowMaximize,
+            tooltipKey: _maxTooltip,
+            externalHover: _maxHovered,
             compact: widget.compact,
             onTap: () {
               final w = _window;
@@ -428,6 +487,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           onTap: () => _window?.close(),
         ),
       ],
+      ),
     );
   }
 }
@@ -441,9 +501,15 @@ class _WinCaptionButton extends StatefulWidget {
     required this.onTap,
     this.isClose = false,
     this.compact = false,
+    this.externalHover = false,
+    this.tooltipKey,
   });
 
   final _CaptionGlyph kind;
+
+  /// Hovered according to the cursor position (see the maximize button).
+  final bool externalHover;
+  final GlobalKey<TooltipState>? tooltipKey;
   final String tooltip;
   final VoidCallback onTap;
   final bool isClose;
@@ -458,12 +524,14 @@ class _WinCaptionButtonState extends State<_WinCaptionButton> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = _hovered
+    final hovered = _hovered || widget.externalHover;
+    final bg = hovered
         ? (widget.isClose ? const Color(0xFFC42B1C) : const Color(0x16FFFFFF))
         : Colors.transparent;
-    final fg = _hovered ? Colors.white : const Color(0xFFB4B8C2);
+    final fg = hovered ? Colors.white : const Color(0xFFB4B8C2);
 
     return Tooltip(
+      key: widget.tooltipKey,
       message: widget.tooltip,
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
