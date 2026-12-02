@@ -43,7 +43,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get shellDownloadsTooltip => 'Downloads & Magnet';
 
   @override
-  String get shellSettingsTooltip => 'Einstellungen (Strg+,)';
+  String shellSettingsTooltip(String shortcut) {
+    return 'Einstellungen ($shortcut)';
+  }
 
   @override
   String get filterAll => 'Alle';

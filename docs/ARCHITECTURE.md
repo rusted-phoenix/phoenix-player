@@ -98,7 +98,7 @@ app/lib/
 - Navigation: `go_router`, routed by `uiModeProvider` (`UiMode.desktop` on
   Windows/macOS/Linux; `UiMode.mobile` on iOS/Android), wrapped on desktop by
   `DesktopDropHost` (`.torrent`/subtitle drag-and-drop, window bounds persistence,
-  Mouse Back navigation, and global shortcuts `Esc`/`Ctrl+F`/`Ctrl+,`/`?`).
+  Mouse Back navigation, and global shortcuts `Esc`/`Ctrl+F`/`Ctrl+,`/`?`; macOS uses `⌘` for `Ctrl`, `app/shortcut_keys.dart`).
 - Player screen: `media_kit_video` `Video` widget (H/W texture; the Windows UI renders
   with Skia, other platforms with Impeller; S/W via Settings → Compatibility video mode)
   inside `PlayerStage`
@@ -106,7 +106,7 @@ app/lib/
   controls, audio/subtitle panel (labels from `track_labels.dart`, mpv
   `track-list` facts), default subtitle auto-load & persistent styling,
   `audio-spdif` passthrough, playback speed (`J`/`K`/`L`), crop-to-fill (`C`),
-  coarse seek (`Shift`/`Ctrl`+arrows), mouse-wheel volume, `V` subtitle toggle,
+  coarse seek (`Shift`/`Ctrl`+arrows, `⌘` on macOS), mouse-wheel volume, `V` subtitle toggle,
   Up Next countdown + background preloading, external player (`VLC`/`mpv`) resume
   handoff + live Continue Watching/Trakt sync + auto-close on exit, ordered
   stream teardown (`castStop` + `_player.stop` + `_finalizeStream` before

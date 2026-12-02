@@ -14,7 +14,13 @@
   "navWatched": "Watched",
   "shellShortcutsTooltip": "Keyboard shortcuts (?)",
   "shellDownloadsTooltip": "Downloads & magnet links",
-  "shellSettingsTooltip": "Settings (Ctrl+,)",
+  "shellSettingsTooltip": "Settings ({shortcut})",
+  "@shellSettingsTooltip": {
+    "description": "Settings button tooltip; shortcut is the key combination, e.g. Ctrl+, or ⌘,",
+    "placeholders": {
+      "shortcut": { "type": "String" }
+    }
+  },
   "filterAll": "All",
   "@filterAll": {
     "description": "Filter option: no genre / every type"

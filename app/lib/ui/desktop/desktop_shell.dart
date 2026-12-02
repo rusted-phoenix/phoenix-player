@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/shortcut_keys.dart';
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
@@ -21,7 +22,7 @@ import '../../l10n/l10n.dart';
 /// Route of the combined movies + series search results (desktop).
 const kSearchRoute = '/home/search';
 
-/// Active callback set by [DesktopShell] so `Ctrl+F` focuses the catalog search bar.
+/// Active callback set by [DesktopShell] so `Ctrl+F` (`⌘F` on macOS) focuses the catalog search bar.
 VoidCallback? activeDesktopSearchFocusHandler;
 
 /// Architectural 48px seamless desktop shell: minimal brand mark, refined text
@@ -315,7 +316,7 @@ class _TopNavBar extends ConsumerWidget {
                       PhoenixIconButton(
                         icon: Icons.tune_rounded,
                         iconSize: 18,
-                        tooltip: context.l10n.shellSettingsTooltip,
+                        tooltip: context.l10n.shellSettingsTooltip(shortcutLabel(context.l10n, ',')),
                         active: location == '/settings',
                         onTap: () => context.push('/settings'),
                       ),
@@ -541,7 +542,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Text(
-                '${context.l10n.keyCtrl} F',
+                usesCommandKey ? shortcutLabel(context.l10n, 'F') : '${context.l10n.keyCtrl} F',
                 style: const TextStyle(
                   color: PhoenixColors.textMuted,
                   fontSize: PhoenixType.micro,

@@ -11,7 +11,7 @@
   "navWatched": "Gesehen",
   "shellShortcutsTooltip": "Tastenkürzel (?)",
   "shellDownloadsTooltip": "Downloads & Magnet",
-  "shellSettingsTooltip": "Einstellungen (Strg+,)",
+  "shellSettingsTooltip": "Einstellungen ({shortcut})",
   "filterAll": "Alle",
   "genre": "Genre",
   "sortBy": "Sortieren nach",

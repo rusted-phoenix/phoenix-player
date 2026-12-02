@@ -11,7 +11,7 @@
   "navWatched": "Vus",
   "shellShortcutsTooltip": "Raccourcis clavier (?)",
   "shellDownloadsTooltip": "Téléchargements et magnet",
-  "shellSettingsTooltip": "Paramètres (Ctrl+,)",
+  "shellSettingsTooltip": "Paramètres ({shortcut})",
   "filterAll": "Tout",
   "genre": "Genre",
   "sortBy": "Trier par",

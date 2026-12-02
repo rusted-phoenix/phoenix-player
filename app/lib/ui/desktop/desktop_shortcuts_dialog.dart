@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/shortcut_keys.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
@@ -8,6 +9,7 @@ import '../../l10n/l10n.dart';
 ///
 /// Key lists use `'+'` between a modifier and its key and `'/'` between
 /// alternatives; both render as plain separators, everything else as a keycap.
+/// Modifiers follow the platform (⌘ / ⇧ on macOS, `shortcut_keys.dart`).
 Future<void> showKeyboardShortcutsDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
@@ -21,16 +23,16 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
   static List<(List<String>, String)> _navigation(AppLocalizations l) => [
         (['Esc'], l.shortcutBack),
         ([l.keyMouseBack], l.shortcutMouseBack),
-        ([l.keyCtrl, '+', 'F'], l.shortcutSearch),
-        ([l.keyCtrl, '+', ','], l.shortcutSettings),
+        (shortcutCaps(shortcutModifierLabel(l), ['F']), l.shortcutSearch),
+        (shortcutCaps(shortcutModifierLabel(l), [',']), l.shortcutSettings),
         (['?'], l.shortcutToggleHelp),
       ];
 
   static List<(List<String>, String)> _playback(AppLocalizations l) => [
         ([l.keySpace], l.shortcutPlayPause),
         (['←', '/', '→'], l.shortcutSeek10s),
-        ([l.keyShift, '+', '←', '/', '→'], l.shortcutSeek1m),
-        ([l.keyCtrl, '+', '←', '/', '→'], l.shortcutSeek10m),
+        (shortcutCaps(shiftKeyLabel(l), ['←', '/', '→']), l.shortcutSeek1m),
+        (shortcutCaps(shortcutModifierLabel(l), ['←', '/', '→']), l.shortcutSeek10m),
         (['↑', '/', '↓'], l.shortcutVolume),
         (['M'], l.shortcutMute),
         (['F'], l.shortcutFullscreen),

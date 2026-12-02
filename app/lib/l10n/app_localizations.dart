@@ -170,11 +170,11 @@ abstract class AppLocalizations {
   /// **'Downloads & magnet links'**
   String get shellDownloadsTooltip;
 
-  /// No description provided for @shellSettingsTooltip.
+  /// Settings button tooltip; shortcut is the key combination, e.g. Ctrl+, or ⌘,
   ///
   /// In en, this message translates to:
-  /// **'Settings (Ctrl+,)'**
-  String get shellSettingsTooltip;
+  /// **'Settings ({shortcut})'**
+  String shellSettingsTooltip(String shortcut);
 
   /// Filter option: no genre / every type
   ///

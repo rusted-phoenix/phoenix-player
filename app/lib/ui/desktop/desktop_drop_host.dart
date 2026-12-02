@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../app/shortcut_keys.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/downloads/application/drop_providers.dart';
 import '../theme/phoenix_theme.dart';
@@ -20,7 +21,7 @@ import '../../l10n/l10n.dart';
 /// - Window-level drag-and-drop (`.torrent` globally, subtitle files in player)
 /// - Debounced window size, position & maximized-state persistence
 /// - Mouse Back button (`kBackMouseButton`) navigation
-/// - Global desktop keyboard shortcuts (`Esc`, `Ctrl+F`, `Ctrl+,`, `?`)
+/// - Global desktop keyboard shortcuts (`Esc`, `Ctrl+F` / `⌘F`, `Ctrl+,` / `⌘,`, `?`)
 class DesktopDropHost extends ConsumerStatefulWidget {
   const DesktopDropHost({
     super.key,
@@ -180,14 +181,14 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
 
     if (path == '/player') return false;
 
-    final ctrlOrMeta =
-        HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
+    // ⌘ on macOS, Ctrl on Windows / Linux (`shortcut_keys.dart`).
+    final modifier = isShortcutModifierPressed();
 
-    if (ctrlOrMeta && event.logicalKey == LogicalKeyboardKey.keyF) {
+    if (modifier && event.logicalKey == LogicalKeyboardKey.keyF) {
       _focusCatalogSearch(path);
       return true;
     }
-    if (ctrlOrMeta && event.logicalKey == LogicalKeyboardKey.comma) {
+    if (modifier && event.logicalKey == LogicalKeyboardKey.comma) {
       if (path != '/settings') {
         unawaited(widget.router.push('/settings'));
       }

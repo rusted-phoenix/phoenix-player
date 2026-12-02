@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
@@ -1517,7 +1518,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    // ⌘ on macOS (Ctrl+arrows switch Spaces there), Ctrl elsewhere.
+    final ctrl = isShortcutModifierPressed();
     final shift = HardwareKeyboard.instance.isShiftPressed;
     if (key == LogicalKeyboardKey.space) {
       unawaited(_player.playOrPause());
