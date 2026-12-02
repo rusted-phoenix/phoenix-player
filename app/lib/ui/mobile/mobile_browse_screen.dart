@@ -132,6 +132,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   label: sortLabel(l, filter.sort),
                   onTap: () => _pickSort(filter.sort),
                 ),
+                const SizedBox(width: 8),
+                const MobileSettingsButton(),
               ],
             ),
           ),
@@ -263,7 +265,13 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
-            child: MobilePageTitle(context.l10n.library),
+            child: Row(
+              children: [
+                Expanded(child: MobilePageTitle(context.l10n.library)),
+                const SizedBox(width: 12),
+                const MobileSettingsButton(),
+              ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),

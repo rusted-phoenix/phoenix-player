@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -2031,7 +2032,8 @@ void main() {
               (ref) async => const HomeFeed(
                 spotlight: [_sampleMovie],
                 topTenMovies: [_sampleMovie],
-                trendingShows: [],
+                // A second rail, so the page is long enough to scroll.
+                trendingShows: [_sampleShow],
               ),
             ),
           ],
@@ -2048,6 +2050,62 @@ void main() {
       expect(find.text('Sintel'), findsWidgets);
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Details'), findsOneWidget);
+      expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
+
+      // The top bar stays pinned while the page scrolls (Settings reachable).
+      final settingsBefore = tester.getTopLeft(find.byTooltip('Settings'));
+      final heroBefore = tester.getTopLeft(find.text('Watch now'));
+      await tester.drag(find.text('Watch now'), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Watch now')).dy, lessThan(heroBefore.dy - 100));
+      expect(tester.getTopLeft(find.byTooltip('Settings')), settingsBefore);
+      expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('MobileHomeScreen keeps Settings while loading, where the other tabs have it', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final never = Completer<HomeFeed>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeFeedProvider.overrideWith((ref) => never.future)],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileHomeScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
+      final onHome = tester.getRect(find.byTooltip('Settings'));
+
+      // Same spot as on the other tabs, so it does not jump when switching.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            genresProvider.overrideWith((ref, kind) async => const <GenreItem>[]),
+            browseProvider.overrideWith2(
+              (q) => _FakeBrowseNotifier(
+                q,
+                (query) async => const BrowsePage(items: [], page: 1, hasMore: false),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileBrowseScreen(kind: BrowseKind.movies)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byTooltip('Settings')), onHome);
     });
 
     testWidgets('MobileBrowseScreen filters by genre and searches cleanly', (tester) async {
@@ -2081,6 +2139,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Settings is reachable from every tab, not only Home.
+      expect(find.byTooltip('Settings'), findsOneWidget);
       expect(find.text('Nothing found'), findsOneWidget);
       await tester.tap(find.text('Comedy'));
       await tester.pumpAndSettle();

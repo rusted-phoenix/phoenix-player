@@ -65,6 +65,10 @@ class MobilePageTitle extends StatelessWidget {
         fontSize: PhoenixType.display,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.6,
+        // A fixed line box (36), lower than the 42 px Settings button, so
+        // every tab's header row is the button's height and the button sits
+        // in the same spot on Home, Movies, Series and Library.
+        height: 1.2,
       ),
     );
   }
@@ -220,6 +224,24 @@ class MobileRoundButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Height of a phone page's top bar row (under the status bar).
+const double kMobileTopBarHeight = 58;
+
+/// Opens Settings. Sits at the top right of every tab page (Home, Movies,
+/// Series, Library), so Settings never needs a detour through Home.
+class MobileSettingsButton extends StatelessWidget {
+  const MobileSettingsButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MobileRoundButton(
+      icon: Icons.settings_rounded,
+      tooltip: context.l10n.settings,
+      onTap: () => context.push('/settings'),
     );
   }
 }
@@ -424,10 +446,19 @@ class MobileLoadError extends StatelessWidget {
 /// [revealAfter] is the vertical scroll offset (logical px) where the fade
 /// starts: about where the hero's bottom edge reaches the status bar.
 class MobileStatusBarScrim extends StatefulWidget {
-  const MobileStatusBarScrim({super.key, required this.child, this.revealAfter = 0});
+  const MobileStatusBarScrim({
+    super.key,
+    required this.child,
+    this.revealAfter = 0,
+    this.extent = 12,
+  });
 
   final Widget child;
   final double revealAfter;
+
+  /// How far the shade reaches below the status bar: a little past it, or
+  /// past a top bar pinned under it (Home), so the bar stays readable.
+  final double extent;
 
   @override
   State<MobileStatusBarScrim> createState() => _MobileStatusBarScrimState();
@@ -457,6 +488,10 @@ class _MobileStatusBarScrimState extends State<MobileStatusBarScrim> {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.viewPaddingOf(context).top;
+    final height = top + widget.extent;
+    // Dense behind the status bar (and a pinned bar), then a soft fade out.
+    final fade = widget.extent <= 12 ? widget.extent : 36.0;
+    final solidEnd = ((height - fade) / height).clamp(0.0, 1.0);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -465,19 +500,19 @@ class _MobileStatusBarScrimState extends State<MobileStatusBarScrim> {
           top: 0,
           left: 0,
           right: 0,
-          height: top + 12,
+          height: height,
           child: IgnorePointer(
             child: ValueListenableBuilder<double>(
               valueListenable: _opacity,
               builder: (_, opacity, child) =>
                   opacity <= 0 ? const SizedBox.shrink() : Opacity(opacity: opacity, child: child),
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0xE6070709), Color(0x00070709)],
-                    stops: [0.7, 1.0],
+                    colors: const [Color(0xF0070709), Color(0xE0070709), Color(0x00070709)],
+                    stops: [0.0, solidEnd, 1.0],
                   ),
                 ),
               ),
