@@ -2,8 +2,8 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'phoenix_baked_blur.dart';
 import 'phoenix_controls.dart';
-import 'phoenix_image.dart';
 import 'phoenix_theme.dart';
 
 /// How a [PhoenixGlass] surface is tinted.
@@ -435,21 +435,16 @@ class _WallpaperArt extends StatelessWidget {
     final u = url;
     if (u == null) return SizedBox.expand(child: glow);
     return SizedBox.expand(
-      child: ImageFiltered(
-        // Blur, then push saturation so a pale image still yields its colour.
-        // The colour matrix also applies the 85 % opacity, so no extra
-        // full-screen Opacity layer is needed.
-        imageFilter: ImageFilter.compose(
-          outer: const ColorFilter.matrix(_saturateAt85),
-          inner: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
-        ),
-        child: PhoenixNetworkImage(
-          imageUrl: u,
-          // Tiny decode: it is blurred to a colour field anyway.
-          memCacheWidth: 96,
-          fit: BoxFit.cover,
-          errorWidget: (_, _, _) => glow,
-        ),
+      // Blurred once into a plain image, then saturation pushed so a pale
+      // image still yields its colour; the colour matrix also applies the
+      // 85 % opacity, so no extra full-screen Opacity layer is needed.
+      child: PhoenixBakedBlur(
+        url: u,
+        // Tiny decode: it is blurred to a colour field anyway.
+        decodeWidth: 96,
+        sigma: 60,
+        colorMatrix: _saturateAt85,
+        fallback: glow,
       ),
     );
   }

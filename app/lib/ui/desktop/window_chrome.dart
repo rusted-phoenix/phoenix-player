@@ -145,8 +145,11 @@ class DesktopWindowDragArea extends StatelessWidget {
   }
 }
 
-/// Left inset reserved for macOS traffic-light buttons when `TitleBarStyle.hidden`
-/// places them seamlessly inside our top navigation bar.
+/// Room left of the top-bar islands for the macOS traffic lights.
+///
+/// `macos/Runner/MainFlutterWindow.swift` puts the buttons on the page gutter,
+/// centred on the islands' middle line; the three buttons are about 54 pt wide,
+/// so 76 leaves a 22 pt gap before the first island.
 double get macOsTrafficLightInset => (!kIsWeb && Platform.isMacOS) ? 76.0 : 0.0;
 
 /// The app's Back control, the same everywhere (detail pages, Settings,
