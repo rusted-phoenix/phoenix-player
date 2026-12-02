@@ -98,6 +98,10 @@ abstract final class PhoenixMetrics {
   /// edges line up from screen to screen.
   static const double pageGutter = 40.0;
 
+  /// [pageGutter] on phones, for the shared screens (Settings, Downloads)
+  /// that phones open too; 40 px would take a fifth of a phone's width.
+  static const double phoneGutter = 16.0;
+
   /// Height of the top-bar islands.
   static const double islandHeight = 52.0;
 

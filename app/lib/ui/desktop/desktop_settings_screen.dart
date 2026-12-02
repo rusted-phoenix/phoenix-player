@@ -272,7 +272,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
     // Phones: no window/fullscreen, folder pickers, file manager or keyboard.
     final desktop = isDesktopHost;
-    final hPad = desktop ? 32.0 : 16.0;
+    final hPad = desktop ? 32.0 : PhoenixMetrics.phoneGutter;
     final bottomPad = 56.0 + MediaQuery.viewPaddingOf(context).bottom;
 
     // Everyday settings first, setup and maintenance after.
@@ -1142,6 +1142,55 @@ class _SettingsContainer extends StatelessWidget {
   }
 }
 
+/// A Settings row's text with a fixed-width control (a dropdown) beside it,
+/// or, when the text would get less room than the control (phones), the
+/// control full width under the text instead of squeezing the text into a
+/// narrow column.
+class SettingsControlRow extends StatelessWidget {
+  const SettingsControlRow({
+    super.key,
+    required this.text,
+    required this.control,
+    this.controlWidth = PhoenixMetrics.settingsDropdownWidth,
+  });
+
+  /// Label and subtitle.
+  final Widget text;
+
+  /// The control; it is given its width by this row.
+  final Widget control;
+
+  /// The control's width beside the text.
+  final double controlWidth;
+
+  static const double _gap = 16;
+
+  /// True when [width] leaves the text less room than the control.
+  static bool stacks(double width, {double controlWidth = PhoenixMetrics.settingsDropdownWidth}) =>
+      width - _gap - controlWidth < controlWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (stacks(c.maxWidth, controlWidth: controlWidth)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [text, const SizedBox(height: 12), control],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: text),
+            const SizedBox(width: _gap),
+            SizedBox(width: controlWidth, child: control),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _SettingDropdownRow<T> extends StatelessWidget {
   const _SettingDropdownRow({
     required this.label,
@@ -1163,38 +1212,33 @@ class _SettingDropdownRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                ),
-              ],
+      child: SettingsControlRow(
+        text: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          const SizedBox(width: 16),
-          // Fixed width so every dropdown's edges line up down the page;
-          // long labels ellipsize instead of widening one row.
-          PhoenixMenuButton<T>(
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+            ),
+          ],
+        ),
+        // Fixed width beside the text so every dropdown's edges line up down
+        // the page (long labels ellipsize); full width when stacked.
+        control: PhoenixMenuButton<T>(
             selected: value,
             matchAnchorWidth: true,
             onSelected: onChanged,
             items: [for (final o in options) PhoenixMenuItem(value: o, label: itemLabel(o))],
             child: Container(
-              width: PhoenixMetrics.settingsDropdownWidth,
               height: PhoenixMetrics.controlHeight,
               padding: const EdgeInsets.only(left: 12, right: 8),
               decoration: BoxDecoration(
@@ -1217,7 +1261,6 @@ class _SettingDropdownRow<T> extends StatelessWidget {
               ),
             ),
           ),
-        ],
       ),
     );
   }

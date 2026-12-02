@@ -127,7 +127,10 @@ if (-not $SkipAndroid) {
     # Since 2026 sdkmanager is deprecated and only prints a notice; the new
     # `android` CLI (same folder) installs packages. Package ids use '/'.
     $androidCli = "$sdk\cmdline-tools\latest\bin\android.exe"
-    $packages = @('platform-tools', 'platforms/android-36', 'build-tools/36.1.0', 'ndk/28.2.13676358')
+    # compileSdk 37 + NDK 30 are what app/android/app/build.gradle.kts pins; NDK 28.2 is
+    # Flutter's default, still used by plugins such as jni. Gradle can't fetch them itself.
+    $packages = @('platform-tools', 'platforms/android-36', 'platforms/android-37.0','build-tools/36.1.0',
+        'ndk/28.2.13676358', 'ndk/30.0.16248370')
     if (Test-Path $androidCli) {
         foreach ($p in $packages) { & $androidCli --sdk=$sdk sdk install $p | Out-Null }
     } else {

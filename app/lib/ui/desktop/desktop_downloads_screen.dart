@@ -15,6 +15,7 @@ import '../../src/rust/api/types.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
+import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
@@ -672,17 +673,21 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Phones: narrow margin, and clear the Android navigation bar.
+    final desktop = isDesktopHost;
+    final gutter = desktop ? PhoenixMetrics.pageGutter : PhoenixMetrics.phoneGutter;
     return DesktopSubpage(
       title: context.l10n.downloadsTitle,
       onBack: () => context.pop(),
+      overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.only(top: 30, bottom: 56),
+        padding: EdgeInsets.only(top: desktop ? 30 : 20, bottom: 56 + MediaQuery.viewPaddingOf(context).bottom),
         // Content centred like Settings on large windows.
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: PhoenixMetrics.utilityPageMax),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: PhoenixMetrics.pageGutter),
+              padding: EdgeInsets.symmetric(horizontal: gutter),
               child: LayoutBuilder(
                 builder: (context, c) {
                   if (c.maxWidth < _wideAt) {
