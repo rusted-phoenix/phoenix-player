@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,9 @@ import '../../l10n/l10n.dart';
 
 /// Height of the floating tab dock.
 const double kMobileDockHeight = 64;
+
+/// Height of the dock while folded to icons (page scrolling down).
+const double kMobileDockCompactHeight = 50;
 
 /// Gap between the screen's bottom edge and the dock.
 ///
@@ -39,7 +43,11 @@ String mobileWallpaperKeyFor(String location) =>
 /// iOS-first Liquid Glass mobile shell: edge-to-edge content over the tab's
 /// blurred artwork wallpaper (set by each tab with `SetShellWallpaper`),
 /// beneath a floating frosted tab dock (used on iOS and Android).
-class MobileLiquidGlassShell extends ConsumerWidget {
+///
+/// Like iOS 26 tab bars, the dock folds into a smaller icons-only capsule while
+/// the page is scrolled down (more of the page shows) and unfolds when it is
+/// scrolled back up, reaches its top, or the tab changes.
+class MobileLiquidGlassShell extends ConsumerStatefulWidget {
   const MobileLiquidGlassShell({super.key, required this.location, required this.child});
 
   final String location;
@@ -53,14 +61,49 @@ class MobileLiquidGlassShell extends ConsumerWidget {
     (path: '/favorites', label: _tabLibrary, icon: Icons.video_library_rounded),
   ];
 
+  @override
+  ConsumerState<MobileLiquidGlassShell> createState() => _MobileLiquidGlassShellState();
+}
+
+class _MobileLiquidGlassShellState extends ConsumerState<MobileLiquidGlassShell> {
+  /// Dock folded to icons. A notifier, so scrolling rebuilds only the dock.
+  final _compact = ValueNotifier<bool>(false);
+
+  @override
+  void didUpdateWidget(MobileLiquidGlassShell old) {
+    super.didUpdateWidget(old);
+    if (old.location != widget.location) _compact.value = false;
+  }
+
+  @override
+  void dispose() {
+    _compact.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    // The page's vertical scrolling only, never the horizontal rails in it.
+    if (n.metrics.axis != Axis.vertical) return false;
+    // The direction comes first: a drag down from the very top reports its
+    // direction while the page is still at offset 0.
+    if (n is UserScrollNotification) {
+      if (n.direction == ScrollDirection.reverse) _compact.value = true;
+      if (n.direction == ScrollDirection.forward) _compact.value = false;
+    } else if (n is ScrollUpdateNotification && n.metrics.pixels <= n.metrics.minScrollExtent) {
+      _compact.value = false;
+    }
+    return false;
+  }
+
   int get _index {
+    final location = widget.location;
     if (location.startsWith('/watched')) return 3;
-    final i = _tabs.indexWhere((t) => location.startsWith(t.path));
+    final i = MobileLiquidGlassShell._tabs.indexWhere((t) => location.startsWith(t.path));
     return i < 0 ? 0 : i;
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final active = _index;
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
@@ -68,11 +111,14 @@ class MobileLiquidGlassShell extends ConsumerWidget {
       // than riding up above it (matches native Android/iOS bottom nav bars).
       resizeToAvoidBottomInset: false,
       body: PhoenixWallpaper(
-        imageUrl: ref.watch(shellWallpaperProvider(mobileWallpaperKeyFor(location))),
+        imageUrl: ref.watch(shellWallpaperProvider(mobileWallpaperKeyFor(widget.location))),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            child,
+            NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: widget.child,
+            ),
             // Fade strictly below the dock behind Android's system nav bar so
             // posters still shine through the frosted dock.
             const Positioned(
@@ -81,14 +127,20 @@ class MobileLiquidGlassShell extends ConsumerWidget {
               bottom: 0,
               child: MobileAndroidNavScrim(extraHeight: 18),
             ),
-            Positioned(
-              left: 18,
-              right: 18,
-              bottom: mobileDockBottom(context),
-              child: _LiquidGlassDock(
-                tabs: _tabs,
-                activeIndex: active,
-                onSelect: (i) => context.go(_tabs[i].path),
+            ValueListenableBuilder<bool>(
+              valueListenable: _compact,
+              builder: (context, compact, _) => AnimatedPositioned(
+                duration: _dockMotion,
+                curve: Curves.easeOutCubic,
+                left: compact ? 64 : 18,
+                right: compact ? 64 : 18,
+                bottom: mobileDockBottom(context),
+                child: _LiquidGlassDock(
+                  tabs: MobileLiquidGlassShell._tabs,
+                  activeIndex: active,
+                  compact: compact,
+                  onSelect: (i) => context.go(MobileLiquidGlassShell._tabs[i].path),
+                ),
               ),
             ),
           ],
@@ -98,11 +150,20 @@ class MobileLiquidGlassShell extends ConsumerWidget {
   }
 }
 
+/// How fast the dock folds and unfolds.
+const _dockMotion = Duration(milliseconds: 260);
+
 class _LiquidGlassDock extends StatelessWidget {
-  const _LiquidGlassDock({required this.tabs, required this.activeIndex, required this.onSelect});
+  const _LiquidGlassDock({
+    required this.tabs,
+    required this.activeIndex,
+    required this.compact,
+    required this.onSelect,
+  });
 
   final List<({String path, String Function(AppLocalizations) label, IconData icon})> tabs;
   final int activeIndex;
+  final bool compact;
   final ValueChanged<int> onSelect;
 
   @override
@@ -112,8 +173,10 @@ class _LiquidGlassDock extends StatelessWidget {
     return PhoenixFrost(
       radius: PhoenixRadius.pill,
       sigma: 28,
-      child: SizedBox(
-        height: kMobileDockHeight,
+      child: AnimatedContainer(
+        duration: _dockMotion,
+        curve: Curves.easeOutCubic,
+        height: compact ? kMobileDockCompactHeight : kMobileDockHeight,
         child: Padding(
           padding: const EdgeInsets.all(5),
           child: Row(
@@ -124,6 +187,7 @@ class _LiquidGlassDock extends StatelessWidget {
                     icon: tabs[i].icon,
                     label: tabs[i].label(context.l10n),
                     selected: i == activeIndex,
+                    compact: compact,
                     onTap: () => onSelect(i),
                   ),
                 ),
@@ -140,45 +204,63 @@ class _LiquidGlassTab extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
+    required this.compact,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
+
+  /// Icon only (the dock is folded); the label stays in the semantics.
+  final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-          color: selected ? PhoenixColors.accentTint : Colors.transparent,
-          border: Border.all(color: selected ? PhoenixColors.borderAccent : Colors.transparent),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 21,
-              color: selected ? PhoenixColors.accent : Colors.white.withValues(alpha: 0.78),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? PhoenixColors.accent : Colors.white.withValues(alpha: 0.78),
-                fontSize: PhoenixType.micro,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    final ink = selected ? PhoenixColors.accent : Colors.white.withValues(alpha: 0.78);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+            color: selected ? PhoenixColors.accentTint : Colors.transparent,
+            border: Border.all(color: selected ? PhoenixColors.borderAccent : Colors.transparent),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 21, color: ink),
+              // The label folds away with the dock.
+              AnimatedSize(
+                duration: _dockMotion,
+                curve: Curves.easeOutCubic,
+                child: compact
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

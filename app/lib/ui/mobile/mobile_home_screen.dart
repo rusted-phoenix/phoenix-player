@@ -266,7 +266,7 @@ class _MobileHeroBanner extends ConsumerWidget {
         children: [
           // The art melts into the wallpaper instead of ending on black.
           if (art != null) MobileHeroArt(url: art, memCacheWidth: 960),
-          // Top brand + settings pill
+          // Brand (plain, it is not a control) + the settings button in glass.
           Positioned(
             top: 0,
             left: 16,
@@ -277,19 +277,15 @@ class _MobileHeroBanner extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
                   children: [
-                    PhoenixGlass(
-                      tone: GlassTone.island,
-                      radius: PhoenixRadius.pill,
-                      blur: true,
-                      shadow: false,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Image.asset(
                             'assets/images/icon.png',
-                            width: 20,
-                            height: 20,
+                            width: 22,
+                            height: 22,
                             filterQuality: FilterQuality.high,
                             errorBuilder: (_, _, _) => const Icon(
                               Icons.local_movies_rounded,
@@ -302,8 +298,9 @@ class _MobileHeroBanner extends ConsumerWidget {
                             'Phoenix',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: PhoenixType.body,
+                              fontSize: PhoenixType.lead,
                               fontWeight: FontWeight.w700,
+                              shadows: _heroTextShadow,
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -311,8 +308,9 @@ class _MobileHeroBanner extends ConsumerWidget {
                             'Player',
                             style: TextStyle(
                               color: PhoenixColors.accent,
-                              fontSize: PhoenixType.body,
+                              fontSize: PhoenixType.lead,
                               fontWeight: FontWeight.w700,
+                              shadows: _heroTextShadow,
                             ),
                           ),
                         ],
@@ -337,25 +335,21 @@ class _MobileHeroBanner extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                PhoenixGlass(
-                  tone: GlassTone.smoke,
-                  radius: PhoenixRadius.pill,
-                  blur: true,
-                  shadow: false,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: Text(
-                    [
-                      context.l10n.homeNumberOneTrending.toUpperCase(),
-                      if (movie.rating != null) '★ ${movie.rating!.toStringAsFixed(1)}',
-                    ].join('  ·  '),
-                    style: const TextStyle(
-                      color: PhoenixColors.accent,
-                      fontSize: PhoenixType.caption,
-                      fontWeight: FontWeight.w700,
-                    ),
+                // A caption, not a control: spaced capitals, no glass capsule.
+                Text(
+                  [
+                    context.l10n.homeNumberOneTrending.toUpperCase(),
+                    if (movie.rating != null) '★ ${movie.rating!.toStringAsFixed(1)}',
+                  ].join('  ·  '),
+                  style: const TextStyle(
+                    color: PhoenixColors.accent,
+                    fontSize: PhoenixType.caption,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
+                    shadows: _heroTextShadow,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   movie.title,
                   maxLines: 2,
@@ -446,6 +440,9 @@ class _MobileHeroBanner extends ConsumerWidget {
     );
   }
 }
+
+/// Soft shadow under text drawn straight on hero art (no capsule behind it).
+const _heroTextShadow = [Shadow(color: Color(0x99000000), blurRadius: 12)];
 
 class _MobilePosterRail extends StatelessWidget {
   const _MobilePosterRail({

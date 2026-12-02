@@ -18,6 +18,7 @@ import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
+import '../mobile/mobile_settings_sections.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
@@ -829,20 +830,15 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                         ...section.children,
                                       ],
                                     )
-                                  // Phones: every section in one list.
-                                  : Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
+                                  // Phones: the same categories, collapsible, one open at a time.
+                                  : MobileSettingsSections(
+                                      sections: [
                                         for (var i = 0; i < sections.length; i++)
-                                          Padding(
-                                            padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 0 : 28),
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                                              children: [
-                                                _GroupHeader(title: sections[i].title),
-                                                ...sections[i].children,
-                                              ],
-                                            ),
+                                          (
+                                            icon: _sectionIcons[i % _sectionIcons.length],
+                                            title: sections[i].title,
+                                            description: i < descriptions.length ? descriptions[i] : null,
+                                            children: sections[i].children,
                                           ),
                                       ],
                                     ),

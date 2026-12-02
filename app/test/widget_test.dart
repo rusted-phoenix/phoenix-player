@@ -48,6 +48,7 @@ import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
+import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 
 class _FakeBrowseNotifier extends BrowseNotifier {
   _FakeBrowseNotifier(super.query, this._result);
@@ -1926,6 +1927,96 @@ void main() {
       expect(tester.widget<PhoenixWallpaper>(find.byType(PhoenixWallpaper)).imageUrl, art);
       await pumpAt('/home');
       expect(tester.widget<PhoenixWallpaper>(find.byType(PhoenixWallpaper)).imageUrl, isNull);
+    });
+
+    testWidgets('MobileLiquidGlassShell folds the dock to icons while scrolling down', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: MobileLiquidGlassShell(
+              location: '/home',
+              child: ListView(
+                children: [for (var i = 0; i < 60; i++) SizedBox(height: 80, child: Text('Row $i'))],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Movies'), findsOneWidget);
+
+      // Scrolling down folds the dock: labels go, the tabs stay (and stay named).
+      await tester.drag(find.text('Row 3'), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.text('Movies'), findsNothing);
+      expect(find.bySemanticsLabel('Movies'), findsOneWidget);
+
+      // Scrolling back up unfolds it.
+      await tester.drag(find.text('Row 6'), const Offset(0, 120));
+      await tester.pumpAndSettle();
+      expect(find.text('Movies'), findsOneWidget);
+    });
+
+    testWidgets('MobileSettingsSections opens one category at a time', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: phoenixTheme(),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: MobileSettingsSections(
+                sections: [
+                  (
+                    icon: Icons.play_circle_outline_rounded,
+                    title: 'Playback',
+                    description: 'How video plays.',
+                    children: [Text('Quality row')],
+                  ),
+                  (
+                    icon: Icons.subtitles_outlined,
+                    title: 'Subtitles',
+                    description: 'How subtitles look.',
+                    children: [Text('Size row')],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Closed: an overview of titles and descriptions, no settings built.
+      expect(find.text('How video plays.'), findsOneWidget);
+      expect(find.text('Quality row'), findsNothing);
+      expect(find.text('Size row'), findsNothing);
+
+      await tester.tap(find.text('Playback'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quality row'), findsOneWidget);
+
+      // Opening another closes the first.
+      await tester.tap(find.text('Subtitles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Size row'), findsOneWidget);
+      expect(find.text('Quality row'), findsNothing);
+
+      // Tapping the open one folds it.
+      await tester.tap(find.text('Subtitles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Size row'), findsNothing);
     });
 
     testWidgets('MobileHomeScreen renders Spotlight hero with Watch Now CTA', (tester) async {
