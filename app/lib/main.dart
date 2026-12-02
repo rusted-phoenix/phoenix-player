@@ -128,6 +128,7 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
                   ),
                   child: Row(
                     children: [
+                      MacTrafficLightIsland(),
                       Spacer(),
                       DesktopWindowIsland(),
                     ],

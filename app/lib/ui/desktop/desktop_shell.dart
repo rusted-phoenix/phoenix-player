@@ -28,7 +28,7 @@ VoidCallback? activeDesktopSearchFocusHandler;
 /// Architectural 48px seamless desktop shell: minimal brand mark, refined text
 /// navigation with amber hairline indicator, ghost Genre/Sort menus, compact
 /// command-style search field, hairline settings trigger, and native Win11
-/// caption controls (or macOS left traffic-light inset).
+/// caption controls (or the macOS traffic lights in their own island).
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({
     super.key,
@@ -232,7 +232,7 @@ class _TopNavBar extends ConsumerWidget {
       child: DesktopWindowDragArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            PhoenixMetrics.pageGutter + macOsTrafficLightInset,
+            PhoenixMetrics.pageGutter,
             PhoenixMetrics.shellBarTop,
             PhoenixMetrics.pageGutter,
             0,
@@ -241,6 +241,7 @@ class _TopNavBar extends ConsumerWidget {
             height: PhoenixMetrics.islandHeight,
             child: Row(
               children: [
+                const MacTrafficLightIsland(),
                 PhoenixGlass(
                   tone: GlassTone.island,
                   radius: PhoenixRadius.lg,

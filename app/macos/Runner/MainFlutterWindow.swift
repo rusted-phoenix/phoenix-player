@@ -5,11 +5,13 @@ class MainFlutterWindow: NSWindow {
   /// Geometry of the app's floating top-bar islands (`PhoenixMetrics` in
   /// `lib/ui/theme/phoenix_theme.dart`): they start `shellBarTop` below the
   /// window top, are `islandHeight` tall and sit on the `pageGutter`. The
-  /// traffic lights are centered on the islands' middle line and start on the
-  /// gutter, so they line up with the islands and the page content below.
+  /// first island is the traffic lights' own (`MacTrafficLightIsland` in
+  /// `lib/ui/desktop/window_chrome.dart`, `kMacTrafficLightIslandWidth` wide):
+  /// the buttons are centered in it, so they sit in glass like every control.
   private let shellBarTop: CGFloat = 14
   private let islandHeight: CGFloat = 52
   private let pageGutter: CGFloat = 40
+  private let trafficLightIslandWidth: CGFloat = 96
 
   /// Distance between the buttons' left edges, read from AppKit's own layout
   /// before the buttons are first moved (it differs between macOS versions).
@@ -46,7 +48,7 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
-  /// Moves close / minimize / zoom onto the middle line of the top-bar islands.
+  /// Moves close / minimize / zoom into the middle of their top-bar island.
   @objc private func layoutTrafficLights() {
     // In full screen macOS shows its own slide-down title bar: leave it alone.
     guard !styleMask.contains(.fullScreen),
@@ -77,13 +79,16 @@ class MainFlutterWindow: NSWindow {
     titlebarFrame.origin.y = 0
     titlebarView.frame = titlebarFrame
 
+    // Center the three buttons horizontally in their island.
+    let clusterWidth = 2 * spacing + close.frame.width
+    let left = (pageGutter + (trafficLightIslandWidth - clusterWidth) / 2).rounded()
     let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
     for (index, type) in buttons.enumerated() {
       guard let button = standardWindowButton(type) else { continue }
       // Title bar coordinates grow upwards; the bar is 2 * center tall, so its
       // vertical middle is the islands' middle line.
       let y = ((barHeight - button.frame.height) / 2).rounded()
-      button.setFrameOrigin(NSPoint(x: pageGutter + CGFloat(index) * spacing, y: y))
+      button.setFrameOrigin(NSPoint(x: left + CGFloat(index) * spacing, y: y))
     }
   }
 }

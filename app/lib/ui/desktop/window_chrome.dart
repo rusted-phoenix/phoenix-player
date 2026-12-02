@@ -110,7 +110,7 @@ Future<void> configureDesktopWindow() async {
     if (Platform.isMacOS) {
       // `hidden` also hides the traffic lights (close / minimize / zoom) unless
       // they are turned back on (window_manager's own setTitleBarStyle helper
-      // does this too). The UI leaves room for them (`macOsTrafficLightInset`).
+      // does this too). The UI draws their island (`MacTrafficLightIsland`).
       // Windows / Linux draw their own caption buttons (`DesktopWindowButtons`),
       // so native ones stay off there.
       window.isWindowControlButtonsVisible = true;
@@ -145,12 +145,78 @@ class DesktopWindowDragArea extends StatelessWidget {
   }
 }
 
-/// Room left of the top-bar islands for the macOS traffic lights.
-///
-/// `macos/Runner/MainFlutterWindow.swift` puts the buttons on the page gutter,
-/// centred on the islands' middle line; the three buttons are about 54 pt wide,
-/// so 76 leaves a 22 pt gap before the first island.
-double get macOsTrafficLightInset => (!kIsWeb && Platform.isMacOS) ? 76.0 : 0.0;
+/// Width of [MacTrafficLightIsland]. `macos/Runner/MainFlutterWindow.swift`
+/// centres the native close / minimize / zoom buttons in a box of this width
+/// on the page gutter (keep both values equal); the buttons take 54-62 pt
+/// depending on the macOS version.
+const double kMacTrafficLightIslandWidth = 96;
+
+/// Gap after [MacTrafficLightIsland], as between the other top-bar islands.
+const double _macTrafficLightIslandGap = 10;
+
+/// The macOS traffic lights in a glass island of their own, the counterpart of
+/// the Windows [DesktopWindowIsland]: the island is drawn here and the native
+/// buttons are placed over its middle by the window (`MainFlutterWindow.swift`).
+/// Includes the gap to the next island. Nothing on other platforms, when
+/// [visible] is false, or in full screen (macOS hides the buttons there).
+class MacTrafficLightIsland extends StatefulWidget {
+  const MacTrafficLightIsland({super.key, this.visible = true});
+
+  final bool visible;
+
+  @override
+  State<MacTrafficLightIsland> createState() => _MacTrafficLightIslandState();
+}
+
+class _MacTrafficLightIslandState extends State<MacTrafficLightIsland> {
+  // [defaultTargetPlatform] is macOS exactly on a Mac, and tests can override it.
+  static bool get _isMac => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  ListenerId? _listenerId;
+  bool _fullScreen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isMac) return;
+    _fullScreen = isDesktopFullScreen();
+    try {
+      _listenerId = WindowManager.instance.addListener((event) {
+        if (event is WindowEnteredFullScreenEvent || event is WindowExitedFullScreenEvent) {
+          final fs = isDesktopFullScreen();
+          if (mounted && fs != _fullScreen) setState(() => _fullScreen = fs);
+        }
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    final id = _listenerId;
+    if (id != null) {
+      try {
+        WindowManager.instance.removeListener(id);
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isMac || !widget.visible || _fullScreen) return const SizedBox.shrink();
+    return const Padding(
+      padding: EdgeInsets.only(right: _macTrafficLightIslandGap),
+      child: PhoenixIsland(
+        children: [
+          SizedBox(
+            width: kMacTrafficLightIslandWidth - 2 * kIslandInset,
+            height: PhoenixMetrics.controlHeight,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// The app's Back control, the same everywhere (detail pages, Settings,
 /// Downloads, the player): a glass island the size of the shell's top-bar
@@ -275,7 +341,7 @@ class DesktopDetailTopBar extends StatelessWidget {
           ),
           child: Row(
             children: [
-              SizedBox(width: macOsTrafficLightInset),
+              MacTrafficLightIsland(visible: showWindowButtons),
               PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
               const SizedBox(width: 16),
               Expanded(

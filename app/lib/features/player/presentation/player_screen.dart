@@ -1878,7 +1878,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           height: 66,
                           child: Row(
                             children: [
-                              SizedBox(width: 20 + macOsTrafficLightInset),
+                              const SizedBox(width: 20),
                               // Back arrow + title: one frosted pill, one button.
                               Expanded(
                                 child: Align(
