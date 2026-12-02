@@ -39,6 +39,50 @@ void main() {
     expect(control.top, greaterThan(text.bottom));
   });
 
+  Future<void> pumpActionRow(WidgetTester tester, double width) => tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: const SettingsActionRow(
+            // Fills the width it is offered, like wrapping text would.
+            text: SizedBox(key: Key('text'), width: double.infinity, height: 40),
+            actions: [
+              SizedBox(key: Key('a'), width: 110, height: 36),
+              SizedBox(key: Key('b'), width: 190, height: 36),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  testWidgets('Settings buttons sit beside the text on wide screens', (tester) async {
+    await pumpActionRow(tester, 800);
+    final text = tester.getRect(find.byKey(const Key('text')));
+    final a = tester.getRect(find.byKey(const Key('a')));
+    final b = tester.getRect(find.byKey(const Key('b')));
+    expect(a.top, text.top + 2);
+    expect(a.left, greaterThan(text.right));
+    expect(b.left, a.right + 8);
+    expect(text.width, 800 - 16 - 110 - 8 - 190);
+  });
+
+  testWidgets('Settings buttons go under the text on phones, not squeezing it', (tester) async {
+    await pumpActionRow(tester, 343);
+    final text = tester.getRect(find.byKey(const Key('text')));
+    final a = tester.getRect(find.byKey(const Key('a')));
+    final b = tester.getRect(find.byKey(const Key('b')));
+    expect(text.width, 343);
+    expect(a.top, greaterThan(text.bottom));
+    expect(a.left, 0);
+    // Natural widths, side by side while they fit.
+    expect(a.width, 110);
+    expect(b.left, a.right + 8);
+  });
+
   test('stacks only when the text would get less room than the control', () {
     const w = PhoenixMetrics.settingsDropdownWidth;
     expect(SettingsControlRow.stacks(w * 2 + 16), isFalse);

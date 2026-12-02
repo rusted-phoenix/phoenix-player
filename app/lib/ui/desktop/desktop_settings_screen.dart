@@ -613,59 +613,56 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     const Divider(height: 1, color: PhoenixColors.borderSubtle),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l.torrentCache,
-                                  style: TextStyle(
-                                    color: PhoenixColors.textPrimary,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                cacheStats.when(
-                                  loading: () => Text(
-                                    l.calculatingDiskUsage,
-                                    style: TextStyle(
-                                        color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                  ),
-                                  error: (_, _) => Text(
-                                    l.statusUnavailable,
-                                    style: TextStyle(
-                                        color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                                  ),
-                                  data: (stats) => Text(
-                                    '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: PhoenixColors.textMuted,
-                                      fontSize: PhoenixType.small,
-                                      fontFeatures: [FontFeature.tabularFigures()],
-                                    ),
-                                  ),
-                                ),
-                                if (_clearNotice != null) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _clearNotice!,
-                                    style: const TextStyle(
-                                      color: PhoenixColors.accent,
-                                      fontSize: PhoenixType.caption,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                      child: SettingsActionRow(
+                        text: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.torrentCache,
+                              style: TextStyle(
+                                color: PhoenixColors.textPrimary,
+                                fontSize: PhoenixType.body,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          if (desktop) ...[
+                            const SizedBox(height: 3),
+                            cacheStats.when(
+                              loading: () => Text(
+                                l.calculatingDiskUsage,
+                                style: TextStyle(
+                                    color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                              ),
+                              error: (_, _) => Text(
+                                l.statusUnavailable,
+                                style: TextStyle(
+                                    color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                              ),
+                              data: (stats) => Text(
+                                '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: PhoenixColors.textMuted,
+                                  fontSize: PhoenixType.small,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                            if (_clearNotice != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _clearNotice!,
+                                style: const TextStyle(
+                                  color: PhoenixColors.accent,
+                                  fontSize: PhoenixType.caption,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        actions: [
+                          if (desktop)
                           OutlinedButton.icon(
                             onPressed: () {
                               try {
@@ -680,8 +677,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             label: Text(l.openFolder),
                             style: phoenixOutlinedButtonStyle(),
                           ),
-                          const SizedBox(width: 8),
-                          ],
                           OutlinedButton(
                             onPressed: _clearing ? null : _clearCache,
                             // Destructive: red text, confirmed in a dialog first.
@@ -694,43 +689,40 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     const Divider(height: 1, color: PhoenixColors.borderSubtle),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l.personalRecommendations,
-                                  style: const TextStyle(
-                                    color: PhoenixColors.textPrimary,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  l.personalRecommendationsSubtitle,
-                                  style: const TextStyle(
-                                    color: PhoenixColors.textMuted,
-                                    fontSize: PhoenixType.small,
-                                  ),
-                                ),
-                                if (_resetRecsNotice != null) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _resetRecsNotice!,
-                                    style: const TextStyle(
-                                      color: PhoenixColors.accent,
-                                      fontSize: PhoenixType.caption,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                      child: SettingsActionRow(
+                        text: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.personalRecommendations,
+                              style: const TextStyle(
+                                color: PhoenixColors.textPrimary,
+                                fontSize: PhoenixType.body,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
+                            const SizedBox(height: 3),
+                            Text(
+                              l.personalRecommendationsSubtitle,
+                              style: const TextStyle(
+                                color: PhoenixColors.textMuted,
+                                fontSize: PhoenixType.small,
+                              ),
+                            ),
+                            if (_resetRecsNotice != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _resetRecsNotice!,
+                                style: const TextStyle(
+                                  color: PhoenixColors.accent,
+                                  fontSize: PhoenixType.caption,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        actions: [
                           OutlinedButton(
                             onPressed: _resettingRecs ? null : _resetRecommendations,
                             style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
@@ -1180,6 +1172,47 @@ class SettingsControlRow extends StatelessWidget {
             Expanded(child: text),
             const SizedBox(width: _gap),
             SizedBox(width: controlWidth, child: control),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A Settings row's text with its action buttons beside it, or, where the text
+/// would be squeezed into a narrow column (phones, the same rule as
+/// [SettingsControlRow]), the buttons on their own line under the text.
+class SettingsActionRow extends StatelessWidget {
+  const SettingsActionRow({super.key, required this.text, required this.actions});
+
+  /// Label, subtitle and any notice under them.
+  final Widget text;
+
+  /// The row's buttons, at their natural width.
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (SettingsControlRow.stacks(c.maxWidth)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              text,
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: actions),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: text),
+            const SizedBox(width: SettingsControlRow._gap),
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              actions[i],
+            ],
           ],
         );
       },
