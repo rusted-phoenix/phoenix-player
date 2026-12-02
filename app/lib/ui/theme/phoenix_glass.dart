@@ -53,7 +53,8 @@ class PhoenixGlass extends StatelessWidget {
   final Color? borderColor;
 
   /// Panels: a light neutral-dark tint, so the wallpaper's colour shows through.
-  static const _panelFill = Color(0x38111115);
+  /// Also the fill of list cards that own their shape (phone source and episode cards).
+  static const panelFill = Color(0x38111115);
 
   /// The rim of every glass surface: one quiet, even line (no bright corner).
   static const rim = Color(0x24FFFFFF);
@@ -63,7 +64,7 @@ class PhoenixGlass extends StatelessWidget {
     final r = BorderRadius.circular(radius);
     final decoration = BoxDecoration(
       color: switch (tone) {
-        GlassTone.panel => _panelFill,
+        GlassTone.panel => panelFill,
         GlassTone.smoke => PhoenixColors.glassSmoke,
         GlassTone.island => PhoenixColors.glassIsland,
       },
@@ -99,7 +100,7 @@ class PhoenixGlass extends StatelessWidget {
 /// already own their decoration (lists, cards).
 BoxDecoration phoenixPanelDecoration({double radius = PhoenixRadius.xl, bool shadow = true}) =>
     BoxDecoration(
-      color: PhoenixGlass._panelFill,
+      color: PhoenixGlass.panelFill,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(color: PhoenixGlass.rim),
       boxShadow: shadow

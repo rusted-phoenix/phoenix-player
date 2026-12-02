@@ -40,6 +40,7 @@ import 'package:phoenix/ui/desktop/desktop_settings_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
 import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart';
+import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/desktop/window_chrome.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
@@ -1879,11 +1880,13 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: phoenixLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: phoenixTheme(),
-          home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1893,6 +1896,36 @@ void main() {
       expect(find.text('Series'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
+    });
+
+    testWidgets('MobileLiquidGlassShell shows the tab wallpaper; Watched shares Library', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      const art = 'https://img.example.test/sintel-fanart.jpg';
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(shellWallpaperProvider('/favorites').notifier).show(art);
+
+      Future<void> pumpAt(String location) => tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: MobileLiquidGlassShell(location: location, child: const Text('Tab')),
+          ),
+        ),
+      );
+
+      await pumpAt('/watched');
+      expect(tester.widget<PhoenixWallpaper>(find.byType(PhoenixWallpaper)).imageUrl, art);
+      await pumpAt('/home');
+      expect(tester.widget<PhoenixWallpaper>(find.byType(PhoenixWallpaper)).imageUrl, isNull);
     });
 
     testWidgets('MobileHomeScreen renders Spotlight hero with Watch Now CTA', (tester) async {
@@ -1977,11 +2010,13 @@ void main() {
         });
 
         await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: phoenixLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: phoenixTheme(),
-            home: const MobileLiquidGlassShell(location: '/movies', child: Text('Browse')),
+          ProviderScope(
+            child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: phoenixTheme(),
+              home: const MobileLiquidGlassShell(location: '/movies', child: Text('Browse')),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -2009,11 +2044,13 @@ void main() {
         tester.view.viewPadding = const FakeViewPadding(bottom: 34);
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: phoenixLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: phoenixTheme(),
-            home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+          ProviderScope(
+            child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: phoenixTheme(),
+              home: const MobileLiquidGlassShell(location: '/home', child: Text('Feed')),
+            ),
           ),
         );
         await tester.pumpAndSettle();

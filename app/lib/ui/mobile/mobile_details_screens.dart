@@ -16,7 +16,7 @@ import '../desktop/details_common.dart'
         mergeAndSortSources,
         qualitiesFor,
         resolveSourceSelection;
-import '../theme/phoenix_image.dart';
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
@@ -107,7 +107,10 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: Stack(
+      // The movie's own art, blurred, under the whole page (the hero melts into it).
+      body: PhoenixWallpaper(
+        imageUrl: m.fanart ?? m.poster,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           MobileStatusBarScrim(
@@ -180,7 +183,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                       m.synopsis,
                       style: const TextStyle(
                         color: PhoenixColors.textSecondary,
-                        fontSize: 14.5,
+                        fontSize: PhoenixType.bodyLarge,
                         height: 1.55,
                       ),
                     ),
@@ -226,6 +229,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
           ),
           const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
         ],
+        ),
       ),
     );
   }
@@ -313,7 +317,9 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
 
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
-      body: Stack(
+      body: PhoenixWallpaper(
+        imageUrl: show.fanart ?? show.poster,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           MobileStatusBarScrim(
@@ -399,7 +405,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                         d.synopsis,
                         style: const TextStyle(
                           color: PhoenixColors.textSecondary,
-                          fontSize: 14,
+                          fontSize: PhoenixType.bodyLarge,
                           height: 1.5,
                         ),
                       ),
@@ -462,6 +468,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
           ),
           const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
         ],
+        ),
       ),
     );
   }
@@ -561,12 +568,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
       initialChildSize: 0.72,
       minChildSize: 0.4,
       maxChildSize: 0.95,
-      builder: (context, controller) => DecoratedBox(
-        decoration: const BoxDecoration(
-          color: PhoenixColors.bgElevated,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border(top: BorderSide(color: PhoenixColors.borderSubtle)),
-        ),
+      builder: (context, controller) => MobileGlassSheet(
         child: ListView(
           controller: controller,
           padding: EdgeInsets.fromLTRB(20, 10, 20, 24 + MediaQuery.viewPaddingOf(context).bottom),
@@ -577,7 +579,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
                 height: 4,
                 decoration: BoxDecoration(
                   color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                 ),
               ),
             ),
@@ -586,7 +588,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
               code,
               style: const TextStyle(
                 color: PhoenixColors.accent,
-                fontSize: 12,
+                fontSize: PhoenixType.small,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.2,
               ),
@@ -596,7 +598,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
               ep.title.isEmpty ? l.episodeNumber(ep.episode) : ep.title,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: PhoenixType.title,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -606,7 +608,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
                 ep.overview,
                 style: const TextStyle(
                   color: PhoenixColors.textSecondary,
-                  fontSize: 13.5,
+                  fontSize: PhoenixType.body,
                   height: 1.5,
                 ),
               ),
@@ -690,25 +692,7 @@ class _MobileHero extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (art != null)
-            PhoenixNetworkImage(
-              imageUrl: art!,
-              fit: BoxFit.cover,
-              memCacheWidth: 1080,
-              errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-            )
-          else
-            const ColoredBox(color: PhoenixColors.bgElevated),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.35, 0.8, 1.0],
-                colors: [Color(0x99090A0D), Color(0x10090A0D), Color(0xD0090A0D), PhoenixColors.bg],
-              ),
-            ),
-          ),
+          if (art != null) MobileHeroArt(url: art!),
           Positioned(
             top: topInset + 8,
             left: 16,
@@ -748,7 +732,7 @@ class _MobileHero extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: PhoenixColors.accent,
-                      fontSize: 10.5,
+                      fontSize: PhoenixType.micro,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.3,
                     ),
@@ -760,7 +744,7 @@ class _MobileHero extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
+                    fontSize: PhoenixType.display,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
                     height: 1.1,
@@ -772,7 +756,7 @@ class _MobileHero extends StatelessWidget {
                     meta.join('  ·  '),
                     style: const TextStyle(
                       color: PhoenixColors.textSecondary,
-                      fontSize: 13,
+                      fontSize: PhoenixType.body,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -796,8 +780,8 @@ class _CreditsLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (people.isEmpty && cast.isEmpty) return const SizedBox.shrink();
-    const labelStyle = TextStyle(color: PhoenixColors.textMuted, fontSize: 12.5);
-    const valueStyle = TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5);
+    const labelStyle = TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small);
+    const valueStyle = TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small);
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Column(
@@ -877,7 +861,7 @@ class _SourcesSection extends ConsumerWidget {
                     ? null
                     : Text(
                         '${allSources.length}',
-                        style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
+                        style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
                       ),
               ),
             ),
@@ -907,11 +891,7 @@ class _SourcesSection extends ConsumerWidget {
         if (allSources.isEmpty && !loading && !hasProviders)
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF12141A),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: PhoenixColors.borderSubtle),
-            ),
+            decoration: phoenixPanelDecoration(radius: PhoenixRadius.md, shadow: false),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -919,14 +899,14 @@ class _SourcesSection extends ConsumerWidget {
                   context.l10n.noSourcesConfigured,
                   style: TextStyle(
                     color: PhoenixColors.textPrimary,
-                    fontSize: 13.5,
+                    fontSize: PhoenixType.body,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   context.l10n.noSourcesConfiguredMobileHint,
-                  style: TextStyle(color: PhoenixColors.textSecondary, fontSize: 12.5, height: 1.4),
+                  style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
                 ),
                 const SizedBox(height: 10),
                 FilledButton(
@@ -944,7 +924,7 @@ class _SourcesSection extends ConsumerWidget {
               coolingHosts.isNotEmpty
                   ? context.l10n.noTorrentsCooling(coolingHosts.join(', '))
                   : context.l10n.noTorrentsFound,
-              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 13, height: 1.4),
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body, height: 1.4),
             ),
           ),
         if (allSources.isEmpty && loading)
@@ -952,7 +932,7 @@ class _SourcesSection extends ConsumerWidget {
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text(
               context.l10n.searchingTorrentProviders,
-              style: TextStyle(color: PhoenixColors.textMuted, fontSize: 13),
+              style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
             ),
           ),
         for (final s in shown)
@@ -1009,10 +989,10 @@ class _SourceTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: selected ? PhoenixColors.accent.withValues(alpha: 0.14) : const Color(0xFF12141A),
+        color: selected ? PhoenixColors.accentTint : PhoenixGlass.panelFill,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: selected ? PhoenixColors.accent : PhoenixColors.borderSubtle),
+          borderRadius: BorderRadius.circular(PhoenixRadius.md),
+          side: BorderSide(color: selected ? PhoenixColors.accent : PhoenixGlass.rim),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1041,7 +1021,7 @@ class _SourceTile extends StatelessWidget {
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+                          fontSize: PhoenixType.body,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -1051,7 +1031,7 @@ class _SourceTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: resumable ? PhoenixColors.accent : PhoenixColors.textMuted,
-                          fontSize: 12,
+                          fontSize: PhoenixType.small,
                         ),
                       ),
                       if (s.title != null && s.title!.isNotEmpty) ...[
@@ -1060,7 +1040,7 @@ class _SourceTile extends StatelessWidget {
                           s.title!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 11),
+                          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.caption),
                         ),
                       ],
                     ],
@@ -1106,14 +1086,10 @@ class _MobileEpisodeCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: highlighted ? PhoenixColors.accent.withValues(alpha: 0.10) : const Color(0xFF12141A),
+        color: highlighted ? PhoenixColors.accentTint : PhoenixGlass.panelFill,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: highlighted
-                ? PhoenixColors.accent.withValues(alpha: 0.55)
-                : PhoenixColors.borderSubtle,
-          ),
+          borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+          side: BorderSide(color: highlighted ? PhoenixColors.borderAccent : PhoenixGlass.rim),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1145,7 +1121,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                             style: TextStyle(
                               color: watched ? PhoenixColors.textSecondary : Colors.white,
                               fontWeight: FontWeight.w700,
-                              fontSize: 14,
+                              fontSize: PhoenixType.bodyLarge,
                             ),
                           ),
                           if (episode.overview.isNotEmpty) ...[
@@ -1154,7 +1130,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                               episode.overview,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: 12),
+                              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                             ),
                           ],
                         ],

@@ -1,7 +1,11 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -31,7 +35,7 @@ class MobileSectionTitle extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: PhoenixColors.textPrimary,
-              fontSize: 19,
+              fontSize: PhoenixType.title,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.3,
               height: 1.2,
@@ -58,7 +62,7 @@ class MobilePageTitle extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
         color: PhoenixColors.textPrimary,
-        fontSize: 28,
+        fontSize: PhoenixType.display,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.6,
       ),
@@ -66,7 +70,8 @@ class MobilePageTitle extends StatelessWidget {
   }
 }
 
-/// Selectable capsule (genres, seasons, quality filters).
+/// Selectable glass capsule (genres, seasons, quality filters); the accent
+/// marks only the selected one.
 class MobileChip extends StatelessWidget {
   const MobileChip({super.key, required this.label, required this.active, required this.onTap});
 
@@ -80,11 +85,9 @@ class MobileChip extends StatelessWidget {
       button: true,
       selected: active,
       child: Material(
-        color: active ? PhoenixColors.accent.withValues(alpha: 0.16) : const Color(0xFF13151B),
+        color: active ? PhoenixColors.accentTint : PhoenixColors.surfaceControl,
         shape: StadiumBorder(
-          side: BorderSide(
-            color: active ? PhoenixColors.accent.withValues(alpha: 0.72) : PhoenixColors.borderSubtle,
-          ),
+          side: BorderSide(color: active ? PhoenixColors.borderAccent : PhoenixGlass.rim),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -98,7 +101,7 @@ class MobileChip extends StatelessWidget {
                 style: TextStyle(
                   color: active ? PhoenixColors.accent : PhoenixColors.textSecondary,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  fontSize: 12.5,
+                  fontSize: PhoenixType.small,
                 ),
               ),
             ),
@@ -131,7 +134,7 @@ class MobileChipStrip extends StatelessWidget {
   }
 }
 
-/// Secondary action pill (Start over, Trailer, Sort).
+/// Secondary action pill in dark island glass (Start over, Trailer, Sort).
 class MobilePillButton extends StatelessWidget {
   const MobilePillButton({
     super.key,
@@ -149,8 +152,8 @@ class MobilePillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF15171F),
-      shape: const StadiumBorder(side: BorderSide(color: PhoenixColors.borderMedium)),
+      color: PhoenixColors.glassIsland,
+      shape: const StadiumBorder(side: BorderSide(color: PhoenixGlass.rim)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -168,7 +171,7 @@ class MobilePillButton extends StatelessWidget {
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                    fontSize: PhoenixType.body,
                   ),
                 ),
               ],
@@ -180,7 +183,8 @@ class MobilePillButton extends StatelessWidget {
   }
 }
 
-/// Round frosted-glass icon button (back, favorite, watched, settings).
+/// Round frosted-glass icon button (back, favorite, watched, settings): small,
+/// over sharp artwork, so it gets a real blur (ADR 0015).
 class MobileRoundButton extends StatelessWidget {
   const MobileRoundButton({
     super.key,
@@ -206,11 +210,11 @@ class MobileRoundButton extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: GlassSurface(
-            borderRadius: 999,
-            blur: 20,
-            color: const Color(0x4712141C),
-            borderColor: const Color(0x33FFFFFF),
+          child: PhoenixGlass(
+            tone: GlassTone.island,
+            radius: PhoenixRadius.pill,
+            blur: true,
+            shadow: false,
             padding: const EdgeInsets.all(10),
             child: Icon(icon, size: 22, color: color),
           ),
@@ -277,7 +281,7 @@ class MobileStateMessage extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 16,
+                fontSize: PhoenixType.lead,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -288,7 +292,7 @@ class MobileStateMessage extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: PhoenixColors.textMuted,
-                  fontSize: 13.5,
+                  fontSize: PhoenixType.body,
                   height: 1.45,
                 ),
               ),
@@ -302,6 +306,90 @@ class MobileStateMessage extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-bleed hero art (Home Spotlight, details) that fades out at the bottom
+/// together with the shade that keeps the title over it readable, so the
+/// page's blurred wallpaper shows below it instead of a hard black edge.
+class MobileHeroArt extends StatelessWidget {
+  const MobileHeroArt({super.key, required this.url, this.memCacheWidth = 1080});
+
+  final String url;
+  final int memCacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    // Own layer: scrolling moves the masked art instead of re-masking it.
+    return RepaintBoundary(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0.0, 0.6, 0.86, 1.0],
+          colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
+        ).createShader(rect),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PhoenixNetworkImage(
+              imageUrl: url,
+              fit: BoxFit.cover,
+              memCacheWidth: memCacheWidth,
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.0, 0.35, 0.75, 1.0],
+                  colors: [
+                    Color(0x80070709),
+                    Color(0x00070709),
+                    Color(0x99070709),
+                    Color(0xCC070709),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Frosted body of a phone bottom sheet (top corners rounded). The page behind
+/// a sheet is still while it is open, so the live blur costs little. Darker
+/// than dialog frost: sheets hold long lists of small text.
+class MobileGlassSheet extends StatelessWidget {
+  const MobileGlassSheet({super.key, required this.child});
+
+  final Widget child;
+
+  static const _radius = BorderRadius.vertical(top: Radius.circular(PhoenixRadius.xxl));
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: _radius,
+      child: BackdropFilter(
+        filter: ImageFilter.compose(
+          outer: const ColorFilter.matrix(PhoenixFrost.saturate),
+          inner: ImageFilter.blur(sigmaX: 36, sigmaY: 36, tileMode: TileMode.clamp),
+        ),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Color(0xB8100E13),
+            borderRadius: _radius,
+            border: Border(top: BorderSide(color: PhoenixGlass.rim)),
+          ),
+          child: child,
         ),
       ),
     );

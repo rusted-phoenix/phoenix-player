@@ -1,10 +1,12 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../desktop/desktop_wallpaper.dart' show shellWallpaperProvider, wallpaperKeyFor;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../../l10n/l10n.dart';
@@ -30,9 +32,14 @@ double mobileDockBottom(BuildContext context) {
 double mobileDockClearance(BuildContext context) =>
     mobileDockBottom(context) + kMobileDockHeight + 34;
 
-/// iOS-first Liquid Glass mobile shell: edge-to-edge content floating beneath a
-/// translucent pill-shaped glass tab dock (used on iOS and Android).
-class MobileLiquidGlassShell extends StatelessWidget {
+/// Wallpaper key of a phone tab: Favorites and Watched are one Library tab.
+String mobileWallpaperKeyFor(String location) =>
+    location.startsWith('/watched') ? '/favorites' : wallpaperKeyFor(location);
+
+/// iOS-first Liquid Glass mobile shell: edge-to-edge content over the tab's
+/// blurred artwork wallpaper (set by each tab with `SetShellWallpaper`),
+/// beneath a floating frosted tab dock (used on iOS and Android).
+class MobileLiquidGlassShell extends ConsumerWidget {
   const MobileLiquidGlassShell({super.key, required this.location, required this.child});
 
   final String location;
@@ -53,20 +60,21 @@ class MobileLiquidGlassShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final active = _index;
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
       // Keep the floating tab dock anchored behind the soft keyboard rather
       // than riding up above it (matches native Android/iOS bottom nav bars).
       resizeToAvoidBottomInset: false,
-      body: PhoenixBackdropCanvas(
+      body: PhoenixWallpaper(
+        imageUrl: ref.watch(shellWallpaperProvider(mobileWallpaperKeyFor(location))),
         child: Stack(
           fit: StackFit.expand,
           children: [
             child,
             // Fade strictly below the dock behind Android's system nav bar so
-            // posters still shine vibrantly through the blurred glass dock.
+            // posters still shine through the frosted dock.
             const Positioned(
               left: 0,
               right: 0,
@@ -99,39 +107,27 @@ class _LiquidGlassDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: const [
-          BoxShadow(color: Color(0x99000000), blurRadius: 32, offset: Offset(0, 12)),
-          BoxShadow(color: Color(0x4D000000), blurRadius: 8, offset: Offset(0, 2)),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            height: kMobileDockHeight,
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(32),
-              color: const Color(0x6612151E),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 1),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < tabs.length; i++)
-                  Expanded(
-                    child: _LiquidGlassTab(
-                      icon: tabs[i].icon,
-                      label: tabs[i].label(context.l10n),
-                      selected: i == activeIndex,
-                      onTap: () => onSelect(i),
-                    ),
+    // The shared frost (saturated blur, quiet rim): the dock is small, so its
+    // live blur is cheap even while the page scrolls beneath it.
+    return PhoenixFrost(
+      radius: PhoenixRadius.pill,
+      sigma: 28,
+      child: SizedBox(
+        height: kMobileDockHeight,
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                Expanded(
+                  child: _LiquidGlassTab(
+                    icon: tabs[i].icon,
+                    label: tabs[i].label(context.l10n),
+                    selected: i == activeIndex,
+                    onTap: () => onSelect(i),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -161,11 +157,9 @@ class _LiquidGlassTab extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          color: selected ? PhoenixColors.accent.withValues(alpha: 0.22) : Colors.transparent,
-          border: Border.all(
-            color: selected ? PhoenixColors.accent.withValues(alpha: 0.50) : Colors.transparent,
-          ),
+          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+          color: selected ? PhoenixColors.accentTint : Colors.transparent,
+          border: Border.all(color: selected ? PhoenixColors.borderAccent : Colors.transparent),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -180,7 +174,7 @@ class _LiquidGlassTab extends StatelessWidget {
               label,
               style: TextStyle(
                 color: selected ? PhoenixColors.accent : Colors.white.withValues(alpha: 0.78),
-                fontSize: 10.5,
+                fontSize: PhoenixType.micro,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),

@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
-import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
+import '../desktop/desktop_browse_screen.dart'
+    show browseFanartOf, browsePosterOf, openLibraryEntry;
+import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_home_screen.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
@@ -49,38 +52,38 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: PhoenixColors.bgElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
-                child: MobileSectionTitle(context.l10n.sortBy),
-              ),
-              for (final s in SortBy.values)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-                  title: Text(
-                    sortLabel(context.l10n, s),
-                    style: TextStyle(
-                      color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                      fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                  trailing: s == current
-                      ? const Icon(Icons.check_rounded, color: PhoenixColors.accent)
-                      : null,
-                  onTap: () => Navigator.of(sheetContext).pop(s),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (sheetContext) => MobileGlassSheet(
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
+                  child: MobileSectionTitle(context.l10n.sortBy),
                 ),
-              const SizedBox(height: 8),
-            ],
+                for (final s in SortBy.values)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+                    title: Text(
+                      sortLabel(context.l10n, s),
+                      style: TextStyle(
+                        color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                        fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                    trailing: s == current
+                        ? const Icon(Icons.check_rounded, color: PhoenixColors.accent)
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(s),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         ),
       ),
@@ -98,6 +101,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
+    final first = page.value?.items.firstOrNull;
 
     bool onScroll(ScrollNotification n) {
       if (n.metrics.pixels > n.metrics.maxScrollExtent - 700) {
@@ -111,6 +115,11 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The first title's art is this tab's blurred wallpaper.
+          SetShellWallpaper(
+            tab: widget.kind == BrowseKind.movies ? '/movies' : '/shows',
+            url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
             child: Row(
@@ -245,6 +254,13 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Wallpaper: the newest title's art (Favorites and Watched share the tab).
+          SetShellWallpaper(
+            tab: '/favorites',
+            url: entries.isEmpty
+                ? null
+                : entries.first.stored.fanart ?? entries.first.stored.poster,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
             child: MobilePageTitle(context.l10n.library),
@@ -253,9 +269,9 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xFF12141A),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: PhoenixColors.borderSubtle),
+                color: PhoenixColors.glassIsland,
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                border: Border.all(color: PhoenixGlass.rim),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(4),
@@ -375,11 +391,9 @@ class _MobileSearchBarState extends State<_MobileSearchBar> {
         height: 46,
         padding: EdgeInsets.only(left: 14, right: widget.showClear ? 4 : 14),
         decoration: BoxDecoration(
-          color: const Color(0xFF13151B),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: _focused ? PhoenixColors.borderStrong : PhoenixColors.borderSubtle,
-          ),
+          color: PhoenixColors.glassIsland,
+          borderRadius: BorderRadius.circular(PhoenixRadius.md),
+          border: Border.all(color: _focused ? PhoenixColors.borderStrong : PhoenixGlass.rim),
         ),
         child: Row(
           children: [
@@ -393,14 +407,20 @@ class _MobileSearchBarState extends State<_MobileSearchBar> {
               child: TextField(
                 focusNode: _focus,
                 controller: widget.controller,
-                style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: 14.5),
+                style: const TextStyle(
+                  color: PhoenixColors.textPrimary,
+                  fontSize: PhoenixType.bodyLarge,
+                ),
                 textInputAction: TextInputAction.search,
                 onChanged: widget.onChanged,
                 onSubmitted: widget.onSubmitted,
                 decoration: InputDecoration(
                   isCollapsed: true,
                   hintText: widget.hintText,
-                  hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: 14.5),
+                  hintStyle: const TextStyle(
+                    color: PhoenixColors.textMuted,
+                    fontSize: PhoenixType.bodyLarge,
+                  ),
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
                 ),
@@ -436,21 +456,16 @@ class _SegmentButton extends StatelessWidget {
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFF232631) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? const Color(0x1CFFFFFF) : Colors.transparent,
-          ),
-          boxShadow: active
-              ? const [BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2))]
-              : null,
+          // Lit like an active island control on desktop.
+          color: active ? const Color(0x24FFFFFF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
         ),
         child: Text(
           label,
           textAlign: TextAlign.center,
           style: TextStyle(
             color: active ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
-            fontSize: 13.5,
+            fontSize: PhoenixType.body,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
           ),
         ),

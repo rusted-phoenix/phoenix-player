@@ -10,6 +10,8 @@ import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
+import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
+import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
@@ -43,6 +45,10 @@ class MobileHomeScreen extends ConsumerWidget {
           revealAfter: 400,
           child: CustomScrollView(
             slivers: [
+              // The Spotlight title's art becomes Home's blurred wallpaper.
+              SliverToBoxAdapter(
+                child: SetShellWallpaper(tab: '/home', url: hero?.fanart ?? hero?.poster),
+              ),
               if (hero != null)
                 SliverToBoxAdapter(
                   child: _MobileHeroBanner(movie: hero, maxQualityHeight: maxH),
@@ -258,25 +264,8 @@ class _MobileHeroBanner extends ConsumerWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (art != null)
-            PhoenixNetworkImage(
-              imageUrl: art,
-              fit: BoxFit.cover,
-              memCacheWidth: 960,
-              errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
-            )
-          else
-            const ColoredBox(color: PhoenixColors.bgElevated),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.45, 0.85, 1.0],
-                colors: [Color(0x66090A0D), Color(0x22090A0D), Color(0xE8090A0D), PhoenixColors.bg],
-              ),
-            ),
-          ),
+          // The art melts into the wallpaper instead of ending on black.
+          if (art != null) MobileHeroArt(url: art, memCacheWidth: 960),
           // Top brand + settings pill
           Positioned(
             top: 0,
@@ -288,11 +277,11 @@ class _MobileHeroBanner extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
                   children: [
-                    GlassSurface(
-                      borderRadius: 999,
-                      blur: 20,
-                      color: const Color(0x4712141C),
-                      borderColor: const Color(0x33FFFFFF),
+                    PhoenixGlass(
+                      tone: GlassTone.island,
+                      radius: PhoenixRadius.pill,
+                      blur: true,
+                      shadow: false,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -313,7 +302,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                             'Phoenix',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 13,
+                              fontSize: PhoenixType.body,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -322,7 +311,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                             'Player',
                             style: TextStyle(
                               color: PhoenixColors.accent,
-                              fontSize: 13,
+                              fontSize: PhoenixType.body,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -348,9 +337,11 @@ class _MobileHeroBanner extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GlassSurface(
-                  borderRadius: 999,
-                  blur: 16,
+                PhoenixGlass(
+                  tone: GlassTone.smoke,
+                  radius: PhoenixRadius.pill,
+                  blur: true,
+                  shadow: false,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   child: Text(
                     [
@@ -359,7 +350,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                     ].join('  ·  '),
                     style: const TextStyle(
                       color: PhoenixColors.accent,
-                      fontSize: 11,
+                      fontSize: PhoenixType.caption,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -371,7 +362,7 @@ class _MobileHeroBanner extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 30,
+                    fontSize: PhoenixType.display,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.6,
                     height: 1.08,
@@ -383,7 +374,10 @@ class _MobileHeroBanner extends ConsumerWidget {
                     if (movie.year != null) '${movie.year}',
                     ...movie.genres.take(2).map((g) => genreLabel(context.l10n, g)),
                   ].join('  ·  '),
-                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
+                  style: const TextStyle(
+                    color: PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.body,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -422,19 +416,19 @@ class _MobileHeroBanner extends ConsumerWidget {
                       onTap: () => context.push('/movie', extra: movie),
                       child: SizedBox(
                         height: 44,
-                        child: GlassSurface(
-                          borderRadius: 9,
-                          blur: 22,
-                          color: Color(0x4D12141C),
-                          borderColor: Color(0x36FFFFFF),
-                          padding: EdgeInsets.symmetric(horizontal: 20),
+                        child: PhoenixGlass(
+                          tone: GlassTone.island,
+                          radius: PhoenixRadius.sm,
+                          blur: true,
+                          shadow: false,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: Center(
                             child: Text(
                               context.l10n.details,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
+                                fontSize: PhoenixType.body,
                                 letterSpacing: -0.1,
                               ),
                             ),
@@ -648,12 +642,12 @@ class MobilePosterTile extends StatelessWidget {
           children: [
             Expanded(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(PhoenixRadius.md),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: PhoenixColors.bgElevated,
-                    border: Border.all(color: PhoenixColors.borderSubtle),
-                    borderRadius: BorderRadius.circular(14),
+                    color: PhoenixGlass.panelFill,
+                    border: Border.all(color: PhoenixGlass.rim),
+                    borderRadius: BorderRadius.circular(PhoenixRadius.md),
                   ),
                   child: Stack(
                     fit: StackFit.expand,
@@ -695,7 +689,7 @@ class MobilePosterTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: PhoenixColors.textPrimary,
-                fontSize: 12.5,
+                fontSize: PhoenixType.small,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -707,7 +701,7 @@ class MobilePosterTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: PhoenixColors.textMuted,
-                  fontSize: 11,
+                  fontSize: PhoenixType.caption,
                   fontWeight: FontWeight.w500,
                 ),
               ),
