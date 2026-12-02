@@ -22,6 +22,7 @@ import '../../l10n/l10n.dart';
 /// - Debounced window size, position & maximized-state persistence
 /// - Mouse Back button (`kBackMouseButton`) navigation
 /// - Global desktop keyboard shortcuts (`Esc`, `Ctrl+F` / `⌘F`, `Ctrl+,` / `⌘,`, `?`)
+/// - The macOS menu bar's Settings… and Find… items ([kMacMenuChannel])
 class DesktopDropHost extends ConsumerStatefulWidget {
   const DesktopDropHost({
     super.key,
@@ -37,6 +38,10 @@ class DesktopDropHost extends ConsumerStatefulWidget {
   @override
   ConsumerState<DesktopDropHost> createState() => _DesktopDropHostState();
 }
+
+/// Channel on which `macos/Runner/MainFlutterWindow.swift` reports clicks on
+/// the menu bar's "Settings…" (`openSettings`) and "Find…" (`focusSearch`).
+const kMacMenuChannel = MethodChannel('phoenix/menu');
 
 class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   bool _dragging = false;
@@ -56,6 +61,26 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
       HardwareKeyboard.instance.addHandler(_handleGlobalKey);
       _keyHandlerRegistered = true;
       _attachWindowBoundsListener();
+      kMacMenuChannel.setMethodCallHandler(_handleMenuCommand);
+    }
+  }
+
+  /// A menu bar command: the same as its keyboard shortcut.
+  Future<void> _handleMenuCommand(MethodCall call) async {
+    if (!mounted) return;
+    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    if (path == '/player') return;
+    switch (call.method) {
+      case 'openSettings':
+        _openSettings(path);
+      case 'focusSearch':
+        _focusCatalogSearch(path);
+    }
+  }
+
+  void _openSettings(String path) {
+    if (path != '/settings') {
+      unawaited(widget.router.push('/settings'));
     }
   }
 
@@ -63,6 +88,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   void dispose() {
     if (_keyHandlerRegistered) {
       HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+      kMacMenuChannel.setMethodCallHandler(null);
     }
     final id = _windowListenerId;
     if (id != null) {
@@ -189,9 +215,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
       return true;
     }
     if (modifier && event.logicalKey == LogicalKeyboardKey.comma) {
-      if (path != '/settings') {
-        unawaited(widget.router.push('/settings'));
-      }
+      _openSettings(path);
       return true;
     }
 

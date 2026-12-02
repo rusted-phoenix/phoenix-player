@@ -164,7 +164,7 @@ jobs:
         run: |
           stage="$RUNNER_TEMP/dmg"
           rm -rf "$stage" && mkdir -p "$stage"
-          cp -R app/build/macos/Build/Products/Release/phoenix.app "$stage/"
+          cp -R "app/build/macos/Build/Products/Release/Phoenix Player.app" "$stage/"
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-arm64.dmg
       - uses: actions/upload-artifact@v4

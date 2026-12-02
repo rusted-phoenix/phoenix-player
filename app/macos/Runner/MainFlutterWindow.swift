@@ -17,6 +17,10 @@ class MainFlutterWindow: NSWindow {
   /// before the buttons are first moved (it differs between macOS versions).
   private var trafficLightSpacing: CGFloat?
 
+  /// Menu bar commands handled by the Dart side (`kMacMenuChannel` in
+  /// `lib/ui/desktop/desktop_drop_host.dart`).
+  private var menuChannel: FlutterMethodChannel?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -24,6 +28,8 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    menuChannel = FlutterMethodChannel(
+      name: "phoenix/menu", binaryMessenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
 
@@ -46,6 +52,17 @@ class MainFlutterWindow: NSWindow {
         self?.layoutTrafficLights()
       }
     }
+  }
+
+  /// Phoenix Player → Settings… (⌘,), wired in `MainMenu.xib`. The window is in
+  /// the menu's responder chain while it is the key window.
+  @IBAction func phoenixShowSettings(_ sender: Any?) {
+    menuChannel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  /// Edit → Find → Find… (⌘F): focuses the app's search field.
+  @IBAction func phoenixFind(_ sender: Any?) {
+    menuChannel?.invokeMethod("focusSearch", arguments: nil)
   }
 
   /// Moves close / minimize / zoom into the middle of their top-bar island.

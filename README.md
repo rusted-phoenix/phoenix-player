@@ -85,7 +85,7 @@ check the files against. What changed in each version is in [CHANGELOG.md](CHANG
 | Windows 10/11 (x64) | `Phoenix-windows-x64-setup.exe` | Installs for your user only (no admin rights), adds a Start menu entry and, if you leave the box ticked, adds Phoenix to "Open with" for `.torrent` files. New versions install over the old one and keep your settings. Prefer no installer? `Phoenix-windows-x64.zip` is the same app: unzip it and run `phoenix.exe`. |
 | Android | `Phoenix-android-arm64-v8a.apk` | `arm64-v8a` fits almost every phone; `Phoenix-android-armeabi-v7a.apk` is for older 32-bit ones. Android 7.0 or newer. New versions install over the old one. |
 | iOS 15+ | `Phoenix-ios-unsigned.ipa` | Sideload it with AltStore, SideStore or Sideloadly. |
-| macOS 12+ on Apple Silicon (M1 or later) | `Phoenix-macos-arm64.dmg` | Open it and drag `phoenix.app` to Applications. Intel Macs aren't supported. |
+| macOS 12+ on Apple Silicon (M1 or later) | `Phoenix-macos-arm64.dmg` | Open it and drag `Phoenix Player.app` to Applications. Intel Macs aren't supported. |
 
 Windows gets the most testing. Android and iOS have been tried on real phones.
 
@@ -96,7 +96,7 @@ warning:
   anyway**.
 - **macOS:** the app is blocked the first time. Go to **System Settings → Privacy &
   Security** and click **Open Anyway**, or run
-  `xattr -dr com.apple.quarantine /Applications/phoenix.app` once.
+  `xattr -dr com.apple.quarantine "/Applications/Phoenix Player.app"` once.
 
 Uninstalling (Windows: Settings → Apps) keeps your settings and history. To remove
 those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
