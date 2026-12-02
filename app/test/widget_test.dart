@@ -1663,7 +1663,7 @@ void main() {
       double top(String t) => tester.getTopLeft(find.text(t).first).dy;
       expect(top('Playback'), lessThan(top('Subtitles')));
       expect(top('Subtitles'), lessThan(top('Sources & addons')));
-      expect(top('Sources & addons'), lessThan(top('About & shortcuts')));
+      expect(top('Sources & addons'), lessThan(top('About')));
 
       // Playback is shown first, alone: its title appears in the list and as the heading.
       expect(find.text('Playback'), findsNWidgets(2));
@@ -1696,7 +1696,13 @@ void main() {
         'Clear cache',
         'Reset recommendations',
       ]);
-      await expectButtons('About & shortcuts', ['View shortcuts']);
+      await expectButtons('About', ['Project page', 'Open-source licenses']);
+      // About is for everyone: name, credits, license; no shortcut list or codec talk.
+      expect(find.text('Phoenix Player'), findsOneWidget);
+      expect(find.text('CREDITS'), findsOneWidget);
+      expect(find.text('mpv & FFmpeg'), findsOneWidget);
+      expect(find.text('View shortcuts'), findsNothing);
+      expect(find.textContaining('HEVC'), findsNothing);
       await tester.tap(find.text('Language').first);
       await tester.pumpAndSettle();
       expect(find.text('Audio language'), findsOneWidget);

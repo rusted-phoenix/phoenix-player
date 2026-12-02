@@ -1555,23 +1555,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get clearCache => 'Cache leeren';
 
   @override
-  String get settingsEngineShortcuts => 'Info & Tastenkürzel';
-
-  @override
-  String get settingsEngine => 'Info';
-
-  @override
-  String get engineDescription =>
-      'Phoenix Player streamt Torrents direkt in den eingebauten Player, die Wiedergabe startet also schon während des Downloads. Er spielt HEVC, 10-Bit-HDR, MKV und Raumklang (AC3/DTS) mit eingebetteten Untertiteln, und Spulen geht sofort.';
-
-  @override
-  String get shortcutsSubtitle =>
-      'Drück überall in der App ?, um die Tasten für Navigation, Player und Untertitel zu sehen';
-
-  @override
-  String get viewShortcuts => 'Tastenkürzel anzeigen';
-
-  @override
   String get killSwitchHint =>
       'Wähle den Netzwerkadapter deines VPNs: Fällt er aus, pausiert jeder Torrent, bis er wieder da ist. Leitet den Verkehr nicht zwingend über das VPN.';
 
@@ -2185,6 +2168,50 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsDescUpdates => 'Nach neuen Versionen der App suchen.';
 
   @override
-  String get settingsDescAbout =>
-      'Was die Wiedergabe antreibt, und alle Tastenkürzel.';
+  String get settingsDescAbout => 'Version, Danksagungen und Lizenz.';
+
+  @override
+  String get settingsAbout => 'Über';
+
+  @override
+  String get aboutTagline =>
+      'Filme und Serien, in wenigen Augenblicken bereit.';
+
+  @override
+  String aboutVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get aboutProjectPage => 'Projektseite';
+
+  @override
+  String get aboutLicenses => 'Open-Source-Lizenzen';
+
+  @override
+  String get aboutCreditsTitle => 'Danksagungen';
+
+  @override
+  String get aboutCreditPlayback => 'Videowiedergabe';
+
+  @override
+  String get aboutCreditStreaming => 'Streaming';
+
+  @override
+  String get aboutCreditInterface => 'Oberfläche';
+
+  @override
+  String get aboutCreditSubtitles => 'Untertitel';
+
+  @override
+  String get aboutCreditSync => 'Verlauf synchronisieren';
+
+  @override
+  String get aboutLicense =>
+      'Freie, quelloffene Software unter der GNU General Public License v3.';
+
+  @override
+  String aboutCopyright(String year) {
+    return '© $year Phoenix-Player-Mitwirkende';
+  }
 }

@@ -9,17 +9,18 @@ import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/sources/presentation/sources_section.dart';
+import '../../features/update/application/update_providers.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
+import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
-import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
@@ -759,63 +760,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
         ],
       ),
       (
-        title: desktop ? l.settingsEngineShortcuts : l.settingsEngine,
-        children: [
-                _SettingsContainer(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Text(
-                        l.engineDescription,
-                        style: TextStyle(
-                          color: PhoenixColors.textSecondary,
-                          fontSize: PhoenixType.body,
-                          height: 1.55,
-                        ),
-                      ),
-                    ),
-                    if (desktop) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                    if (desktop) Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l.shortcutsTitle,
-                                  style: TextStyle(
-                                    color: PhoenixColors.textPrimary,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  l.shortcutsSubtitle,
-                                  style: TextStyle(
-                                    color: PhoenixColors.textMuted,
-                                    fontSize: PhoenixType.small,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                unawaited(showKeyboardShortcutsDialog(context)),
-                            icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
-                            label: Text(l.viewShortcuts),
-                            style: phoenixOutlinedButtonStyle(),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-        ],
+        title: l.settingsAbout,
+        children: const [_AboutPane()],
       ),
     ];
 
@@ -1010,6 +956,149 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
         widget.onChanged(v == null || v.isEmpty ? null : v);
         Future<void>.delayed(const Duration(milliseconds: 1200), _refresh);
       },
+    );
+  }
+}
+
+/// Public home of the project (releases, source, issues).
+const _projectUrl = 'https://github.com/rusted-phoenix/phoenix-player';
+
+/// The open-source projects and services the app is built on, with what each
+/// one does for it. Names stay untranslated.
+List<(String, String)> _credits(AppLocalizations l) => [
+      ('mpv & FFmpeg', l.aboutCreditPlayback),
+      ('librqbit', l.aboutCreditStreaming),
+      ('Flutter', l.aboutCreditInterface),
+      ('OpenSubtitles', l.aboutCreditSubtitles),
+      ('Trakt', l.aboutCreditSync),
+    ];
+
+/// Settings → About: the app's card (logo, name, version, tagline, links),
+/// credits, and the license line.
+class _AboutPane extends ConsumerWidget {
+  const _AboutPane();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final version = ref.watch(appVersionProvider).value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SettingsContainer(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(22),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+                    child: const PhoenixMark(size: 72),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Phoenix Player',
+                          style: TextStyle(
+                            color: PhoenixColors.textPrimary,
+                            fontSize: PhoenixType.heading,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        if (version != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            l.aboutVersion(version),
+                            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          l.aboutTagline,
+                          style: const TextStyle(
+                            color: PhoenixColors.textSecondary,
+                            fontSize: PhoenixType.body,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: PhoenixColors.borderSubtle),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(openExternalLink(_projectUrl)),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                    label: Text(l.aboutProjectPage),
+                    style: phoenixOutlinedButtonStyle(),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => showLicensePage(
+                      context: context,
+                      applicationName: 'Phoenix Player',
+                      applicationVersion: version,
+                      applicationIcon: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: PhoenixMark(size: 48),
+                      ),
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 15),
+                    label: Text(l.aboutLicenses),
+                    style: phoenixOutlinedButtonStyle(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 26),
+        _GroupHeader(title: l.aboutCreditsTitle),
+        _SettingsContainer(
+          children: [
+            for (final (i, (name, role)) in _credits(l).indexed) ...[
+              if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.body,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      role,
+                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 18),
+        Text(
+          '${l.aboutLicense}\n${l.aboutCopyright('2026')}',
+          style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.6),
+        ),
+      ],
     );
   }
 }

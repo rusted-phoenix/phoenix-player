@@ -1543,23 +1543,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clearCache => 'Clear cache';
 
   @override
-  String get settingsEngineShortcuts => 'About & shortcuts';
-
-  @override
-  String get settingsEngine => 'About';
-
-  @override
-  String get engineDescription =>
-      'Phoenix Player streams torrents straight into its built-in player, so playback starts while the video downloads. It plays HEVC, 10-bit HDR, MKV and surround sound (AC3/DTS) with embedded subtitles, and seeking is instant.';
-
-  @override
-  String get shortcutsSubtitle =>
-      'Press ? anywhere in the app to view navigation, player, and subtitle keys';
-
-  @override
-  String get viewShortcuts => 'View shortcuts';
-
-  @override
   String get killSwitchHint =>
       'Pick your VPN\'s network adapter: if it drops, every torrent pauses until it\'s back. Doesn\'t force traffic through the VPN.';
 
@@ -2171,6 +2154,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDescUpdates => 'Check for new versions of the app.';
 
   @override
-  String get settingsDescAbout =>
-      'What powers playback, and every keyboard shortcut.';
+  String get settingsDescAbout => 'Version, credits and license.';
+
+  @override
+  String get settingsAbout => 'About';
+
+  @override
+  String get aboutTagline => 'Movies and series, ready to watch in moments.';
+
+  @override
+  String aboutVersion(String version) {
+    return 'Version $version';
+  }
+
+  @override
+  String get aboutProjectPage => 'Project page';
+
+  @override
+  String get aboutLicenses => 'Open-source licenses';
+
+  @override
+  String get aboutCreditsTitle => 'Credits';
+
+  @override
+  String get aboutCreditPlayback => 'Video playback';
+
+  @override
+  String get aboutCreditStreaming => 'Streaming';
+
+  @override
+  String get aboutCreditInterface => 'Interface';
+
+  @override
+  String get aboutCreditSubtitles => 'Subtitles';
+
+  @override
+  String get aboutCreditSync => 'Watch history sync';
+
+  @override
+  String get aboutLicense =>
+      'Free and open source under the GNU General Public License v3.';
+
+  @override
+  String aboutCopyright(String year) {
+    return '© $year Phoenix Player contributors';
+  }
 }

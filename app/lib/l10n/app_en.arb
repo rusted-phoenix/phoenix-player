@@ -18,7 +18,9 @@
   "@shellSettingsTooltip": {
     "description": "Settings button tooltip; shortcut is the key combination, e.g. Ctrl+, or ⌘,",
     "placeholders": {
-      "shortcut": { "type": "String" }
+      "shortcut": {
+        "type": "String"
+      }
     }
   },
   "filterAll": "All",
@@ -1165,11 +1167,6 @@
   "openFolder": "Open folder",
   "clearing": "Clearing…",
   "clearCache": "Clear cache",
-  "settingsEngineShortcuts": "About & shortcuts",
-  "settingsEngine": "About",
-  "engineDescription": "Phoenix Player streams torrents straight into its built-in player, so playback starts while the video downloads. It plays HEVC, 10-bit HDR, MKV and surround sound (AC3/DTS) with embedded subtitles, and seeking is instant.",
-  "shortcutsSubtitle": "Press ? anywhere in the app to view navigation, player, and subtitle keys",
-  "viewShortcuts": "View shortcuts",
   "killSwitchHint": "Pick your VPN's network adapter: if it drops, every torrent pauses until it's back. Doesn't force traffic through the VPN.",
   "killSwitchDown": "{name} is down: all torrents are paused until it reconnects",
   "@killSwitchDown": {
@@ -1777,8 +1774,42 @@
   "@settingsDescUpdates": {
     "description": "One-line description under the Settings > Updates heading"
   },
-  "settingsDescAbout": "What powers playback, and every keyboard shortcut.",
+  "settingsDescAbout": "Version, credits and license.",
   "@settingsDescAbout": {
     "description": "One-line description under the Settings > About & shortcuts heading"
+  },
+  "settingsAbout": "About",
+  "aboutTagline": "Movies and series, ready to watch in moments.",
+  "@aboutTagline": {
+    "description": "Settings > About: one-line description of the app for everyone (no technical terms)"
+  },
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "description": "Settings > About: app version line",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "0.1.0"
+      }
+    }
+  },
+  "aboutProjectPage": "Project page",
+  "aboutLicenses": "Open-source licenses",
+  "aboutCreditsTitle": "Credits",
+  "aboutCreditPlayback": "Video playback",
+  "aboutCreditStreaming": "Streaming",
+  "aboutCreditInterface": "Interface",
+  "aboutCreditSubtitles": "Subtitles",
+  "aboutCreditSync": "Watch history sync",
+  "aboutLicense": "Free and open source under the GNU General Public License v3.",
+  "aboutCopyright": "© {year} Phoenix Player contributors",
+  "@aboutCopyright": {
+    "description": "Settings > About: copyright line",
+    "placeholders": {
+      "year": {
+        "type": "String",
+        "example": "2026"
+      }
+    }
   }
 }

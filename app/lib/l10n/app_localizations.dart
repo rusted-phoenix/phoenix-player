@@ -2648,36 +2648,6 @@ abstract class AppLocalizations {
   /// **'Clear cache'**
   String get clearCache;
 
-  /// No description provided for @settingsEngineShortcuts.
-  ///
-  /// In en, this message translates to:
-  /// **'About & shortcuts'**
-  String get settingsEngineShortcuts;
-
-  /// No description provided for @settingsEngine.
-  ///
-  /// In en, this message translates to:
-  /// **'About'**
-  String get settingsEngine;
-
-  /// No description provided for @engineDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Phoenix Player streams torrents straight into its built-in player, so playback starts while the video downloads. It plays HEVC, 10-bit HDR, MKV and surround sound (AC3/DTS) with embedded subtitles, and seeking is instant.'**
-  String get engineDescription;
-
-  /// No description provided for @shortcutsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Press ? anywhere in the app to view navigation, player, and subtitle keys'**
-  String get shortcutsSubtitle;
-
-  /// No description provided for @viewShortcuts.
-  ///
-  /// In en, this message translates to:
-  /// **'View shortcuts'**
-  String get viewShortcuts;
-
   /// No description provided for @killSwitchHint.
   ///
   /// In en, this message translates to:
@@ -3719,8 +3689,86 @@ abstract class AppLocalizations {
   /// One-line description under the Settings > About & shortcuts heading
   ///
   /// In en, this message translates to:
-  /// **'What powers playback, and every keyboard shortcut.'**
+  /// **'Version, credits and license.'**
   String get settingsDescAbout;
+
+  /// No description provided for @settingsAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsAbout;
+
+  /// Settings > About: one-line description of the app for everyone (no technical terms)
+  ///
+  /// In en, this message translates to:
+  /// **'Movies and series, ready to watch in moments.'**
+  String get aboutTagline;
+
+  /// Settings > About: app version line
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String aboutVersion(String version);
+
+  /// No description provided for @aboutProjectPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Project page'**
+  String get aboutProjectPage;
+
+  /// No description provided for @aboutLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licenses'**
+  String get aboutLicenses;
+
+  /// No description provided for @aboutCreditsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Credits'**
+  String get aboutCreditsTitle;
+
+  /// No description provided for @aboutCreditPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Video playback'**
+  String get aboutCreditPlayback;
+
+  /// No description provided for @aboutCreditStreaming.
+  ///
+  /// In en, this message translates to:
+  /// **'Streaming'**
+  String get aboutCreditStreaming;
+
+  /// No description provided for @aboutCreditInterface.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface'**
+  String get aboutCreditInterface;
+
+  /// No description provided for @aboutCreditSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles'**
+  String get aboutCreditSubtitles;
+
+  /// No description provided for @aboutCreditSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch history sync'**
+  String get aboutCreditSync;
+
+  /// No description provided for @aboutLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Free and open source under the GNU General Public License v3.'**
+  String get aboutLicense;
+
+  /// Settings > About: copyright line
+  ///
+  /// In en, this message translates to:
+  /// **'© {year} Phoenix Player contributors'**
+  String aboutCopyright(String year);
 }
 
 class _AppLocalizationsDelegate
