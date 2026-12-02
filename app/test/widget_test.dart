@@ -762,9 +762,20 @@ void main() {
       expect(find.text('Sintel'), findsWidgets);
       // Ranked Top 10: the rank numeral sits behind each poster.
       expect(find.byKey(const ValueKey('top10-rank-1')), findsOneWidget);
+      // Painted by _RankNumeralPainter, never as stroked text: a stroke draws
+      // the overlapping contours inside variable-font glyphs (a stray mark in "2").
+      final rank = find.byKey(const ValueKey('top10-rank-1'));
       expect(
-        find.descendant(of: find.byKey(const ValueKey('top10-rank-1')), matching: find.text('1')),
-        findsNWidgets(2), // dark fill + lit outline layers
+        tester
+            .widgetList<CustomPaint>(find.descendant(of: rank, matching: find.byType(CustomPaint)))
+            .where((p) => p.painter.runtimeType.toString() == '_RankNumeralPainter'),
+        hasLength(1),
+      );
+      expect(
+        tester
+            .widgetList<Text>(find.descendant(of: rank, matching: find.byType(Text)))
+            .where((t) => t.style?.foreground?.style == PaintingStyle.stroke),
+        isEmpty,
       );
     });
 

@@ -1,0 +1,17 @@
+import 'package:go_router/go_router.dart';
+
+/// Path of the page on top, including pages opened with `push` (Settings,
+/// Downloads, the player, details).
+///
+/// `routerDelegate.currentConfiguration.uri` is not enough: go_router leaves
+/// it at the page underneath after a `push`, so checks like "is the player
+/// open?" or "is Settings already open?" never matched.
+String topRoutePath(GoRouter router) {
+  final config = router.routerDelegate.currentConfiguration;
+  if (config.matches.isEmpty) return config.uri.path;
+  try {
+    return router.state.matchedLocation;
+  } catch (_) {
+    return config.uri.path;
+  }
+}

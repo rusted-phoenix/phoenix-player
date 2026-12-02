@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -961,7 +963,6 @@ class _RankedPoster extends StatelessWidget {
     final baseline = m.baseline;
     // The poster covers the right ~quarter of the digits.
     final overlap = textW * (rank >= 10 ? 0.2 : 0.26);
-    final shaderRect = Rect.fromLTWH(0, 0, textW, textH);
     const outline = [Color(0x99FFFFFF), Color(0x4DFFFFFF), Color(0x14FFFFFF)];
     // Glass numerals: a translucent body, so the wallpaper shows through.
     const fill = [Color(0x52FFFFFF), Color(0x1FFFFFFF), Color(0x0AFFFFFF)];
@@ -973,42 +974,22 @@ class _RankedPoster extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          // Dark body cut from the page + a lit outline fading towards the
-          // bottom (ember for #1, white for the rest).
+          // Glass body + a lit outline fading towards the bottom.
           Positioned(
             left: 0,
             top: height - baseline,
             child: ExcludeSemantics(
-              child: Stack(
-                children: [
-                  Text(
-                    label,
-                    style: style.copyWith(
-                      foreground: Paint()
-                        ..shader = LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0.0, 0.55, 1.0],
-                          colors: fill,
-                        ).createShader(shaderRect),
-                    ),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(textW, textH),
+                  painter: _RankNumeralPainter(
+                    label: label,
+                    style: style,
+                    textScaler: MediaQuery.textScalerOf(context),
+                    fill: fill,
+                    outline: outline,
                   ),
-                  Text(
-                    label,
-                    style: style.copyWith(
-                      foreground: Paint()
-                        ..style = PaintingStyle.stroke
-                        ..strokeWidth = 1.6
-                        ..strokeJoin = StrokeJoin.round
-                        ..shader = LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0.2, 0.55, 0.95],
-                          colors: outline,
-                        ).createShader(shaderRect),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1023,6 +1004,77 @@ class _RankedPoster extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A Top 10 rank numeral: translucent glass body and a thin lit rim.
+///
+/// The rim is the glyph minus the glyph shrunk by [_rim] (`ImageFilter.erode`),
+/// not a stroked outline: system fonts (Segoe UI Variable, SF Pro) are
+/// variable fonts whose glyphs are built from overlapping contours, and a
+/// stroke draws those inner edges too (a stray line inside the "2").
+class _RankNumeralPainter extends CustomPainter {
+  _RankNumeralPainter({
+    required this.label,
+    required this.style,
+    required this.textScaler,
+    required this.fill,
+    required this.outline,
+  });
+
+  final String label;
+  final TextStyle style;
+  final TextScaler textScaler;
+  final List<Color> fill;
+  final List<Color> outline;
+
+  /// Rim width in logical pixels.
+  static const double _rim = 1.4;
+
+  void _text(Canvas canvas, Paint paint) {
+    final tp = TextPainter(
+      text: TextSpan(text: label, style: style.copyWith(foreground: paint)),
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    tp.paint(canvas, Offset.zero);
+    tp.dispose();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    Shader gradient(List<double> stops, List<Color> colors) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: stops,
+          colors: colors,
+        ).createShader(rect);
+
+    _text(canvas, Paint()..shader = gradient(const [0.0, 0.55, 1.0], fill));
+
+    // Rim: the lit glyph, with its shrunk copy punched out of it.
+    final layer = rect.inflate(_rim * 4);
+    canvas.saveLayer(layer, Paint());
+    _text(canvas, Paint()..shader = gradient(const [0.2, 0.55, 0.95], outline));
+    canvas.saveLayer(
+      layer,
+      Paint()
+        ..blendMode = BlendMode.dstOut
+        ..imageFilter = ui.ImageFilter.erode(radiusX: _rim, radiusY: _rim),
+    );
+    _text(canvas, Paint()..color = const Color(0xFFFFFFFF));
+    canvas.restore();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RankNumeralPainter old) =>
+      old.label != label ||
+      old.style != style ||
+      old.textScaler != textScaler ||
+      !listEquals(old.fill, fill) ||
+      !listEquals(old.outline, outline);
 }
 
 class _HorizontalShowRow extends StatefulWidget {

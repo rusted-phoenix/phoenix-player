@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../app/shortcut_keys.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/downloads/application/drop_providers.dart';
 import '../theme/phoenix_theme.dart';
@@ -68,7 +69,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   /// A menu bar command: the same as its keyboard shortcut.
   Future<void> _handleMenuCommand(MethodCall call) async {
     if (!mounted) return;
-    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    final path = topRoutePath(widget.router);
     if (path == '/player') return;
     switch (call.method) {
       case 'openSettings':
@@ -193,7 +194,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
 
   bool _handleGlobalKey(KeyEvent event) {
     if (!mounted || event is! KeyDownEvent) return false;
-    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    final path = topRoutePath(widget.router);
     final editing = _isEditingText();
 
     if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -233,7 +234,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
 
   void _handlePointerDown(PointerDownEvent event) {
     if ((event.buttons & kBackMouseButton) == 0) return;
-    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    final path = topRoutePath(widget.router);
     if (path == '/player') return;
     _popSecondaryRoute();
   }
@@ -254,7 +255,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     switch (picked.kind) {
       case DroppedFileKind.torrent:
         ref.read(droppedTorrentProvider.notifier).submit(picked.path);
-        final currentPath = widget.router.routerDelegate.currentConfiguration.uri.path;
+        final currentPath = topRoutePath(widget.router);
         if (currentPath != '/downloads') {
           unawaited(widget.router.push('/downloads'));
         }

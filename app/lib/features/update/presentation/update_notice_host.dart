@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/top_route.dart';
 import '../../../l10n/l10n.dart';
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
 import '../../../ui/theme/phoenix_theme.dart';
@@ -55,7 +56,7 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
 
   bool get _onPlayer {
     try {
-      return widget.router.routerDelegate.currentConfiguration.uri.path.startsWith('/player');
+      return topRoutePath(widget.router).startsWith('/player');
     } catch (_) {
       return false;
     }
