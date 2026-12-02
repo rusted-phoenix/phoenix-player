@@ -12,6 +12,7 @@ import '../desktop/desktop_browse_screen.dart'
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
+import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
@@ -110,9 +111,10 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       return false;
     }
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
+    // The grid scrolls under the header, which frosts over it.
+    return MobileGlassHeaderPage(
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // The first title's art is this tab's blurred wallpaper.
@@ -174,58 +176,63 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          Expanded(
-            child: page.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
-              error: (e, _) =>
-                  MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
-              data: (p) => p.items.isEmpty
-                  ? MobileStateMessage(
-                      icon: Icons.search_off_rounded,
-                      title: l.nothingFound,
-                      message: l.nothingFoundHint,
-                    )
-                  : NotificationListener<ScrollNotification>(
-                      onNotification: onScroll,
-                      child: GridView.builder(
-                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
-                          kMobilePagePadding,
-                          0,
-                          kMobilePagePadding,
-                          math.max(
-                            mobileDockClearance(context),
-                            MediaQuery.viewInsetsOf(context).bottom + 20,
-                          ),
-                        ),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          childAspectRatio: 0.58,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 14,
-                        ),
-                        itemCount: p.items.length,
-                        itemBuilder: (context, i) => switch (p.items[i]) {
-                          MovieItem m => MobilePosterTile(
-                            title: m.title,
-                            poster: m.poster,
-                            rating: m.rating,
-                            onTap: () => context.push('/movie', extra: m),
-                          ),
-                          ShowItem s => MobilePosterTile(
-                            title: s.title,
-                            poster: s.poster,
-                            rating: s.rating,
-                            onTap: () => context.push('/show', extra: s),
-                          ),
-                          _ => const SizedBox.shrink(),
-                        },
-                      ),
-                    ),
-            ),
-          ),
         ],
+      ),
+      body: (context, headerHeight) => page.when(
+        loading: () => Padding(
+          padding: EdgeInsets.only(top: headerHeight),
+          child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
+        ),
+        error: (e, _) => Padding(
+          padding: EdgeInsets.only(top: headerHeight),
+          child: MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
+        ),
+        data: (p) => p.items.isEmpty
+            ? Padding(
+                padding: EdgeInsets.only(top: headerHeight),
+                child: MobileStateMessage(
+                  icon: Icons.search_off_rounded,
+                  title: l.nothingFound,
+                  message: l.nothingFoundHint,
+                ),
+              )
+            : NotificationListener<ScrollNotification>(
+                onNotification: onScroll,
+                child: GridView.builder(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    kMobilePagePadding,
+                    headerHeight,
+                    kMobilePagePadding,
+                    math.max(
+                      mobileDockClearance(context),
+                      MediaQuery.viewInsetsOf(context).bottom + 20,
+                    ),
+                  ),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    childAspectRatio: 0.58,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 14,
+                  ),
+                  itemCount: p.items.length,
+                  itemBuilder: (context, i) => switch (p.items[i]) {
+                    MovieItem m => MobilePosterTile(
+                      title: m.title,
+                      poster: m.poster,
+                      rating: m.rating,
+                      onTap: () => context.push('/movie', extra: m),
+                    ),
+                    ShowItem s => MobilePosterTile(
+                      title: s.title,
+                      poster: s.poster,
+                      rating: s.rating,
+                      onTap: () => context.push('/show', extra: s),
+                    ),
+                    _ => const SizedBox.shrink(),
+                  },
+                ),
+              ),
       ),
     );
   }
@@ -251,9 +258,10 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
     final entries = (_watched ? library.watched.values : library.favorites.values).toList()
       ..sort((a, b) => b.stored.addedAt.compareTo(a.stored.addedAt));
 
-    return SafeArea(
-      bottom: false,
-      child: Column(
+    // The grid scrolls under the header, which frosts over it.
+    return MobileGlassHeaderPage(
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Wallpaper: the newest title's art (Favorites and Watched share the tab).
@@ -305,44 +313,45 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Expanded(
-            child: entries.isEmpty
-                ? MobileStateMessage(
-                    icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
-                    title: _watched
-                        ? context.l10n.libraryEmptyWatched
-                        : context.l10n.libraryEmptyFavorites,
-                    message: _watched
-                        ? context.l10n.mobileLibraryEmptyWatchedHint
-                        : context.l10n.mobileLibraryEmptyFavoritesHint,
-                  )
-                : GridView.builder(
-                    padding: EdgeInsets.fromLTRB(
-                      kMobilePagePadding,
-                      4,
-                      kMobilePagePadding,
-                      mobileDockClearance(context),
-                    ),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      childAspectRatio: 0.58,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 14,
-                    ),
-                    itemCount: entries.length,
-                    itemBuilder: (context, i) {
-                      final e = entries[i];
-                      return MobilePosterTile(
-                        title: e.title,
-                        poster: e.poster,
-                        rating: e.rating,
-                        onTap: () => openLibraryEntry(context, e),
-                      );
-                    },
-                  ),
-          ),
         ],
       ),
+      body: (context, headerHeight) => entries.isEmpty
+          ? Padding(
+              padding: EdgeInsets.only(top: headerHeight),
+              child: MobileStateMessage(
+                icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
+                title: _watched
+                    ? context.l10n.libraryEmptyWatched
+                    : context.l10n.libraryEmptyFavorites,
+                message: _watched
+                    ? context.l10n.mobileLibraryEmptyWatchedHint
+                    : context.l10n.mobileLibraryEmptyFavoritesHint,
+              ),
+            )
+          : GridView.builder(
+              padding: EdgeInsets.fromLTRB(
+                kMobilePagePadding,
+                headerHeight + 4,
+                kMobilePagePadding,
+                mobileDockClearance(context),
+              ),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                childAspectRatio: 0.58,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 14,
+              ),
+              itemCount: entries.length,
+              itemBuilder: (context, i) {
+                final e = entries[i];
+                return MobilePosterTile(
+                  title: e.title,
+                  poster: e.poster,
+                  rating: e.rating,
+                  onTap: () => openLibraryEntry(context, e),
+                );
+              },
+            ),
     );
   }
 }

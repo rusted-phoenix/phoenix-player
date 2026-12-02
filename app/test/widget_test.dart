@@ -49,6 +49,7 @@ import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
+import 'package:phoenix/ui/mobile/mobile_glass_header.dart';
 import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 
 class _FakeBrowseNotifier extends BrowseNotifier {
@@ -1965,6 +1966,53 @@ void main() {
       await tester.drag(find.text('Row 6'), const Offset(0, 120));
       await tester.pumpAndSettle();
       expect(find.text('Movies'), findsOneWidget);
+    });
+
+    testWidgets('MobileGlassHeaderPage scrolls the list under a header that frosts', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: phoenixTheme(),
+          home: Scaffold(
+            body: MobileGlassHeaderPage(
+              header: const SizedBox(height: 120),
+              body: (context, headerHeight) => ListView(
+                padding: EdgeInsets.only(top: headerHeight),
+                children: [for (var i = 0; i < 40; i++) SizedBox(height: 80, child: Text('Row $i'))],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      double frost() => tester
+          .widget<AnimatedOpacity>(
+            find.descendant(
+              of: find.byType(MobileGlassHeaderPage),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          )
+          .opacity;
+
+      // The list starts below the header, which is clear at the top.
+      expect(tester.getTopLeft(find.text('Row 0')).dy, 120);
+      expect(frost(), 0);
+
+      // Scrolled: rows pass under the header, and it frosts over them.
+      await tester.drag(find.text('Row 2'), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Row 1')).dy, lessThan(120));
+      expect(frost(), 1);
+
+      // Back at the top: clear again.
+      await tester.drag(find.text('Row 4'), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(frost(), 0);
     });
 
     testWidgets('MobileSettingsSections opens one category at a time', (tester) async {
