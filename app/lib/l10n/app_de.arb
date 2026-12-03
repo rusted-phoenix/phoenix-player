@@ -620,5 +620,11 @@
   "tvHintEpisodeActions": "Als gesehen markieren, Quelle wählen",
   "tvSettingsOpen": "Öffnen",
   "tvSettingsChange": "Ändern",
-  "tvSettingsSections": "Bereiche"
+  "tvSettingsSections": "Bereiche",
+  "sourceTooBig": "Passt nicht",
+  "sourceTooBigHint": "Zu groß für den freien Speicher dieses Geräts",
+  "notEnoughSpace": "Nicht genug Speicher: Dieses Video braucht {needed}, frei sind nur {available}.",
+  "stallNoSpace": "Nicht genug Speicher",
+  "noSmallerSourceFits": "Keine kleinere Quelle passt. Leere den Cache in den Einstellungen, um Platz zu schaffen.",
+  "storageFree": "{size} frei"
 }

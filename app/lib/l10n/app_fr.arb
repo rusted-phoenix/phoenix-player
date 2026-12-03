@@ -620,5 +620,11 @@
   "tvHintEpisodeActions": "Marquer comme vu, choisir une source",
   "tvSettingsOpen": "Ouvrir",
   "tvSettingsChange": "Modifier",
-  "tvSettingsSections": "Sections"
+  "tvSettingsSections": "Sections",
+  "sourceTooBig": "Trop volumineux",
+  "sourceTooBigHint": "Trop volumineux pour l'espace libre de cet appareil",
+  "notEnoughSpace": "Espace insuffisant : cette vidéo nécessite {needed}, seulement {available} libres.",
+  "stallNoSpace": "Espace insuffisant",
+  "noSmallerSourceFits": "Aucune source plus petite ne tient. Videz le cache dans les Paramètres pour libérer de l'espace.",
+  "storageFree": "{size} libres"
 }

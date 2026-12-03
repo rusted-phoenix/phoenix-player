@@ -11,6 +11,8 @@ import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
+import '../../player/application/storage_space.dart';
+import '../../details/presentation/source_picker.dart' show formatBytes;
 
 enum _SourceKind {
   stremio,
@@ -639,6 +641,10 @@ class _InstalledSourceRow extends StatelessWidget {
 
 /// Short, user-facing text for a source/addon error (strips Rust backtraces & cause chains).
 String friendlySourceError(Object err) {
+  final short = parseNotEnoughSpace(err);
+  if (short != null) {
+    return currentL10n.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble()));
+  }
   var msg = err is AnyhowException ? err.message : '$err';
   msg = msg
       .replaceFirst(RegExp(r'^AnyhowException\('), '')

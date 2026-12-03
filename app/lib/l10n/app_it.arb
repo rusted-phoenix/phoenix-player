@@ -620,5 +620,11 @@
   "tvHintEpisodeActions": "Segna come visto, scegli una fonte",
   "tvSettingsOpen": "Apri",
   "tvSettingsChange": "Modifica",
-  "tvSettingsSections": "Sezioni"
+  "tvSettingsSections": "Sezioni",
+  "sourceTooBig": "Non entra",
+  "sourceTooBigHint": "Troppo grande per lo spazio libero di questo dispositivo",
+  "notEnoughSpace": "Spazio insufficiente: questo video richiede {needed}, liberi solo {available}.",
+  "stallNoSpace": "Spazio insufficiente",
+  "noSmallerSourceFits": "Nessuna fonte più piccola entra. Svuota la cache nelle Impostazioni per liberare spazio.",
+  "storageFree": "{size} liberi"
 }

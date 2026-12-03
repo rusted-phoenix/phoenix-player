@@ -2260,4 +2260,28 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tvSettingsSections => 'Sections';
+
+  @override
+  String get sourceTooBig => 'Trop volumineux';
+
+  @override
+  String get sourceTooBigHint =>
+      'Trop volumineux pour l\'espace libre de cet appareil';
+
+  @override
+  String notEnoughSpace(String needed, String available) {
+    return 'Espace insuffisant : cette vidéo nécessite $needed, seulement $available libres.';
+  }
+
+  @override
+  String get stallNoSpace => 'Espace insuffisant';
+
+  @override
+  String get noSmallerSourceFits =>
+      'Aucune source plus petite ne tient. Videz le cache dans les Paramètres pour libérer de l\'espace.';
+
+  @override
+  String storageFree(String size) {
+    return '$size libres';
+  }
 }

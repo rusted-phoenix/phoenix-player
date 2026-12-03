@@ -23,18 +23,25 @@ Future<TorrentListingItem> listTorrentFiles({required String magnetOrPath}) =>
 ///
 /// `file_index` overrides automatic file picking (from the multi-file picker);
 /// `file_hint` and `season`/`episode` guide automatic selection otherwise.
+///
+/// Fails with "not enough space: needed N bytes, available M bytes" when the
+/// file won't fit on the drive. `free_space` first deletes earlier streams of
+/// this session to make room (only when nothing plays from them and downloaded
+/// files aren't kept).
 Future<StreamInfo> startStream({
   required String magnet,
   String? fileHint,
   int? season,
   int? episode,
   int? fileIndex,
+  required bool freeSpace,
 }) => RustLib.instance.api.crateApiStreamStartStream(
   magnet: magnet,
   fileHint: fileHint,
   season: season,
   episode: episode,
   fileIndex: fileIndex,
+  freeSpace: freeSpace,
 );
 
 /// Adds `magnet` (or a local `.torrent` path) to Downloads for background download
@@ -71,6 +78,10 @@ List<NetInterfaceItem> listNetworkInterfaces() =>
 /// Current VPN kill switch state (cheap; the player polls it each second).
 KillSwitchStatusItem killSwitchStatus() =>
     RustLib.instance.api.crateApiStreamKillSwitchStatus();
+
+/// Free and reclaimable room on the drive of the torrent cache (cheap).
+StorageSpaceItem storageSpace() =>
+    RustLib.instance.api.crateApiStreamStorageSpace();
 
 /// Stops a stream. `delete_files` removes its downloaded data.
 Future<void> stopStream({required String id, required bool deleteFiles}) =>

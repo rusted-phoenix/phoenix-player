@@ -16,8 +16,8 @@ mod rqbit;
 mod server;
 
 pub use engine::{
-    ManagedTorrentSummary, StreamHandle, StreamState, StreamStats, TorrentEngine, TorrentError,
-    TorrentInput, TorrentListing,
+    ManagedTorrentSummary, STORAGE_RESERVE_BYTES, StorageSpace, StreamHandle, StreamState,
+    StreamStats, TorrentEngine, TorrentError, TorrentInput, TorrentListing, fits_in_free_space,
 };
 pub use netguard::{KillSwitchStatus, NetInterface, list_network_interfaces};
 pub use range::{ByteRange, parse_range};

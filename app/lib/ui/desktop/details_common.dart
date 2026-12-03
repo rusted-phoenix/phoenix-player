@@ -18,6 +18,7 @@ import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
+import '../../features/player/application/storage_space.dart';
 
 /// Queues a torrent source in Downloads for background download without
 /// opening the player, and displays a sleek Cinema Noir status toast.
@@ -244,6 +245,8 @@ typedef SourceSelection = ({
 /// filter opens on the resumed torrent's quality, else Settings → Preferred
 /// quality; resumable torrents are pinned first; the selection is the user's
 /// pick, else the resumed torrent, else the healthiest torrent (≤ [maxHeight]).
+/// Sources that don't fit on the drive ([fits] false) are never picked; when
+/// none fits, nothing is selected.
 SourceSelection resolveSourceSelection({
   required List<SourceItem> allSources,
   required Map<String, WatchProgressItem> progressByHash,
@@ -252,7 +255,9 @@ SourceSelection resolveSourceSelection({
   required bool filterTouched,
   required String? qualityFilter,
   required int maxHeight,
+  bool Function(SourceItem)? fits,
 }) {
+  bool ok(SourceItem s) => fits == null || fits(s);
   final activeFilter = filterTouched
       ? qualityFilter
       : resumedSource?.quality ?? defaultQualityFilter(allSources, maxHeight);
@@ -263,12 +268,13 @@ SourceSelection resolveSourceSelection({
     progressByHash,
   );
   final SourceItem? selected;
-  if (manualSelection != null && allSources.any((s) => s.magnet == manualSelection.magnet)) {
+  if (manualSelection != null && ok(manualSelection) && allSources.any((s) => s.magnet == manualSelection.magnet)) {
     selected = manualSelection;
-  } else if (resumedSource != null && visible.contains(resumedSource)) {
+  } else if (resumedSource != null && ok(resumedSource) && visible.contains(resumedSource)) {
     selected = resumedSource;
   } else {
-    selected = safePickBestSource(visible.isNotEmpty ? visible : allSources, maxHeight);
+    final pool = (visible.isNotEmpty ? visible : allSources).where(ok).toList();
+    selected = safePickBestSource(pool, maxHeight);
   }
   return (activeFilter: activeFilter, visible: visible, selected: selected);
 }
@@ -794,6 +800,7 @@ class SourcesSection extends ConsumerWidget {
           hasConfiguredProviders: hasProviders,
           coolingDownHosts: coolingHosts,
           onConfigureSources: () => unawaited(context.push('/settings')),
+          fits: ref.watch(sourceFitsProvider),
           onSelect: onSelect,
           onDoubleTapPlay: onDoubleTapPlay,
           onDownload: onDownload,
@@ -909,6 +916,7 @@ class TorrentSourcesList extends StatefulWidget {
     this.hasConfiguredProviders = true,
     this.coolingDownHosts = const [],
     this.onConfigureSources,
+    this.fits,
   });
 
   final List<SourceItem> sources;
@@ -922,6 +930,10 @@ class TorrentSourcesList extends StatefulWidget {
   final bool hasConfiguredProviders;
   final List<String> coolingDownHosts;
   final VoidCallback? onConfigureSources;
+
+  /// Whether a source fits on the drive; the ones that don't are greyed out
+  /// and can't be picked. `null` = all fit.
+  final bool Function(SourceItem)? fits;
 
   @override
   State<TorrentSourcesList> createState() => _TorrentSourcesListState();
@@ -1054,6 +1066,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       active: active,
       resumeSecs: prog != null && prog.positionSecs >= kMinResumeSecs ? prog.positionSecs : null,
       cached: cached,
+      tooBig: widget.fits != null && !widget.fits!(s),
       onTap: () => widget.onSelect(s),
       onDoubleTap: () => widget.onDoubleTapPlay(s),
       onDownload: widget.onDownload != null ? () => widget.onDownload!(s) : null,
@@ -1129,6 +1142,7 @@ class _TorrentRow extends StatefulWidget {
     required this.active,
     this.resumeSecs,
     this.cached = false,
+    this.tooBig = false,
     required this.onTap,
     required this.onDoubleTap,
     this.onDownload,
@@ -1138,6 +1152,9 @@ class _TorrentRow extends StatefulWidget {
   final bool active;
   final int? resumeSecs;
   final bool cached;
+
+  /// Doesn't fit on the drive: greyed out, can't be picked or played.
+  final bool tooBig;
   final VoidCallback onTap;
   final VoidCallback onDoubleTap;
   final VoidCallback? onDownload;
@@ -1168,6 +1185,7 @@ class _TorrentRowState extends State<_TorrentRow> {
   }
 
   void _handleTap() {
+    if (widget.tooBig) return;
     final now = DateTime.now();
     if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
       _lastTap = null;
@@ -1191,12 +1209,14 @@ class _TorrentRowState extends State<_TorrentRow> {
 
     // TV remote: OK plays this source at once (a remote has no double-click,
     // and walking back up to Watch Now after picking would be a detour).
-    return TvFocusable(
-      onActivate: widget.onDoubleTap,
+    final row = TvFocusable(
+      onActivate: widget.tooBig ? null : widget.onDoubleTap,
       radius: PhoenixRadius.xs,
       onFocusChange: (f) => setState(() => _hovered = f),
       child: _buildRow(context, s, label, health, providerLabel),
     );
+    if (!widget.tooBig) return row;
+    return Tooltip(message: context.l10n.sourceTooBigHint, child: Opacity(opacity: 0.4, child: row));
   }
 
   Widget _buildRow(BuildContext context, SourceItem s, String label, Color health, String providerLabel) {
@@ -1267,6 +1287,10 @@ class _TorrentRowState extends State<_TorrentRow> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 6),
+              ],
+              if (widget.tooBig) ...[
+                PhoenixTag(label: context.l10n.sourceTooBig),
                 const SizedBox(width: 6),
               ],
               if (widget.cached) ...[

@@ -20,6 +20,16 @@ pub enum TorrentError {
     /// The VPN kill switch is holding torrents paused (its interface is down).
     #[error("VPN interface \"{0}\" is down: torrents stay paused until it is back")]
     KillSwitch(String),
+    /// The chosen file doesn't fit in the free space of the download folder
+    /// (after keeping [`STORAGE_RESERVE_BYTES`] free). The message format is
+    /// parsed by the app: keep it stable.
+    #[error("not enough space: needed {needed} bytes, available {available} bytes")]
+    NotEnoughSpace {
+        /// Bytes the file still needs on disk.
+        needed: u64,
+        /// Bytes that can be used (free space minus the reserve).
+        available: u64,
+    },
     /// Unknown stream or torrent id.
     #[error("unknown stream {0}")]
     UnknownStream(String),
@@ -32,6 +42,29 @@ impl From<anyhow::Error> for TorrentError {
     fn from(e: anyhow::Error) -> Self {
         TorrentError::Engine(format!("{e:#}"))
     }
+}
+
+/// Space always left free on the download drive: a full disk breaks the
+/// device (Android TV boxes have 8 GB with a few GB free), not just the stream.
+pub const STORAGE_RESERVE_BYTES: u64 = 300 * 1024 * 1024;
+
+/// Whether `needed` more bytes fit in `free` bytes while keeping `reserve` free.
+pub fn fits_in_free_space(needed: u64, free: u64, reserve: u64) -> bool {
+    needed
+        .checked_add(reserve)
+        .is_some_and(|total| total <= free)
+}
+
+/// Room on the drive that holds the downloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageSpace {
+    /// Free bytes on that drive (`None` when the system can't tell).
+    pub free_bytes: Option<u64>,
+    /// Bytes held by streams of this session that may be deleted to make room
+    /// (not background downloads).
+    pub reclaimable_bytes: u64,
+    /// Bytes always kept free ([`STORAGE_RESERVE_BYTES`]).
+    pub reserve_bytes: u64,
 }
 
 /// Source material for adding or inspecting a torrent.
@@ -141,11 +174,17 @@ pub trait TorrentEngine: Send + Sync {
 
     /// Adds `input` (magnet or `.torrent` bytes), waits for metadata, picks
     /// the file using `file_index` or `hint`, and starts streaming it.
+    ///
+    /// Fails with [`TorrentError::NotEnoughSpace`] when the file won't fit on
+    /// the drive. With `free_space`, earlier streams of this session (not
+    /// background downloads) are deleted first, oldest first, to make room;
+    /// pass it only when nothing else is playing from them.
     async fn start_stream_input(
         &self,
         input: &TorrentInput,
         hint: &FileHint,
         file_index: Option<usize>,
+        free_space: bool,
     ) -> Result<StreamHandle, TorrentError>;
 
     /// Adds `magnet` (or reuses it if already added), waits for metadata,
@@ -158,8 +197,13 @@ pub trait TorrentEngine: Send + Sync {
         hint: &FileHint,
         file_index: Option<usize>,
     ) -> Result<StreamHandle, TorrentError> {
-        self.start_stream_input(&TorrentInput::Magnet(magnet.to_owned()), hint, file_index)
-            .await
+        self.start_stream_input(
+            &TorrentInput::Magnet(magnet.to_owned()),
+            hint,
+            file_index,
+            false,
+        )
+        .await
     }
 
     /// Adds `input` to Downloads for background download without opening a stream.
@@ -172,9 +216,14 @@ pub trait TorrentEngine: Send + Sync {
         hint: &FileHint,
         file_index: Option<usize>,
     ) -> Result<String, TorrentError> {
-        let h = self.start_stream_input(input, hint, file_index).await?;
+        let h = self
+            .start_stream_input(input, hint, file_index, false)
+            .await?;
         Ok(h.torrent_name.unwrap_or(h.file.path))
     }
+
+    /// Free and reclaimable room on the download drive.
+    fn storage_space(&self) -> StorageSpace;
 
     /// Current progress of a stream.
     fn stats(&self, id: &str) -> Result<StreamStats, TorrentError>;
@@ -226,4 +275,40 @@ pub trait TorrentEngine: Send + Sync {
 
     /// Current kill switch state.
     fn kill_switch_status(&self) -> KillSwitchStatus;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_space_check_keeps_the_reserve() {
+        let gb = 1024 * 1024 * 1024;
+        assert!(fits_in_free_space(2 * gb, 3 * gb, STORAGE_RESERVE_BYTES));
+        // Fits only by eating into the reserve: refused.
+        assert!(!fits_in_free_space(
+            3 * gb - 100,
+            3 * gb,
+            STORAGE_RESERVE_BYTES
+        ));
+        assert!(fits_in_free_space(
+            0,
+            STORAGE_RESERVE_BYTES,
+            STORAGE_RESERVE_BYTES
+        ));
+        assert!(!fits_in_free_space(u64::MAX, u64::MAX, 1));
+    }
+
+    #[test]
+    fn not_enough_space_message_is_stable() {
+        // The app parses this text (`parseNotEnoughSpace` in Dart).
+        let e = TorrentError::NotEnoughSpace {
+            needed: 4_000,
+            available: 1_000,
+        };
+        assert_eq!(
+            e.to_string(),
+            "not enough space: needed 4000 bytes, available 1000 bytes"
+        );
+    }
 }

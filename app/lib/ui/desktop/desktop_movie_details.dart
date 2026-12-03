@@ -16,6 +16,7 @@ import 'details_common.dart';
 import 'watch_now_split_button.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
+import '../../features/player/application/storage_space.dart';
 
 export 'details_common.dart'
     show defaultQualityFilter, mergeAndSortSources, pinResumableSources, safePickBestSource;
@@ -74,6 +75,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
       filterTouched: _filterTouched,
       qualityFilter: _qualityFilter,
       maxHeight: maxH,
+    fits: ref.watch(sourceFitsProvider),
     );
     final selected = selection.selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/player/application/storage_space.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../l10n/l10n.dart';
@@ -190,6 +191,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final cacheStats = ref.watch(cacheStatsProvider);
+    final room = ref.watch(storageRoomProvider);
 
     String subtitleLanguage(String code) => code.isEmpty
         ? l.off
@@ -352,7 +354,10 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                 cacheStats.when(
                   loading: () => l.calculatingDiskUsage,
                   error: (_, _) => l.statusUnavailable,
-                  data: (stats) => formatBytes(stats.sizeBytes.toDouble()),
+                  data: (stats) => [
+                    formatBytes(stats.sizeBytes.toDouble()),
+                    if (room != null) l.storageFree(formatBytes(room.freeBytes.toDouble())),
+                  ].join('  ·  '),
                 ),
             icon: Icons.delete_outline_rounded,
             onPressed: _clearing ? null : _clearCache,

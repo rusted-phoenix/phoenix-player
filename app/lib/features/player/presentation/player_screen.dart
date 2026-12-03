@@ -38,6 +38,7 @@ import '../application/next_episode.dart';
 import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
+import '../application/storage_space.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
@@ -156,6 +157,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// [PlayerScreen] rebuild (only `_ProgressBadge` / `_CastRemoteOverlay` listen).
   final ValueNotifier<StreamProgress?> _progressNotifier = ValueNotifier<StreamProgress?>(null);
   String? _error;
+
+  /// The stream couldn't start: its file doesn't fit on the device.
+  bool _noSpace = false;
   Timer? _poll;
   Timer? _hideControlsTimer;
 
@@ -390,6 +394,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _nextDownloadRetryAt = null;
     _nextDownloadedPct = null;
     _playbackEnded = false;
+    _noSpace = false;
     if (req.imdbId != null && req.imdbId!.isNotEmpty) {
       unawaited(_fetchOnlineSubtitles(req));
     }
@@ -402,6 +407,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         season: req.season,
         episode: req.episode,
         fileIndex: req.fileIndex ?? req.source.fileIndex,
+        // Short of room: earlier streams of this session may go, unless the
+        // user keeps downloaded files.
+        freeSpace: !_keepCacheAfterPlayback,
       );
       if (req == _active) _openingTimer?.cancel();
       if (_disposed || _closing || req != _active) {
@@ -432,9 +440,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (!_disposed && !_closing && req == _active) {
         _openingTimer?.cancel();
         _refreshKillSwitch();
+        final short = parseNotEnoughSpace(e);
         setState(() {
+          _noSpace = short != null;
           // Strip Rust error chains / backtraces (e.g. the VPN kill switch refusal).
-          _error = friendlySourceError(e);
+          _error = short != null
+              ? currentL10n.notEnoughSpace(
+                  formatBytes(short.needed.toDouble()),
+                  formatBytes(short.available.toDouble()),
+                )
+              : friendlySourceError(e);
           // Couldn't open this torrent at all: offer another one right away.
           if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
         });
@@ -467,12 +482,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   /// Best other torrent for what is playing, or `null`.
-  SourceItem? get _fallbackSource => pickFallbackSource(
-        current: _active.source,
-        alternatives: _active.alternatives,
-        tried: _triedSources,
-        pick: safePickBestSource,
-      );
+  /// Only sources that fit on the device count.
+  SourceItem? get _fallbackSource {
+    final fits = ref.read(sourceFitsProvider);
+    return pickFallbackSource(
+      current: _active.source,
+      alternatives: _active.alternatives,
+      tried: _triedSources,
+      pick: (pool, maxHeight) => safePickBestSource(pool.where(fits).toList(), maxHeight),
+    );
+  }
 
   /// Replaces the stalled torrent with [alt], resuming at the current position.
   Future<void> _switchSource(SourceItem alt) async {
@@ -1130,10 +1149,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         episode: next.episode,
       );
       final sources = mergeAndSortSources(next.sources, fetched);
+      final fits = ref.read(sourceFitsProvider);
       final source = pickNextEpisodeSource(
         sources: sources,
         current: req.source,
-        pick: safePickBestSource,
+        // The next episode must fit too (counting what this one frees once done).
+        pick: (pool, maxHeight) => safePickBestSource(pool.where(fits).toList(), maxHeight),
       );
       if (source == null || _disposed || _closing || req != _active || !mounted) return;
       final showTitle = req.mediaSnapshot?.title ?? detail.show_.title;
@@ -1167,6 +1188,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         season: next.season,
         episode: next.episode,
         fileIndex: next.fileIndex ?? next.source.fileIndex,
+        // Never delete anything for a prefetch: the episode playing is one of
+        // this session's streams.
+        freeSpace: false,
       );
       if (_disposed || _closing || _nextRequest != next) {
         if (!_streamTorrentInUse(info.id)) {
@@ -1176,6 +1200,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
       _preloadedNextInfo = info;
     } catch (e) {
+      // Doesn't fit: don't try again (it starts, with room made, when played).
+      if (parseNotEnoughSpace(e) != null) return;
       // No peers yet, VPN kill switch, ...: try again in a minute.
       debugPrint('next episode download failed: $e');
       _preloadingNextMagnet = null;
@@ -1903,6 +1929,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     reason: _stallReason!,
                     opening: _info == null,
                     failed: _error != null,
+                    noSpace: _noSpace,
                     noDataSecs: _info == null ? _stall.openingSecs : _stall.noDataSecs,
                     fallback: _fallbackSource,
                     onSwitch: (alt) => unawaited(_switchSource(alt)),
@@ -3232,6 +3259,7 @@ class _StallCard extends StatelessWidget {
     required this.reason,
     required this.opening,
     required this.failed,
+    this.noSpace = false,
     required this.noDataSecs,
     required this.fallback,
     required this.onSwitch,
@@ -3241,6 +3269,9 @@ class _StallCard extends StatelessWidget {
   final StallReason reason;
   final bool opening;
   final bool failed;
+
+  /// The stream doesn't fit on the device: [fallback] is a source that does.
+  final bool noSpace;
   final int noDataSecs;
   final SourceItem? fallback;
   final ValueChanged<SourceItem> onSwitch;
@@ -3250,7 +3281,9 @@ class _StallCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final String headline;
-    if (failed) {
+    if (noSpace) {
+      headline = l.stallNoSpace.toUpperCase();
+    } else if (failed) {
       headline = l.stallCouldNotOpen.toUpperCase();
     } else if (opening) {
       headline = l.stallLookingForPeers(noDataSecs).toUpperCase();
@@ -3261,7 +3294,7 @@ class _StallCard extends StatelessWidget {
     }
     final alt = fallback;
     final altLabel = alt == null
-        ? l.stallNoOtherSource
+        ? (noSpace ? l.noSmallerSourceFits : l.stallNoOtherSource)
         : [
             alt.quality,
             l.seedCount(alt.seeds),

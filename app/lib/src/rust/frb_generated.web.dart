@@ -239,6 +239,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourcesImportSummary dco_decode_sources_import_summary(dynamic raw);
 
   @protected
+  StorageSpaceItem dco_decode_storage_space_item(dynamic raw);
+
+  @protected
   StoredMediaItem dco_decode_stored_media_item(dynamic raw);
 
   @protected
@@ -537,6 +540,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourcesImportSummary sse_decode_sources_import_summary(
     SseDeserializer deserializer,
   );
+
+  @protected
+  StorageSpaceItem sse_decode_storage_space_item(SseDeserializer deserializer);
 
   @protected
   StoredMediaItem sse_decode_stored_media_item(SseDeserializer deserializer);
@@ -922,6 +928,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_sources_import_summary(
     SourcesImportSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_storage_space_item(
+    StorageSpaceItem self,
     SseSerializer serializer,
   );
 

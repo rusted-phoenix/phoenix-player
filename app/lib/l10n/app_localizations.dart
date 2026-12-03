@@ -3829,6 +3829,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sections'**
   String get tvSettingsSections;
+
+  /// Tag on a source that is too big for the free storage.
+  ///
+  /// In en, this message translates to:
+  /// **'Won\'t fit'**
+  String get sourceTooBig;
+
+  /// Tooltip of a source that is too big for the free storage.
+  ///
+  /// In en, this message translates to:
+  /// **'Too big for the free storage on this device'**
+  String get sourceTooBigHint;
+
+  /// A stream couldn't start: the file doesn't fit on the device.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage: this video needs {needed}, only {available} free.'**
+  String notEnoughSpace(String needed, String available);
+
+  /// Player card headline when a stream doesn't fit on the device.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage'**
+  String get stallNoSpace;
+
+  /// Player card when no other source fits the free storage.
+  ///
+  /// In en, this message translates to:
+  /// **'No smaller source fits. Clear the cache in Settings to free up space.'**
+  String get noSmallerSourceFits;
+
+  /// Free space on the device, next to the cache size in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} free'**
+  String storageFree(String size);
 }
 
 class _AppLocalizationsDelegate

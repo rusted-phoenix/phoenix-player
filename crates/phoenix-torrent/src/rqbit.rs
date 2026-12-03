@@ -1,8 +1,8 @@
 //! [`TorrentEngine`] on top of librqbit.
 
 use crate::engine::{
-    ManagedTorrentSummary, StreamHandle, StreamState, StreamStats, TorrentEngine, TorrentError,
-    TorrentInput, TorrentListing,
+    ManagedTorrentSummary, STORAGE_RESERVE_BYTES, StorageSpace, StreamHandle, StreamState,
+    StreamStats, TorrentEngine, TorrentError, TorrentInput, TorrentListing, fits_in_free_space,
 };
 use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_network_interfaces};
 use crate::readahead::DurationMap;
@@ -170,6 +170,9 @@ pub struct EngineConfig {
     pub download_limit_bps: Option<u32>,
     /// Initial global upload limit in bytes/sec (`None` = unlimited).
     pub upload_limit_bps: Option<u32>,
+    /// Bytes always left free on the download drive (a stream that would go
+    /// below is refused).
+    pub storage_reserve_bytes: u64,
 }
 
 impl EngineConfig {
@@ -183,6 +186,7 @@ impl EngineConfig {
             http_port: 0,
             download_limit_bps: None,
             upload_limit_bps: None,
+            storage_reserve_bytes: STORAGE_RESERVE_BYTES,
         }
     }
 }
@@ -204,6 +208,8 @@ pub struct RqbitEngine {
     next_sub_id: AtomicU64,
     cancel: CancellationToken,
     metadata_timeout: Duration,
+    /// See [`EngineConfig::storage_reserve_bytes`].
+    storage_reserve: u64,
 }
 
 impl std::fmt::Debug for RqbitEngine {
@@ -365,6 +371,7 @@ impl RqbitEngine {
             next_sub_id: AtomicU64::new(1),
             cancel,
             metadata_timeout: config.metadata_timeout,
+            storage_reserve: config.storage_reserve_bytes,
         })
     }
 
@@ -446,6 +453,75 @@ impl RqbitEngine {
     }
 
     /// Refuses network work while the kill switch interface is down.
+    /// Free bytes on the download drive, `None` when the system can't tell.
+    fn free_bytes(&self) -> Option<u64> {
+        fs4::available_space(&self.download_dir).ok()
+    }
+
+    /// Streams of this session whose data may be deleted to make room: every
+    /// torrent except background downloads and `keep`, oldest first, with the
+    /// bytes each holds on disk.
+    fn reclaimable(&self, keep: Option<usize>) -> Vec<(usize, u64)> {
+        let queued: HashSet<usize> = self
+            .queued_downloads
+            .read()
+            .map(|q| q.clone())
+            .unwrap_or_default();
+        let mut out: Vec<(usize, u64)> = self
+            .session
+            .with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect::<Vec<_>>())
+            .into_iter()
+            .filter(|(id, _)| Some(*id) != keep && !queued.contains(id))
+            .filter_map(|(id, h)| {
+                let stats = h.stats();
+                (stats.progress_bytes > 0 && self.torrent_has_disk_data(&h, &stats.file_progress))
+                    .then_some((id, stats.progress_bytes))
+            })
+            .collect();
+        out.sort_by_key(|(id, _)| *id);
+        out
+    }
+
+    /// Makes sure `needed` more bytes fit on the drive. With `free_space`,
+    /// deletes earlier streams of this session (oldest first) until they do.
+    async fn make_room(
+        &self,
+        needed: u64,
+        keep: Option<usize>,
+        free_space: bool,
+    ) -> Result<(), TorrentError> {
+        // Can't measure (unusual file system): don't block playback.
+        let Some(mut free) = self.free_bytes() else {
+            return Ok(());
+        };
+        if fits_in_free_space(needed, free, self.storage_reserve) {
+            return Ok(());
+        }
+        if free_space {
+            for (id, bytes) in self.reclaimable(keep) {
+                tracing::info!(
+                    torrent_id = id,
+                    bytes,
+                    needed,
+                    free,
+                    "deleting an earlier stream to make room"
+                );
+                if let Err(e) = self.delete_torrent(id, true).await {
+                    tracing::warn!(torrent_id = id, error = %e, "couldn't delete an earlier stream");
+                    continue;
+                }
+                free = self.free_bytes().unwrap_or(free);
+                if fits_in_free_space(needed, free, self.storage_reserve) {
+                    return Ok(());
+                }
+            }
+        }
+        Err(TorrentError::NotEnoughSpace {
+            needed,
+            available: free.saturating_sub(self.storage_reserve),
+        })
+    }
+
     fn ensure_network(&self) -> Result<(), TorrentError> {
         self.kill_switch
             .check_now()
@@ -577,6 +653,7 @@ impl TorrentEngine for RqbitEngine {
         input: &TorrentInput,
         hint: &FileHint,
         file_index: Option<usize>,
+        free_space: bool,
     ) -> Result<StreamHandle, TorrentError> {
         validate_input(input)?;
         self.ensure_network()?;
@@ -585,6 +662,12 @@ impl TorrentEngine for RqbitEngine {
                 Some(i) if files.iter().any(|f| f.index == i) => Ok(i),
                 _ => pick_video_file(files, hint).ok_or(TorrentError::NoVideoFile),
             }
+        };
+        let size_of = |files: &[FileEntry], chosen: usize| -> u64 {
+            files
+                .iter()
+                .find(|f| f.index == chosen)
+                .map_or(0, |f| f.size)
         };
 
         // Fast path: if this torrent is already in the session (cached replay or next
@@ -599,6 +682,8 @@ impl TorrentEngine for RqbitEngine {
                 && !self.torrent_has_disk_data(&existing_h, &stats.file_progress)
             {
                 let chosen = choose(&files)?;
+                self.make_room(size_of(&files, chosen), Some(existing_id), free_space)
+                    .await?;
                 let _ = self.delete_torrent(existing_id, false).await;
                 let added = self
                     .with_timeout(self.session.add_torrent(
@@ -621,6 +706,16 @@ impl TorrentEngine for RqbitEngine {
                     }
                 }
             } else {
+                // Already in the session (replay, next episode of a pack): only the
+                // part of the file not on disk yet needs room.
+                let chosen = choose(&files)?;
+                let have = stats.file_progress.get(chosen).copied().unwrap_or(0);
+                self.make_room(
+                    size_of(&files, chosen).saturating_sub(have),
+                    Some(existing_id),
+                    free_space,
+                )
+                .await?;
                 (existing_id, existing_h, files)
             }
         } else {
@@ -638,6 +733,8 @@ impl TorrentEngine for RqbitEngine {
                 AddTorrentResponse::ListOnly(list) => {
                     let files = file_list(&list.info);
                     let chosen = choose(&files)?;
+                    self.make_room(size_of(&files, chosen), None, free_space)
+                        .await?;
                     // Seed the new torrent immediately with every peer that answered during
                     // metadata resolution instead of waiting for a second tracker/DHT wave.
                     let initial_peers = (!list.seen_peers.is_empty()).then_some(list.seen_peers);
@@ -710,13 +807,23 @@ impl TorrentEngine for RqbitEngine {
         hint: &FileHint,
         file_index: Option<usize>,
     ) -> Result<String, TorrentError> {
-        let h = self.start_stream_input(input, hint, file_index).await?;
+        let h = self
+            .start_stream_input(input, hint, file_index, false)
+            .await?;
         if let Ok((torrent_id, _)) = Self::parse_id(&h.id)
             && let Ok(mut queued) = self.queued_downloads.write()
         {
             queued.insert(torrent_id);
         }
         Ok(h.torrent_name.unwrap_or(h.file.path))
+    }
+
+    fn storage_space(&self) -> StorageSpace {
+        StorageSpace {
+            free_bytes: self.free_bytes(),
+            reclaimable_bytes: self.reclaimable(None).iter().map(|(_, b)| b).sum(),
+            reserve_bytes: self.storage_reserve,
+        }
     }
 
     fn stats(&self, id: &str) -> Result<StreamStats, TorrentError> {

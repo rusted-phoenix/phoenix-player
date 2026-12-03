@@ -17,6 +17,7 @@ import 'tv_movie_screen.dart'
 import 'tv_sources_panel.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
+import '../../features/player/application/storage_space.dart';
 
 /// Size of an episode still in the TV episode row.
 const Size _episodeCard = Size(200, 112);
@@ -141,6 +142,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
       filterTouched: false,
       qualityFilter: null,
       maxHeight: maxH,
+    fits: ref.watch(sourceFitsProvider),
     ).selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;
     final resumeSecs = selectedHash != null ? progressByHash[selectedHash]?.positionSecs : null;

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/player/application/storage_space.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart' show pinResumableSources, qualitiesFor;
@@ -71,6 +72,7 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
+    final fits = ref.watch(sourceFitsProvider);
     return ValueListenableBuilder<TvSourcesData>(
       valueListenable: widget.data,
       builder: (context, d, _) {
@@ -80,7 +82,10 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
           filter == null ? d.sources : d.sources.where((s) => s.quality == filter).toList(),
           d.progressByHash,
         );
-        final focusIndex = d.selected == null ? 0 : visible.indexWhere((s) => s.magnet == d.selected!.magnet);
+        // Focus starts on what Play would use, else on the first source that fits.
+        final focusIndex = d.selected == null
+            ? visible.indexWhere(fits)
+            : visible.indexWhere((s) => s.magnet == d.selected!.magnet);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -125,6 +130,7 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
                         autofocus: i == (focusIndex < 0 ? 0 : focusIndex),
                         progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
                         cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
+                        tooBig: !fits(visible[i]),
                         onPlay: () => widget.onPlay(visible[i]),
                       ),
                     ),
@@ -197,6 +203,7 @@ class _SourceRow extends StatelessWidget {
     required this.progress,
     required this.cached,
     required this.onPlay,
+    this.tooBig = false,
   });
 
   final SourceItem source;
@@ -204,6 +211,9 @@ class _SourceRow extends StatelessWidget {
   final WatchProgressItem? progress;
   final bool cached;
   final VoidCallback onPlay;
+
+  /// Doesn't fit on the device: greyed out, OK does nothing.
+  final bool tooBig;
 
   @override
   Widget build(BuildContext context) {
@@ -220,12 +230,13 @@ class _SourceRow extends StatelessWidget {
       l.seedCount(s.seeds),
       if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
       if (provider.isNotEmpty) provider,
+      if (tooBig) l.sourceTooBig,
     ].join(' · ');
-    return TvPanelRow(
+    final row = TvPanelRow(
       autofocus: autofocus,
       height: 54,
       title: title,
-      onPressed: onPlay,
+      onPressed: tooBig ? null : onPlay,
       leading: (focused) => Container(
         width: 58,
         height: 26,
@@ -272,6 +283,7 @@ class _SourceRow extends StatelessWidget {
               ],
             ),
     );
+    return tooBig ? Opacity(opacity: 0.4, child: row) : row;
   }
 }
 

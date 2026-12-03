@@ -620,5 +620,11 @@
   "tvHintEpisodeActions": "Marcar como visto, elegir fuente",
   "tvSettingsOpen": "Abrir",
   "tvSettingsChange": "Cambiar",
-  "tvSettingsSections": "Secciones"
+  "tvSettingsSections": "Secciones",
+  "sourceTooBig": "No cabe",
+  "sourceTooBigHint": "Demasiado grande para el espacio libre de este dispositivo",
+  "notEnoughSpace": "Espacio insuficiente: este vídeo necesita {needed} y solo quedan {available} libres.",
+  "stallNoSpace": "Espacio insuficiente",
+  "noSmallerSourceFits": "Ninguna fuente más pequeña cabe. Vacía la caché en Ajustes para liberar espacio.",
+  "storageFree": "{size} libres"
 }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/player/application/storage_space.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/application/update_providers.dart';
 import '../../features/update/presentation/update_status_row.dart';
@@ -270,6 +271,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final cacheStats = ref.watch(cacheStatsProvider);
+    final room = ref.watch(storageRoomProvider);
     if (!_cacheDirSynced) {
       _cacheDirSynced = true;
       _cacheDirCtrl.text = settings.customCacheDir ?? '';
@@ -644,7 +646,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                               ),
                               data: (stats) => Text(
-                                '${formatBytes(stats.sizeBytes.toDouble())}  ·  ${stats.path}',
+                                [
+                                  formatBytes(stats.sizeBytes.toDouble()),
+                                  if (room != null) l.storageFree(formatBytes(room.freeBytes.toDouble())),
+                                  stats.path,
+                                ].join('  ·  '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

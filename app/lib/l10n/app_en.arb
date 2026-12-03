@@ -1878,5 +1878,42 @@
   "tvSettingsSections": "Sections",
   "@tvSettingsSections": {
     "description": "Key hint in TV Settings: Back returns to the section list."
+  },
+  "sourceTooBig": "Won't fit",
+  "@sourceTooBig": {
+    "description": "Tag on a source that is too big for the free storage."
+  },
+  "sourceTooBigHint": "Too big for the free storage on this device",
+  "@sourceTooBigHint": {
+    "description": "Tooltip of a source that is too big for the free storage."
+  },
+  "notEnoughSpace": "Not enough storage: this video needs {needed}, only {available} free.",
+  "@notEnoughSpace": {
+    "description": "A stream couldn't start: the file doesn't fit on the device.",
+    "placeholders": {
+      "needed": {
+        "type": "String"
+      },
+      "available": {
+        "type": "String"
+      }
+    }
+  },
+  "stallNoSpace": "Not enough storage",
+  "@stallNoSpace": {
+    "description": "Player card headline when a stream doesn't fit on the device."
+  },
+  "noSmallerSourceFits": "No smaller source fits. Clear the cache in Settings to free up space.",
+  "@noSmallerSourceFits": {
+    "description": "Player card when no other source fits the free storage."
+  },
+  "storageFree": "{size} free",
+  "@storageFree": {
+    "description": "Free space on the device, next to the cache size in Settings.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
   }
 }

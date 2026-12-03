@@ -19,6 +19,7 @@ import 'details_common.dart';
 import 'watch_now_split_button.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
+import '../../features/player/application/storage_space.dart';
 
 /// `S03E01` code for an episode.
 String episodeCode(int season, int episode) =>
@@ -214,6 +215,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
       filterTouched: _filterTouched,
       qualityFilter: _qualityFilter,
       maxHeight: maxH,
+    fits: ref.watch(sourceFitsProvider),
     );
     final selected = selection.selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;

@@ -324,6 +324,18 @@ pub struct KillSwitchStatusItem {
     pub tripped: bool,
 }
 
+/// Room on the drive that holds the torrent cache.
+#[derive(Debug, Clone)]
+pub struct StorageSpaceItem {
+    /// Free bytes on that drive; `-1` when the system can't tell.
+    pub free_bytes: i64,
+    /// Bytes held by earlier streams of this session, which a new stream may
+    /// delete to make room when downloaded files aren't kept.
+    pub reclaimable_bytes: i64,
+    /// Bytes always kept free.
+    pub reserve_bytes: i64,
+}
+
 /// Metadata parsed from a Stremio addon `/manifest.json`.
 #[derive(Debug, Clone)]
 pub struct StremioAddonInfoItem {

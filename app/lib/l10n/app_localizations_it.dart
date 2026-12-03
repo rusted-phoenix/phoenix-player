@@ -2253,4 +2253,28 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get tvSettingsSections => 'Sezioni';
+
+  @override
+  String get sourceTooBig => 'Non entra';
+
+  @override
+  String get sourceTooBigHint =>
+      'Troppo grande per lo spazio libero di questo dispositivo';
+
+  @override
+  String notEnoughSpace(String needed, String available) {
+    return 'Spazio insufficiente: questo video richiede $needed, liberi solo $available.';
+  }
+
+  @override
+  String get stallNoSpace => 'Spazio insufficiente';
+
+  @override
+  String get noSmallerSourceFits =>
+      'Nessuna fonte più piccola entra. Svuota la cache nelle Impostazioni per liberare spazio.';
+
+  @override
+  String storageFree(String size) {
+    return '$size liberi';
+  }
 }

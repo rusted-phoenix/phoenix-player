@@ -23,6 +23,7 @@ import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
+import '../../features/player/application/storage_space.dart';
 
 /// How many sources the lists show before "Show all".
 const _collapsedSourceCount = 8;
@@ -70,6 +71,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
       filterTouched: _filterTouched,
       qualityFilter: _qualityFilter,
       maxHeight: maxH,
+    fits: ref.watch(sourceFitsProvider),
     );
     final selected = selection.selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;
@@ -533,6 +535,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
       filterTouched: _filterTouched,
       qualityFilter: _qualityFilter,
       maxHeight: maxH,
+    fits: ref.watch(sourceFitsProvider),
     );
     final selected = selection.selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;
@@ -865,6 +868,7 @@ class _SourcesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final qualities = qualitiesFor(allSources);
     final shown = showAll ? visible : visible.take(_collapsedSourceCount).toList();
+    final fits = ref.watch(sourceFitsProvider);
     final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final status = ref.watch(sourceProviderStatusProvider);
     final hasProviders = status?.hasConfiguredProviders ?? configured;
@@ -960,6 +964,7 @@ class _SourcesSection extends ConsumerWidget {
             source: s,
             selected: s.magnet == selected?.magnet,
             progress: _progressFor(s),
+            tooBig: !fits(s),
             onTap: () => onSelect(s),
           ),
         if (!showAll && visible.length > _collapsedSourceCount)
@@ -984,12 +989,16 @@ class _SourceTile extends StatelessWidget {
     required this.selected,
     required this.progress,
     required this.onTap,
+    this.tooBig = false,
   });
 
   final SourceItem source;
   final bool selected;
   final WatchProgressItem? progress;
   final VoidCallback onTap;
+
+  /// Doesn't fit on the device: greyed out, can't be picked.
+  final bool tooBig;
 
   @override
   Widget build(BuildContext context) {
@@ -1005,10 +1014,19 @@ class _SourceTile extends StatelessWidget {
       context.l10n.seedCount(s.seeds),
       context.l10n.peerCount(s.peers),
       if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
+      if (tooBig) context.l10n.sourceTooBig,
     ].join('  ·  ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
+      child: Opacity(
+        opacity: tooBig ? 0.4 : 1,
+        child: _tile(context, s, p, resumable, headline, stats),
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, SourceItem s, WatchProgressItem? p, bool resumable, String headline, String stats) {
+    return Material(
         color: selected ? PhoenixColors.accentTint : PhoenixGlass.panelFill,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(PhoenixRadius.md),
@@ -1016,7 +1034,7 @@ class _SourceTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: tooBig ? null : onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
@@ -1046,7 +1064,7 @@ class _SourceTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        resumable ? '$stats  ·  ${context.l10n.atTime(formatTimestamp(p.positionSecs))}' : stats,
+                        resumable ? '$stats  ·  ${context.l10n.atTime(formatTimestamp(p!.positionSecs))}' : stats,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1074,7 +1092,6 @@ class _SourceTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 }

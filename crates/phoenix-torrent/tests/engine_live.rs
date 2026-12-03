@@ -119,3 +119,42 @@ async fn kill_switch_and_readahead_live() {
     engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A file that doesn't fit is refused right after its metadata arrives, before
+/// any data is written, with the sizes the app shows.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "fetches metadata from a live swarm; set PHOENIX_TEST_MAGNET"]
+async fn refuses_a_file_that_does_not_fit_live() {
+    let magnet = std::env::var("PHOENIX_TEST_MAGNET").expect("set PHOENIX_TEST_MAGNET");
+    let dir = std::env::temp_dir().join(format!("phoenix-engine-space-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut config = EngineConfig::new(&dir);
+    // A reserve bigger than any drive: nothing fits.
+    config.storage_reserve_bytes = u64::MAX / 4;
+    let engine = RqbitEngine::start(config).await.unwrap();
+    let space = engine.storage_space();
+    assert!(space.free_bytes.is_some_and(|f| f > 0), "{space:?}");
+    for free_space in [false, true] {
+        let refused = engine
+            .start_stream_input(
+                &phoenix_torrent::TorrentInput::Magnet(magnet.clone()),
+                &FileHint::default(),
+                None,
+                free_space,
+            )
+            .await;
+        match refused {
+            Err(TorrentError::NotEnoughSpace { needed, available }) => {
+                println!(
+                    "ok: refused (free_space={free_space}), needed {needed}, available {available}"
+                );
+                assert!(needed > 0);
+                assert_eq!(available, 0);
+            }
+            other => panic!("expected NotEnoughSpace, got {other:?}"),
+        }
+    }
+    assert!(engine.list_managed().is_empty(), "nothing was added");
+    engine.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

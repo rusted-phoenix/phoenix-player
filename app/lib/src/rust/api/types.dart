@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -624,6 +624,38 @@ class SourcesImportSummary {
           subtitleAddonsAdded == other.subtitleAddonsAdded &&
           catalogUpdated == other.catalogUpdated &&
           message == other.message;
+}
+
+/// Room on the drive that holds the torrent cache.
+class StorageSpaceItem {
+  /// Free bytes on that drive; `-1` when the system can't tell.
+  final PlatformInt64 freeBytes;
+
+  /// Bytes held by earlier streams of this session, which a new stream may
+  /// delete to make room when downloaded files aren't kept.
+  final PlatformInt64 reclaimableBytes;
+
+  /// Bytes always kept free.
+  final PlatformInt64 reserveBytes;
+
+  const StorageSpaceItem({
+    required this.freeBytes,
+    required this.reclaimableBytes,
+    required this.reserveBytes,
+  });
+
+  @override
+  int get hashCode =>
+      freeBytes.hashCode ^ reclaimableBytes.hashCode ^ reserveBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StorageSpaceItem &&
+          runtimeType == other.runtimeType &&
+          freeBytes == other.freeBytes &&
+          reclaimableBytes == other.reclaimableBytes &&
+          reserveBytes == other.reserveBytes;
 }
 
 /// Persisted movie or show snapshot (Favorites / Watched / Continue Watching).

@@ -2,8 +2,8 @@
 
 use super::app::{run, state};
 use super::types::{
-    KillSwitchStatusItem, ManagedTorrentItem, NetInterfaceItem, StreamInfo, StreamProgress,
-    TorrentFileItem, TorrentListingItem,
+    KillSwitchStatusItem, ManagedTorrentItem, NetInterfaceItem, StorageSpaceItem, StreamInfo,
+    StreamProgress, TorrentFileItem, TorrentListingItem,
 };
 use anyhow::{Context, Result};
 use phoenix_core::FileHint;
@@ -78,12 +78,18 @@ pub async fn list_torrent_files(magnet_or_path: String) -> Result<TorrentListing
 ///
 /// `file_index` overrides automatic file picking (from the multi-file picker);
 /// `file_hint` and `season`/`episode` guide automatic selection otherwise.
+///
+/// Fails with "not enough space: needed N bytes, available M bytes" when the
+/// file won't fit on the drive. `free_space` first deletes earlier streams of
+/// this session to make room (only when nothing plays from them and downloaded
+/// files aren't kept).
 pub async fn start_stream(
     magnet: String,
     file_hint: Option<String>,
     season: Option<u32>,
     episode: Option<u32>,
     file_index: Option<u32>,
+    free_space: bool,
 ) -> Result<StreamInfo> {
     let engine = state()?.engine.clone();
     run(async move {
@@ -93,7 +99,7 @@ pub async fn start_stream(
             season_episode: season.zip(episode),
         };
         let h = engine
-            .start_stream_input(&input, &hint, file_index.map(|i| i as usize))
+            .start_stream_input(&input, &hint, file_index.map(|i| i as usize), free_space)
             .await?;
         Ok(StreamInfo {
             id: h.id,
@@ -173,6 +179,18 @@ pub fn kill_switch_status() -> Result<KillSwitchStatusItem> {
     Ok(KillSwitchStatusItem {
         watched_interface: s.interface,
         tripped: s.tripped,
+    })
+}
+
+/// Free and reclaimable room on the drive of the torrent cache (cheap).
+#[flutter_rust_bridge::frb(sync)]
+pub fn storage_space() -> Result<StorageSpaceItem> {
+    let s = state()?.engine.storage_space();
+    let to_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+    Ok(StorageSpaceItem {
+        free_bytes: s.free_bytes.map_or(-1, to_i64),
+        reclaimable_bytes: to_i64(s.reclaimable_bytes),
+        reserve_bytes: to_i64(s.reserve_bytes),
     })
 }
 
