@@ -176,7 +176,7 @@ class _TvFocusableState extends State<TvFocusable> {
         if (!mounted) return;
         final primary = FocusManager.instance.primaryFocus;
         final lost = primary == null || primary is FocusScopeNode;
-        if (lost && _onTopScreen(context) && _node.canRequestFocus) {
+        if (lost && isOnTopScreen(context) && _node.canRequestFocus) {
           _node.requestFocus();
         } else if (framesLeft > 0) {
           check(framesLeft - 1);
@@ -185,23 +185,6 @@ class _TvFocusableState extends State<TvFocusable> {
     }
 
     check(2);
-  }
-
-  /// Whether [context] is on the page in front: its route is the top one in
-  /// its navigator, and so is every route around that navigator (a tab's page
-  /// stays "current" in the tab's own navigator while a details page covers
-  /// the whole shell).
-  static bool _onTopScreen(BuildContext context) {
-    BuildContext? c = context;
-    while (c != null) {
-      final route = ModalRoute.of(c);
-      if (route == null) return true;
-      if (!route.isCurrent) return false;
-      final navigator = route.navigator;
-      if (navigator == null || !navigator.mounted) return true;
-      c = navigator.context;
-    }
-    return true;
   }
 
   @override
@@ -312,6 +295,40 @@ double _gap(double aStart, double aEnd, double bStart, double bEnd) {
   return 0;
 }
 
+/// Whether [context] is on the page in front: its route is the top one in
+/// its navigator, and so is every route around that navigator (a tab's page
+/// stays "current" in the tab's own navigator while a details page covers
+/// the whole shell, and a page under another one in a tab stays laid out).
+bool isOnTopScreen(BuildContext context) {
+  BuildContext? c = context;
+  while (c != null) {
+    final route = ModalRoute.of(c);
+    if (route == null) return true;
+    if (!route.isCurrent) return false;
+    final navigator = route.navigator;
+    if (navigator == null || !navigator.mounted) return true;
+    c = navigator.context;
+  }
+  return true;
+}
+
+/// The controls under [root] the remote can move to: focusable, laid out, not
+/// empty and on the page in front, leaving out [except] and focus scopes.
+List<FocusNode> tvFocusCandidates(FocusNode root, {FocusNode? except}) => <FocusNode>[
+  for (final n in root.descendants)
+    if (n is! FocusScopeNode &&
+        !identical(n, except) &&
+        n.canRequestFocus &&
+        !n.skipTraversal &&
+        n.context != null &&
+        n.context!.mounted &&
+        n.context!.findRenderObject() is RenderBox &&
+        (n.context!.findRenderObject()! as RenderBox).hasSize &&
+        !n.rect.isEmpty &&
+        isOnTopScreen(n.context!))
+      n,
+];
+
 /// D-pad focus movement for the TV: picks the nearest control in the pressed
 /// direction among everything on the current screen (the open dialog or menu,
 /// or the page with its top bar), across nested navigators. Flutter's own
@@ -334,19 +351,7 @@ class TvDirectionalFocusAction extends Action<DirectionalFocusIntent> {
     if (primary == null || context == null || !context.mounted) return;
     final scope = _screenScope(primary, context) ?? primary.nearestScope;
     if (scope == null) return;
-    final candidates = <FocusNode>[
-      for (final n in scope.descendants)
-        if (n is! FocusScopeNode &&
-            !identical(n, primary) &&
-            n.canRequestFocus &&
-            !n.skipTraversal &&
-            n.context != null &&
-            n.context!.mounted &&
-            n.context!.findRenderObject() is RenderBox &&
-            (n.context!.findRenderObject()! as RenderBox).hasSize &&
-            !n.rect.isEmpty)
-          n,
-    ];
+    final candidates = tvFocusCandidates(scope, except: primary);
     if (candidates.isEmpty) return;
 
     final FocusNode? target;

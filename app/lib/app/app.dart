@@ -26,6 +26,9 @@ import '../ui/mobile/mobile_home_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_theme.dart';
+import '../ui/tv/tv_home_screen.dart';
+import '../ui/tv/tv_search_screen.dart';
+import '../ui/tv/tv_shell.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 
@@ -34,112 +37,136 @@ export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 /// keeps every view, scroll position, and GPU poster cache alive for instant
 /// zero-lag tab transitions.
 GoRouter createPhoenixRouter(UiMode mode) {
-  // Android TV uses the desktop screens (landscape, rails, big details page).
+  // Android TV has its own shell (side rail), Home and search (`ui/tv`) and
+  // uses the desktop screens for everything else.
+  final isTv = mode == UiMode.tv;
   final isDesktop = mode.isBigScreen;
+  Widget shell(BuildContext context, GoRouterState state, StatefulNavigationShell navigationShell) {
+    if (isTv) {
+      return TvShell(
+        location: state.uri.path,
+        onSelectBranch: (i) => navigationShell.goBranch(i, initialLocation: i == navigationShell.currentIndex),
+        child: navigationShell,
+      );
+    }
+    return isDesktop
+        ? DesktopShell(
+            location: state.uri.path,
+            query: state.uri.queryParameters['q'],
+            onSelectBranch: (i) => navigationShell.goBranch(i),
+            child: navigationShell,
+          )
+        : MobileLiquidGlassShell(
+            location: state.uri.path,
+            child: navigationShell,
+          );
+  }
+
+  final branches = <StatefulShellBranch>[
+    StatefulShellBranch(
+      routes: [
+        GoRoute(
+          path: '/home',
+          pageBuilder: (_, state) => NoTransitionPage(
+            key: state.pageKey,
+            child: isTv
+                ? const TvHomeScreen()
+                : isDesktop
+                    ? const DesktopHomeScreen()
+                    : const MobileHomeScreen(),
+          ),
+          routes: [
+            // Header search from Home, Favorites or Watched (desktop):
+            // movies and series together.
+            GoRoute(
+              path: 'search',
+              pageBuilder: (_, state) => NoTransitionPage(
+                key: state.pageKey,
+                child: isTv
+                    ? TvSearchScreen(query: state.uri.queryParameters['q'] ?? '')
+                    : DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+    StatefulShellBranch(
+      routes: [
+        GoRoute(
+          path: '/movies',
+          pageBuilder: (_, state) => NoTransitionPage(
+            key: state.pageKey,
+            child: isDesktop
+                ? const DesktopBrowseScreen(
+                    key: ValueKey('desktop-movies'),
+                    kind: BrowseKind.movies,
+                  )
+                : const MobileBrowseScreen(
+                    key: ValueKey('mobile-movies'),
+                    kind: BrowseKind.movies,
+                  ),
+          ),
+        ),
+      ],
+    ),
+    StatefulShellBranch(
+      routes: [
+        GoRoute(
+          path: '/shows',
+          pageBuilder: (_, state) => NoTransitionPage(
+            key: state.pageKey,
+            child: isDesktop
+                ? const DesktopBrowseScreen(
+                    key: ValueKey('desktop-shows'),
+                    kind: BrowseKind.shows,
+                  )
+                : const MobileBrowseScreen(
+                    key: ValueKey('mobile-shows'),
+                    kind: BrowseKind.shows,
+                  ),
+          ),
+        ),
+      ],
+    ),
+    StatefulShellBranch(
+      routes: [
+        GoRoute(
+          path: '/favorites',
+          pageBuilder: (_, state) => NoTransitionPage(
+            key: state.pageKey,
+            child: isDesktop
+                ? const DesktopLibraryScreen(watched: false)
+                : const MobileLibraryScreen(),
+          ),
+        ),
+      ],
+    ),
+    StatefulShellBranch(
+      routes: [
+        GoRoute(
+          path: '/watched',
+          pageBuilder: (_, state) => NoTransitionPage(
+            key: state.pageKey,
+            child: isDesktop
+                ? const DesktopLibraryScreen(watched: true)
+                : const MobileLibraryScreen(initialWatched: true),
+          ),
+        ),
+      ],
+    ),
+  ];
   return GoRouter(
     initialLocation: '/home',
     routes: [
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => isDesktop
-            ? DesktopShell(
-                location: state.uri.path,
-                query: state.uri.queryParameters['q'],
-                onSelectBranch: (i) => navigationShell.goBranch(i),
-                child: navigationShell,
-              )
-            : MobileLiquidGlassShell(
-                location: state.uri.path,
-                child: navigationShell,
-              ),
-        branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/home',
-                pageBuilder: (_, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: isDesktop ? const DesktopHomeScreen() : const MobileHomeScreen(),
-                ),
-                routes: [
-                  // Header search from Home, Favorites or Watched (desktop):
-                  // movies and series together.
-                  GoRoute(
-                    path: 'search',
-                    pageBuilder: (_, state) => NoTransitionPage(
-                      key: state.pageKey,
-                      child: DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/movies',
-                pageBuilder: (_, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: isDesktop
-                      ? const DesktopBrowseScreen(
-                          key: ValueKey('desktop-movies'),
-                          kind: BrowseKind.movies,
-                        )
-                      : const MobileBrowseScreen(
-                          key: ValueKey('mobile-movies'),
-                          kind: BrowseKind.movies,
-                        ),
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/shows',
-                pageBuilder: (_, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: isDesktop
-                      ? const DesktopBrowseScreen(
-                          key: ValueKey('desktop-shows'),
-                          kind: BrowseKind.shows,
-                        )
-                      : const MobileBrowseScreen(
-                          key: ValueKey('mobile-shows'),
-                          kind: BrowseKind.shows,
-                        ),
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/favorites',
-                pageBuilder: (_, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: isDesktop
-                      ? const DesktopLibraryScreen(watched: false)
-                      : const MobileLibraryScreen(),
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/watched',
-                pageBuilder: (_, state) => NoTransitionPage(
-                  key: state.pageKey,
-                  child: isDesktop
-                      ? const DesktopLibraryScreen(watched: true)
-                      : const MobileLibraryScreen(initialWatched: true),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+      if (isTv)
+        StatefulShellRoute(
+          builder: shell,
+          navigatorContainerBuilder: tvBranchContainer,
+          branches: branches,
+        )
+      else
+        StatefulShellRoute.indexedStack(builder: shell, branches: branches),
       GoRoute(
         path: '/movie',
         pageBuilder: (_, state) {

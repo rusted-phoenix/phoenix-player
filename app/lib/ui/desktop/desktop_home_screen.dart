@@ -151,6 +151,46 @@ Widget _asyncRailSlot<T>({
   );
 }
 
+/// Resumes a Continue Watching card where it stopped (same torrent and file),
+/// or opens its details page when the card has no torrent to resume from.
+/// Shared by the desktop and TV Home screens.
+void resumeWatchProgress(BuildContext context, WidgetRef ref, WatchProgressItem p) {
+  final magnet = p.magnet;
+  if (magnet != null && magnet.isNotEmpty) {
+    final epCode = p.season != null && p.episode != null
+        ? ' · S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')}'
+        : '';
+    final quality = (p.sourceLabel ?? '').split(' · ').first;
+    context.push(
+      '/player',
+      extra: PlayRequest(
+        title: '${p.media.title}$epCode',
+        source: SourceItem(
+          magnet: magnet,
+          quality: quality.isEmpty ? '1080p' : quality,
+          height: quality.contains('2160')
+              ? 2160
+              : quality.contains('720')
+                  ? 720
+                  : 1080,
+          seeds: 0,
+          peers: 0,
+          fileIndex: p.fileIndex,
+        ),
+        season: p.season,
+        episode: p.episode,
+        imdbId: p.media.imdbId,
+        mediaSnapshot: p.media,
+        resumePositionSecs: p.positionSecs,
+        fileIndex: p.fileIndex,
+        initialCastDevice: ref.read(selectedExternalPlayerProvider),
+      ),
+    );
+  } else {
+    openLibraryEntry(context, LibraryEntry.fromStored(p.media));
+  }
+}
+
 class _HomeContinueWatchingSection extends ConsumerWidget {
   const _HomeContinueWatchingSection();
 
@@ -162,42 +202,7 @@ class _HomeContinueWatchingSection extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 40),
       child: _ContinueWatchingRow(
         items: continueWatching,
-        onResume: (p) {
-          final magnet = p.magnet;
-          if (magnet != null && magnet.isNotEmpty) {
-            final epCode = p.season != null && p.episode != null
-                ? ' · S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')}'
-                : '';
-            final quality = (p.sourceLabel ?? '').split(' · ').first;
-            context.push(
-              '/player',
-              extra: PlayRequest(
-                title: '${p.media.title}$epCode',
-                source: SourceItem(
-                  magnet: magnet,
-                  quality: quality.isEmpty ? '1080p' : quality,
-                  height: quality.contains('2160')
-                      ? 2160
-                      : quality.contains('720')
-                          ? 720
-                          : 1080,
-                  seeds: 0,
-                  peers: 0,
-                  fileIndex: p.fileIndex,
-                ),
-                season: p.season,
-                episode: p.episode,
-                imdbId: p.media.imdbId,
-                mediaSnapshot: p.media,
-                resumePositionSecs: p.positionSecs,
-                fileIndex: p.fileIndex,
-                initialCastDevice: ref.read(selectedExternalPlayerProvider),
-              ),
-            );
-          } else {
-            openLibraryEntry(context, LibraryEntry.fromStored(p.media));
-          }
-        },
+        onResume: (p) => resumeWatchProgress(context, ref, p),
         onOpenDetails: (p) => openLibraryEntry(context, LibraryEntry.fromStored(p.media)),
         onDismiss: (p) => ref.read(continueWatchingProvider.notifier).removeCard(p),
       ),

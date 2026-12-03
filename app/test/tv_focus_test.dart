@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -106,5 +108,34 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       expect(taps, 1);
     });
+  });
+
+  testWidgets('a page covered by another one in the same navigator offers no D-pad targets', (tester) async {
+    // A tab's search page covers its Home page, which stays laid out under it.
+    final navKey = GlobalKey<NavigatorState>();
+    final under = FocusNode(debugLabel: 'under');
+    final top = FocusNode(debugLabel: 'top');
+    addTearDown(under.dispose);
+    addTearDown(top.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Navigator(
+          key: navKey,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Focus(focusNode: under, child: const SizedBox(width: 50, height: 50)),
+          ),
+        ),
+      ),
+    );
+    unawaited(
+      navKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => Focus(focusNode: top, child: const SizedBox(width: 50, height: 50))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final candidates = tvFocusCandidates(FocusManager.instance.rootScope);
+    expect(candidates, contains(top));
+    expect(candidates, isNot(contains(under)));
   });
 }
