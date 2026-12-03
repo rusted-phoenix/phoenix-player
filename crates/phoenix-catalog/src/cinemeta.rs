@@ -150,24 +150,6 @@ fn parse_year(year: Option<&serde_json::Value>, release_info: Option<&str>) -> O
     release_info.and_then(first_4_digit_year)
 }
 
-/// Puts one batch of the `year` ("Newest") catalog in newest-first order.
-///
-/// That catalog is only roughly ordered (by release date, with stragglers a
-/// year or more off), so its pages show e.g. a 2025 title among 2026 ones. A
-/// stable sort by the year the card shows, then by release date, fixes the
-/// order within each batch; titles already on screen never move.
-fn sort_newest_first(metas: &mut [CinemetaMeta]) {
-    metas.sort_by_cached_key(|m| {
-        let year = parse_year(m.year.as_ref(), m.release_info.as_deref()).unwrap_or(0);
-        // ISO 8601 dates sort as text; a missing date ends its year's run.
-        let released = m
-            .released
-            .as_deref()
-            .map(|d| d.get(..10).unwrap_or(d).to_owned());
-        std::cmp::Reverse((year, released))
-    });
-}
-
 fn first_4_digit_year(s: &str) -> Option<u16> {
     let bytes = s.as_bytes();
     let start = bytes.iter().position(u8::is_ascii_digit)?;
@@ -434,12 +416,6 @@ pub(crate) fn encode_segment(s: &str) -> String {
 
 /// Titles per catalog page (Stremio catalogs page by 50 via `skip`).
 const CATALOG_PAGE_SIZE: u32 = 50;
-/// Newest + genre: catalog pages fetched at once while scanning.
-const NEWEST_GENRE_BATCH: u32 = 4;
-/// Newest + genre: one call stops scanning once it has this many matches...
-const NEWEST_GENRE_MIN_ITEMS: usize = 24;
-/// ...or after this many catalog pages (rare genres; the next call goes on).
-const NEWEST_GENRE_MAX_PAGES: u32 = 24;
 
 /// The genre filter of a list query, as the catalog's key (`None` = all).
 fn list_genre(query: &ListQuery) -> Option<String> {
@@ -460,12 +436,6 @@ fn list_keywords(query: &ListQuery) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// Newest + genre: the `year` catalog only takes a year as its `genre`, so
-/// the genre is filtered on our side instead.
-fn filters_genre_locally(query: &ListQuery) -> bool {
-    query.sort == Sort::Newest && list_keywords(query).is_none() && list_genre(query).is_some()
-}
-
 /// URL of one catalog page (1-based `page`).
 fn catalog_url(base: &str, kind: &str, query: &ListQuery, page: u32) -> String {
     if let Some(search) = list_keywords(query) {
@@ -478,8 +448,9 @@ fn catalog_url(base: &str, kind: &str, query: &ListQuery, page: u32) -> String {
     let (catalog_id, genre) = match query.sort {
         Sort::Popular => ("top", list_genre(query)),
         Sort::Featured => ("imdbRating", list_genre(query)),
-        // `year` wants a year as its genre; a real genre returns nothing.
-        Sort::Newest => ("year", None),
+        // The manifest makes `genre` required on `year`, and its values are
+        // years; `fetch_list` fills in the newest one when none was picked.
+        Sort::Newest => ("year", list_genre(query)),
     };
 
     let mut extras = Vec::new();
@@ -577,110 +548,39 @@ async fn fetch_list<T>(
     query: &ListQuery,
     convert: fn(CinemetaMeta) -> Option<T>,
 ) -> Result<Page<T>, CatalogError> {
-    if filters_genre_locally(query) {
-        return fetch_newest_in_genre(http, cache, cooldown, base, kind, query, convert).await;
-    }
+    // Newest must name a year (required extra): default to the newest year the
+    // manifest offers, as Stremio does. No `year` catalog: nothing to list.
+    let defaulted;
+    let query = if query.sort == Sort::Newest
+        && list_keywords(query).is_none()
+        && list_genre(query).is_none()
+    {
+        let Some(year) = fetch_years(http, cache, cooldown, base, kind)
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return Ok(Page {
+                items: Vec::new(),
+                next_page: None,
+            });
+        };
+        defaulted = ListQuery {
+            genre: Some(year),
+            ..query.clone()
+        };
+        &defaulted
+    } else {
+        query
+    };
     let page = query.page.max(1);
     let url = catalog_url(base, kind, query, page);
-    let mut metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
-    if query.sort == Sort::Newest && list_keywords(query).is_none() {
-        sort_newest_first(&mut metas);
-    }
+    let metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
     // Search has a single page; an empty page ends the list.
     let next_page = (!metas.is_empty() && list_keywords(query).is_none()).then_some(page + 1);
     let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
     let items = metas.into_iter().filter_map(convert).take(limit).collect();
     Ok(Page { items, next_page })
-}
-
-/// Newest titles in one genre: scans the `year` catalog from `query.page` on
-/// and keeps the titles in that genre. Returns once it has
-/// [`NEWEST_GENRE_MIN_ITEMS`], after [`NEWEST_GENRE_MAX_PAGES`] catalog pages,
-/// or at the end of the catalog; `next_page` is the first page not scanned,
-/// so pages never overlap.
-async fn fetch_newest_in_genre<T>(
-    http: &reqwest::Client,
-    cache: &Arc<ResponseCache>,
-    cooldown: &Arc<HostCooldown>,
-    base: &str,
-    kind: &'static str,
-    query: &ListQuery,
-    convert: fn(CinemetaMeta) -> Option<T>,
-) -> Result<Page<T>, CatalogError> {
-    let Some(wanted) = list_genre(query) else {
-        return Ok(Page {
-            items: Vec::new(),
-            next_page: None,
-        });
-    };
-    let first = query.page.max(1);
-    let stop = first.saturating_add(NEWEST_GENRE_MAX_PAGES);
-    let mut next = first;
-    let mut seen = HashSet::new();
-    let mut kept: Vec<CinemetaMeta> = Vec::new();
-    let finish = |mut kept: Vec<CinemetaMeta>, next_page| {
-        sort_newest_first(&mut kept);
-        Page {
-            items: kept.into_iter().filter_map(convert).collect(),
-            next_page,
-        }
-    };
-
-    while next < stop {
-        let batch_end = next.saturating_add(NEWEST_GENRE_BATCH).min(stop);
-        let mut set = tokio::task::JoinSet::new();
-        for page in next..batch_end {
-            let url = catalog_url(base, kind, query, page);
-            let http = http.clone();
-            let cache = Arc::clone(cache);
-            let cooldown = Arc::clone(cooldown);
-            set.spawn(async move {
-                let res = fetch_catalog_metas(&http, &cache, &cooldown, &url).await;
-                (page, res)
-            });
-        }
-        let mut results = Vec::new();
-        while let Some(joined) = set.join_next().await {
-            match joined {
-                Ok(r) => results.push(r),
-                Err(e) => return Err(CatalogError::Upstream(format!("catalog task: {e}"))),
-            }
-        }
-        results.sort_by_key(|(page, _)| *page);
-
-        for (page, res) in results {
-            let metas = match res {
-                Ok(m) => m,
-                // Keep what we have; the next call retries from this page.
-                Err(_) if !kept.is_empty() => return Ok(finish(kept, Some(page))),
-                Err(e) => return Err(e),
-            };
-            if metas.is_empty() {
-                return Ok(finish(kept, None));
-            }
-            for meta in metas {
-                let in_genre = meta
-                    .genres
-                    .iter()
-                    .chain(&meta.genre)
-                    .any(|g| normalize_genre(g) == wanted);
-                if !in_genre {
-                    continue;
-                }
-                if let Some(id) = meta_imdb_id(&meta)
-                    && !seen.insert(id)
-                {
-                    continue;
-                }
-                kept.push(meta);
-            }
-            next = page + 1;
-        }
-        if kept.len() >= NEWEST_GENRE_MIN_ITEMS {
-            break;
-        }
-    }
-    Ok(finish(kept, Some(next)))
 }
 
 pub(crate) async fn fetch_movie(
@@ -732,6 +632,53 @@ pub(crate) async fn fetch_show(
         .meta
         .and_then(meta_to_show)
         .ok_or(CatalogError::NotFound)
+}
+
+/// How long the addon manifest (catalog list and filter options) is reused.
+const MANIFEST_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The parts of an addon manifest we read: catalogs and their extras.
+#[derive(Debug, Deserialize)]
+struct Manifest {
+    #[serde(default)]
+    catalogs: Vec<ManifestCatalog>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestCatalog {
+    #[serde(rename = "type")]
+    kind: String,
+    id: String,
+    #[serde(default)]
+    extra: Vec<ManifestExtra>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestExtra {
+    name: String,
+    #[serde(default)]
+    options: Vec<String>,
+}
+
+/// The years the `year` ("Newest") catalog of `kind` accepts, newest first, as
+/// the addon's manifest lists them. Empty when the addon has no such catalog.
+pub(crate) async fn fetch_years(
+    http: &reqwest::Client,
+    cache: &ResponseCache,
+    cooldown: &HostCooldown,
+    base: &str,
+    kind: &str,
+) -> Result<Vec<String>, CatalogError> {
+    let url = format!("{base}/manifest.json");
+    let body = fetch_cached_bytes(http, cache, cooldown, &url, MANIFEST_TTL, None).await?;
+    let manifest: Manifest = serde_json::from_slice(&body)?;
+    Ok(manifest
+        .catalogs
+        .into_iter()
+        .find(|c| c.kind == kind && c.id == "year")
+        .and_then(|c| c.extra.into_iter().find(|e| e.name == "genre"))
+        .map(|e| e.options)
+        .unwrap_or_default())
 }
 
 pub(crate) fn default_genres(_section: Section) -> Vec<Genre> {
@@ -1062,8 +1009,8 @@ mod tests {
             format!("{BASE}/catalog/movie/top.json")
         );
         assert_eq!(
-            url(Sort::Newest, 1),
-            format!("{BASE}/catalog/movie/year.json")
+            catalog_url(BASE, "movie", &query(Sort::Newest, Some("2025")), 1),
+            format!("{BASE}/catalog/movie/year/genre=2025.json")
         );
         assert_eq!(
             url(Sort::Featured, 3),
@@ -1072,21 +1019,16 @@ mod tests {
     }
 
     #[test]
-    fn newest_never_sends_a_genre_the_year_catalog_rejects() {
-        // `year/genre=Action` returns nothing upstream: the genre is filtered locally.
-        let q = query(Sort::Newest, Some("action"));
-        assert!(filters_genre_locally(&q));
-        assert_eq!(
-            catalog_url(BASE, "series", &q, 2),
-            format!("{BASE}/catalog/series/year/skip=50.json")
-        );
+    fn genre_and_year_go_to_the_catalog_as_its_genre_extra() {
         let popular = query(Sort::Popular, Some("science fiction"));
-        assert!(!filters_genre_locally(&popular));
         assert_eq!(
             catalog_url(BASE, "movie", &popular, 1),
             format!("{BASE}/catalog/movie/top/genre=Sci-Fi.json")
         );
-        assert!(!filters_genre_locally(&query(Sort::Newest, Some("All"))));
+        assert_eq!(
+            catalog_url(BASE, "series", &query(Sort::Newest, Some("2024")), 2),
+            format!("{BASE}/catalog/series/year/genre=2024&skip=50.json")
+        );
     }
 
     /// A synthetic catalog page of `n` titles starting at id `first`; `genre_of(i)`
@@ -1112,100 +1054,75 @@ mod tests {
             .unwrap();
     }
 
-    fn newest_url(page: u32) -> String {
-        catalog_url(BASE, "movie", &query(Sort::Newest, None), page)
-    }
+    /// A manifest with a `year` catalog for movies only.
+    const MANIFEST: &str = r#"{"id":"catalog.example.test","catalogs":[
+        {"type":"movie","id":"top","extra":[{"name":"genre","options":["Action","Crime"]}]},
+        {"type":"movie","id":"year","extra":[{"name":"genre","isRequired":true,"options":["2026","2025","2024"]},{"name":"skip"}]}
+    ]}"#;
 
     #[tokio::test]
-    async fn newest_in_a_rare_genre_scans_until_the_catalog_ends() {
+    async fn years_come_from_the_manifest() {
         let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
         let cooldown = Arc::new(HostCooldown::default());
-        // Westerns: id 20 on page 1, id 20 again (repeat) and id 130 on page 3.
-        let western = |i| {
-            if i == 20 || i == 130 {
-                "Western"
-            } else {
-                "Drama"
-            }
-        };
-        seed(&cache, newest_url(1), page_body(1, 50, western)).await;
-        seed(&cache, newest_url(2), page_body(51, 50, western)).await;
-        let mut p3 = page_body(101, 50, western);
-        p3 = p3
-            .replacen("tt0000101", "tt0000020", 2)
-            .replacen(r#"["Drama"]"#, r#"["Western"]"#, 1);
-        seed(&cache, newest_url(3), p3).await;
-        seed(&cache, newest_url(4), r#"{"metas":[]}"#.to_owned()).await;
-
-        let q = query(Sort::Newest, Some("western"));
-        let page = fetch_movies(&reqwest::Client::new(), &cache, &cooldown, BASE, &q)
+        seed(&cache, format!("{BASE}/manifest.json"), MANIFEST.to_owned()).await;
+        let http = reqwest::Client::new();
+        let movie = fetch_years(&http, &cache, &cooldown, BASE, "movie")
             .await
             .unwrap();
-        let ids: Vec<&str> = page.items.iter().map(|m| m.imdb_id.as_str()).collect();
-        assert_eq!(ids, ["tt0000020", "tt0000130"]);
-        assert_eq!(page.next_page, None);
-    }
-
-    #[tokio::test]
-    async fn newest_in_a_common_genre_stops_after_one_batch() {
-        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
-        let cooldown = Arc::new(HostCooldown::default());
-        let half = |i| if i % 2 == 0 { "Action" } else { "Comedy" };
-        for page in 5..9 {
-            seed(&cache, newest_url(page), page_body(page * 100, 50, half)).await;
-        }
-
-        let mut q = query(Sort::Newest, Some("Action"));
-        q.page = 5;
-        let page = fetch_movies(&reqwest::Client::new(), &cache, &cooldown, BASE, &q)
+        assert_eq!(movie, ["2026", "2025", "2024"]);
+        // No `year` catalog for series in this addon.
+        let series = fetch_years(&http, &cache, &cooldown, BASE, "series")
             .await
             .unwrap();
-        assert_eq!(page.items.len(), 4 * 25);
-        assert!(page.items.iter().all(|m| m.genres == ["Action"]));
-        // Pages 5-8 were read; the next call starts at 9 (no overlap, no gap).
-        assert_eq!(page.next_page, Some(9));
+        assert!(series.is_empty());
     }
-
-    /// A `year` catalog page in the catalog's loose order: (id, year, released).
-    fn dated_page(titles: &[(u32, u16, Option<&str>)]) -> String {
-        let metas: Vec<String> = titles
-            .iter()
-            .map(|(i, year, released)| {
-                let released = released.map_or(String::new(), |d| format!(r#","released":"{d}T00:00:00.000Z""#));
-                format!(
-                    r#"{{"id":"tt{i:07}","imdb_id":"tt{i:07}","name":"Open Film {i}","year":{year},"genres":["Crime"]{released}}}"#
-                )
-            })
-            .collect();
-        format!(r#"{{"metas":[{}]}}"#, metas.join(","))
-    }
-
-    /// Loose order as the catalog sends it: a 2025 straggler first, two 2026
-    /// titles in the wrong release order, one 2026 title without a date, and
-    /// two titles with the same year and date (must keep catalog order).
-    const LOOSE: [(u32, u16, Option<&str>); 6] = [
-        (1, 2025, Some("2025-12-01")),
-        (2, 2026, Some("2026-01-10")),
-        (3, 2026, None),
-        (4, 2026, Some("2026-03-05")),
-        (5, 2024, Some("2024-06-01")),
-        (6, 2024, Some("2024-06-01")),
-    ];
-    const NEWEST_FIRST: [&str; 6] = [
-        "tt0000004",
-        "tt0000002",
-        "tt0000003",
-        "tt0000001",
-        "tt0000005",
-        "tt0000006",
-    ];
 
     #[tokio::test]
-    async fn newest_pages_come_newest_first() {
+    async fn newest_defaults_to_the_newest_year_and_pages_within_it() {
         let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
         let cooldown = Arc::new(HostCooldown::default());
-        seed(&cache, newest_url(1), dated_page(&LOOSE)).await;
-        let page = fetch_movies(
+        seed(&cache, format!("{BASE}/manifest.json"), MANIFEST.to_owned()).await;
+        let year = |y: &str, page| catalog_url(BASE, "movie", &query(Sort::Newest, Some(y)), page);
+        seed(&cache, year("2026", 1), page_body(1, 50, |_| "Crime")).await;
+        seed(&cache, year("2026", 2), r#"{"metas":[]}"#.to_owned()).await;
+        seed(&cache, year("2025", 1), page_body(101, 3, |_| "Drama")).await;
+        let http = reqwest::Client::new();
+
+        // No year picked: the manifest's first (newest) year, in catalog order.
+        let mut q = query(Sort::Newest, None);
+        let first = fetch_movies(&http, &cache, &cooldown, BASE, &q)
+            .await
+            .unwrap();
+        assert_eq!(first.items.len(), 50);
+        assert_eq!(first.items[0].imdb_id, "tt0000001");
+        assert_eq!(first.next_page, Some(2));
+        q.page = 2;
+        let end = fetch_movies(&http, &cache, &cooldown, BASE, &q)
+            .await
+            .unwrap();
+        assert!(end.items.is_empty());
+        assert_eq!(end.next_page, None);
+
+        // A picked year is sent as is.
+        let picked = fetch_movies(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &query(Sort::Newest, Some("2025")),
+        )
+        .await
+        .unwrap();
+        let ids: Vec<&str> = picked.items.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids, ["tt0000101", "tt0000102", "tt0000103"]);
+    }
+
+    #[tokio::test]
+    async fn newest_is_empty_when_the_addon_has_no_year_catalog() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        seed(&cache, format!("{BASE}/manifest.json"), MANIFEST.to_owned()).await;
+        let page = fetch_shows(
             &reqwest::Client::new(),
             &cache,
             &cooldown,
@@ -1214,27 +1131,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let ids: Vec<&str> = page.items.iter().map(|m| m.imdb_id.as_str()).collect();
-        assert_eq!(ids, NEWEST_FIRST);
-    }
-
-    #[tokio::test]
-    async fn newest_in_a_genre_comes_newest_first() {
-        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
-        let cooldown = Arc::new(HostCooldown::default());
-        seed(&cache, newest_url(1), dated_page(&LOOSE)).await;
-        seed(&cache, newest_url(2), r#"{"metas":[]}"#.to_owned()).await;
-        let page = fetch_movies(
-            &reqwest::Client::new(),
-            &cache,
-            &cooldown,
-            BASE,
-            &query(Sort::Newest, Some("Crime")),
-        )
-        .await
-        .unwrap();
-        let ids: Vec<&str> = page.items.iter().map(|m| m.imdb_id.as_str()).collect();
-        assert_eq!(ids, NEWEST_FIRST);
+        assert!(page.items.is_empty());
         assert_eq!(page.next_page, None);
     }
 

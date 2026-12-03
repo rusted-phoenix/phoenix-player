@@ -390,6 +390,27 @@ class BrowseSortMenu extends StatelessWidget {
   }
 }
 
+/// Year picker for the Newest list (the catalog shows one year at a time).
+class BrowseYearMenu extends StatelessWidget {
+  const BrowseYearMenu({super.key, required this.years, required this.selected, required this.onSelected});
+
+  /// Years the catalog offers, newest first.
+  final List<String> years;
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PhoenixMenuButton<String>(
+      tooltip: context.l10n.sortYear,
+      selected: selected,
+      onSelected: onSelected,
+      items: [for (final y in years) PhoenixMenuItem(value: y, label: y)],
+      child: _GhostDropdownLabel(prefix: context.l10n.sortYear, value: selected),
+    );
+  }
+}
+
 class _GhostDropdownLabel extends StatefulWidget {
   const _GhostDropdownLabel({required this.prefix, required this.value});
 

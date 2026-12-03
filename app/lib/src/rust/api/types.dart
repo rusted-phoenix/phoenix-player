@@ -504,7 +504,7 @@ enum SortBy {
   /// Most popular right now.
   popular,
 
-  /// Newest releases first.
+  /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
   newest,
 
   /// The catalog's curated picks.

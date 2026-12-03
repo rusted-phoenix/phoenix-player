@@ -133,8 +133,9 @@ pub enum Sort {
     /// Most popular right now (`top`).
     #[default]
     Popular,
-    /// Newest releases first (`year`). With a genre filter the list is
-    /// filtered on our side, since that catalog can't filter by genre.
+    /// Newest releases (`year`), one year at a time: the catalog requires a
+    /// year as this list's `genre` (see [`CatalogClient::years`]); without one
+    /// the newest year is used. It can't be filtered by genre.
     Newest,
     /// The catalog's curated picks (`imdbRating`).
     Featured,
@@ -520,6 +521,17 @@ impl CatalogClient {
                 Title::Show(_) => None,
             })
             .collect()
+    }
+
+    /// The years Newest can show for a section, newest first, as the catalog's
+    /// manifest offers them (empty if the catalog has no Newest list).
+    pub async fn years(&self, section: Section) -> Result<Vec<String>, CatalogError> {
+        let base = self.stremio_base();
+        let kind = match section {
+            Section::Movies => "movie",
+            Section::Shows => "series",
+        };
+        cinemeta::fetch_years(&self.http, &self.cache, &self.cooldown, &base, kind).await
     }
 
     /// Genres for a section.

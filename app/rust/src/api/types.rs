@@ -8,7 +8,7 @@ use phoenix_core as core;
 pub enum SortBy {
     /// Most popular right now.
     Popular,
-    /// Newest releases first.
+    /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
     Newest,
     /// The catalog's curated picks.
     Featured,

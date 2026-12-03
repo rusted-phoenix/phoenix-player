@@ -92,6 +92,19 @@ pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
     .await
 }
 
+/// The years the Newest list offers for movies (`movies == true`) or shows,
+/// newest first, from the catalog's manifest. Newest shows one year at a time
+/// (pass it as `genre`); empty when the catalog has no Newest list.
+pub async fn list_years(movies: bool) -> Result<Vec<String>> {
+    let catalog = state()?.catalog.clone();
+    let section = if movies {
+        Section::Movies
+    } else {
+        Section::Shows
+    };
+    run(async move { Ok(catalog.years(section).await?) }).await
+}
+
 /// Genres for movies (`movies == true`) or shows (`movies == false`), largest first.
 pub async fn list_genres(movies: bool) -> Result<Vec<GenreItem>> {
     let catalog = state()?.catalog.clone();

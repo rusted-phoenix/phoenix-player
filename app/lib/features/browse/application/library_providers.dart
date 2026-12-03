@@ -32,21 +32,33 @@ class BrowseFilterState {
     this.keywords = '',
     this.sort = SortBy.popular,
     this.genre,
+    this.year,
   });
 
   final String keywords;
   final SortBy sort;
+
+  /// Genre for Popular and Featured (`null` = all).
   final String? genre;
+
+  /// Year for Newest (`null` = the newest the catalog offers). The catalog's
+  /// Newest list takes a year instead of a genre, so the two are kept apart.
+  final String? year;
+
+  /// Whether the year picker replaces the genre filter.
+  bool get picksYear => sort == SortBy.newest;
 
   BrowseFilterState copyWith({
     String? keywords,
     SortBy? sort,
     String? Function()? genre,
+    String? Function()? year,
   }) {
     return BrowseFilterState(
       keywords: keywords ?? this.keywords,
       sort: sort ?? this.sort,
       genre: genre != null ? genre() : this.genre,
+      year: year != null ? year() : this.year,
     );
   }
 
@@ -54,7 +66,8 @@ class BrowseFilterState {
         kind: kind,
         keywords: keywords,
         sort: sort,
-        genre: genre,
+        // The catalog takes Newest's year in its `genre` field.
+        genre: picksYear ? year : genre,
       );
 }
 
@@ -69,6 +82,7 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   void setKeywords(String v) => state = state.copyWith(keywords: v);
   void setSort(SortBy v) => state = state.copyWith(sort: v);
   void setGenre(String? v) => state = state.copyWith(genre: () => v);
+  void setYear(String? v) => state = state.copyWith(year: () => v);
   void clearSearch() => state = state.copyWith(keywords: '');
 }
 
@@ -882,6 +896,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (includeCatalog) {
       ref.invalidate(browseProvider);
       ref.invalidate(genresProvider);
+      ref.invalidate(yearsProvider);
       ref.invalidate(homeFeedProvider);
       ref.invalidate(newReleasesProvider);
       ref.invalidate(topRatedMoviesProvider);

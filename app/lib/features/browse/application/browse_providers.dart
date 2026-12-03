@@ -14,6 +14,12 @@ final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
   (ref, kind) => catalog.listGenres(movies: kind == BrowseKind.movies),
 );
 
+/// Years the Newest list offers (newest first, from the catalog's manifest).
+/// Newest shows one year at a time; the catalog requires one.
+final yearsProvider = FutureProvider.family<List<String>, BrowseKind>(
+  (ref, kind) => catalog.listYears(movies: kind == BrowseKind.movies),
+);
+
 /// Paged list state: items so far, and the catalog page to load next.
 class BrowsePage {
   const BrowsePage({required this.items, required this.nextPage});
@@ -34,16 +40,9 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   final BrowseQuery query;
   bool _loadingMore = false;
 
-  /// One load keeps asking for pages until it has this many titles, so a
-  /// sparse list (Newest + a rare genre, filtered on the Rust side) comes in
-  /// useful chunks. The screens call [loadMore] again until the grid reaches
-  /// past the bottom of the window (`BrowseEndListener`).
-  static const _minItemsPerLoad = 24;
-
-  /// ...but makes at most this many calls.
-  static const _maxCallsPerLoad = 3;
-
-  Future<({List<Object> items, int? nextPage})> _fetchOne(int page) async {
+  /// One catalog page. The screens call [loadMore] until the grid reaches past
+  /// the bottom of the window (`BrowseEndListener`).
+  Future<({List<Object> items, int? nextPage})> _fetch(int page) async {
     final keywords = query.keywords.trim().isEmpty ? null : query.keywords.trim();
     switch (query.kind) {
       case BrowseKind.movies:
@@ -65,18 +64,6 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
     }
   }
 
-  /// Loads from [page] on (see [_minItemsPerLoad]).
-  Future<({List<Object> items, int? nextPage})> _fetch(int page) async {
-    final items = <Object>[];
-    int? next = page;
-    for (var i = 0; i < _maxCallsPerLoad && next != null && items.length < _minItemsPerLoad; i++) {
-      final result = await _fetchOne(next);
-      items.addAll(result.items);
-      next = result.nextPage;
-    }
-    return (items: items, nextPage: next);
-  }
-
   @override
   Future<BrowsePage> build() async {
     final first = await _fetch(1);
@@ -93,7 +80,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
       final next = await _fetch(page);
       state = AsyncData(BrowsePage(
         items: [...current.items, ...next.items],
-        // Still nothing after the retries: stop rather than spin.
+        // An empty page ends the list.
         nextPage: next.items.isEmpty ? null : next.nextPage,
       ));
     } catch (_) {

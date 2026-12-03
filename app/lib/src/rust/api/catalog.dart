@@ -55,6 +55,12 @@ Future<List<MovieItem>> similarMovies({required String imdbId}) =>
 Future<List<ShowItem>> similarShows({required String imdbId}) =>
     RustLib.instance.api.crateApiCatalogSimilarShows(imdbId: imdbId);
 
+/// The years the Newest list offers for movies (`movies == true`) or shows,
+/// newest first, from the catalog's manifest. Newest shows one year at a time
+/// (pass it as `genre`); empty when the catalog has no Newest list.
+Future<List<String>> listYears({required bool movies}) =>
+    RustLib.instance.api.crateApiCatalogListYears(movies: movies);
+
 /// Genres for movies (`movies == true`) or shows (`movies == false`), largest first.
 Future<List<GenreItem>> listGenres({required bool movies}) =>
     RustLib.instance.api.crateApiCatalogListGenres(movies: movies);

@@ -14,7 +14,7 @@ import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
-import 'desktop_shell.dart' show BrowseSortMenu;
+import 'desktop_shell.dart' show BrowseSortMenu, BrowseYearMenu;
 import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
 
@@ -106,12 +106,19 @@ class DesktopBrowseScreen extends ConsumerWidget {
 
     final l = context.l10n;
     final kicker = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
+    final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
+    final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
+    // Newest shows one year: the picked one, else the newest the catalog has.
+    final year = filter.year ?? years.firstOrNull;
     final heading = filter.keywords.isNotEmpty
         ? l.searchHeading(filter.keywords)
-        : filter.genre != null
-            ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
-            : sortLabel(l, filter.sort);
-    final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
+        : filter.picksYear
+            ? year == null
+                ? sortLabel(l, filter.sort)
+                : '${sortLabel(l, filter.sort)} · $year'
+            : filter.genre != null
+                ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
+                : sortLabel(l, filter.sort);
     final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
     final first = page.value?.items.firstOrNull;
@@ -201,10 +208,15 @@ class DesktopBrowseScreen extends ConsumerWidget {
                                   ],
                                 ),
                               ),
+                              if (filter.picksYear && year != null) ...[
+                                BrowseYearMenu(years: years, selected: year, onSelected: filterNotifier.setYear),
+                                const SizedBox(width: 8),
+                              ],
                               BrowseSortMenu(selected: filter.sort, onSelected: filterNotifier.setSort),
                             ],
                           ),
-                          if (genres.isNotEmpty) ...[
+                          // Newest can't be filtered by genre (the catalog takes a year there).
+                          if (genres.isNotEmpty && !filter.picksYear) ...[
                             const SizedBox(height: 18),
                             // Genres as one row of glass chips (ember = active).
                             Wrap(

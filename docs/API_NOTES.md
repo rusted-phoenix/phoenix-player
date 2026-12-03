@@ -32,9 +32,10 @@ made-up ones.
 - **Catalog ids per manifest:** `top` = "Popular" (genre filter), `year` = "New" (`genre=<year>`,
   filter by `released` date), `imdbRating` = "Featured" (not pre-sorted by rating, so filter and
   sort client-side by `imdbRating` + `popularity`). Browse Sort maps 1:1 onto these three
-  (Popular, Newest, Featured). `year` without `genre` lists newest first across all years, but
-  `year/genre=Action` returns nothing: Newest + a genre reads `year` pages and keeps that genre's
-  titles on our side (each item carries `genres`).
+  (Popular, Newest, Featured) and follows the manifest's contract: `year` marks its `genre` extra
+  as required and its options are years, so Newest lists one year at a time
+  (`year/genre=2025.json`), with the years read from `manifest.json` (default: the first, the
+  newest). Newest has no genre filter (`year/genre=Action` returns nothing), as in Stremio.
 - **`director`, `writer`, `cast` can be `null`:** deserialize as `Option<Vec<String>>` rather than
   `#[serde(default)] Vec<String>`, which fails on explicit JSON `null`. For shows, `creators` uses
   `director` when non-empty, else `writer`.

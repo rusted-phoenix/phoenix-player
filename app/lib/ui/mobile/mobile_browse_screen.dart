@@ -100,6 +100,9 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final query = filter.toQuery(widget.kind);
     final page = ref.watch(browseProvider(query));
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
+    final years = ref.watch(yearsProvider(widget.kind)).value ?? const <String>[];
+    // Newest shows one year: the picked one, else the newest the catalog has.
+    final year = filter.year ?? years.firstOrNull;
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final first = page.value?.items.firstOrNull;
@@ -147,7 +150,21 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               },
             ),
           ),
-          if (genres.isNotEmpty) ...[
+          // Newest takes a year instead of a genre (a year is required: no "All").
+          if (filter.picksYear && years.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            MobileChipStrip(
+              padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+              children: [
+                for (final y in years)
+                  MobileChip(
+                    label: y,
+                    active: y == year,
+                    onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setYear(y),
+                  ),
+              ],
+            ),
+          ] else if (!filter.picksYear && genres.isNotEmpty) ...[
             const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
