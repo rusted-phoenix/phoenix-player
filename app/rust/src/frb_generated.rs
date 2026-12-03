@@ -3393,6 +3393,18 @@ impl SseDecode for crate::api::types::MovieItem {
     }
 }
 
+impl SseDecode for crate::api::types::MoviePage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_items = <Vec<crate::api::types::MovieItem>>::sse_decode(deserializer);
+        let mut var_nextPage = <Option<u32>>::sse_decode(deserializer);
+        return crate::api::types::MoviePage {
+            items: var_items,
+            next_page: var_nextPage,
+        };
+    }
+}
+
 impl SseDecode for crate::api::types::NetInterfaceItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3614,17 +3626,26 @@ impl SseDecode for crate::api::types::ShowItem {
     }
 }
 
+impl SseDecode for crate::api::types::ShowPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_items = <Vec<crate::api::types::ShowItem>>::sse_decode(deserializer);
+        let mut var_nextPage = <Option<u32>>::sse_decode(deserializer);
+        return crate::api::types::ShowPage {
+            items: var_items,
+            next_page: var_nextPage,
+        };
+    }
+}
+
 impl SseDecode for crate::api::types::SortBy {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::types::SortBy::Trending,
-            1 => crate::api::types::SortBy::Popularity,
-            2 => crate::api::types::SortBy::LastAdded,
-            3 => crate::api::types::SortBy::Year,
-            4 => crate::api::types::SortBy::Title,
-            5 => crate::api::types::SortBy::Rating,
+            0 => crate::api::types::SortBy::Popular,
+            1 => crate::api::types::SortBy::Newest,
+            2 => crate::api::types::SortBy::Featured,
             _ => unreachable!("Invalid variant for SortBy: {}", inner),
         };
     }
@@ -4407,6 +4428,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::MovieItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::MoviePage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.items.into_into_dart().into_dart(),
+            self.next_page.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::MoviePage {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::MoviePage>
+    for crate::api::types::MoviePage
+{
+    fn into_into_dart(self) -> crate::api::types::MoviePage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::NetInterfaceItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -4550,15 +4589,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::ShowItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::ShowPage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.items.into_into_dart().into_dart(),
+            self.next_page.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::ShowPage {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::ShowPage>
+    for crate::api::types::ShowPage
+{
+    fn into_into_dart(self) -> crate::api::types::ShowPage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::SortBy {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            Self::Trending => 0.into_dart(),
-            Self::Popularity => 1.into_dart(),
-            Self::LastAdded => 2.into_dart(),
-            Self::Year => 3.into_dart(),
-            Self::Title => 4.into_dart(),
-            Self::Rating => 5.into_dart(),
+            Self::Popular => 0.into_dart(),
+            Self::Newest => 1.into_dart(),
+            Self::Featured => 2.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -5307,6 +5361,14 @@ impl SseEncode for crate::api::types::MovieItem {
     }
 }
 
+impl SseEncode for crate::api::types::MoviePage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::types::MovieItem>>::sse_encode(self.items, serializer);
+        <Option<u32>>::sse_encode(self.next_page, serializer);
+    }
+}
+
 impl SseEncode for crate::api::types::NetInterfaceItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5468,17 +5530,22 @@ impl SseEncode for crate::api::types::ShowItem {
     }
 }
 
+impl SseEncode for crate::api::types::ShowPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::types::ShowItem>>::sse_encode(self.items, serializer);
+        <Option<u32>>::sse_encode(self.next_page, serializer);
+    }
+}
+
 impl SseEncode for crate::api::types::SortBy {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::types::SortBy::Trending => 0,
-                crate::api::types::SortBy::Popularity => 1,
-                crate::api::types::SortBy::LastAdded => 2,
-                crate::api::types::SortBy::Year => 3,
-                crate::api::types::SortBy::Title => 4,
-                crate::api::types::SortBy::Rating => 5,
+                crate::api::types::SortBy::Popular => 0,
+                crate::api::types::SortBy::Newest => 1,
+                crate::api::types::SortBy::Featured => 2,
                 _ => {
                     unimplemented!("");
                 }

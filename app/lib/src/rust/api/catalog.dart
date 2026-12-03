@@ -11,8 +11,8 @@ import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `query`
 
-/// One page (1-based) of movies.
-Future<List<MovieItem>> listMovies({
+/// One page of movies. Pass 1 first, then the returned `next_page`.
+Future<MoviePage> listMovies({
   required int page,
   required SortBy sort,
   String? keywords,
@@ -24,8 +24,8 @@ Future<List<MovieItem>> listMovies({
   genre: genre,
 );
 
-/// One page (1-based) of shows.
-Future<List<ShowItem>> listShows({
+/// One page of shows. Pass 1 first, then the returned `next_page`.
+Future<ShowPage> listShows({
   required int page,
   required SortBy sort,
   String? keywords,

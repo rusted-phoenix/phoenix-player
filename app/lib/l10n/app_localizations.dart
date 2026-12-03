@@ -212,41 +212,29 @@ abstract class AppLocalizations {
   /// **'Clear search'**
   String get clearSearch;
 
-  /// No description provided for @sortTrending.
-  ///
-  /// In en, this message translates to:
-  /// **'Trending'**
-  String get sortTrending;
-
   /// No description provided for @sortPopular.
   ///
   /// In en, this message translates to:
   /// **'Popular'**
   String get sortPopular;
 
-  /// No description provided for @sortLastAdded.
+  /// No description provided for @sortNewest.
   ///
   /// In en, this message translates to:
-  /// **'Last added'**
-  String get sortLastAdded;
+  /// **'Newest'**
+  String get sortNewest;
+
+  /// No description provided for @sortFeatured.
+  ///
+  /// In en, this message translates to:
+  /// **'Featured'**
+  String get sortFeatured;
 
   /// No description provided for @sortYear.
   ///
   /// In en, this message translates to:
   /// **'Year'**
   String get sortYear;
-
-  /// No description provided for @sortTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Title'**
-  String get sortTitle;
-
-  /// No description provided for @sortRating.
-  ///
-  /// In en, this message translates to:
-  /// **'Rating'**
-  String get sortRating;
 
   /// Catalog genre name
   ///

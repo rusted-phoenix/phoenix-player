@@ -66,22 +66,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clearSearch => 'Clear search';
 
   @override
-  String get sortTrending => 'Trending';
-
-  @override
   String get sortPopular => 'Popular';
 
   @override
-  String get sortLastAdded => 'Last added';
+  String get sortNewest => 'Newest';
+
+  @override
+  String get sortFeatured => 'Featured';
 
   @override
   String get sortYear => 'Year';
-
-  @override
-  String get sortTitle => 'Title';
-
-  @override
-  String get sortRating => 'Rating';
 
   @override
   String get genreAction => 'Action';

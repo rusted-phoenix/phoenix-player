@@ -6,7 +6,7 @@
 //! use phoenix_catalog::{CatalogClient, ListQuery};
 //! let client = CatalogClient::new()?;
 //! let movies = client.movies(&ListQuery::default()).await?;
-//! println!("{}", movies[0].title);
+//! println!("{}", movies.items[0].title);
 //! # Ok(()) }
 //! ```
 //!
@@ -124,22 +124,29 @@ pub enum CatalogError {
     Http(#[from] reqwest::Error),
 }
 
-/// Sort order for list endpoints.
+/// Which list a browse page shows.
+///
+/// A Stremio catalog addon serves fixed lists, not arbitrary sort orders; these
+/// are the three list catalogs the default catalog offers per type.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sort {
-    /// What's hot right now.
+    /// Most popular right now (`top`).
     #[default]
-    Trending,
-    /// Most seeded.
-    Popularity,
-    /// Recently added to the catalog.
-    LastAdded,
-    /// Release year.
-    Year,
-    /// Alphabetical.
-    Title,
-    /// Rating.
-    Rating,
+    Popular,
+    /// Newest releases first (`year`). With a genre filter the list is
+    /// filtered on our side, since that catalog can't filter by genre.
+    Newest,
+    /// The catalog's curated picks (`imdbRating`).
+    Featured,
+}
+
+/// One page of a catalog list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<T> {
+    /// The titles on this page.
+    pub items: Vec<T>,
+    /// [`ListQuery::page`] for the next page; `None` at the end of the list.
+    pub next_page: Option<u32>,
 }
 
 /// Parameters for list/search calls.
@@ -149,7 +156,7 @@ pub struct ListQuery {
     pub page: u32,
     /// Items per page (the API default is 50).
     pub limit: u32,
-    /// Sort order.
+    /// Which list.
     pub sort: Sort,
     /// `true` = descending (the API's `order=-1`).
     pub descending: bool,
@@ -278,7 +285,7 @@ impl CatalogClient {
     }
 
     /// One page of movies from the configured Stremio catalog.
-    pub async fn movies(&self, query: &ListQuery) -> Result<Vec<Movie>, CatalogError> {
+    pub async fn movies(&self, query: &ListQuery) -> Result<Page<Movie>, CatalogError> {
         let base = self.stremio_base();
         cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await
     }
@@ -294,7 +301,7 @@ impl CatalogClient {
     }
 
     /// One page of shows from the configured Stremio catalog.
-    pub async fn shows(&self, query: &ListQuery) -> Result<Vec<ShowSummary>, CatalogError> {
+    pub async fn shows(&self, query: &ListQuery) -> Result<Page<ShowSummary>, CatalogError> {
         let base = self.stremio_base();
         cinemeta::fetch_shows(&self.http, &self.cache, &self.cooldown, &base, query).await
     }

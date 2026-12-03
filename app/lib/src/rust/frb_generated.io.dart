@@ -172,6 +172,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MovieItem dco_decode_movie_item(dynamic raw);
 
   @protected
+  MoviePage dco_decode_movie_page(dynamic raw);
+
+  @protected
   NetInterfaceItem dco_decode_net_interface_item(dynamic raw);
 
   @protected
@@ -217,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShowItem dco_decode_show_item(dynamic raw);
+
+  @protected
+  ShowPage dco_decode_show_page(dynamic raw);
 
   @protected
   SortBy dco_decode_sort_by(dynamic raw);
@@ -456,6 +462,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MovieItem sse_decode_movie_item(SseDeserializer deserializer);
 
   @protected
+  MoviePage sse_decode_movie_page(SseDeserializer deserializer);
+
+  @protected
   NetInterfaceItem sse_decode_net_interface_item(SseDeserializer deserializer);
 
   @protected
@@ -507,6 +516,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShowItem sse_decode_show_item(SseDeserializer deserializer);
+
+  @protected
+  ShowPage sse_decode_show_page(SseDeserializer deserializer);
 
   @protected
   SortBy sse_decode_sort_by(SseDeserializer deserializer);
@@ -819,6 +831,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_movie_item(MovieItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_movie_page(MoviePage self, SseSerializer serializer);
+
+  @protected
   void sse_encode_net_interface_item(
     NetInterfaceItem self,
     SseSerializer serializer,
@@ -886,6 +901,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_show_item(ShowItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_show_page(ShowPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_sort_by(SortBy self, SseSerializer serializer);

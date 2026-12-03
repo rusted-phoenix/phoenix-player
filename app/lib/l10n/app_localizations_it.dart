@@ -66,22 +66,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get clearSearch => 'Cancella ricerca';
 
   @override
-  String get sortTrending => 'Di tendenza';
-
-  @override
   String get sortPopular => 'Popolari';
 
   @override
-  String get sortLastAdded => 'Aggiunti di recente';
+  String get sortNewest => 'Più recenti';
+
+  @override
+  String get sortFeatured => 'In evidenza';
 
   @override
   String get sortYear => 'Anno';
-
-  @override
-  String get sortTitle => 'Titolo';
-
-  @override
-  String get sortRating => 'Valutazione';
 
   @override
   String get genreAction => 'Azione';

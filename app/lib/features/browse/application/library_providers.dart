@@ -30,7 +30,7 @@ final uiModeProvider = Provider<UiMode>((ref) {
 class BrowseFilterState {
   const BrowseFilterState({
     this.keywords = '',
-    this.sort = SortBy.trending,
+    this.sort = SortBy.popular,
     this.genre,
   });
 
@@ -93,11 +93,11 @@ class HomeFeed {
 
 final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {
   final results = await Future.wait([
-    catalog.listMovies(page: 1, sort: SortBy.trending),
-    catalog.listShows(page: 1, sort: SortBy.trending),
+    catalog.listMovies(page: 1, sort: SortBy.popular),
+    catalog.listShows(page: 1, sort: SortBy.popular),
   ]);
-  final trending = results[0] as List<MovieItem>;
-  final shows = results[1] as List<ShowItem>;
+  final trending = (results[0] as MoviePage).items;
+  final shows = (results[1] as ShowPage).items;
   return HomeFeed(
     spotlight: trending.take(5).toList(),
     topTenMovies: trending.take(10).toList(),
@@ -1004,10 +1004,7 @@ String formatTimestamp(int seconds) {
 
 /// Human-readable sort label shared across desktop and mobile.
 String sortLabel(AppLocalizations l, SortBy s) => switch (s) {
-      SortBy.trending => l.sortTrending,
-      SortBy.popularity => l.sortPopular,
-      SortBy.lastAdded => l.sortLastAdded,
-      SortBy.year => l.sortYear,
-      SortBy.title => l.sortTitle,
-      SortBy.rating => l.sortRating,
+      SortBy.popular => l.sortPopular,
+      SortBy.newest => l.sortNewest,
+      SortBy.featured => l.sortFeatured,
     };

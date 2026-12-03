@@ -1,7 +1,9 @@
 //! Catalog calls for the UI.
 
 use super::app::{run, state};
-use super::types::{GenreItem, MovieItem, ShowDetail, ShowItem, SortBy, SourceItem};
+use super::types::{
+    GenreItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy, SourceItem,
+};
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
 
@@ -15,34 +17,40 @@ fn query(page: u32, sort: SortBy, keywords: Option<String>, genre: Option<String
     }
 }
 
-/// One page (1-based) of movies.
+/// One page of movies. Pass 1 first, then the returned `next_page`.
 pub async fn list_movies(
     page: u32,
     sort: SortBy,
     keywords: Option<String>,
     genre: Option<String>,
-) -> Result<Vec<MovieItem>> {
+) -> Result<MoviePage> {
     let catalog = state()?.catalog.clone();
     let q = query(page, sort, keywords, genre);
     run(async move {
         let movies = catalog.movies(&q).await?;
-        Ok(movies.into_iter().map(MovieItem::from).collect())
+        Ok(MoviePage {
+            items: movies.items.into_iter().map(MovieItem::from).collect(),
+            next_page: movies.next_page,
+        })
     })
     .await
 }
 
-/// One page (1-based) of shows.
+/// One page of shows. Pass 1 first, then the returned `next_page`.
 pub async fn list_shows(
     page: u32,
     sort: SortBy,
     keywords: Option<String>,
     genre: Option<String>,
-) -> Result<Vec<ShowItem>> {
+) -> Result<ShowPage> {
     let catalog = state()?.catalog.clone();
     let q = query(page, sort, keywords, genre);
     run(async move {
         let shows = catalog.shows(&q).await?;
-        Ok(shows.into_iter().map(ShowItem::from).collect())
+        Ok(ShowPage {
+            items: shows.items.into_iter().map(ShowItem::from).collect(),
+            next_page: shows.next_page,
+        })
     })
     .await
 }

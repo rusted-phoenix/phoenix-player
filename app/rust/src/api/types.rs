@@ -3,15 +3,15 @@
 
 use phoenix_core as core;
 
-/// Sort order for lists.
+/// Which list a browse page shows.
 #[derive(Debug, Clone, Copy)]
 pub enum SortBy {
-    Trending,
-    Popularity,
-    LastAdded,
-    Year,
-    Title,
-    Rating,
+    /// Most popular right now.
+    Popular,
+    /// Newest releases first.
+    Newest,
+    /// The catalog's curated picks.
+    Featured,
 }
 
 /// A catalog genre and how many titles it contains.
@@ -36,14 +36,27 @@ impl From<SortBy> for phoenix_catalog::Sort {
     fn from(s: SortBy) -> Self {
         use phoenix_catalog::Sort;
         match s {
-            SortBy::Trending => Sort::Trending,
-            SortBy::Popularity => Sort::Popularity,
-            SortBy::LastAdded => Sort::LastAdded,
-            SortBy::Year => Sort::Year,
-            SortBy::Title => Sort::Title,
-            SortBy::Rating => Sort::Rating,
+            SortBy::Popular => Sort::Popular,
+            SortBy::Newest => Sort::Newest,
+            SortBy::Featured => Sort::Featured,
         }
     }
+}
+
+/// One page of a movie list.
+#[derive(Debug, Clone)]
+pub struct MoviePage {
+    pub items: Vec<MovieItem>,
+    /// Page to ask for next; `None` at the end of the list.
+    pub next_page: Option<u32>,
+}
+
+/// One page of a series list.
+#[derive(Debug, Clone)]
+pub struct ShowPage {
+    pub items: Vec<ShowItem>,
+    /// Page to ask for next; `None` at the end of the list.
+    pub next_page: Option<u32>,
 }
 
 /// One torrent for a movie/episode.

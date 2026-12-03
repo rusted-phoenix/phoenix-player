@@ -957,7 +957,7 @@ void main() {
             browseProvider.overrideWith2(
               (q) => _FakeBrowseNotifier(
                 q,
-                (_) async => const BrowsePage(items: [_sampleShow], page: 1, hasMore: false),
+                (_) async => const BrowsePage(items: [_sampleShow], nextPage: null),
               ),
             ),
           ],
@@ -993,8 +993,7 @@ void main() {
                     items: empty
                         ? const []
                         : [if (q.kind == BrowseKind.movies) _sampleMovie else _sampleShow],
-                    page: 1,
-                    hasMore: false,
+                    nextPage: null,
                   ),
                 ),
               ),
@@ -2221,7 +2220,7 @@ void main() {
             browseProvider.overrideWith2(
               (q) => _FakeBrowseNotifier(
                 q,
-                (query) async => const BrowsePage(items: [], page: 1, hasMore: false),
+                (query) async => const BrowsePage(items: [], nextPage: null),
               ),
             ),
           ],
@@ -2298,9 +2297,9 @@ void main() {
             browseProvider.overrideWith2(
               (q) => _FakeBrowseNotifier(q, (query) async {
                 if (query.genre == 'comedy') {
-                  return const BrowsePage(items: [_sampleMovie], page: 1, hasMore: false);
+                  return const BrowsePage(items: [_sampleMovie], nextPage: null);
                 }
-                return const BrowsePage(items: [], page: 1, hasMore: false);
+                return const BrowsePage(items: [], nextPage: null);
               }),
             ),
           ],
@@ -2588,7 +2587,7 @@ void main() {
 
     test('Resetting custom catalog invalidates Movies & Series browse providers', () async {
       var builds = 0;
-      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.trending, genre: null);
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null);
       final container = ProviderContainer(
         overrides: [
           browseProvider(q).overrideWith(
@@ -2606,8 +2605,7 @@ void main() {
                     sources: const [],
                   ),
                 ],
-                page: 1,
-                hasMore: false,
+                nextPage: null,
               );
             }),
           ),

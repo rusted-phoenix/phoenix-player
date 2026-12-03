@@ -10,7 +10,7 @@
 //! ```
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use phoenix_catalog::{CatalogClient, ListQuery, Sort};
 use phoenix_core::{FileHint, TorrentSource, best_source};
 use phoenix_torrent::{EngineConfig, RqbitEngine, TorrentEngine};
@@ -22,6 +22,24 @@ use std::time::Duration;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+/// Which catalog list `movies` shows.
+#[derive(Clone, Copy, ValueEnum)]
+enum SortArg {
+    Popular,
+    Newest,
+    Featured,
+}
+
+impl From<SortArg> for Sort {
+    fn from(s: SortArg) -> Self {
+        match s {
+            SortArg::Popular => Sort::Popular,
+            SortArg::Newest => Sort::Newest,
+            SortArg::Featured => Sort::Featured,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -37,6 +55,12 @@ enum Command {
         /// Items to show.
         #[arg(long, default_value_t = 10)]
         limit: u32,
+        /// Which list.
+        #[arg(long, value_enum, default_value_t = SortArg::Popular)]
+        sort: SortArg,
+        /// Genre filter (e.g. "Action").
+        #[arg(long)]
+        genre: Option<String>,
     },
     /// List or search shows.
     Shows {
@@ -204,14 +228,19 @@ async fn main() -> Result<()> {
             search,
             page,
             limit,
+            sort,
+            genre,
         } => {
             let q = ListQuery {
                 page,
                 limit,
                 keywords: search,
+                sort: sort.into(),
+                genre,
                 ..ListQuery::default()
             };
-            for m in catalog.movies(&q).await? {
+            let movies = catalog.movies(&q).await?;
+            for m in &movies.items {
                 println!(
                     "{}  {} ({})  ★{:.1}  {} torrents",
                     m.imdb_id,
@@ -221,15 +250,18 @@ async fn main() -> Result<()> {
                     m.torrents.len()
                 );
             }
+            if let Some(next) = movies.next_page {
+                println!("next page: --page {next}");
+            }
         }
         Command::Shows { search, limit } => {
             let q = ListQuery {
                 limit,
                 keywords: search,
-                sort: Sort::Trending,
+                sort: Sort::Popular,
                 ..ListQuery::default()
             };
-            for s in catalog.shows(&q).await? {
+            for s in catalog.shows(&q).await?.items {
                 println!(
                     "{}  {} ({})  {} seasons",
                     s.imdb_id,
@@ -276,7 +308,7 @@ async fn main() -> Result<()> {
                 limit: 5,
                 ..ListQuery::default()
             };
-            let movies = catalog.movies(&q).await?;
+            let movies = catalog.movies(&q).await?.items;
             let Some(movie) = movies.into_iter().find(|m| !m.torrents.is_empty()) else {
                 bail!("no movie with torrents found for {query:?}");
             };

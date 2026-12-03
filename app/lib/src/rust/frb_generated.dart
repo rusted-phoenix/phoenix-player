@@ -171,7 +171,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<GenreItem>> crateApiCatalogListGenres({required bool movies});
 
-  Future<List<MovieItem>> crateApiCatalogListMovies({
+  Future<MoviePage> crateApiCatalogListMovies({
     required int page,
     required SortBy sort,
     String? keywords,
@@ -180,7 +180,7 @@ abstract class RustLibApi extends BaseApi {
 
   List<NetInterfaceItem> crateApiStreamListNetworkInterfaces();
 
-  Future<List<ShowItem>> crateApiCatalogListShows({
+  Future<ShowPage> crateApiCatalogListShows({
     required int page,
     required SortBy sort,
     String? keywords,
@@ -1157,7 +1157,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "list_genres", argNames: ["movies"]);
 
   @override
-  Future<List<MovieItem>> crateApiCatalogListMovies({
+  Future<MoviePage> crateApiCatalogListMovies({
     required int page,
     required SortBy sort,
     String? keywords,
@@ -1179,7 +1179,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_movie_item,
+          decodeSuccessData: sse_decode_movie_page,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiCatalogListMoviesConstMeta,
@@ -1217,7 +1217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "list_network_interfaces", argNames: []);
 
   @override
-  Future<List<ShowItem>> crateApiCatalogListShows({
+  Future<ShowPage> crateApiCatalogListShows({
     required int page,
     required SortBy sort,
     String? keywords,
@@ -1239,7 +1239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_show_item,
+          decodeSuccessData: sse_decode_show_page,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiCatalogListShowsConstMeta,
@@ -3062,6 +3062,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoviePage dco_decode_movie_page(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MoviePage(
+      items: dco_decode_list_movie_item(arr[0]),
+      nextPage: dco_decode_opt_box_autoadd_u_32(arr[1]),
+    );
+  }
+
+  @protected
   NetInterfaceItem dco_decode_net_interface_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -3211,6 +3223,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       rating: dco_decode_opt_box_autoadd_f_32(arr[4]),
       poster: dco_decode_opt_String(arr[5]),
       fanart: dco_decode_opt_String(arr[6]),
+    );
+  }
+
+  @protected
+  ShowPage dco_decode_show_page(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ShowPage(
+      items: dco_decode_list_show_item(arr[0]),
+      nextPage: dco_decode_opt_box_autoadd_u_32(arr[1]),
     );
   }
 
@@ -4035,6 +4059,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoviePage sse_decode_movie_page(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_items = sse_decode_list_movie_item(deserializer);
+    var var_nextPage = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return MoviePage(items: var_items, nextPage: var_nextPage);
+  }
+
+  @protected
   NetInterfaceItem sse_decode_net_interface_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
@@ -4251,6 +4283,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       poster: var_poster,
       fanart: var_fanart,
     );
+  }
+
+  @protected
+  ShowPage sse_decode_show_page(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_items = sse_decode_list_show_item(deserializer);
+    var var_nextPage = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return ShowPage(items: var_items, nextPage: var_nextPage);
   }
 
   @protected
@@ -5095,6 +5135,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_movie_page(MoviePage self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_movie_item(self.items, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.nextPage, serializer);
+  }
+
+  @protected
   void sse_encode_net_interface_item(
     NetInterfaceItem self,
     SseSerializer serializer,
@@ -5271,6 +5318,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_f_32(self.rating, serializer);
     sse_encode_opt_String(self.poster, serializer);
     sse_encode_opt_String(self.fanart, serializer);
+  }
+
+  @protected
+  void sse_encode_show_page(ShowPage self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_show_item(self.items, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.nextPage, serializer);
   }
 
   @protected

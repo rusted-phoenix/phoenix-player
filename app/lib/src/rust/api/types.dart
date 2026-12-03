@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -340,6 +340,27 @@ class MovieItem {
           sources == other.sources;
 }
 
+/// One page of a movie list.
+class MoviePage {
+  final List<MovieItem> items;
+
+  /// Page to ask for next; `None` at the end of the list.
+  final int? nextPage;
+
+  const MoviePage({required this.items, this.nextPage});
+
+  @override
+  int get hashCode => items.hashCode ^ nextPage.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MoviePage &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          nextPage == other.nextPage;
+}
+
 /// A network interface the VPN kill switch can watch.
 class NetInterfaceItem {
   final String name;
@@ -457,8 +478,38 @@ class ShowItem {
           fanart == other.fanart;
 }
 
-/// Sort order for lists.
-enum SortBy { trending, popularity, lastAdded, year, title, rating }
+/// One page of a series list.
+class ShowPage {
+  final List<ShowItem> items;
+
+  /// Page to ask for next; `None` at the end of the list.
+  final int? nextPage;
+
+  const ShowPage({required this.items, this.nextPage});
+
+  @override
+  int get hashCode => items.hashCode ^ nextPage.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShowPage &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          nextPage == other.nextPage;
+}
+
+/// Which list a browse page shows.
+enum SortBy {
+  /// Most popular right now.
+  popular,
+
+  /// Newest releases first.
+  newest,
+
+  /// The catalog's curated picks.
+  featured,
+}
 
 /// One torrent for a movie/episode.
 class SourceItem {

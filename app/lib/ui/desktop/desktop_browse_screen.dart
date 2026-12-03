@@ -609,7 +609,7 @@ class DesktopSearchScreen extends ConsumerWidget {
   }
 
   static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
-      (kind: kind, keywords: q, sort: SortBy.trending, genre: null);
+      (kind: kind, keywords: q, sort: SortBy.popular, genre: null);
 
   Widget _section(
     BuildContext context,

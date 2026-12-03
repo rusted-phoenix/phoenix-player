@@ -14,14 +14,17 @@ final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
   (ref, kind) => catalog.listGenres(movies: kind == BrowseKind.movies),
 );
 
-/// Paged list state: items so far, whether more pages exist.
+/// Paged list state: items so far, and the catalog page to load next.
 class BrowsePage {
-  const BrowsePage({required this.items, required this.page, required this.hasMore});
+  const BrowsePage({required this.items, required this.nextPage});
 
   /// `MovieItem` or `ShowItem` entries.
   final List<Object> items;
-  final int page;
-  final bool hasMore;
+
+  /// Catalog page for [BrowseNotifier.loadMore]; `null` at the end.
+  final int? nextPage;
+
+  bool get hasMore => nextPage != null;
 }
 
 /// Loads pages of movies/shows from the Rust catalog client.
@@ -31,41 +34,66 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   final BrowseQuery query;
   bool _loadingMore = false;
 
-  Future<List<Object>> _fetch(int page) {
+  /// One load keeps asking for pages until it has this many titles, so a
+  /// sparse list (Newest + a rare genre, filtered on the Rust side) still fills
+  /// the screen; scrolling, which loads the rest, needs a full screen.
+  static const _minItemsPerLoad = 24;
+
+  /// ...but makes at most this many calls.
+  static const _maxCallsPerLoad = 3;
+
+  Future<({List<Object> items, int? nextPage})> _fetchOne(int page) async {
     final keywords = query.keywords.trim().isEmpty ? null : query.keywords.trim();
-    return switch (query.kind) {
-      BrowseKind.movies => catalog.listMovies(
+    switch (query.kind) {
+      case BrowseKind.movies:
+        final p = await catalog.listMovies(
           page: page,
           sort: query.sort,
           keywords: keywords,
           genre: query.genre,
-        ),
-      BrowseKind.shows => catalog.listShows(
+        );
+        return (items: List<Object>.of(p.items), nextPage: p.nextPage);
+      case BrowseKind.shows:
+        final p = await catalog.listShows(
           page: page,
           sort: query.sort,
           keywords: keywords,
           genre: query.genre,
-        ),
-    };
+        );
+        return (items: List<Object>.of(p.items), nextPage: p.nextPage);
+    }
+  }
+
+  /// Loads from [page] on (see [_minItemsPerLoad]).
+  Future<({List<Object> items, int? nextPage})> _fetch(int page) async {
+    final items = <Object>[];
+    int? next = page;
+    for (var i = 0; i < _maxCallsPerLoad && next != null && items.length < _minItemsPerLoad; i++) {
+      final result = await _fetchOne(next);
+      items.addAll(result.items);
+      next = result.nextPage;
+    }
+    return (items: items, nextPage: next);
   }
 
   @override
   Future<BrowsePage> build() async {
-    final items = await _fetch(1);
-    return BrowsePage(items: items, page: 1, hasMore: items.isNotEmpty);
+    final first = await _fetch(1);
+    return BrowsePage(items: first.items, nextPage: first.nextPage);
   }
 
   /// Appends the next page (no-op while loading or at the end).
   Future<void> loadMore() async {
     final current = state.value;
-    if (current == null || !current.hasMore || _loadingMore) return;
+    final page = current?.nextPage;
+    if (current == null || page == null || _loadingMore) return;
     _loadingMore = true;
     try {
-      final next = await _fetch(current.page + 1);
+      final next = await _fetch(page);
       state = AsyncData(BrowsePage(
-        items: [...current.items, ...next],
-        page: current.page + 1,
-        hasMore: next.isNotEmpty,
+        items: [...current.items, ...next.items],
+        // Still nothing after the retries: stop rather than spin.
+        nextPage: next.items.isEmpty ? null : next.nextPage,
       ));
     } catch (_) {
       // Keep what we have; the user can scroll again to retry.

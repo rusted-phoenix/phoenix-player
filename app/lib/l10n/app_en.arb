@@ -32,12 +32,10 @@
   "sort": "Sort",
   "searchTitlesHint": "Search titles…",
   "clearSearch": "Clear search",
-  "sortTrending": "Trending",
   "sortPopular": "Popular",
-  "sortLastAdded": "Last added",
+  "sortNewest": "Newest",
+  "sortFeatured": "Featured",
   "sortYear": "Year",
-  "sortTitle": "Title",
-  "sortRating": "Rating",
   "genreAction": "Action",
   "@genreAction": {
     "description": "Catalog genre name"
