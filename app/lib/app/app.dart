@@ -28,12 +28,13 @@ import '../ui/theme/phoenix_theme.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 
-/// Builds a router bound to the active platform UI surface ([UiMode.desktop] vs
-/// [UiMode.mobile]). Uses [StatefulShellRoute.indexedStack] so switching tabs
+/// Builds a router bound to the active platform UI surface ([UiMode.desktop] /
+/// [UiMode.tv] vs [UiMode.mobile]). Uses [StatefulShellRoute.indexedStack] so switching tabs
 /// keeps every view, scroll position, and GPU poster cache alive for instant
 /// zero-lag tab transitions.
 GoRouter createPhoenixRouter(UiMode mode) {
-  final isDesktop = mode == UiMode.desktop;
+  // Android TV uses the desktop screens (landscape, rails, big details page).
+  final isDesktop = mode.isBigScreen;
   return GoRouter(
     initialLocation: '/home',
     routes: [

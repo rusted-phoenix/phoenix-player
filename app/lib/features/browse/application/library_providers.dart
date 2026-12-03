@@ -9,17 +9,31 @@ import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../src/rust/api/store.dart' as store;
 import '../../../src/rust/api/stream.dart' as stream_api;
 import '../../../src/rust/api/types.dart';
+import '../../../ui/mobile/mobile_platform.dart' show isAndroidTv;
 import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import 'browse_providers.dart';
 import '../../../l10n/l10n.dart';
 
-/// Platform UI mode: dedicated widescreen desktop UX vs iOS-first Liquid Glass mobile UX.
-enum UiMode { desktop, mobile }
+/// Platform UI mode: widescreen desktop UX (also on Android TV) vs Liquid Glass mobile UX.
+enum UiMode {
+  /// Windows / macOS / Linux: mouse, keyboard, window chrome.
+  desktop,
+
+  /// Phones and tablets: touch.
+  mobile,
+
+  /// Android TV: the desktop screens on a TV, driven by the remote's D-pad.
+  tv;
+
+  /// True for the landscape big-screen layouts (desktop and TV).
+  bool get isBigScreen => this != UiMode.mobile;
+}
 
 /// Resolves the UI surface from the host platform (overridable in widget tests).
 final uiModeProvider = Provider<UiMode>((ref) {
   return switch (defaultTargetPlatform) {
+    TargetPlatform.android when isAndroidTv => UiMode.tv,
     TargetPlatform.iOS || TargetPlatform.android => UiMode.mobile,
     _ => UiMode.desktop,
   };

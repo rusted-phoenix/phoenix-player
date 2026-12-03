@@ -1,6 +1,9 @@
 package app.phoenix.player
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -39,6 +42,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isEmulator" -> result.success(isEmulator())
+                    "isTv" -> result.success(isTv())
                     else -> result.notImplemented()
                 }
             }
@@ -92,6 +96,13 @@ class MainActivity : FlutterActivity() {
         } catch (_: RuntimeException) {
         }
         super.onPause()
+    }
+
+    /** Android TV / Google TV (leanback) box, stick or TV set: drives the remote-control UI. */
+    private fun isTv(): Boolean {
+        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
     /** Android Studio emulator (goldfish / ranchu) or another SDK image. */

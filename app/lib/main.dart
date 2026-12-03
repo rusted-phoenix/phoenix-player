@@ -29,9 +29,9 @@ Future<void> main(List<String> args) async {
   // Windows/Linux: glide mouse-wheel notches instead of jumping.
   SmoothWheel.install();
   MediaKit.ensureInitialized();
+  await detectDevice();
   // Phones: draw edge-to-edge under transparent bars with light icons.
   await applyMobileSystemChrome();
-  await detectDevice();
   launchPlayRequest = parseLaunchPlayRequest(args);
   launchMovieImdbId = parseLaunchMovieId(args);
   launchShowImdbId = parseLaunchMovieId(args, flag: '--open-show');

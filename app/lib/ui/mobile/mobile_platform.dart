@@ -15,6 +15,10 @@ bool get isMobileHost => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 /// True when running in the Android emulator (set by [detectDevice]).
 bool isAndroidEmulator = false;
 
+/// True on an Android TV / Google TV device (set by [detectDevice]): the app
+/// shows the landscape big-screen UI driven by the remote's D-pad.
+bool isAndroidTv = false;
+
 const _deviceChannel = MethodChannel('app.phoenix.player/device');
 
 /// Reads device facts from the native side (`MainActivity.kt`) once at
@@ -23,6 +27,7 @@ Future<void> detectDevice() async {
   if (kIsWeb || !Platform.isAndroid) return;
   try {
     isAndroidEmulator = await _deviceChannel.invokeMethod<bool>('isEmulator') ?? false;
+    isAndroidTv = await _deviceChannel.invokeMethod<bool>('isTv') ?? false;
   } catch (_) {}
 }
 
@@ -55,8 +60,10 @@ Future<void> openExternalLink(String url) async {
   }
 }
 
-/// True on a phone-sized screen (shortest side < 600 dp), false on tablets.
+/// True on a phone-sized screen (shortest side < 600 dp), false on tablets
+/// and TVs (a 1080p TV is only 540 dp tall but is never held in portrait).
 bool get _isPhoneSized {
+  if (isAndroidTv) return false;
   final views = PlatformDispatcher.instance.views;
   if (views.isEmpty) return true;
   final view = views.first;
@@ -66,7 +73,8 @@ bool get _isPhoneSized {
 
 /// Edge-to-edge app chrome with light status/navigation bar icons over the
 /// dark UI; phones are held in portrait (the player switches to landscape
-/// itself), tablets rotate freely. No-op off mobile.
+/// itself), tablets rotate freely, TVs stay as they are. No-op off mobile.
+/// Call after [detectDevice].
 Future<void> applyMobileSystemChrome() async {
   if (!isMobileHost) return;
   await SystemChrome.setPreferredOrientations(
