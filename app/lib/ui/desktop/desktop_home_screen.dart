@@ -13,6 +13,7 @@ import '../theme/phoenix_baked_blur.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
@@ -368,7 +369,9 @@ class _SpotlightGridState extends State<_SpotlightGrid> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 920;
+        // A TV is 960 dp wide (880 dp of content) but has the room of a wide
+        // window: keep the side-by-side layout there.
+        final wide = constraints.maxWidth >= 920 || isTvUi;
         if (!wide) {
           return Column(
             children: [
@@ -390,7 +393,8 @@ class _SpotlightGridState extends State<_SpotlightGrid> {
         }
         // Wide: hero on the left, up to four minis in a 2x2 block on the right,
         // laid out by hand in a Stack so the paint order can follow the pointer.
-        const height = 460.0;
+        // TV: the whole Spotlight fits under the top bar on a 540 dp screen.
+        final height = isTvUi ? 330.0 : 460.0;
         const gap = 14.0;
         final w = constraints.maxWidth;
         final heroW = side.isEmpty ? w : (w - gap) * 135 / 235;
@@ -1277,6 +1281,15 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
         ? 'S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')} · '
         : '';
 
+    return TvFocusable(
+      onActivate: widget.onTap,
+      radius: PhoenixRadius.xl,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: _buildCard(context, p, art, frac, epLabel),
+    );
+  }
+
+  Widget _buildCard(BuildContext context, WatchProgressItem p, String? art, double frac, String epLabel) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1303,7 +1316,8 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                 // the picture, no box.
                 _FrostedMeltArt(art: art, sharpWidth: 520, meltFrom: 0.38),
 
-                if (_hovered)
+                // Mouse only: the remote can't reach these small buttons.
+                if (_hovered && !isTvUi)
                   Positioned(
                     top: 8,
                     right: 8,
@@ -1424,6 +1438,8 @@ class _RowArrows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // TV: the D-pad scrolls the row by moving along it.
+    if (isTvUi) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

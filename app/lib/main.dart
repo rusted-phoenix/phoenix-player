@@ -15,6 +15,7 @@ import 'src/rust/api/app.dart' as rust_app;
 import 'src/rust/frb_generated.dart';
 import 'ui/desktop/window_chrome.dart';
 import 'ui/mobile/mobile_platform.dart' show applyMobileSystemChrome, detectDevice, isMobileHost;
+import 'ui/theme/phoenix_focus.dart';
 import 'ui/theme/phoenix_theme.dart';
 
 Future<void> main(List<String> args) async {
@@ -30,6 +31,10 @@ Future<void> main(List<String> args) async {
   SmoothWheel.install();
   MediaKit.ensureInitialized();
   await detectDevice();
+  // TV: always show where the remote's focus is. On Android Flutter otherwise
+  // treats the device as touch-driven and Material controls (switches,
+  // buttons) hide their focus look.
+  if (isTvUi) FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
   // Phones: draw edge-to-edge under transparent bars with light icons.
   await applyMobileSystemChrome();
   launchPlayRequest = parseLaunchPlayRequest(args);

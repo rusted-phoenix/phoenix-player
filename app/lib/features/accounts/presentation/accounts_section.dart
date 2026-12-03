@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../ui/mobile/mobile_platform.dart' show isMobileHost, openExternalLink;
+import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/accounts_providers.dart';
@@ -173,26 +174,30 @@ class _HelperLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                color: PhoenixColors.accent,
-                fontSize: PhoenixType.small,
-                fontWeight: FontWeight.w500,
+    return TvFocusable(
+      onActivate: onTap,
+      radius: PhoenixRadius.xs,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: PhoenixColors.accent,
+                  fontSize: PhoenixType.small,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-            if (icon != null) ...[
-              const SizedBox(width: 3),
-              Icon(icon, size: 12.5, color: PhoenixColors.accent),
+              if (icon != null) ...[
+                const SizedBox(width: 3),
+                Icon(icon, size: 12.5, color: PhoenixColors.accent),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -957,13 +962,17 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                     onTap: () => _openUrl(_osSignUpUrl),
                   ),
                   if (customApiKey)
-                    MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        onTap: _busy ? null : _clearApiKey,
-                        child: Text(
-                          l.forgetApiKey,
-                          style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                    TvFocusable(
+                      onActivate: _busy ? null : _clearApiKey,
+                      radius: PhoenixRadius.xs,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: _busy ? null : _clearApiKey,
+                          child: Text(
+                            l.forgetApiKey,
+                            style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                          ),
                         ),
                       ),
                     ),

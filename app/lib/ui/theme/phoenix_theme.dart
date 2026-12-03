@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'phoenix_focus.dart';
+
 /// Phoenix Player — Cinema Noir design tokens.
 /// Pure film-black surfaces, ultra-crisp hairlines, editorial typography with
 /// tabular figures, pure-white primary CTAs, and a Phoenix ember-red accent.
@@ -200,14 +202,22 @@ class PhoenixTag extends StatelessWidget {
   }
 }
 
+/// TV: the remote's focus ring on Material buttons (null = keep [normal]).
+WidgetStateProperty<BorderSide?> tvButtonFocusSide([BorderSide? normal]) =>
+    WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? const BorderSide(color: kTvFocusColor, width: kTvFocusRingWidth)
+          : normal,
+    );
+
 /// Consistent dark Cinema Noir [OutlinedButton] style with exact locked height
 /// (immune to Material 3 desktop `VisualDensity.compact` height shrinkage).
 ButtonStyle phoenixOutlinedButtonStyle({
   double height = PhoenixMetrics.controlHeight,
   Color foregroundColor = PhoenixColors.textPrimary,
   EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 13),
-}) =>
-    OutlinedButton.styleFrom(
+}) {
+  final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
       backgroundColor: PhoenixColors.glassFill,
       disabledForegroundColor: PhoenixColors.textDim,
@@ -227,6 +237,10 @@ ButtonStyle phoenixOutlinedButtonStyle({
         borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
       ),
     );
+  return isTvUi
+      ? style.copyWith(side: tvButtonFocusSide(const BorderSide(color: PhoenixColors.glassRimStrong)))
+      : style;
+}
 
 /// Consistent Phoenix ember-red [FilledButton] style with exact locked height.
 ButtonStyle phoenixAccentButtonStyle({
@@ -384,6 +398,9 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
 
 /// Shared dark theme tuned for Cinema Noir typography & minimal chrome.
 ThemeData phoenixTheme() {
+  // TV: Material buttons show the remote's focus as the app's white ring (their
+  // own focus tint is too faint to find from the sofa).
+  final tvButtons = isTvUi ? ButtonStyle(side: tvButtonFocusSide()) : null;
   const scheme = ColorScheme.dark(
     primary: PhoenixColors.ctaPrimary,
     onPrimary: PhoenixColors.ctaPrimaryOn,
@@ -397,6 +414,11 @@ ThemeData phoenixTheme() {
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
+    filledButtonTheme: FilledButtonThemeData(style: tvButtons),
+    textButtonTheme: TextButtonThemeData(style: tvButtons),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: tvButtons),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: tvButtons),
+    iconButtonTheme: IconButtonThemeData(style: tvButtons),
     scaffoldBackgroundColor: PhoenixColors.bg,
     canvasColor: PhoenixColors.bg,
     dividerColor: PhoenixColors.borderSubtle,
@@ -428,6 +450,8 @@ ThemeData phoenixTheme() {
             : PhoenixColors.textSecondary;
       }),
       overlayColor: WidgetStateProperty.resolveWith((states) {
+        // TV: a clear halo shows which switch the remote is on.
+        if (isTvUi && states.contains(WidgetState.focused)) return const Color(0x59FFFFFF);
         if (states.contains(WidgetState.hovered) || states.contains(WidgetState.focused)) {
           return const Color(0x0FFFFFFF);
         }
@@ -718,8 +742,28 @@ class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateM
     _run();
   }
 
+  /// TV remote focus: the card lifts like on hover (no tilt) and wears a ring.
+  bool _focused = false;
+
+  void _onFocusChange(bool focused) {
+    setState(() => _focused = focused);
+    _target = Offset.zero;
+    _targetHover = focused ? 1 : 0;
+    _run();
+    widget.onHoverChanged?.call(focused);
+  }
+
   @override
   Widget build(BuildContext context) {
+    return TvFocusable(
+      onActivate: widget.onTap,
+      ring: false,
+      onFocusChange: _onFocusChange,
+      child: _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -759,7 +803,13 @@ class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateM
                     alignment: Alignment.center,
                     transform: matrix,
                     filterQuality: hover > 0.001 ? FilterQuality.medium : null,
-                    child: staticChild,
+                    child: _focused
+                        ? DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: tvFocusRing(widget.borderRadius),
+                            child: staticChild,
+                          )
+                        : staticChild,
                   );
                 },
               ),
@@ -810,6 +860,16 @@ class _PhoenixGoldButtonState extends State<PhoenixGoldButton> {
         : _hovered
             ? PhoenixColors.ctaPrimaryHover
             : PhoenixColors.ctaPrimary;
+    final radius = widget.compact ? PhoenixMetrics.controlRadius : 9.0;
+    return TvFocusable(
+      onActivate: widget.onPressed,
+      radius: radius,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: _buildButton(enabled, h, bg),
+    );
+  }
+
+  Widget _buildButton(bool enabled, double h, Color bg) {
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),

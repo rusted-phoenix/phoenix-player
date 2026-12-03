@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
@@ -116,7 +117,8 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         scale: _hovered ? 1.0 : 0.84,
                         child: AnimatedOpacity(
                           duration: const Duration(milliseconds: 140),
-                          opacity: _hovered ? 1 : 0,
+                          // TV: OK opens the details page, so no play hint.
+                          opacity: _hovered && !isTvUi ? 1 : 0,
                           child: Container(
                             width: 44,
                             height: 44,
@@ -165,7 +167,8 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                       bottom: 8,
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 140),
-                        opacity: _hovered || widget.isFavorite || widget.isWatched ? 1 : 0,
+                        // TV: the remote can't reach them; they only show the state.
+                        opacity: (_hovered && !isTvUi) || widget.isFavorite || widget.isWatched ? 1 : 0,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

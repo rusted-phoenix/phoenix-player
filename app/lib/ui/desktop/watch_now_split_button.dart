@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
@@ -26,6 +27,14 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
   bool _leftHover = false;
   bool _rightHover = false;
 
+  // TV remote focus. The whole pill gets one ring outside it (a white ring on
+  // the white button would not show) and the half that is not focused dims.
+  bool _leftFocus = false;
+  bool _rightFocus = false;
+
+  /// The half of the pill the remote is not on.
+  static const _dimmed = Color(0xFFB9B9C0);
+
   @override
   Widget build(BuildContext context) {
     final players = ref.watch(externalPlayersProvider);
@@ -38,6 +47,32 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
 
     // One continuous pill: both halves share the base tone and only the hovered
     // half brightens, so the split reads as a single control with a hairline.
+    final leftColor = _rightFocus
+        ? _dimmed
+        : (_leftHover || _leftFocus) && enabled
+            ? PhoenixColors.ctaPrimaryHover
+            : PhoenixColors.ctaPrimary;
+    final rightColor = _leftFocus
+        ? _dimmed
+        : (_rightHover || _rightFocus)
+            ? PhoenixColors.ctaPrimaryHover
+            : PhoenixColors.ctaPrimary;
+    return TvFocusRing(
+      focused: _leftFocus || _rightFocus,
+      outside: true,
+      child: _buildPill(context, players, selected, enabled, effectiveLabel, leftColor, rightColor),
+    );
+  }
+
+  Widget _buildPill(
+    BuildContext context,
+    List<CastDeviceItem> players,
+    CastDeviceItem? selected,
+    bool enabled,
+    String effectiveLabel,
+    Color leftColor,
+    Color rightColor,
+  ) {
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
       child: ClipRRect(
@@ -47,39 +82,43 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Left primary CTA
-              MouseRegion(
-                cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-                onEnter: (_) => setState(() => _leftHover = true),
-                onExit: (_) => setState(() => _leftHover = false),
-                child: GestureDetector(
-                  onTap: enabled ? () => widget.onPlay!(selected) : null,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 110),
-                    height: PhoenixMetrics.heroButtonHeight,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    color: _leftHover && enabled
-                        ? PhoenixColors.ctaPrimaryHover
-                        : PhoenixColors.ctaPrimary,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
-                          size: selected == null ? 18 : 15,
-                          color: PhoenixColors.ctaPrimaryOn,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          effectiveLabel,
-                          style: const TextStyle(
+              // Left primary CTA. TV: the remote starts here when a page opens.
+              TvFocusable(
+                onActivate: enabled ? () => widget.onPlay!(selected) : null,
+                autofocus: true,
+                ring: false,
+                onFocusChange: (f) => setState(() => _leftFocus = f),
+                child: MouseRegion(
+                  cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                  onEnter: (_) => setState(() => _leftHover = true),
+                  onExit: (_) => setState(() => _leftHover = false),
+                  child: GestureDetector(
+                    onTap: enabled ? () => widget.onPlay!(selected) : null,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 110),
+                      height: PhoenixMetrics.heroButtonHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      color: leftColor,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            selected == null ? Icons.play_arrow_rounded : Icons.open_in_new_rounded,
+                            size: selected == null ? 18 : 15,
                             color: PhoenixColors.ctaPrimaryOn,
-                            fontSize: PhoenixType.body,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.1,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Text(
+                            effectiveLabel,
+                            style: const TextStyle(
+                              color: PhoenixColors.ctaPrimaryOn,
+                              fontSize: PhoenixType.body,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -100,6 +139,8 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
               PhoenixMenuButton<String>(
                 tooltip: context.l10n.choosePlayerTooltip,
                 width: 220,
+                focusRing: false,
+                onFocusChange: (f) => setState(() => _rightFocus = f),
                 selected: selected?.id ?? '__builtin__',
                 onSelected: (id) {
                   final notifier = ref.read(selectedExternalPlayerProvider.notifier);
@@ -129,7 +170,7 @@ class _WatchNowSplitButtonState extends ConsumerState<WatchNowSplitButton> {
                     duration: const Duration(milliseconds: 110),
                     width: 32,
                     height: PhoenixMetrics.heroButtonHeight,
-                    color: _rightHover ? PhoenixColors.ctaPrimaryHover : PhoenixColors.ctaPrimary,
+                    color: rightColor,
                     child: const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 18,

@@ -1,0 +1,110 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/ui/theme/phoenix_focus.dart';
+
+void main() {
+  group('pickTvFocusTarget', () {
+    test('Down from a button reaches the lone button below, not the rail under it', () {
+      // Details page: Trailer, then "Configure sources" off to the right, then
+      // the More Like This rail straight below Trailer.
+      const trailer = Rect.fromLTWH(250, 600, 60, 30);
+      const configure = Rect.fromLTWH(450, 680, 90, 30);
+      const railCard = Rect.fromLTWH(230, 1100, 100, 150);
+      expect(pickTvFocusTarget(trailer, [railCard, configure], TraversalDirection.down), 1);
+    });
+
+    test('Down prefers what lines up with the focus over a nearer row off to the side', () {
+      // Top bar tab above the Spotlight hero (lined up) and a mini card (to the right).
+      const homeTab = Rect.fromLTWH(60, 30, 50, 30);
+      const hero = Rect.fromLTWH(20, 100, 600, 300);
+      const mini = Rect.fromLTWH(640, 90, 150, 140);
+      expect(pickTvFocusTarget(homeTab, [mini, hero], TraversalDirection.down), 1);
+    });
+
+    test('Right stays in the row and takes the nearest card', () {
+      const card = Rect.fromLTWH(0, 0, 100, 150);
+      const next = Rect.fromLTWH(110, 0, 100, 150);
+      const after = Rect.fromLTWH(220, 0, 100, 150);
+      const below = Rect.fromLTWH(120, 170, 100, 150);
+      expect(pickTvFocusTarget(card, [after, below, next], TraversalDirection.right), 2);
+    });
+
+    test('Up and Left ignore what lies the other way', () {
+      const from = Rect.fromLTWH(200, 200, 100, 100);
+      const right = Rect.fromLTWH(320, 200, 100, 100);
+      const below = Rect.fromLTWH(200, 320, 100, 100);
+      expect(pickTvFocusTarget(from, [right, below], TraversalDirection.up), isNull);
+      expect(pickTvFocusTarget(from, [right, below], TraversalDirection.left), isNull);
+      expect(pickTvFocusTarget(from, const [], TraversalDirection.down), isNull);
+    });
+
+    test('Right skips a button above that only pokes out past the list', () {
+      // Show page: an episode row, the Play chevron above it sticking out a
+      // little to the right, and the episode panel's Watched pill beside it.
+      const episodeRow = Rect.fromLTWH(20, 800, 260, 48);
+      const chevron = Rect.fromLTWH(262, 430, 32, 36);
+      const watchedPill = Rect.fromLTWH(1000, 880, 90, 24);
+      expect(pickTvFocusTarget(episodeRow, [chevron, watchedPill], TraversalDirection.right), 1);
+    });
+
+    test('Right at the end of the top bar does not dive into a rail off screen', () {
+      const screen = Rect.fromLTWH(0, 0, 960, 540);
+      const settingsButton = Rect.fromLTWH(900, 20, 36, 36);
+      const offscreenCard = Rect.fromLTWH(1500, 300, 110, 160);
+      const nextRailCard = Rect.fromLTWH(1000, 20, 110, 36); // same row: still reachable
+      expect(pickTvFocusTarget(settingsButton, [offscreenCard], TraversalDirection.right, screen: screen), isNull);
+      expect(
+        pickTvFocusTarget(settingsButton, [offscreenCard, nextRailCard], TraversalDirection.right, screen: screen),
+        1,
+      );
+    });
+
+    test('Among lined-up rects the closer one wins', () {
+      const from = Rect.fromLTWH(100, 0, 100, 40);
+      const near = Rect.fromLTWH(100, 60, 100, 40);
+      const far = Rect.fromLTWH(100, 200, 100, 40);
+      expect(pickTvFocusTarget(from, [far, near], TraversalDirection.down), 1);
+    });
+  });
+
+  group('TvFocusable', () {
+    tearDown(() => debugTvUiOverride = null);
+
+    testWidgets('off TV it adds no focus node', (tester) async {
+      debugTvUiOverride = false;
+      await tester.pumpWidget(
+        MaterialApp(home: TvFocusable(onActivate: () {}, child: const Text('x'))),
+      );
+      expect(find.byType(FocusableActionDetector), findsNothing);
+    });
+
+    testWidgets('on TV, OK (select) activates it', (tester) async {
+      debugTvUiOverride = true;
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvFocusable(autofocus: true, onActivate: () => taps++, child: const Text('x')),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(taps, 2);
+    });
+
+    testWidgets('on TV, autofocus waits until the control becomes usable', (tester) async {
+      debugTvUiOverride = true;
+      var taps = 0;
+      Widget page(VoidCallback? onActivate) => MaterialApp(
+            home: TvFocusable(autofocus: true, onActivate: onActivate, child: const Text('Watch now')),
+          );
+      await tester.pumpWidget(page(null));
+      await tester.pump();
+      await tester.pumpWidget(page(() => taps++));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(taps, 1);
+    });
+  });
+}

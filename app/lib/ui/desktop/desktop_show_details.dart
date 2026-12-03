@@ -10,6 +10,7 @@ import '../../features/cast/presentation/cast_picker_dialog.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
@@ -769,12 +770,17 @@ class _WatchedStatusPill extends StatefulWidget {
     required this.onTap,
     this.showUnwatchedLabel = false,
     this.parentHovered = false,
+    this.tvFocusable = true,
   });
 
   final bool watched;
   final VoidCallback onTap;
   final bool showUnwatchedLabel;
   final bool parentHovered;
+
+  /// False inside an episode row: the remote stops on the row, not on the
+  /// small pill within it (the episode panel has its own pill).
+  final bool tvFocusable;
 
   @override
   State<_WatchedStatusPill> createState() => _WatchedStatusPillState();
@@ -785,6 +791,17 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
 
   @override
   Widget build(BuildContext context) {
+    final pill = _buildPill(context);
+    if (!widget.tvFocusable) return pill;
+    return TvFocusable(
+      onActivate: widget.onTap,
+      radius: PhoenixRadius.lg,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: pill,
+    );
+  }
+
+  Widget _buildPill(BuildContext context) {
     final watched = widget.watched;
     final showPill = watched || widget.showUnwatchedLabel;
     return Tooltip(
@@ -919,6 +936,24 @@ class _EpisodeRowState extends State<_EpisodeRow> {
             ? const Border(left: BorderSide(color: Color(0xCC34C759), width: 3))
             : null;
 
+    // TV remote: OK selects the episode (its streams load), OK again plays it.
+    return TvFocusable(
+      onActivate: active ? widget.onDoubleTap : widget.onTap,
+      radius: PhoenixRadius.xs,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: _buildRow(context, e, aired, watched, active, bgColor, leftBorder),
+    );
+  }
+
+  Widget _buildRow(
+    BuildContext context,
+    EpisodeItem e,
+    String? aired,
+    bool watched,
+    bool active,
+    Color bgColor,
+    Border? leftBorder,
+  ) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1011,6 +1046,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
               _WatchedStatusPill(
                 watched: watched,
                 parentHovered: _hovered,
+                tvFocusable: false,
                 onTap: widget.onToggleWatched,
               ),
             ],
@@ -1106,6 +1142,15 @@ class _SeasonWatchedActionState extends State<_SeasonWatchedAction> {
         : _hover
             ? PhoenixColors.textPrimary
             : PhoenixColors.textMuted;
+    return TvFocusable(
+      onActivate: widget.onTap,
+      radius: PhoenixRadius.xs,
+      onFocusChange: (f) => setState(() => _hover = f),
+      child: _buildAction(l, color),
+    );
+  }
+
+  Widget _buildAction(AppLocalizations l, Color color) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),

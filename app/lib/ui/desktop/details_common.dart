@@ -12,6 +12,7 @@ import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
@@ -837,6 +838,14 @@ class FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = activeColor ?? PhoenixColors.accent;
+    return TvFocusable(
+      onActivate: onTap,
+      radius: PhoenixRadius.pill,
+      child: _buildPill(color),
+    );
+  }
+
+  Widget _buildPill(Color color) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -1068,6 +1077,15 @@ class _ShowAllRowState extends State<_ShowAllRow> {
 
   @override
   Widget build(BuildContext context) {
+    return TvFocusable(
+      onActivate: widget.onTap,
+      radius: PhoenixRadius.xs,
+      onFocusChange: (f) => setState(() => _hover = f),
+      child: _buildRow(),
+    );
+  }
+
+  Widget _buildRow() {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1171,6 +1189,17 @@ class _TorrentRowState extends State<_TorrentRow> {
     final dotIdx = rawProvider.indexOf(' · ');
     final providerLabel = dotIdx >= 0 ? rawProvider.substring(dotIdx + 3) : rawProvider;
 
+    // TV remote: OK plays this source at once (a remote has no double-click,
+    // and walking back up to Watch Now after picking would be a detour).
+    return TvFocusable(
+      onActivate: widget.onDoubleTap,
+      radius: PhoenixRadius.xs,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: _buildRow(context, s, label, health, providerLabel),
+    );
+  }
+
+  Widget _buildRow(BuildContext context, SourceItem s, String label, Color health, String providerLabel) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1525,6 +1554,8 @@ class _RailArrowState extends State<_RailArrow> {
 
   @override
   Widget build(BuildContext context) {
+    // TV: the D-pad scrolls the rail by moving along it.
+    if (isTvUi) return const SizedBox.shrink();
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),

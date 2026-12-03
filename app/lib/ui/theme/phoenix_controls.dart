@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'phoenix_focus.dart';
 import 'phoenix_glass.dart';
 import 'phoenix_theme.dart';
 
@@ -118,7 +119,12 @@ class _PhoenixIconButtonState extends State<PhoenixIconButton> {
       ),
     );
     if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
-    return button;
+    // TV remote: focus lights it like a hover.
+    return TvFocusable(
+      onActivate: widget.onTap,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: button,
+    );
   }
 }
 
@@ -133,10 +139,14 @@ class PhoenixTextButton extends StatefulWidget {
     this.active = false,
     this.enabled = true,
     this.tooltip,
+    this.focusNode,
   });
 
   final String label;
   final IconData? icon;
+
+  /// TV only: lets the page hand the remote's focus to this button.
+  final FocusNode? focusNode;
 
   /// Tap handler; may be null when a parent handles the tap (a menu button).
   final VoidCallback? onTap;
@@ -198,7 +208,12 @@ class _PhoenixTextButtonState extends State<PhoenixTextButton> {
       ),
     );
     if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
-    return button;
+    return TvFocusable(
+      onActivate: enabled ? widget.onTap : null,
+      focusNode: widget.focusNode,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: button,
+    );
   }
 }
 
@@ -279,6 +294,10 @@ class _PhoenixGlassButtonState extends State<PhoenixGlassButton> {
       ),
     );
     if (widget.tooltip != null) button = Tooltip(message: widget.tooltip!, child: button);
-    return button;
+    return TvFocusable(
+      onActivate: widget.onTap,
+      onFocusChange: (f) => setState(() => _hovered = f),
+      child: button,
+    );
   }
 }

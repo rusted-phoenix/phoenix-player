@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'phoenix_focus.dart';
 import 'phoenix_glass.dart';
 import 'phoenix_theme.dart';
 
@@ -81,6 +82,8 @@ class PhoenixMenuButton<T> extends StatelessWidget {
     this.tooltip,
     this.width = 180,
     this.matchAnchorWidth = false,
+    this.onFocusChange,
+    this.focusRing = true,
   });
 
   final List<PhoenixMenuItem<T>> items;
@@ -91,29 +94,45 @@ class PhoenixMenuButton<T> extends StatelessWidget {
   final double width;
   final bool matchAnchorWidth;
 
+  /// TV: called when the remote's focus enters or leaves the button.
+  final ValueChanged<bool>? onFocusChange;
+
+  /// TV: false when the button draws its own focus look.
+  final bool focusRing;
+
   @override
   Widget build(BuildContext context) {
-    Widget button = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: Builder(
-        builder: (anchorContext) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            final v = await showPhoenixMenu<T>(
-              context: anchorContext,
-              items: items,
-              selected: selected,
-              width: width,
-              matchAnchorWidth: matchAnchorWidth,
-            );
-            if (v != null) onSelected(v);
-          },
-          child: child,
-        ),
-      ),
+    return Builder(
+      builder: (anchorContext) {
+        Future<void> open() async {
+          final v = await showPhoenixMenu<T>(
+            context: anchorContext,
+            items: items,
+            selected: selected,
+            width: width,
+            matchAnchorWidth: matchAnchorWidth,
+          );
+          if (v != null) onSelected(v);
+        }
+
+        Widget button = MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: open,
+            child: child,
+          ),
+        );
+        if (tooltip != null) button = Tooltip(message: tooltip!, child: button);
+        // TV remote: OK opens the menu.
+        return TvFocusable(
+          onActivate: open,
+          onFocusChange: onFocusChange,
+          ring: focusRing,
+          child: button,
+        );
+      },
     );
-    if (tooltip != null) button = Tooltip(message: tooltip!, child: button);
-    return button;
   }
 }
 
@@ -130,6 +149,13 @@ class _PhoenixMenuRoute<T> extends PopupRoute<T> {
   final List<PhoenixMenuItem<T>> items;
   final T? selected;
   final double minWidth;
+
+  PhoenixMenuItem<T>? get _firstChoosable {
+    for (final item in items) {
+      if (item._kind == _ItemKind.item && item.enabled) return item;
+    }
+    return null;
+  }
 
   @override
   final String barrierLabel;
@@ -198,6 +224,10 @@ class _PhoenixMenuRoute<T> extends PopupRoute<T> {
                                 icon: item.icon,
                                 enabled: item.enabled,
                                 selected: item.value == selected,
+                                // TV: the remote starts on the current choice
+                                // (or the first one when nothing is chosen).
+                                autofocus: item.value == selected ||
+                                    (selected == null && identical(item, _firstChoosable)),
                                 onTap: () => Navigator.of(context).pop(item.value),
                               ),
                           },
@@ -252,6 +282,7 @@ class _MenuRow extends StatefulWidget {
     required this.enabled,
     required this.selected,
     required this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
@@ -259,6 +290,7 @@ class _MenuRow extends StatefulWidget {
   final bool enabled;
   final bool selected;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   State<_MenuRow> createState() => _MenuRowState();
@@ -271,6 +303,15 @@ class _MenuRowState extends State<_MenuRow> {
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
     final strong = widget.selected || (_hover && enabled);
+    return TvFocusable(
+      onActivate: enabled ? widget.onTap : null,
+      autofocus: widget.autofocus && enabled,
+      onFocusChange: (f) => setState(() => _hover = f),
+      child: _buildRow(enabled, strong),
+    );
+  }
+
+  Widget _buildRow(bool enabled, bool strong) {
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
       onEnter: (_) => setState(() => _hover = true),

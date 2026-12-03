@@ -13,6 +13,7 @@ import '../mobile/mobile_widgets.dart'
     show MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 
@@ -324,13 +325,16 @@ class DesktopDetailTopBar extends StatelessWidget {
         ),
         child: Row(
           children: [
-            MobileRoundButton(
-              icon: Icons.chevron_left_rounded,
-              tooltip: backLabel,
-              onTap: onBack,
-            ),
+            // TV: the remote's Back key does this, and a button up here would
+            // only be one more stop for the D-pad.
+            if (!isTvUi)
+              MobileRoundButton(
+                icon: Icons.chevron_left_rounded,
+                tooltip: backLabel,
+                onTap: onBack,
+              ),
             if (title != null) ...[
-              const SizedBox(width: 14),
+              if (!isTvUi) const SizedBox(width: 14),
               Expanded(child: MobilePageTitle(title!)),
             ],
           ],

@@ -24,6 +24,7 @@ import '../ui/mobile/mobile_browse_screen.dart';
 import '../ui/mobile/mobile_details_screens.dart';
 import '../ui/mobile/mobile_home_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
+import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_theme.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
@@ -320,6 +321,8 @@ class PhoenixApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: phoenixLocalizationsDelegates,
       routerConfig: router,
+      // TV: the D-pad moves to the nearest control across the top bar and the page.
+      actions: isTvUi ? tvAppActions : null,
       scaffoldMessengerKey: appMessengerKey,
       builder: (_, child) => UpdateNoticeHost(
         messengerKey: appMessengerKey,

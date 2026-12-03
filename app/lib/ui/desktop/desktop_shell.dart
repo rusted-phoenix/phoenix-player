@@ -9,6 +9,7 @@ import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_controls.dart';
@@ -52,6 +53,9 @@ class DesktopShell extends ConsumerStatefulWidget {
 class _DesktopShellState extends ConsumerState<DesktopShell> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
+
+  /// TV: the remote starts on the Home tab.
+  final _homeTabFocus = FocusNode(debugLabel: 'tv-home-tab');
   String? _syncedSearchKey;
   Timer? _warmUpTimer;
 
@@ -92,6 +96,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     super.initState();
     activeDesktopSearchFocusHandler = _focusSearch;
     unawaited(_scheduleBrowseWarmUp());
+    if (isTvUi) {
+      // After the first frame: the tab's own navigator claims focus for its
+      // first page while it builds, which would win over `autofocus`.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final primary = FocusManager.instance.primaryFocus;
+        if (mounted && (primary == null || primary is FocusScopeNode)) _homeTabFocus.requestFocus();
+      });
+    }
   }
 
   /// Once Home has its data, give its own posters a head start, then warm the
@@ -115,6 +127,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       activeDesktopSearchFocusHandler = null;
     }
     _searchFocus.dispose();
+    _homeTabFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -181,6 +194,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                 activeKind: kind,
                 searchCtrl: _searchCtrl,
                 searchFocus: _searchFocus,
+                homeTabFocus: _homeTabFocus,
                 onSelectBranch: widget.onSelectBranch,
               ),
             ),
@@ -197,6 +211,7 @@ class _TopNavBar extends ConsumerWidget {
     required this.activeKind,
     required this.searchCtrl,
     required this.searchFocus,
+    required this.homeTabFocus,
     this.onSelectBranch,
   });
 
@@ -204,6 +219,7 @@ class _TopNavBar extends ConsumerWidget {
   final BrowseKind? activeKind;
   final TextEditingController searchCtrl;
   final FocusNode searchFocus;
+  final FocusNode homeTabFocus;
   final ValueChanged<int>? onSelectBranch;
 
   /// Gap between an island's rim and the controls in it; with 40px controls
@@ -258,6 +274,7 @@ class _TopNavBar extends ConsumerWidget {
                         if (i > 0) const SizedBox(width: 4),
                         PhoenixTextButton(
                           label: _tabs[i].label(context.l10n),
+                          focusNode: i == 0 ? homeTabFocus : null,
                           active: !onSearch &&
                               (location == _tabs[i].path || location.startsWith('${_tabs[i].path}/')),
                           onTap: () => onSelectBranch != null ? onSelectBranch!(i) : context.go(_tabs[i].path),
@@ -300,12 +317,13 @@ class _TopNavBar extends ConsumerWidget {
                         },
                       ),
                       const _IslandDivider(),
-                      PhoenixIconButton(
-                        icon: Icons.keyboard_alt_outlined,
-                        iconSize: 18,
-                        tooltip: context.l10n.shellShortcutsTooltip,
-                        onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
-                      ),
+                      if (!isTvUi)
+                        PhoenixIconButton(
+                          icon: Icons.keyboard_alt_outlined,
+                          iconSize: 18,
+                          tooltip: context.l10n.shellShortcutsTooltip,
+                          onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
+                        ),
                       PhoenixIconButton(
                         icon: Icons.downloading_rounded,
                         iconSize: 18,
@@ -487,8 +505,27 @@ class _CommandSearchField extends StatefulWidget {
 class _CommandSearchFieldState extends State<_CommandSearchField> {
   bool _focused = false;
 
+  /// TV: the remote lands on the field as a whole; OK starts typing.
+  final _tvNode = FocusNode(debugLabel: 'tv-search');
+
   void _onFocusChanged() {
-    if (mounted) setState(() => _focused = widget.focusNode.hasFocus);
+    if (!mounted) return;
+    final focused = widget.focusNode.hasFocus;
+    setState(() => _focused = focused);
+    if (isTvUi && !focused) {
+      // Done typing: the D-pad walks past the field again, and the remote's
+      // focus stays on it instead of getting lost.
+      widget.focusNode.canRequestFocus = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final primary = FocusManager.instance.primaryFocus;
+        if (mounted && (primary == null || primary is FocusScopeNode)) _tvNode.requestFocus();
+      });
+    }
+  }
+
+  void _startTyping() {
+    widget.focusNode.canRequestFocus = true;
+    widget.focusNode.requestFocus();
   }
 
   @override
@@ -496,6 +533,8 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
     super.initState();
     _focused = widget.focusNode.hasFocus;
     widget.focusNode.addListener(_onFocusChanged);
+    // TV: arrows must not drop into the text field (it would open the keyboard).
+    if (isTvUi) widget.focusNode.canRequestFocus = false;
   }
 
   @override
@@ -511,16 +550,26 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
   @override
   void dispose() {
     widget.focusNode.removeListener(_onFocusChanged);
+    _tvNode.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    return TvFocusable(
+      focusNode: _tvNode,
+      onActivate: _startTyping,
+      child: _buildField(context),
+    );
+  }
+
+  Widget _buildField(BuildContext context) {
     final showClear = widget.hasKeywords || widget.controller.text.isNotEmpty;
     // A quietly tinted field inside the right island; focus lights an ember ring.
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
-      width: 320,
+      // Narrower on a TV (960 dp wide): both islands must fit on one line.
+      width: isTvUi ? 260 : 320,
       height: 40,
       padding: const EdgeInsets.only(left: 14, right: 8),
       decoration: BoxDecoration(
@@ -558,7 +607,7 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
               ),
             ),
           ),
-          if (!showClear && !_focused)
+          if (!showClear && !_focused && !isTvUi)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Text(

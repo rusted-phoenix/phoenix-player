@@ -19,6 +19,7 @@ import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../mobile/mobile_settings_sections.dart';
+import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
@@ -273,6 +274,9 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
     // Phones: no window/fullscreen, folder pickers, file manager or keyboard.
     final desktop = isDesktopHost;
+    // TV: the desktop's section list + pane (a remote walks a list better than
+    // nested fold-outs); desktop-only settings stay keyed on [desktop].
+    final twoPane = desktop || isTvUi;
     final hPad = desktop ? 32.0 : PhoenixMetrics.phoneGutter;
     final bottomPad = 56.0 + MediaQuery.viewPaddingOf(context).bottom;
 
@@ -782,11 +786,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: desktop ? PhoenixMetrics.utilityPageMax : double.infinity),
+                      constraints: BoxConstraints(maxWidth: twoPane ? PhoenixMetrics.utilityPageMax : double.infinity),
                       child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (desktop)
+                      if (twoPane)
                         _SectionNav(
                           titles: [for (final s in sections) s.title],
                           active: active,
@@ -799,16 +803,16 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           builder: (context) => SingleChildScrollView(
                           controller: _scroll,
                           padding: EdgeInsets.fromLTRB(
-                            desktop ? 28 : hPad,
+                            twoPane ? 28 : hPad,
                             desktop ? 30 : DesktopSubpage.topInsetOf(context) + 20,
-                            desktop ? PhoenixMetrics.pageGutter : hPad,
+                            twoPane ? PhoenixMetrics.pageGutter : hPad,
                             bottomPad,
                           ),
                           child: Align(
-                            alignment: desktop ? Alignment.topLeft : Alignment.topCenter,
+                            alignment: twoPane ? Alignment.topLeft : Alignment.topCenter,
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 920),
-                              child: desktop
+                              child: twoPane
                                   // Desktop: only the chosen section, under a big heading.
                                   ? Column(
                                       key: ValueKey('settings-section-$active'),
@@ -1422,8 +1426,10 @@ class _SectionNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 30, 0, 24),
+    // TV: below the phone-style top bar, and scrolls (a 540 dp tall screen
+    // doesn't fit every section).
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, DesktopSubpage.topInsetOf(context) + 30, 0, 24),
       child: SizedBox(
         width: 260,
         child: PhoenixGlass(
@@ -1470,6 +1476,14 @@ class _SectionNavItemState extends State<_SectionNavItem> {
 
   @override
   Widget build(BuildContext context) {
+    return TvFocusable(
+      onActivate: widget.onTap,
+      onFocusChange: (f) => setState(() => _hover = f),
+      child: _buildItem(context),
+    );
+  }
+
+  Widget _buildItem(BuildContext context) {
     final active = widget.active;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
