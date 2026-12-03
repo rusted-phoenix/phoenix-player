@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
+import 'package:phoenix/ui/tv/tv_search_screen.dart';
 
 void main() {
   group('pickTvFocusTarget', () {
@@ -223,4 +225,30 @@ void main() {
     await tester.pump();
     expect(tester.testTextInput.isVisible, isFalse);
   });
+
+  testWidgets('on TV, the search field is not a stop for the remote until OK', (tester) async {
+    debugTvUiOverride = true;
+    addTearDown(() => debugTvUiOverride = null);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Material(child: TvSearchScreen(query: '')),
+      ),
+    );
+    await tester.pump();
+    // Rebuilds (focus changes) must not make the text field focusable.
+    final box = FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'tv-search-box');
+    box.requestFocus();
+    await tester.pump();
+    final candidates = tvFocusCandidates(FocusManager.instance.rootScope);
+    expect(candidates.map((n) => n.debugLabel), isNot(contains('tv-search-field')));
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-field');
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
 }
+

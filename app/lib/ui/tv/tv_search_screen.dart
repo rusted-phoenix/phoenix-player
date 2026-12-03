@@ -30,8 +30,14 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
   final _boxNode = FocusNode(debugLabel: 'tv-search-box');
 
   /// The text field itself; on a TV it only takes focus while typing.
-  late final _editNode = FocusNode(debugLabel: 'tv-search-field', canRequestFocus: !isTvUi);
+  final _editNode = FocusNode(debugLabel: 'tv-search-field');
   bool _focused = false;
+
+  /// TV: OK was pressed on the field and the keyboard is up. Kept in state and
+  /// passed to the TextField (it resets its node's `canRequestFocus` on every
+  /// build), never set on the node from a focus listener (that throws while
+  /// Flutter applies the focus change).
+  bool _typing = false;
 
   @override
   void initState() {
@@ -58,11 +64,14 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
 
   void _onFocus() {
     if (!mounted) return;
-    if (isTvUi && !_editNode.hasFocus) _editNode.canRequestFocus = false;
-    setState(() => _focused = _boxNode.hasFocus || _editNode.hasFocus);
+    setState(() {
+      if (isTvUi && !_editNode.hasFocus) _typing = false;
+      _focused = _boxNode.hasFocus || _editNode.hasFocus;
+    });
   }
 
   void _startTyping() {
+    setState(() => _typing = true);
     _editNode.canRequestFocus = true;
     _editNode.requestFocus();
   }
@@ -70,7 +79,7 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
   void _stopTyping() {
     if (!isTvUi) return;
     _boxNode.requestFocus();
-    _editNode.canRequestFocus = false;
+    setState(() => _typing = false);
   }
 
   /// Up / Down while typing leave the field; the same key press then moves on
@@ -165,6 +174,7 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
                       child: TextField(
                         controller: _controller,
                         focusNode: _editNode,
+                        canRequestFocus: !isTvUi || _typing,
                         textInputAction: TextInputAction.search,
                         style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.lead),
                         cursorColor: PhoenixColors.accent,
