@@ -150,6 +150,24 @@ fn parse_year(year: Option<&serde_json::Value>, release_info: Option<&str>) -> O
     release_info.and_then(first_4_digit_year)
 }
 
+/// Puts one batch of the `year` ("Newest") catalog in newest-first order.
+///
+/// That catalog is only roughly ordered (by release date, with stragglers a
+/// year or more off), so its pages show e.g. a 2025 title among 2026 ones. A
+/// stable sort by the year the card shows, then by release date, fixes the
+/// order within each batch; titles already on screen never move.
+fn sort_newest_first(metas: &mut [CinemetaMeta]) {
+    metas.sort_by_cached_key(|m| {
+        let year = parse_year(m.year.as_ref(), m.release_info.as_deref()).unwrap_or(0);
+        // ISO 8601 dates sort as text; a missing date ends its year's run.
+        let released = m
+            .released
+            .as_deref()
+            .map(|d| d.get(..10).unwrap_or(d).to_owned());
+        std::cmp::Reverse((year, released))
+    });
+}
+
 fn first_4_digit_year(s: &str) -> Option<u16> {
     let bytes = s.as_bytes();
     let start = bytes.iter().position(u8::is_ascii_digit)?;
@@ -564,7 +582,10 @@ async fn fetch_list<T>(
     }
     let page = query.page.max(1);
     let url = catalog_url(base, kind, query, page);
-    let metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
+    let mut metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
+    if query.sort == Sort::Newest && list_keywords(query).is_none() {
+        sort_newest_first(&mut metas);
+    }
     // Search has a single page; an empty page ends the list.
     let next_page = (!metas.is_empty() && list_keywords(query).is_none()).then_some(page + 1);
     let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
@@ -596,7 +617,14 @@ async fn fetch_newest_in_genre<T>(
     let stop = first.saturating_add(NEWEST_GENRE_MAX_PAGES);
     let mut next = first;
     let mut seen = HashSet::new();
-    let mut items = Vec::new();
+    let mut kept: Vec<CinemetaMeta> = Vec::new();
+    let finish = |mut kept: Vec<CinemetaMeta>, next_page| {
+        sort_newest_first(&mut kept);
+        Page {
+            items: kept.into_iter().filter_map(convert).collect(),
+            next_page,
+        }
+    };
 
     while next < stop {
         let batch_end = next.saturating_add(NEWEST_GENRE_BATCH).min(stop);
@@ -624,19 +652,11 @@ async fn fetch_newest_in_genre<T>(
             let metas = match res {
                 Ok(m) => m,
                 // Keep what we have; the next call retries from this page.
-                Err(_) if !items.is_empty() => {
-                    return Ok(Page {
-                        items,
-                        next_page: Some(page),
-                    });
-                }
+                Err(_) if !kept.is_empty() => return Ok(finish(kept, Some(page))),
                 Err(e) => return Err(e),
             };
             if metas.is_empty() {
-                return Ok(Page {
-                    items,
-                    next_page: None,
-                });
+                return Ok(finish(kept, None));
             }
             for meta in metas {
                 let in_genre = meta
@@ -652,20 +672,15 @@ async fn fetch_newest_in_genre<T>(
                 {
                     continue;
                 }
-                if let Some(t) = convert(meta) {
-                    items.push(t);
-                }
+                kept.push(meta);
             }
             next = page + 1;
         }
-        if items.len() >= NEWEST_GENRE_MIN_ITEMS {
+        if kept.len() >= NEWEST_GENRE_MIN_ITEMS {
             break;
         }
     }
-    Ok(Page {
-        items,
-        next_page: Some(next),
-    })
+    Ok(finish(kept, Some(next)))
 }
 
 pub(crate) async fn fetch_movie(
@@ -1149,6 +1164,78 @@ mod tests {
         assert!(page.items.iter().all(|m| m.genres == ["Action"]));
         // Pages 5-8 were read; the next call starts at 9 (no overlap, no gap).
         assert_eq!(page.next_page, Some(9));
+    }
+
+    /// A `year` catalog page in the catalog's loose order: (id, year, released).
+    fn dated_page(titles: &[(u32, u16, Option<&str>)]) -> String {
+        let metas: Vec<String> = titles
+            .iter()
+            .map(|(i, year, released)| {
+                let released = released.map_or(String::new(), |d| format!(r#","released":"{d}T00:00:00.000Z""#));
+                format!(
+                    r#"{{"id":"tt{i:07}","imdb_id":"tt{i:07}","name":"Open Film {i}","year":{year},"genres":["Crime"]{released}}}"#
+                )
+            })
+            .collect();
+        format!(r#"{{"metas":[{}]}}"#, metas.join(","))
+    }
+
+    /// Loose order as the catalog sends it: a 2025 straggler first, two 2026
+    /// titles in the wrong release order, one 2026 title without a date, and
+    /// two titles with the same year and date (must keep catalog order).
+    const LOOSE: [(u32, u16, Option<&str>); 6] = [
+        (1, 2025, Some("2025-12-01")),
+        (2, 2026, Some("2026-01-10")),
+        (3, 2026, None),
+        (4, 2026, Some("2026-03-05")),
+        (5, 2024, Some("2024-06-01")),
+        (6, 2024, Some("2024-06-01")),
+    ];
+    const NEWEST_FIRST: [&str; 6] = [
+        "tt0000004",
+        "tt0000002",
+        "tt0000003",
+        "tt0000001",
+        "tt0000005",
+        "tt0000006",
+    ];
+
+    #[tokio::test]
+    async fn newest_pages_come_newest_first() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        seed(&cache, newest_url(1), dated_page(&LOOSE)).await;
+        let page = fetch_movies(
+            &reqwest::Client::new(),
+            &cache,
+            &cooldown,
+            BASE,
+            &query(Sort::Newest, None),
+        )
+        .await
+        .unwrap();
+        let ids: Vec<&str> = page.items.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids, NEWEST_FIRST);
+    }
+
+    #[tokio::test]
+    async fn newest_in_a_genre_comes_newest_first() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        seed(&cache, newest_url(1), dated_page(&LOOSE)).await;
+        seed(&cache, newest_url(2), r#"{"metas":[]}"#.to_owned()).await;
+        let page = fetch_movies(
+            &reqwest::Client::new(),
+            &cache,
+            &cooldown,
+            BASE,
+            &query(Sort::Newest, Some("Crime")),
+        )
+        .await
+        .unwrap();
+        let ids: Vec<&str> = page.items.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids, NEWEST_FIRST);
+        assert_eq!(page.next_page, None);
     }
 
     #[tokio::test]
