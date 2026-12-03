@@ -446,19 +446,10 @@ class MobileLoadError extends StatelessWidget {
 /// [revealAfter] is the vertical scroll offset (logical px) where the fade
 /// starts: about where the hero's bottom edge reaches the status bar.
 class MobileStatusBarScrim extends StatefulWidget {
-  const MobileStatusBarScrim({
-    super.key,
-    required this.child,
-    this.revealAfter = 0,
-    this.extent = 12,
-  });
+  const MobileStatusBarScrim({super.key, required this.child, this.revealAfter = 0});
 
   final Widget child;
   final double revealAfter;
-
-  /// How far the shade reaches below the status bar: a little past it, or
-  /// past a top bar pinned under it (Home), so the bar stays readable.
-  final double extent;
 
   @override
   State<MobileStatusBarScrim> createState() => _MobileStatusBarScrimState();
@@ -488,10 +479,6 @@ class _MobileStatusBarScrimState extends State<MobileStatusBarScrim> {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.viewPaddingOf(context).top;
-    final height = top + widget.extent;
-    // Dense behind the status bar (and a pinned bar), then a soft fade out.
-    final fade = widget.extent <= 12 ? widget.extent : 36.0;
-    final solidEnd = ((height - fade) / height).clamp(0.0, 1.0);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -500,19 +487,19 @@ class _MobileStatusBarScrimState extends State<MobileStatusBarScrim> {
           top: 0,
           left: 0,
           right: 0,
-          height: height,
+          height: top + 12,
           child: IgnorePointer(
             child: ValueListenableBuilder<double>(
               valueListenable: _opacity,
               builder: (_, opacity, child) =>
                   opacity <= 0 ? const SizedBox.shrink() : Opacity(opacity: opacity, child: child),
-              child: DecoratedBox(
+              child: const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: const [Color(0xF0070709), Color(0xE0070709), Color(0x00070709)],
-                    stops: [0.0, solidEnd, 1.0],
+                    colors: [Color(0xE6070709), Color(0x00070709)],
+                    stops: [0.7, 1.0],
                   ),
                 ),
               ),

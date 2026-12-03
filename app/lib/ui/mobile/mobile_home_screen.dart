@@ -14,6 +14,7 @@ import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
+import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
@@ -33,19 +34,24 @@ class MobileHomeScreen extends ConsumerWidget {
     final feed = ref.watch(homeFeedProvider);
     final maxH = ref.watch(settingsProvider).defaultQualityHeight;
 
-    final page = feed.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
-      error: (e, _) => SafeArea(
-        child: MobileLoadError(error: e, onRetry: () => ref.invalidate(homeFeedProvider)),
-      ),
-      data: (data) {
-        final hero = data.spotlight.isNotEmpty ? data.spotlight.first : null;
-        return MobileStatusBarScrim(
-          // Hero is 470 px tall: the shade fades in as its bottom reaches the
-          // pinned top bar, then stays behind the bar over the rails.
-          revealAfter: 330,
-          extent: kMobileTopBarHeight + 36,
-          child: CustomScrollView(
+    // The top bar stays while the page scrolls (and while it loads or fails),
+    // so Settings is always one tap away. Clear over the hero at the top, it
+    // turns to frosted glass once the page scrolls, like the other tabs.
+    return MobileGlassHeaderPage(
+      header: const _MobileHomeTopBar(),
+      body: (context, headerHeight) => feed.when(
+        loading: () => Padding(
+          padding: EdgeInsets.only(top: headerHeight),
+          child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
+        ),
+        error: (e, _) => Padding(
+          padding: EdgeInsets.only(top: headerHeight),
+          child: MobileLoadError(error: e, onRetry: () => ref.invalidate(homeFeedProvider)),
+        ),
+        data: (data) {
+          final hero = data.spotlight.isNotEmpty ? data.spotlight.first : null;
+          // No top padding: the hero runs full-bleed under the bar.
+          return CustomScrollView(
             slivers: [
               // The Spotlight title's art becomes Home's blurred wallpaper.
               SliverToBoxAdapter(
@@ -78,97 +84,85 @@ class MobileHomeScreen extends ConsumerWidget {
                 ),
               SliverToBoxAdapter(child: SizedBox(height: mobileDockClearance(context))),
             ],
-          ),
-        );
-      },
-    );
-    // The top bar stays while the page scrolls (and while it loads or fails),
-    // so Settings is always one tap away.
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        page,
-        const Positioned(top: 0, left: 0, right: 0, child: _MobileHomeTopBar()),
-      ],
+          );
+        },
+      ),
     );
   }
 }
 
 /// Home's top bar: the brand and the Settings button, both on frosted glass,
-/// pinned over the page. Over the hero it floats on the art; once the
-/// rails scroll under it, [MobileStatusBarScrim] shades the area behind it.
+/// pinned over the page by [MobileGlassHeaderPage] (which adds the status bar
+/// inset).
 class _MobileHomeTopBar extends StatelessWidget {
   const _MobileHomeTopBar();
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: SizedBox(
-        height: kMobileTopBarHeight,
-        child: Padding(
-          // Same margins and top gap as the Movies/Series/Library headers, so
-          // the Settings button stays put when switching tabs.
-          padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Frosted like the Settings button (and the same 42 px), so the
-              // brand stays readable over any artwork, bright posters included.
-              // Flexible + scaleDown: large system font sizes shrink the
-              // wordmark instead of pushing the Settings button off screen.
-              Flexible(
-                child: PhoenixGlass(
-                  tone: GlassTone.island,
-                  radius: PhoenixRadius.pill,
-                  blur: true,
-                  shadow: false,
-                  padding: const EdgeInsets.fromLTRB(7, 7, 16, 7),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset(
-                        'assets/images/icon.png',
-                        width: 28,
-                        height: 28,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (_, _, _) => const Icon(
-                          Icons.local_movies_rounded,
-                          size: 22,
-                          color: PhoenixColors.accent,
-                        ),
+    return SizedBox(
+      height: kMobileTopBarHeight,
+      child: Padding(
+        // Same margins and top gap as the Movies/Series/Library headers, so
+        // the Settings button stays put when switching tabs.
+        padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            // Frosted like the Settings button (and the same 42 px), so the
+            // brand stays readable over any artwork, bright posters included.
+            // Flexible + scaleDown: large system font sizes shrink the
+            // wordmark instead of pushing the Settings button off screen.
+            Flexible(
+              child: PhoenixGlass(
+                tone: GlassTone.island,
+                radius: PhoenixRadius.pill,
+                blur: true,
+                shadow: false,
+                padding: const EdgeInsets.fromLTRB(7, 7, 16, 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset(
+                      'assets/images/icon.png',
+                      width: 28,
+                      height: 28,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.local_movies_rounded,
+                        size: 22,
+                        color: PhoenixColors.accent,
                       ),
-                      const SizedBox(width: 9),
-                      const Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text.rich(
-                            TextSpan(
-                              text: 'Phoenix ',
-                              children: [
-                                TextSpan(
-                                  text: 'Player',
-                                  style: TextStyle(color: PhoenixColors.accent),
-                                ),
-                              ],
-                            ),
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: PhoenixType.title,
-                              fontWeight: FontWeight.w700,
-                            ),
+                    ),
+                    const SizedBox(width: 9),
+                    const Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(
+                          TextSpan(
+                            text: 'Phoenix ',
+                            children: [
+                              TextSpan(
+                                text: 'Player',
+                                style: TextStyle(color: PhoenixColors.accent),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: PhoenixType.title,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              const MobileSettingsButton(),
-            ],
-          ),
+            ),
+            const SizedBox(width: 12),
+            const MobileSettingsButton(),
+          ],
         ),
       ),
     );

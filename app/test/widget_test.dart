@@ -2108,6 +2108,14 @@ void main() {
       expect(tester.getTopLeft(find.text('Watch now')).dy, lessThan(heroBefore.dy - 100));
       expect(tester.getTopLeft(find.byTooltip('Settings')), settingsBefore);
       expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
+      // ...and has turned to frosted glass over the scrolled page.
+      final frost = tester.widget<AnimatedOpacity>(
+        find.descendant(
+          of: find.byType(MobileGlassHeaderPage),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(frost.opacity, 1);
     });
 
     testWidgets('MobileHomeScreen keeps Settings while loading, where the other tabs have it', (tester) async {
