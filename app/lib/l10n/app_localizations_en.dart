@@ -2187,4 +2187,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String aboutCopyright(String year) {
     return '© $year Phoenix Player contributors';
   }
+
+  @override
+  String get renderLostTitle => 'Phoenix Player can\'t draw anymore';
+
+  @override
+  String get renderLostBody =>
+      'The graphics driver lost the app\'s drawing surface, so the window can no longer update. Restart Phoenix Player now?';
 }

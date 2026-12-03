@@ -3745,6 +3745,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'© {year} Phoenix Player contributors'**
   String aboutCopyright(String year);
+
+  /// Title of the native Windows message box shown when the GPU context is lost and the window can no longer redraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player can\'t draw anymore'**
+  String get renderLostTitle;
+
+  /// Body of that message box; Yes restarts the app, No keeps the frozen window.
+  ///
+  /// In en, this message translates to:
+  /// **'The graphics driver lost the app\'s drawing surface, so the window can no longer update. Restart Phoenix Player now?'**
+  String get renderLostBody;
 }
 
 class _AppLocalizationsDelegate

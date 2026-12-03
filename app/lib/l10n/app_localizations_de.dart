@@ -2202,4 +2202,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String aboutCopyright(String year) {
     return '© $year Phoenix-Player-Mitwirkende';
   }
+
+  @override
+  String get renderLostTitle => 'Phoenix Player kann nichts mehr anzeigen';
+
+  @override
+  String get renderLostBody =>
+      'Der Grafiktreiber hat die Zeichenfläche der App verloren, deshalb kann sich das Fenster nicht mehr aktualisieren. Phoenix Player jetzt neu starten?';
 }

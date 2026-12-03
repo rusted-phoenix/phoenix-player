@@ -606,5 +606,7 @@
   "aboutCreditSubtitles": "Untertitel",
   "aboutCreditSync": "Verlauf synchronisieren",
   "aboutLicense": "Freie, quelloffene Software unter der GNU General Public License v3.",
-  "aboutCopyright": "© {year} Phoenix-Player-Mitwirkende"
+  "aboutCopyright": "© {year} Phoenix-Player-Mitwirkende",
+  "renderLostTitle": "Phoenix Player kann nichts mehr anzeigen",
+  "renderLostBody": "Der Grafiktreiber hat die Zeichenfläche der App verloren, deshalb kann sich das Fenster nicht mehr aktualisieren. Phoenix Player jetzt neu starten?"
 }

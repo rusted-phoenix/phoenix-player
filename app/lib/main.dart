@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
 import 'app/perf_probe.dart';
+import 'app/render_watchdog.dart';
 import 'app/smooth_wheel.dart';
 import 'features/downloads/application/drop_providers.dart';
 import 'l10n/l10n.dart';
@@ -23,6 +24,8 @@ Future<void> main(List<String> args) async {
     PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
   }
   PerfProbe.maybeStart();
+  // Windows: offer a restart if a driver fault kills the GPU context.
+  RenderWatchdog.maybeStart(args);
   // Windows/Linux: glide mouse-wheel notches instead of jumping.
   SmoothWheel.install();
   MediaKit.ensureInitialized();

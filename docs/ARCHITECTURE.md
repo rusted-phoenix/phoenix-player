@@ -95,6 +95,10 @@ app/lib/
 - Translations: Flutter `gen_l10n` (ARB files, ICU plurals). The interface language is a
   persisted setting (`ui_language`, empty = follow the OS). Rust returns data, not UI
   sentences (e.g. recommendation reasons come as a kind + values and are worded in Dart).
+- Windows render watchdog (`app/render_watchdog.dart`): while frames flow it rasterizes a
+  1x1 picture every 5 s; if that fails twice (the GPU driver lost the ANGLE/D3D11 context,
+  which Flutter never recreates) it asks in a native message box to restart, and the runner
+  starts the new instance only after the old one is gone (`--wait-for-pid`).
 - Navigation: `go_router`, routed by `uiModeProvider` (`UiMode.desktop` on
   Windows/macOS/Linux; `UiMode.mobile` on iOS/Android), wrapped on desktop by
   `DesktopDropHost` (`.torrent`/subtitle drag-and-drop, window bounds persistence,

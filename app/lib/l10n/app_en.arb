@@ -1807,5 +1807,13 @@
         "example": "2026"
       }
     }
+  },
+  "renderLostTitle": "Phoenix Player can't draw anymore",
+  "@renderLostTitle": {
+    "description": "Title of the native Windows message box shown when the GPU context is lost and the window can no longer redraw."
+  },
+  "renderLostBody": "The graphics driver lost the app's drawing surface, so the window can no longer update. Restart Phoenix Player now?",
+  "@renderLostBody": {
+    "description": "Body of that message box; Yes restarts the app, No keeps the frozen window."
   }
 }

@@ -2204,4 +2204,11 @@ class AppLocalizationsIt extends AppLocalizations {
   String aboutCopyright(String year) {
     return '© $year collaboratori di Phoenix Player';
   }
+
+  @override
+  String get renderLostTitle => 'Phoenix Player non riesce più a disegnare';
+
+  @override
+  String get renderLostBody =>
+      'Il driver grafico ha perso la superficie di disegno dell\'app, quindi la finestra non può più aggiornarsi. Riavviare Phoenix Player ora?';
 }

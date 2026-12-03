@@ -606,5 +606,7 @@
   "aboutCreditSubtitles": "Subtítulos",
   "aboutCreditSync": "Sincronización del historial",
   "aboutLicense": "Software libre y de código abierto bajo la GNU General Public License v3.",
-  "aboutCopyright": "© {year} colaboradores de Phoenix Player"
+  "aboutCopyright": "© {year} colaboradores de Phoenix Player",
+  "renderLostTitle": "Phoenix Player ya no puede dibujar",
+  "renderLostBody": "El controlador gráfico perdió la superficie de dibujo de la app, así que la ventana ya no puede actualizarse. ¿Reiniciar Phoenix Player ahora?"
 }
