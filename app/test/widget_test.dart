@@ -47,6 +47,7 @@ import 'package:phoenix/ui/desktop/window_chrome.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
+import 'package:phoenix/ui/mobile/mobile_details_screens.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/mobile/mobile_glass_header.dart';
@@ -2162,6 +2163,52 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(find.byTooltip('Settings')), onHome);
+    });
+
+    testWidgets('MobileMovieDetailsScreen keeps its top bar while scrolling and frosts it', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            similarMoviesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => const []),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const MobileMovieDetailsScreen(movie: _sampleMovie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final back = tester.getRect(find.byTooltip('Back'));
+      final favorite = tester.getRect(find.byTooltip('Add to Favorites'));
+      // Same place and margins as the tabs' top bars.
+      expect(back.left, 20);
+      expect(back.top, 12);
+      double frost() => tester
+          .widget<AnimatedOpacity>(
+            find.descendant(
+              of: find.byType(MobileGlassHeaderPage),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          )
+          .opacity;
+      expect(frost(), 0);
+
+      await tester.drag(find.text('Sintel').first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byTooltip('Back')), back);
+      expect(tester.getRect(find.byTooltip('Add to Favorites')), favorite);
+      expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
+      expect(frost(), 1);
     });
 
     testWidgets('MobileBrowseScreen filters by genre and searches cleanly', (tester) async {

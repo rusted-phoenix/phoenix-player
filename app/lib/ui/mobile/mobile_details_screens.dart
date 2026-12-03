@@ -18,6 +18,7 @@ import '../desktop/details_common.dart'
         resolveSourceSelection;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
+import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
 import 'mobile_platform.dart' show openExternalLink;
 import 'mobile_widgets.dart';
@@ -113,9 +114,18 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
         child: Stack(
         fit: StackFit.expand,
         children: [
-          MobileStatusBarScrim(
-            revealAfter: 320, // movie hero is 380 px
-            child: CustomScrollView(
+          // The top bar stays while the page scrolls and frosts over it.
+          MobileGlassHeaderPage(
+            header: _MobileDetailsTopBar(
+              isFavorite: isFav,
+              isWatched: isWatched,
+              onToggleFavorite: () =>
+                  ref.read(libraryProvider.notifier).toggleFavorite(LibraryEntry.movie(m)),
+              onToggleWatched: () =>
+                  ref.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(m)),
+            ),
+            // No top padding: the hero runs full-bleed under the bar.
+            body: (context, _) => CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
                   child: _MobileHero(
@@ -130,12 +140,6 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                       if (m.rating != null) '★ ${m.rating!.toStringAsFixed(1)}',
                     ],
                     genres: m.genres,
-                    isFavorite: isFav,
-                    isWatched: isWatched,
-                    onToggleFavorite: () =>
-                        ref.read(libraryProvider.notifier).toggleFavorite(LibraryEntry.movie(m)),
-                    onToggleWatched: () =>
-                        ref.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(m)),
                   ),
                 ),
                 SliverPadding(
@@ -322,9 +326,18 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
         child: Stack(
         fit: StackFit.expand,
         children: [
-          MobileStatusBarScrim(
-            revealAfter: 270, // series hero is 330 px
-            child: CustomScrollView(
+          // The top bar stays while the page scrolls and frosts over it.
+          MobileGlassHeaderPage(
+            header: _MobileDetailsTopBar(
+              isFavorite: isFav,
+              isWatched: isWatched,
+              onToggleFavorite: () =>
+                  ref.read(libraryProvider.notifier).toggleFavorite(LibraryEntry.show(show)),
+              onToggleWatched: () =>
+                  ref.read(libraryProvider.notifier).toggleWatched(LibraryEntry.show(show)),
+            ),
+            // No top padding: the hero runs full-bleed under the bar.
+            body: (context, _) => CustomScrollView(
               slivers: [
             SliverToBoxAdapter(
               child: _MobileHero(
@@ -340,12 +353,6 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                   if (show.rating != null) '★ ${show.rating!.toStringAsFixed(1)}',
                 ],
                 genres: d?.genres ?? const [],
-                isFavorite: isFav,
-                isWatched: isWatched,
-                onToggleFavorite: () =>
-                    ref.read(libraryProvider.notifier).toggleFavorite(LibraryEntry.show(show)),
-                onToggleWatched: () =>
-                    ref.read(libraryProvider.notifier).toggleWatched(LibraryEntry.show(show)),
               ),
             ),
             if (detail.isLoading && d == null)
@@ -660,7 +667,53 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
 
 bool _hasTrailer(String? trailer) => trailer != null && trailer.trim().isNotEmpty;
 
-/// Full-bleed art with back / watched / favorite buttons, title and meta.
+/// Details pages' top bar: back on the left, watched and favorite on the right.
+/// Pinned by [MobileGlassHeaderPage] (clear over the art, frosted once the page
+/// scrolls), with the same height and margins as the tabs' top bars.
+class _MobileDetailsTopBar extends StatelessWidget {
+  const _MobileDetailsTopBar({
+    required this.isFavorite,
+    required this.isWatched,
+    required this.onToggleFavorite,
+    required this.onToggleWatched,
+  });
+
+  final bool isFavorite;
+  final bool isWatched;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback onToggleWatched;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: kMobileTopBarHeight,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
+        child: Row(
+          children: [
+            const MobileBackButton(),
+            const Spacer(),
+            MobileRoundButton(
+              icon: isWatched ? Icons.visibility_rounded : Icons.visibility_outlined,
+              tooltip: isWatched ? context.l10n.markAsNotWatched : context.l10n.markAsWatched,
+              color: isWatched ? PhoenixColors.accent : Colors.white,
+              onTap: onToggleWatched,
+            ),
+            const SizedBox(width: 8),
+            MobileRoundButton(
+              icon: isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              tooltip: isFavorite ? context.l10n.removeFromFavorites : context.l10n.addToFavorites,
+              color: isFavorite ? PhoenixColors.favorite : Colors.white,
+              onTap: onToggleFavorite,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-bleed art with the title and meta (the top bar floats over it).
 class _MobileHero extends StatelessWidget {
   const _MobileHero({
     required this.art,
@@ -668,10 +721,6 @@ class _MobileHero extends StatelessWidget {
     required this.title,
     required this.meta,
     required this.genres,
-    required this.isFavorite,
-    required this.isWatched,
-    required this.onToggleFavorite,
-    required this.onToggleWatched,
   });
 
   final String? art;
@@ -679,10 +728,6 @@ class _MobileHero extends StatelessWidget {
   final String title;
   final List<String> meta;
   final List<String> genres;
-  final bool isFavorite;
-  final bool isWatched;
-  final VoidCallback onToggleFavorite;
-  final VoidCallback onToggleWatched;
 
   @override
   Widget build(BuildContext context) {
@@ -693,31 +738,6 @@ class _MobileHero extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (art != null) MobileHeroArt(url: art!),
-          Positioned(
-            top: topInset + 8,
-            left: 16,
-            right: 16,
-            child: Row(
-              children: [
-                const MobileBackButton(),
-
-                const Spacer(),
-                MobileRoundButton(
-                  icon: isWatched ? Icons.visibility_rounded : Icons.visibility_outlined,
-                  tooltip: isWatched ? context.l10n.markAsNotWatched : context.l10n.markAsWatched,
-                  color: isWatched ? PhoenixColors.accent : Colors.white,
-                  onTap: onToggleWatched,
-                ),
-                const SizedBox(width: 8),
-                MobileRoundButton(
-                  icon: isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  tooltip: isFavorite ? context.l10n.removeFromFavorites : context.l10n.addToFavorites,
-                  color: isFavorite ? PhoenixColors.favorite : Colors.white,
-                  onTap: onToggleFavorite,
-                ),
-              ],
-            ),
-          ),
           Positioned(
             left: 20,
             right: 20,
