@@ -884,12 +884,6 @@ abstract class AppLocalizations {
   /// **'Season {number}'**
   String seasonNumber(int number);
 
-  /// No description provided for @seasonWatched.
-  ///
-  /// In en, this message translates to:
-  /// **'Season watched ✓'**
-  String get seasonWatched;
-
   /// No description provided for @markSeasonWatched.
   ///
   /// In en, this message translates to:
@@ -1249,12 +1243,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Browse .torrent'**
   String get browseTorrent;
-
-  /// No description provided for @paste.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste'**
-  String get paste;
 
   /// No description provided for @resolving.
   ///

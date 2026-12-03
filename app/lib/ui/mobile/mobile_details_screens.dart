@@ -52,7 +52,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
   Widget build(BuildContext context) {
     final m = widget.movie;
     final library = ref.watch(libraryProvider);
-    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final isFav = library.isFavorite(m.imdbId);
     final isWatched = library.isWatched(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
@@ -509,7 +509,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
   Widget build(BuildContext context) {
     final show = widget.show;
     final ep = widget.episode;
-    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final extraAsync = ref.watch(
       episodeSourcesProvider((imdbId: show.imdbId, season: ep.season, episode: ep.episode)),
     );
@@ -865,9 +865,9 @@ class _SourcesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final qualities = qualitiesFor(allSources);
     final shown = showAll ? visible : visible.take(_collapsedSourceCount).toList();
-    final settings = ref.watch(settingsProvider);
+    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final status = ref.watch(sourceProviderStatusProvider);
-    final hasProviders = status?.hasConfiguredProviders ?? settings.hasConfiguredStreamSources;
+    final hasProviders = status?.hasConfiguredProviders ?? configured;
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

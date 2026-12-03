@@ -118,7 +118,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
                   key: state.pageKey,
                   child: isDesktop
                       ? const DesktopLibraryScreen(watched: false)
-                      : const MobileLibraryScreen(initialWatched: false),
+                      : const MobileLibraryScreen(),
                 ),
               ),
             ],

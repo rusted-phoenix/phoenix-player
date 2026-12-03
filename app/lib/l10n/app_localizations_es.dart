@@ -471,9 +471,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get seasonWatched => 'Temporada vista ✓';
-
-  @override
   String get markSeasonWatched => 'Marcar temporada como vista';
 
   @override
@@ -698,9 +695,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get browseTorrent => 'Buscar .torrent';
-
-  @override
-  String get paste => 'Pegar';
 
   @override
   String get resolving => 'Resolviendo…';

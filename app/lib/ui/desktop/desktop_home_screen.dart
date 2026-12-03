@@ -686,7 +686,6 @@ class _FrostedMeltArt extends StatelessWidget {
         children: [
           PhoenixNetworkImage(
             imageUrl: url,
-            fit: BoxFit.cover,
             memCacheWidth: sharpWidth,
             errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
           ),

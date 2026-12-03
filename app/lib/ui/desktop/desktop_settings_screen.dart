@@ -549,7 +549,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           ),
                           const SizedBox(height: 10),
                           Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Expanded(
                                 child: PhoenixTextField(
@@ -1361,7 +1360,6 @@ class _SectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
           width: 64,
@@ -1430,7 +1428,6 @@ class _SectionNav extends StatelessWidget {
         width: 260,
         child: PhoenixGlass(
           tone: GlassTone.island,
-          radius: PhoenixRadius.xl,
           padding: const EdgeInsets.all(8),
           child: Column(
             mainAxisSize: MainAxisSize.min,

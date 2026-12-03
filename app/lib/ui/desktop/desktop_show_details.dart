@@ -135,7 +135,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final show = widget.show;
     final detail = ref.watch(showDetailProvider(show.imdbId));
     final library = ref.watch(libraryProvider);
-    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final isFav = library.isFavorite(show.imdbId);
     final isWatched = library.isWatched(show.imdbId);
     final progress = ref.watch(continueWatchingProvider);

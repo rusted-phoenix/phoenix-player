@@ -142,23 +142,31 @@ final recommendationResetEpochProvider =
 /// personal rails re-learn. Progress is bucketed to 10 % steps so playback
 /// ticks don't trigger it.
 final tasteSignatureProvider = Provider<String>((ref) {
-  final lib = ref.watch(libraryProvider);
-  final progress = ref.watch(continueWatchingProvider);
   final resetEpoch = ref.watch(recommendationResetEpochProvider);
+  final library = ref.watch(_librarySignatureProvider);
+  final progress = ref.watch(_progressSignatureProvider);
+  return '$resetEpoch|$library|$progress';
+});
+
+/// Favorites, watched titles and watched episodes. Its own provider so a
+/// playback tick (Continue Watching changes every few seconds) doesn't re-sort
+/// the whole, possibly Trakt-sized, library.
+final _librarySignatureProvider = Provider<String>((ref) {
+  final lib = ref.watch(libraryProvider);
   final favs = lib.favorites.keys.toList()..sort();
   final watched = lib.watched.keys.toList()..sort();
   final episodes = lib.watchedEpisodes.toList()..sort();
+  return '${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
+});
+
+/// Continue Watching bucketed to 10 % steps.
+final _progressSignatureProvider = Provider<String>((ref) {
+  final progress = ref.watch(continueWatchingProvider);
   final buckets = [
     for (final p in progress)
       '${p.key}@${p.durationSecs > 0 ? (p.positionSecs * 10 ~/ p.durationSecs) : 0}',
   ]..sort();
-  return [
-    resetEpoch,
-    favs.join(','),
-    watched.join(','),
-    episodes.join(','),
-    buckets.join(','),
-  ].join('|');
+  return buckets.join(',');
 });
 
 /// Whether there is any post-reset positive activity to personalize from.
@@ -503,11 +511,23 @@ final RegExp _btihRegExp = RegExp(
   caseSensitive: false,
 );
 
+/// Most magnets whose info-hash [extractInfoHash] remembers.
+const int _infoHashCacheSize = 2048;
+
+/// Magnet → info-hash, oldest first (insertion order), so details pages that
+/// look up every source's hash on each rebuild don't re-run the regex.
+final Map<String, String?> _infoHashCache = <String, String?>{};
+
 /// Extracts a lowercase BitTorrent info-hash from a `magnet:?xt=urn:btih:...` URI.
 String? extractInfoHash(String magnet) {
-  final match = _btihRegExp.firstMatch(magnet);
-  final raw = match?.group(1);
-  return raw == null || raw.isEmpty ? null : raw.toLowerCase();
+  if (_infoHashCache.containsKey(magnet)) return _infoHashCache[magnet];
+  final raw = _btihRegExp.firstMatch(magnet)?.group(1);
+  final hash = raw == null || raw.isEmpty ? null : raw.toLowerCase();
+  if (_infoHashCache.length >= _infoHashCacheSize) {
+    _infoHashCache.remove(_infoHashCache.keys.first);
+  }
+  _infoHashCache[magnet] = hash;
+  return hash;
 }
 
 /// Builds the storage key matching `phoenix-store`:
@@ -558,13 +578,6 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
     if (!listEquals(next, state)) state = next;
   }
 
-  WatchProgressItem? forKey(String key) {
-    for (final p in state) {
-      if (p.key == key) return p;
-    }
-    return null;
-  }
-
   /// Returns saved resume progress keyed by lowercase `infoHash` for a movie or episode.
   Map<String, WatchProgressItem> byHashForScope({
     required String imdbId,
@@ -597,24 +610,6 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
       if (hash != null && hash.isNotEmpty) return p;
     }
     return null;
-  }
-
-  /// Exact saved progress for a specific torrent magnet of a movie/episode.
-  WatchProgressItem? forTorrent({
-    required String imdbId,
-    int? season,
-    int? episode,
-    required String magnet,
-  }) {
-    final hash = extractInfoHash(magnet);
-    if (hash == null) return null;
-    final key = watchProgressKey(
-      imdbId: imdbId,
-      season: season,
-      episode: episode,
-      infoHash: hash,
-    );
-    return forKey(key) ?? byHashForScope(imdbId: imdbId, season: season, episode: episode)[hash];
   }
 
   void save(WatchProgressItem progress) {

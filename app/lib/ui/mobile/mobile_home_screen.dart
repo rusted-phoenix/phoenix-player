@@ -32,7 +32,7 @@ class MobileHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final feed = ref.watch(homeFeedProvider);
-    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
 
     // The top bar stays while the page scrolls (and while it loads or fails),
     // so Settings is always one tap away. Clear over the hero at the top, it
@@ -677,7 +677,6 @@ class MobilePosterTile extends StatelessWidget {
                       if (poster != null)
                         PhoenixNetworkImage(
                           imageUrl: poster!,
-                          fit: BoxFit.cover,
                           memCacheWidth: 320,
                           errorWidget: (_, _, _) => const Center(
                             child: Icon(Icons.movie_outlined, color: Colors.white24),

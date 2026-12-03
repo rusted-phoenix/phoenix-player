@@ -382,7 +382,6 @@
       }
     }
   },
-  "seasonWatched": "Season watched ✓",
   "markSeasonWatched": "Mark season watched",
   "airedOn": "Aired {date}",
   "@airedOn": {
@@ -579,7 +578,6 @@
   "streamMagnetOrTorrent": "Stream magnet or .torrent file",
   "magnetInputHint": "Paste a magnet:? link or full path to a .torrent file…",
   "browseTorrent": "Browse .torrent",
-  "paste": "Paste",
   "resolving": "Resolving…",
   "inspectFiles": "Inspect files",
   "streamNow": "Stream now",

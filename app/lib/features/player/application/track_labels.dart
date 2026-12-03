@@ -231,3 +231,10 @@ String describeTrack({
   }
   return parts.join(' · ');
 }
+
+/// Playback speed for the OSD and the speed menu: `1×`, `1.5×`, `1.25×`.
+String formatPlaybackRate(double rate) {
+  if (rate == rate.roundToDouble()) return '${rate.toInt()}×';
+  final fixed = rate.toStringAsFixed(2);
+  return '${fixed.endsWith('0') ? fixed.substring(0, fixed.length - 1) : fixed}×';
+}

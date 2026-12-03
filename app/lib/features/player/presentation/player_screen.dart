@@ -744,10 +744,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final clamped = ((rate * 4).round() / 4.0).clamp(0.5, 2.0);
     setState(() => _playbackRate = clamped);
     await _player.setRate(clamped);
-    final label = clamped == clamped.roundToDouble()
-        ? '${clamped.toInt()}×'
-        : '${clamped.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
-    _showOsd(currentL10n.osdSpeed(label));
+    _showOsd(currentL10n.osdSpeed(formatPlaybackRate(clamped)));
     _showControls();
   }
 
@@ -1712,7 +1709,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       child: RepaintBoundary(
                         child: Video(
                           controller: _video,
-                          controls: NoVideoControls,
+                          controls: null, // our own controls (media_kit's NoVideoControls is null)
                           fit: _cropToFill ? BoxFit.cover : BoxFit.contain,
                         ),
                       ),
@@ -2094,9 +2091,6 @@ class _BottomTransportBar extends StatelessWidget {
   final VoidCallback? onToggleFullScreen;
   final VoidCallback onInteract;
 
-  static String _rateLabel(double r) => r == r.roundToDouble()
-      ? '${r.toInt()}×'
-      : '${r.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
 
   /// Current playback rate as one of the menu choices (null = a custom rate).
   double? get _rateChoice => _rates.where((r) => (playbackRate - r).abs() < 0.01).firstOrNull;
@@ -2218,8 +2212,8 @@ class _BottomTransportBar extends StatelessWidget {
               width: 120,
               selected: _rateChoice,
               onSelected: onChangePlaybackRate,
-              items: [for (final r in _rates) PhoenixMenuItem(value: r, label: _rateLabel(r))],
-              child: PhoenixTextButton(label: _rateLabel(playbackRate), active: customRate),
+              items: [for (final r in _rates) PhoenixMenuItem(value: r, label: formatPlaybackRate(r))],
+              child: PhoenixTextButton(label: formatPlaybackRate(playbackRate), active: customRate),
             ),
             PhoenixIconButton(
               icon: cropToFill ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,

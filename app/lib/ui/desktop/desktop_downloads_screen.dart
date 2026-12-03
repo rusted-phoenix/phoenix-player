@@ -459,7 +459,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                         ),
                         const SizedBox(width: 8),
                         TextButton(
-                          style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.textSecondary),
+                          style: phoenixTextButtonStyle(height: 30),
                           onPressed: () =>
                               unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
                           child: Text(context.l10n.download),
@@ -489,7 +489,6 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 2),

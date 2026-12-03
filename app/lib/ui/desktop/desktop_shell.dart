@@ -304,7 +304,6 @@ class _TopNavBar extends ConsumerWidget {
                         icon: Icons.keyboard_alt_outlined,
                         iconSize: 18,
                         tooltip: context.l10n.shellShortcutsTooltip,
-                        active: false,
                         onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
                       ),
                       PhoenixIconButton(
@@ -509,7 +508,6 @@ class _CommandSearchFieldState extends State<_CommandSearchField> {
         border: Border.all(color: _focused ? const Color(0x80EF4A3C) : const Color(0x00FFFFFF)),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(
             Icons.search_rounded,

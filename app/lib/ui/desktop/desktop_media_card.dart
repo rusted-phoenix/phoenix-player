@@ -60,7 +60,6 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             borderRadius: PhoenixRadius.lg,
             maxTilt: 0.045,
             hoverScale: 1.024,
-            hoverLiftY: -4,
             onHoverChanged: (v) => setState(() => _hovered = v),
             child: Container(
               // Rim on top of the clipped art: drawn underneath, the art's antialiased
@@ -244,7 +243,6 @@ class _PosterImage extends StatelessWidget {
     // costs an offscreen layer per card, and the Watched grid is all dimmed).
     return PhoenixNetworkImage(
       imageUrl: url!,
-      fit: BoxFit.cover,
       memCacheWidth: kPosterDecodeWidth,
       color: dimmed ? const Color(0x55000000) : null,
       colorBlendMode: dimmed ? BlendMode.darken : null,

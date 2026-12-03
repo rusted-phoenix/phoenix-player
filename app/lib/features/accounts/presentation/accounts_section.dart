@@ -890,7 +890,6 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
             const SizedBox(height: 14),
             if (!signedIn) ...[
               Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: PhoenixTextField(

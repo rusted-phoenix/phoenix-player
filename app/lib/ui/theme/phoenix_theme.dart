@@ -12,27 +12,17 @@ abstract final class PhoenixColors {
   static const bgElevated = Color(0xFF0F1014);
   static const bgSurface = Color(0xFF15171D);
 
-  /// Menus, dropdown lists, popovers, hovered/selected list rows.
-  static const bgPopover = Color(0xFF14151B);
-
   /// Dimming behind dialogs.
   static const scrim = Color(0x52000000);
-  static const surfaceGlass = Color(0xB80E1015);
-  static const surfaceCard = Color(0xD60A0B0F);
   static const surfaceControl = Color(0x10FFFFFF);
-  static const surfaceControlHover = Color(0x1AFFFFFF);
 
   // Phoenix ember red: eyebrows, active chips/tabs, selection edges, badges.
   static const accent = Color(0xFFEF4A3C);
   static const accentHover = Color(0xFFFF6455);
-  static const accentPressed = Color(0xFFC9372B);
   static const accentOn = Color(0xFFFFFFFF);
 
   /// Translucent accent fills (badge and icon-tile backgrounds).
   static const accentTint = Color(0x24EF4A3C);
-
-  /// Stronger accent tint (badge outlines).
-  static const accentTintStrong = Color(0x38EF4A3C);
 
   /// Disabled accent buttons and faded accent outlines.
   static const accentDisabled = Color(0x55EF4A3C);
@@ -359,7 +349,6 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
           ),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: TextField(
@@ -367,7 +356,6 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
                 controller: widget.controller,
                 obscureText: widget.obscureText,
                 onSubmitted: widget.onSubmitted,
-                maxLines: 1,
                 style: TextStyle(
                   color: PhoenixColors.textPrimary,
                   fontSize: widget.fontSize,

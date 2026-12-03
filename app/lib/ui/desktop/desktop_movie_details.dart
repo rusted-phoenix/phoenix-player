@@ -52,7 +52,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
   Widget build(BuildContext context) {
     final m = widget.movie;
     final library = ref.watch(libraryProvider);
-    final maxH = ref.watch(settingsProvider).defaultQualityHeight;
+    final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final isFav = library.isFavorite(m.imdbId);
     final isWatched = library.isWatched(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));

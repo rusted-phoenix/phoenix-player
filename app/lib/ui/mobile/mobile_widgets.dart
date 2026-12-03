@@ -26,7 +26,6 @@ class MobileSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Flexible(
           child: Text(
@@ -360,7 +359,6 @@ class MobileHeroArt extends StatelessWidget {
           children: [
             PhoenixNetworkImage(
               imageUrl: url,
-              fit: BoxFit.cover,
               memCacheWidth: memCacheWidth,
               errorWidget: (_, _, _) => const SizedBox.shrink(),
             ),

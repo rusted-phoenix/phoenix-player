@@ -61,7 +61,6 @@ Future<void> queueTorrentDownload(
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          duration: const Duration(seconds: 4),
           backgroundColor: PhoenixColors.glassPopover,
           behavior: SnackBarBehavior.floating,
           content: Text(
@@ -85,7 +84,6 @@ Future<void> queueTorrentDownload(
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          duration: const Duration(seconds: 4),
           backgroundColor: const Color(0xFF281316),
           behavior: SnackBarBehavior.floating,
           content: Text(
@@ -198,6 +196,9 @@ String? defaultQualityFilter(List<SourceItem> sources, int preferredHeight) {
 }
 
 
+/// An explicit resolution label such as `1080p` (vs. a catch-all like `HD`).
+final RegExp _explicitQuality = RegExp(r'^\d+p$');
+
 /// Quality labels present in [sources], ordered by height (480p … 2160p).
 ///
 /// Labels can share a height: the catch-all `HD` (resolution not in the name)
@@ -208,7 +209,7 @@ List<String> qualitiesFor(List<SourceItem> sources) {
   for (final s in sources) {
     seen.putIfAbsent(s.quality, () => s.height);
   }
-  bool explicit(String label) => RegExp(r'^\d+p$').hasMatch(label);
+  bool explicit(String label) => _explicitQuality.hasMatch(label);
   return seen.keys.toList()
     ..sort((a, b) {
       final byHeight = seen[a]!.compareTo(seen[b]!);
@@ -330,7 +331,6 @@ class DetailsHeroStage extends StatelessWidget {
                   if (heroArt != null)
                     PhoenixNetworkImage(
                       imageUrl: heroArt!,
-                      fit: BoxFit.cover,
                       alignment: const Alignment(0.2, -0.25),
                       memCacheWidth: 1600,
                       errorWidget: (_, _, _) => const SizedBox.shrink(),
@@ -339,8 +339,6 @@ class DetailsHeroStage extends StatelessWidget {
                   const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
                         stops: [0.0, 0.45, 0.80, 1.0],
                         colors: [
                           Color(0xE6070709),
@@ -382,7 +380,6 @@ class DetailsHeroStage extends StatelessWidget {
                         child: poster != null
                             ? PhoenixNetworkImage(
                                 imageUrl: poster!,
-                                fit: BoxFit.cover,
                                 memCacheWidth: 420,
                                 errorWidget: (_, _, _) => DetailsFallbackArt(icon: fallbackIcon),
                               )
@@ -754,9 +751,9 @@ class SourcesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final qualities = qualitiesFor(allSources);
-    final settings = ref.watch(settingsProvider);
+    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final status = ref.watch(sourceProviderStatusProvider);
-    final hasProviders = status?.hasConfiguredProviders ?? settings.hasConfiguredStreamSources;
+    final hasProviders = status?.hasConfiguredProviders ?? configured;
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

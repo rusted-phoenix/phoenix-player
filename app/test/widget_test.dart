@@ -113,7 +113,6 @@ const _sampleMovie = MovieItem(
 const _sampleShow = ShowItem(
   imdbId: 'tt0000001',
   title: 'Mini Series',
-  year: null,
   numSeasons: 1,
   rating: 8.1,
 );
@@ -126,6 +125,28 @@ void main() {
       expect(formatBytes(1024), '1.0 KB');
       expect(formatBytes(1536 * 1024), '1.5 MB');
       expect(formatBytes(2.4 * 1024 * 1024 * 1024), '2.4 GB');
+    });
+
+    test('playback rate labels drop a trailing zero', () {
+      expect(formatPlaybackRate(1), '1×');
+      expect(formatPlaybackRate(2), '2×');
+      expect(formatPlaybackRate(1.5), '1.5×');
+      expect(formatPlaybackRate(0.75), '0.75×');
+      expect(formatPlaybackRate(1.25), '1.25×');
+    });
+
+    test('extractInfoHash is stable across repeated (cached) lookups', () {
+      const upper = 'magnet:?xt=urn:btih:A111111111111111111111111111111111111111&dn=Sintel';
+      for (var i = 0; i < 3; i++) {
+        expect(extractInfoHash(upper), 'a111111111111111111111111111111111111111');
+        expect(extractInfoHash('magnet:?dn=no-hash'), isNull);
+      }
+      // More distinct magnets than the cache holds: old entries are evicted, results stay right.
+      for (var i = 0; i < 3000; i++) {
+        final hex = i.toRadixString(16).padLeft(40, '0');
+        expect(extractInfoHash('magnet:?xt=urn:btih:$hex'), hex);
+      }
+      expect(extractInfoHash(upper), 'a111111111111111111111111111111111111111');
     });
 
     test('stream ids of one season pack share a torrent', () {
@@ -2623,7 +2644,6 @@ void main() {
               selected: null,
               progressByHash: const {},
               cachedHashes: const {},
-              hasConfiguredProviders: true,
               coolingDownHosts: const ['addon.example.test (120s)'],
               onSelect: (_) {},
               onDoubleTapPlay: (_) {},

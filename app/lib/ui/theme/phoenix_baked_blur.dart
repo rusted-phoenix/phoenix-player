@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -102,7 +103,7 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
   Future<void> _onImage(ImageInfo info) async {
     final image = info.image;
     final gen = ++_generation;
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final data = await image.toByteData();
     final w = image.width;
     final h = image.height;
     info.dispose();
@@ -112,7 +113,7 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
     _h = h;
     _failed = false;
     _bakedFor = null;
-    _bake();
+    unawaited(_bake());
   }
 
   void _stopListening() {
@@ -198,7 +199,7 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
           duration: phoenixImageFadeIn,
           child: img == null
               ? const SizedBox.expand()
-              : RawImage(image: img, fit: BoxFit.cover, filterQuality: FilterQuality.medium),
+              : RawImage(image: img, fit: BoxFit.cover),
         );
       },
     );
