@@ -19,8 +19,9 @@ import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
+import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
-import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame;
+import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow;
 
 MovieItem _movie(int i, String title) => MovieItem(
   imdbId: 'tt900000$i',
@@ -74,7 +75,13 @@ List<Override> get _overrides => [
   cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
 ];
 
-Future<GoRouter> _pumpApp(WidgetTester tester, UiMode mode) async {
+/// Settings with fixed starting values, without touching the Rust store.
+class _MemorySettings extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings();
+}
+
+Future<GoRouter> _pumpApp(WidgetTester tester, UiMode mode, {List<Override> extra = const []}) async {
   // A 1080p TV (960×540 logical), a desktop window, a phone.
   tester.view.physicalSize = switch (mode) {
     UiMode.tv || UiMode.desktop => const Size(1920, 1080),
@@ -89,7 +96,7 @@ Future<GoRouter> _pumpApp(WidgetTester tester, UiMode mode) async {
   final router = createPhoenixRouter(mode);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides,
+      overrides: [..._overrides, ...extra],
       child: MaterialApp.router(
         routerConfig: router,
         localizationsDelegates: phoenixLocalizationsDelegates,
@@ -159,7 +166,7 @@ void main() {
 
     // The first card has the focus and the hero describes it.
     expect(find.text('Synopsis of Sintel.'), findsOneWidget);
-    expect(find.text('Downloads'), findsNothing); // rail closed
+    expect(find.text('Settings'), findsNothing); // rail closed
 
     await _press(tester, LogicalKeyboardKey.arrowRight);
     expect(find.text('Synopsis of Tears of Steel.'), findsOneWidget);
@@ -170,13 +177,15 @@ void main() {
 
     // Left on a row's first card opens the rail on Home.
     await _press(tester, LogicalKeyboardKey.arrowLeft);
-    expect(find.text('Downloads'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    // Like phones, the TV has no Downloads page.
+    expect(find.text('Downloads'), findsNothing);
     final primary = FocusManager.instance.primaryFocus;
     expect(primary?.debugLabel, 'tv-rail-home');
 
     // Right closes it and the focus goes back to the card.
     await _press(tester, LogicalKeyboardKey.arrowRight);
-    expect(find.text('Downloads'), findsNothing);
+    expect(find.text('Settings'), findsNothing);
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-card');
     expect(find.text('Synopsis of Big Buck Bunny.'), findsOneWidget);
 
@@ -198,7 +207,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(router.routerDelegate.currentConfiguration.uri.path, '/movies');
-    expect(find.text('Downloads'), findsNothing);
+    expect(find.text('Settings'), findsNothing);
     final primary = FocusManager.instance.primaryFocus;
     expect(primary, isNotNull);
     expect(primary!.debugLabel, isNot(startsWith('tv-rail')));
@@ -255,5 +264,153 @@ void main() {
     expect(next, isNot(same(primary)));
     expect(next.debugLabel, 'tv-row-card');
     await _finish(tester);
+  });
+
+  group('TV Settings', () {
+    List<Override> settingsOverrides() => [
+      settingsProvider.overrideWith(_MemorySettings.new),
+      cacheStatsProvider.overrideWith((ref) async => const CacheStatsItem(path: '/cache', sizeBytes: 2048)),
+    ];
+
+    Future<void> openSettings(WidgetTester tester) async {
+      debugTvUiOverride = true;
+      final router = await _pumpApp(tester, UiMode.tv, extra: settingsOverrides());
+      unawaited(router.push('/settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvSettingsScreen), findsOneWidget);
+    }
+
+    testWidgets('the rail has no Downloads and opens the TV Settings page', (tester) async {
+      debugTvUiOverride = true;
+      await _pumpApp(tester, UiMode.tv, extra: settingsOverrides());
+      await tester.pump(const Duration(milliseconds: 300));
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(find.text('Downloads'), findsNothing);
+      for (var i = 0; i < 5; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-rail-settings');
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.byType(TvSettingsScreen), findsOneWidget);
+      expect(find.byType(TvSettingsScreen), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('moving down the sections shows each; OK on a switch flips it', (tester) async {
+      await openSettings(tester);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');
+      expect(find.text('Download next episode in advance'), findsOneWidget);
+
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Subtitle size'), findsOneWidget);
+      expect(find.text('Download next episode in advance'), findsNothing);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+
+      // Right goes into the section's rows; Down to the switch, OK flips it.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
+      final element = tester.element(find.byType(TvSettingsScreen));
+      final container = ProviderScope.containerOf(element);
+      expect(container.read(settingsProvider).downloadNextEpisode, isTrue);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(container.read(settingsProvider).downloadNextEpisode, isFalse);
+
+      // Down past the last row stays in Playback (it used to land on a section
+      // in the list and switch to it).
+      for (var i = 0; i < 4; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
+      expect(find.text('Download next episode in advance'), findsOneWidget);
+      for (var i = 0; i < 2; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowUp);
+      }
+
+      // Left goes back to the section shown, not the one beside the row.
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');
+      expect(find.byType(TvSettingsScreen), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('a choice opens a side panel on the current value; Back goes rows, sections, out', (tester) async {
+      await openSettings(tester);
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitles
+      await _press(tester, LogicalKeyboardKey.select); // into its rows
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitle size
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+
+      // The panel lists the sizes with the current one focused.
+      expect(find.text('Large (125%)'), findsOneWidget);
+      final focusedRow = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvPanelRow>();
+      expect(focusedRow?.title, 'Medium (100%)');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(TvSettingsScreen)));
+      expect(container.read(settingsProvider).subtitleScalePct, 125);
+      expect(find.text('Large (125%)'), findsOneWidget); // the row's value
+
+      // Back: rows -> section list -> out of Settings.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-1');
+      expect(find.byType(TvSettingsScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(TvSettingsScreen), findsNothing);
+      await _finish(tester);
+    });
+
+    testWidgets('clearing the cache asks first, with Cancel focused', (tester) async {
+      debugTvUiOverride = true;
+      var cleared = 0;
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [..._overrides, ...settingsOverrides()],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            actions: tvAppActions,
+            home: TvSettingsScreen(
+              clearCacheAction: () async {
+                cleared++;
+                return 2048;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 6; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown); // Storage & cache
+      }
+      expect(find.text('Clear cache'), findsOneWidget);
+      await _press(tester, LogicalKeyboardKey.arrowRight); // Keep downloaded files
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Clear cache
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel'), findsOneWidget);
+
+      // OK on the focused Cancel keeps the cache.
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(cleared, 0);
+
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(cleared, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

@@ -123,9 +123,6 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
       );
     }
 
-    void download(SourceItem s) =>
-        unawaited(queueTorrentDownload(context, ref, source: s, fallbackTitle: m.title));
-
     final kicker = m.genres.take(3).map((g) => genreLabel(l, g).toUpperCase()).join('  ·  ');
     final credits = [
       if (m.directors.isNotEmpty) '${l.director} ${m.directors.take(2).join(', ')}',
@@ -205,7 +202,6 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                                   context,
                                   data: _sources,
                                   onPlay: (s) => _play(request(s)),
-                                  onDownload: download,
                                 ),
                               ),
                               if (m.trailer != null && m.trailer!.trim().isNotEmpty) ...[

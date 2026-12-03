@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'phoenix_focus.dart';
@@ -341,31 +342,79 @@ class PhoenixTextField extends StatefulWidget {
 }
 
 class _PhoenixTextFieldState extends State<PhoenixTextField> {
+  /// The text field itself; on a TV it only takes focus while typing, so
+  /// moving onto it does not pop up the TV's keyboard.
   final _focus = FocusNode();
+
+  /// TV: OK was pressed on the field and the keyboard is up.
+  bool _typing = false;
+
+  /// TV: the field as a button (what the remote moves to); OK starts typing.
+  final _box = FocusNode(debugLabel: 'text-field-box');
   bool _focused = false;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(_onFocusChange);
+    _box.addListener(_onFocusChange);
   }
 
   void _onFocusChange() {
-    if (mounted) setState(() => _focused = _focus.hasFocus);
+    if (!mounted) return;
+    setState(() {
+      if (isTvUi && !_focus.hasFocus) _typing = false;
+      _focused = _focus.hasFocus || _box.hasFocus;
+    });
   }
 
   @override
   void dispose() {
     _focus.removeListener(_onFocusChange);
+    _box.removeListener(_onFocusChange);
     _focus.dispose();
+    _box.dispose();
     super.dispose();
+  }
+
+  void _startTyping() {
+    setState(() => _typing = true);
+    _focus.canRequestFocus = true;
+    _focus.requestFocus();
+  }
+
+  void _stopTyping() {
+    if (!isTvUi || !_focus.hasFocus) return;
+    _box.requestFocus();
+    setState(() => _typing = false);
+  }
+
+  /// TV: Up / Down while typing leave the field; the same press then moves on.
+  KeyEventResult _onEditKey(FocusNode _, KeyEvent event) {
+    final key = event.logicalKey;
+    if (isTvUi && event is! KeyUpEvent && (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp)) {
+      _stopTyping();
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
+    final field = _build(context);
+    if (!isTvUi) return field;
+    return TvFocusable(
+      focusNode: _box,
+      ring: false,
+      onActivate: _startTyping,
+      child: Focus(canRequestFocus: false, skipTraversal: true, onKeyEvent: _onEditKey, child: field),
+    );
+  }
+
+  Widget _build(BuildContext context) {
+    final tvFocused = isTvUi && _box.hasFocus;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _focus.requestFocus,
+      onTap: isTvUi ? _startTyping : _focus.requestFocus,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 110),
         height: widget.height,
@@ -374,7 +423,12 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
           color: widget.fillColor,
           borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
           border: Border.all(
-            color: _focused ? widget.focusedBorderColor : widget.borderColor,
+            color: tvFocused
+                ? kTvFocusColor
+                : _focused
+                ? widget.focusedBorderColor
+                : widget.borderColor,
+            width: tvFocused ? kTvFocusRingWidth : 1,
           ),
         ),
         child: Row(
@@ -382,9 +436,15 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
             Expanded(
               child: TextField(
                 focusNode: _focus,
+                canRequestFocus: !isTvUi || _typing,
                 controller: widget.controller,
                 obscureText: widget.obscureText,
-                onSubmitted: widget.onSubmitted,
+                onSubmitted: (v) {
+                  _stopTyping();
+                  widget.onSubmitted?.call(v);
+                },
+                // TV: keep the focus on the field when the keyboard's Done is pressed.
+                onEditingComplete: isTvUi ? () {} : null,
                 style: TextStyle(
                   color: PhoenixColors.textPrimary,
                   fontSize: widget.fontSize,

@@ -3811,6 +3811,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mark watched, pick a source'**
   String get tvHintEpisodeActions;
+
+  /// Key hint in TV Settings: what OK on a section does.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get tvSettingsOpen;
+
+  /// Key hint in TV Settings: what OK on a setting does.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get tvSettingsChange;
+
+  /// Key hint in TV Settings: Back returns to the section list.
+  ///
+  /// In en, this message translates to:
+  /// **'Sections'**
+  String get tvSettingsSections;
 }
 
 class _AppLocalizationsDelegate

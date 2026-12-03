@@ -1866,5 +1866,17 @@
   "tvHintEpisodeActions": "Mark watched, pick a source",
   "@tvHintEpisodeActions": {
     "description": "Key hint: what holding OK on an episode does."
+  },
+  "tvSettingsOpen": "Open",
+  "@tvSettingsOpen": {
+    "description": "Key hint in TV Settings: what OK on a section does."
+  },
+  "tvSettingsChange": "Change",
+  "@tvSettingsChange": {
+    "description": "Key hint in TV Settings: what OK on a setting does."
+  },
+  "tvSettingsSections": "Sections",
+  "@tvSettingsSections": {
+    "description": "Key hint in TV Settings: Back returns to the section list."
   }
 }

@@ -78,4 +78,10 @@ abstract final class TvColors {
 
   /// Badges over artwork (an episode's Watched mark).
   static const badgeBackground = Color(0xBF09090B);
+
+  /// Track of a switch that is off, on a dark row.
+  static const switchOff = Color(0x33FFFFFF);
+
+  /// Track of a switch that is off, on a focused (white) row.
+  static const switchOffOnLight = Color(0xFFB9BDC6);
 }

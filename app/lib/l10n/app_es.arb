@@ -617,5 +617,8 @@
   "tvKeyHoldOk": "Mantén OK",
   "tvHintMoreActions": "Más acciones",
   "tvHintPlayEpisode": "Reproducir episodio",
-  "tvHintEpisodeActions": "Marcar como visto, elegir fuente"
+  "tvHintEpisodeActions": "Marcar como visto, elegir fuente",
+  "tvSettingsOpen": "Abrir",
+  "tvSettingsChange": "Cambiar",
+  "tvSettingsSections": "Secciones"
 }

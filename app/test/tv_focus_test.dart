@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
 void main() {
   group('pickTvFocusTarget', () {
@@ -188,5 +189,38 @@ void main() {
     final candidates = tvFocusCandidates(FocusManager.instance.rootScope);
     expect(candidates, contains(top));
     expect(candidates, isNot(contains(under)));
+  });
+
+  testWidgets('on TV, moving onto a text field does not open the keyboard; OK does', (tester) async {
+    debugTvUiOverride = true;
+    addTearDown(() => debugTvUiOverride = null);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Column(
+            children: [
+              TvFocusable(autofocus: true, onActivate: () {}, child: const Text('above')),
+              PhoenixTextField(controller: controller, hintText: 'URL'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    // Up while typing stops typing and moves on.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 }

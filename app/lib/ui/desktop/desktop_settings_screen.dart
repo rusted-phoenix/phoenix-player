@@ -26,7 +26,8 @@ import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
-const _subtitleLanguageOptions = <(String, String)>[
+/// Subtitle languages offered in Settings: (code, English name); '' = off.
+const subtitleLanguageOptions = <(String, String)>[
   ('', 'Off'),
   ('en', 'English'),
   ('es', 'Spanish'),
@@ -45,14 +46,16 @@ const _subtitleLanguageOptions = <(String, String)>[
   ('zh', 'Chinese'),
 ];
 
-List<(String, String)> _subtitleColorOptions(AppLocalizations l) => [
+/// Subtitle colours offered in Settings: (hex, label).
+List<(String, String)> subtitleColorOptions(AppLocalizations l) => [
       ('#FFFFFF', l.colorWhite),
       ('#F5D76E', l.colorWarmYellow),
       ('#7CE0FF', l.colorSoftCyan),
       ('#D0D5DF', l.colorLightGrey),
     ];
 
-List<(String, String)> _subtitleBgOptions(AppLocalizations l) => [
+/// Subtitle styles offered in Settings: (id, label).
+List<(String, String)> subtitleBgOptions(AppLocalizations l) => [
       ('outline', l.subtitleStyleOutline),
       ('box', l.subtitleStyleBox),
       ('none', l.subtitleStyleShadow),
@@ -344,16 +347,16 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                       label: l.defaultSubtitleLanguage,
                       subtitle:
                           l.defaultSubtitleLanguageSubtitle,
-                      value: _subtitleLanguageOptions.any(
+                      value: subtitleLanguageOptions.any(
                               (o) => o.$1 == (settings.defaultSubtitleLanguage ?? ''))
                           ? (settings.defaultSubtitleLanguage ?? '')
                           : '',
-                      options: [for (final o in _subtitleLanguageOptions) o.$1],
+                      options: [for (final o in subtitleLanguageOptions) o.$1],
                       itemLabel: (code) => code.isEmpty
                           ? l.off
                           : languageLabel(
                               l,
-                              _subtitleLanguageOptions
+                              subtitleLanguageOptions
                                   .firstWhere((o) => o.$1 == code, orElse: () => ('', ''))
                                   .$2,
                             ),
@@ -385,12 +388,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     _SettingDropdownRow<String>(
                       label: l.subtitleColor,
                       subtitle: l.subtitleColorSubtitle,
-                      value: _subtitleColorOptions(l)
+                      value: subtitleColorOptions(l)
                               .any((o) => o.$1 == settings.subtitleColor)
                           ? settings.subtitleColor
                           : '#FFFFFF',
-                      options: [for (final o in _subtitleColorOptions(l)) o.$1],
-                      itemLabel: (hex) => _subtitleColorOptions(l)
+                      options: [for (final o in subtitleColorOptions(l)) o.$1],
+                      itemLabel: (hex) => subtitleColorOptions(l)
                           .firstWhere((o) => o.$1 == hex, orElse: () => ('#FFFFFF', l.colorWhite))
                           .$2,
                       onChanged: (v) {
@@ -401,12 +404,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     _SettingDropdownRow<String>(
                       label: l.subtitleStyle,
                       subtitle: l.subtitleStyleSubtitle,
-                      value: _subtitleBgOptions(l)
+                      value: subtitleBgOptions(l)
                               .any((o) => o.$1 == settings.subtitleBackground)
                           ? settings.subtitleBackground
                           : 'outline',
-                      options: [for (final o in _subtitleBgOptions(l)) o.$1],
-                      itemLabel: (id) => _subtitleBgOptions(l)
+                      options: [for (final o in subtitleBgOptions(l)) o.$1],
+                      itemLabel: (id) => subtitleBgOptions(l)
                           .firstWhere(
                             (o) => o.$1 == id,
                             orElse: () => ('outline', l.subtitleStyleOutline),
@@ -757,7 +760,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
       (
         title: l.settingsAbout,
-        children: const [_AboutPane()],
+        children: const [SettingsAboutPane()],
       ),
     ];
 
@@ -819,7 +822,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.stretch,
                                       children: [
                                         _SectionHeading(
-                                          icon: _sectionIcons[active % _sectionIcons.length],
+                                          icon: settingsSectionIcons[active % settingsSectionIcons.length],
                                           eyebrow: l.settings,
                                           title: section.title,
                                           description: description,
@@ -834,7 +837,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                       sections: [
                                         for (var i = 0; i < sections.length; i++)
                                           (
-                                            icon: _sectionIcons[i % _sectionIcons.length],
+                                            icon: settingsSectionIcons[i % settingsSectionIcons.length],
                                             title: sections[i].title,
                                             description: i < descriptions.length ? descriptions[i] : null,
                                             children: sections[i].children,
@@ -971,8 +974,9 @@ List<(String, String)> _credits(AppLocalizations l) => [
 
 /// Settings → About: the app's card (logo, name, version, tagline, links),
 /// credits, and the license line.
-class _AboutPane extends ConsumerWidget {
-  const _AboutPane();
+class SettingsAboutPane extends ConsumerWidget {
+  /// Creates the About pane.
+  const SettingsAboutPane({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1404,7 +1408,7 @@ class _SectionHeading extends StatelessWidget {
 }
 
 /// Icons for the Settings sections, in the order the sections are listed.
-const _sectionIcons = <IconData>[
+const settingsSectionIcons = <IconData>[
   Icons.play_circle_outline_rounded,
   Icons.subtitles_outlined,
   Icons.translate_rounded,
@@ -1442,7 +1446,7 @@ class _SectionNav extends StatelessWidget {
               for (var i = 0; i < titles.length; i++)
                 _SectionNavItem(
                   label: titles[i],
-                  icon: _sectionIcons[i % _sectionIcons.length],
+                  icon: settingsSectionIcons[i % settingsSectionIcons.length],
                   active: i == active,
                   onTap: () => onTap(i),
                 ),

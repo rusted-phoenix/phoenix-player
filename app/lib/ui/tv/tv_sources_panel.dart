@@ -35,13 +35,12 @@ class TvSourcesData {
 }
 
 /// The "Sources · N" side panel of the TV details pages: quality chips over
-/// every stream, resumable ones first. OK plays a stream, holding OK
-/// downloads it; Back closes the panel.
+/// every stream, resumable ones first. OK plays a stream; Back closes the
+/// panel. There is no download here: like phones, the TV has no Downloads page.
 Future<void> showTvSourcesPanel(
   BuildContext context, {
   required ValueListenable<TvSourcesData> data,
   required ValueChanged<SourceItem> onPlay,
-  required ValueChanged<SourceItem> onDownload,
 }) {
   return showTvSidePanel<void>(
     context,
@@ -51,20 +50,15 @@ Future<void> showTvSourcesPanel(
         Navigator.of(panelContext).pop();
         onPlay(s);
       },
-      onDownload: (s) {
-        Navigator.of(panelContext).pop();
-        onDownload(s);
-      },
     ),
   );
 }
 
 class _TvSourcesPanel extends ConsumerStatefulWidget {
-  const _TvSourcesPanel({required this.data, required this.onPlay, required this.onDownload});
+  const _TvSourcesPanel({required this.data, required this.onPlay});
 
   final ValueListenable<TvSourcesData> data;
   final ValueChanged<SourceItem> onPlay;
-  final ValueChanged<SourceItem> onDownload;
 
   @override
   ConsumerState<_TvSourcesPanel> createState() => _TvSourcesPanelState();
@@ -132,7 +126,6 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
                         progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
                         cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
                         onPlay: () => widget.onPlay(visible[i]),
-                        onDownload: () => widget.onDownload(visible[i]),
                       ),
                     ),
             ),
@@ -140,7 +133,6 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
             TvKeyHints(
               hints: [
                 TvKeyHint(l.tvKeyOk, l.play),
-                TvKeyHint(l.tvKeyHoldOk, l.download),
                 TvKeyHint(l.back, l.close),
               ],
             ),
@@ -205,7 +197,6 @@ class _SourceRow extends StatelessWidget {
     required this.progress,
     required this.cached,
     required this.onPlay,
-    required this.onDownload,
   });
 
   final SourceItem source;
@@ -213,7 +204,6 @@ class _SourceRow extends StatelessWidget {
   final WatchProgressItem? progress;
   final bool cached;
   final VoidCallback onPlay;
-  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -236,7 +226,6 @@ class _SourceRow extends StatelessWidget {
       height: 54,
       title: title,
       onPressed: onPlay,
-      onLongPress: onDownload,
       leading: (focused) => Container(
         width: 58,
         height: 26,

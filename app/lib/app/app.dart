@@ -29,8 +29,8 @@ import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_home_screen.dart';
 import '../ui/tv/tv_movie_screen.dart';
 import '../ui/tv/tv_search_screen.dart';
+import '../ui/tv/tv_settings_screen.dart';
 import '../ui/tv/tv_show_screen.dart';
-import '../ui/tv/tv_widgets.dart' show TvZoom;
 import '../ui/tv/tv_shell.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
@@ -200,18 +200,14 @@ GoRouter createPhoenixRouter(UiMode mode) {
       ),
       GoRoute(
         path: '/downloads',
-        pageBuilder: (_, state) =>
-            _cinemaTransition(
-              state.pageKey,
-              isTv ? const TvZoom(child: DesktopDownloadsScreen()) : const DesktopDownloadsScreen(),
-            ),
+        pageBuilder: (_, state) => _cinemaTransition(state.pageKey, const DesktopDownloadsScreen()),
       ),
       GoRoute(
         path: '/settings',
         pageBuilder: (_, state) =>
             _cinemaTransition(
               state.pageKey,
-              isTv ? const TvZoom(child: DesktopSettingsScreen()) : const DesktopSettingsScreen(),
+              isTv ? const TvSettingsScreen() : const DesktopSettingsScreen(),
             ),
       ),
       GoRoute(

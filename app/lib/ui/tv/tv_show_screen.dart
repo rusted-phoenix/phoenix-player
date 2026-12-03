@@ -186,16 +186,6 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
       context,
       data: _sources,
       onPlay: play,
-      onDownload: (s) => unawaited(
-        queueTorrentDownload(
-          context,
-          ref,
-          source: s,
-          fallbackTitle: episodeTitle,
-          season: activeEp?.season,
-          episode: activeEp?.episode,
-        ),
-      ),
     );
 
     // An episode was picked with OK (or "pick a source"): act once its

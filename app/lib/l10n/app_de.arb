@@ -617,5 +617,8 @@
   "tvKeyHoldOk": "OK halten",
   "tvHintMoreActions": "Weitere Aktionen",
   "tvHintPlayEpisode": "Folge abspielen",
-  "tvHintEpisodeActions": "Als gesehen markieren, Quelle wählen"
+  "tvHintEpisodeActions": "Als gesehen markieren, Quelle wählen",
+  "tvSettingsOpen": "Öffnen",
+  "tvSettingsChange": "Ändern",
+  "tvSettingsSections": "Bereiche"
 }

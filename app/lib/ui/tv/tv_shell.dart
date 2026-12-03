@@ -36,7 +36,8 @@ Widget tvBranchContainer(BuildContext context, StatefulNavigationShell navigatio
 }
 
 /// The Android TV shell: a side rail of icons on the left (Search, the five
-/// tabs, Downloads and Settings) and the tab page beside it.
+/// tabs and Settings) and the tab page beside it. Like phones, the TV has no
+/// Downloads page.
 ///
 /// The rail is out of the remote's way until Left is pressed at the left edge
 /// of the page: then it opens with labels over a dimmed page. Right or Back
@@ -73,7 +74,7 @@ class TvShellScope extends InheritedWidget {
   bool updateShouldNotify(TvShellScope old) => false;
 }
 
-enum _RailItem { search, home, movies, series, favorites, watched, downloads, settings }
+enum _RailItem { search, home, movies, series, favorites, watched, settings }
 
 class _TvShellState extends ConsumerState<TvShell> {
   bool _railOpen = false;
@@ -236,10 +237,9 @@ class _TvShellState extends ConsumerState<TvShell> {
         widget.onSelectBranch(3);
       case _RailItem.watched:
         widget.onSelectBranch(4);
-      case _RailItem.downloads:
       case _RailItem.settings:
         setState(() => _railOpen = false);
-        await context.push(item == _RailItem.downloads ? '/downloads' : '/settings');
+        await context.push('/settings');
         if (mounted) _focusContent();
         return;
     }
@@ -359,7 +359,6 @@ class _Rail extends StatelessWidget {
     _RailItem.series => (Icons.tv_rounded, l.navSeries),
     _RailItem.favorites => (Icons.favorite_border_rounded, l.navFavorites),
     _RailItem.watched => (Icons.check_circle_outline_rounded, l.navWatched),
-    _RailItem.downloads => (Icons.downloading_rounded, l.downloads),
     _RailItem.settings => (Icons.tune_rounded, l.settings),
   };
 
@@ -404,8 +403,6 @@ class _Rail extends StatelessWidget {
               const SizedBox(height: 28),
               for (final i in _RailItem.values.take(6)) ...[item(i), const SizedBox(height: 6)],
               const Spacer(),
-              item(_RailItem.downloads),
-              const SizedBox(height: 6),
               item(_RailItem.settings),
             ],
           ),

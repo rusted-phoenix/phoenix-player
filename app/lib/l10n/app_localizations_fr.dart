@@ -2251,4 +2251,13 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tvHintEpisodeActions => 'Marquer comme vu, choisir une source';
+
+  @override
+  String get tvSettingsOpen => 'Ouvrir';
+
+  @override
+  String get tvSettingsChange => 'Modifier';
+
+  @override
+  String get tvSettingsSections => 'Sections';
 }
