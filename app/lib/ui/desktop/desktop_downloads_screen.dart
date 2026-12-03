@@ -680,8 +680,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       title: context.l10n.downloadsTitle,
       onBack: () => context.pop(),
       overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(top: desktop ? 30 : 20, bottom: 56 + MediaQuery.viewPaddingOf(context).bottom),
+      // Builder: on phones the page scrolls under the top bar, so it starts
+      // below it (DesktopSubpage.topInsetOf).
+      child: Builder(
+        builder: (context) => SingleChildScrollView(
+        padding: EdgeInsets.only(
+          top: desktop ? 30 : DesktopSubpage.topInsetOf(context) + 20,
+          bottom: 56 + MediaQuery.viewPaddingOf(context).bottom,
+        ),
         // Content centred like Settings on large windows.
         child: Center(
           child: ConstrainedBox(
@@ -749,6 +755,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               ),
             ),
           ),
+        ),
         ),
       ),
     );

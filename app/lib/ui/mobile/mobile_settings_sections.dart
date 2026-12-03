@@ -20,12 +20,21 @@ typedef MobileSettingsSection = ({
 /// of one long scroll through every setting. The opened category scrolls up to
 /// the top of the page once it has unfolded.
 class MobileSettingsSections extends StatefulWidget {
-  const MobileSettingsSections({super.key, required this.sections, this.initiallyOpen});
+  const MobileSettingsSections({
+    super.key,
+    required this.sections,
+    this.initiallyOpen,
+    this.topInset = 0,
+  });
 
   final List<MobileSettingsSection> sections;
 
   /// Category open when the page is shown (null = all closed).
   final int? initiallyOpen;
+
+  /// Height of the top bar the page scrolls under: an opened category is
+  /// brought up to just below it, not behind it.
+  final double topInset;
 
   @override
   State<MobileSettingsSections> createState() => _MobileSettingsSectionsState();
@@ -54,9 +63,14 @@ class _MobileSettingsSectionsState extends State<MobileSettingsSections> {
       if (box is! RenderBox || viewport is! RenderBox) return;
       final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
       if (top + box.size.height <= viewport.size.height) return;
+      final position = Scrollable.of(ctx).position;
+      final target = (position.pixels + top - widget.topInset - 8).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
       unawaited(
-        Scrollable.ensureVisible(
-          ctx,
+        position.animateTo(
+          target,
           duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
         ),

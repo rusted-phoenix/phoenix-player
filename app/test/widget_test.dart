@@ -50,6 +50,7 @@ import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_details_screens.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
+import 'package:phoenix/ui/mobile/mobile_widgets.dart' show kMobileTopBarHeight;
 import 'package:phoenix/ui/mobile/mobile_glass_header.dart';
 import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 
@@ -2014,6 +2015,56 @@ void main() {
       await tester.drag(find.text('Row 4'), const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(frost(), 0);
+    });
+
+    testWidgets('Settings and Downloads on phones scroll under a top bar that frosts', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      debugDesktopHostOverride = false;
+      addTearDown(() => debugDesktopHostOverride = null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: DesktopSubpage(
+            title: 'Settings',
+            onBack: () {},
+            child: Builder(
+              builder: (context) => ListView(
+                padding: EdgeInsets.only(top: DesktopSubpage.topInsetOf(context)),
+                children: [for (var i = 0; i < 40; i++) SizedBox(height: 80, child: Text('Row $i'))],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      double frost() => tester
+          .widget<AnimatedOpacity>(
+            find.descendant(
+              of: find.byType(MobileGlassHeaderPage),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          )
+          .opacity;
+
+      // Back sits where the other phone top bars put their buttons, and the
+      // page starts below the bar.
+      final back = tester.getRect(find.byTooltip('Back'));
+      expect(back.topLeft, const Offset(20, 12));
+      expect(tester.getTopLeft(find.text('Row 0')).dy, kMobileTopBarHeight);
+      expect(frost(), 0);
+
+      await tester.drag(find.text('Row 2'), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Row 1')).dy, lessThan(kMobileTopBarHeight));
+      expect(tester.getRect(find.byTooltip('Back')), back);
+      expect(frost(), 1);
     });
 
     testWidgets('MobileSettingsSections opens one category at a time', (tester) async {

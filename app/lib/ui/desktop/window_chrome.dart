@@ -8,7 +8,9 @@ import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
 
 import '../../src/rust/api/store.dart' as store;
-import '../mobile/mobile_widgets.dart' show MobilePageTitle, MobileRoundButton;
+import '../mobile/mobile_glass_header.dart';
+import '../mobile/mobile_widgets.dart'
+    show MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
@@ -74,8 +76,14 @@ void restoreDesktopWindowBounds() {
 /// (Windows and Linux; macOS keeps its traffic lights).
 bool get hasDesktopCaptionButtons => !kIsWeb && (Platform.isWindows || Platform.isLinux);
 
+/// Tests: force the desktop (true) or phone (false) layout of shared screens.
+/// Null = the real platform.
+@visibleForTesting
+bool? debugDesktopHostOverride;
+
 bool get isDesktopHost =>
-    !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    debugDesktopHostOverride ??
+    (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux));
 
 /// Returns whether the native desktop window is currently in fullscreen mode.
 bool isDesktopFullScreen() {
@@ -373,6 +381,10 @@ class DesktopDetailTopBar extends StatelessWidget {
 
 /// A full-screen page outside the shell tabs (Settings, Downloads): the
 /// screen's wallpaper, the shared [DesktopDetailTopBar], then [child].
+///
+/// Phones: the page scrolls under a pinned top bar that frosts over it, like
+/// the tabs and details pages ([MobileGlassHeaderPage]). [child] then starts
+/// [topInsetOf] below the top of the screen.
 class DesktopSubpage extends StatelessWidget {
   const DesktopSubpage({super.key, required this.title, required this.onBack, required this.child, this.overlay});
 
@@ -383,26 +395,62 @@ class DesktopSubpage extends StatelessWidget {
   /// Drawn over everything (e.g. the Android navigation-bar scrim).
   final Widget? overlay;
 
+  /// How far [child]'s content must start below its top edge: the phone top
+  /// bar it scrolls under (status bar included), 0 on desktop.
+  static double topInsetOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_SubpageTopInset>()?.height ?? 0;
+
   @override
   Widget build(BuildContext context) {
+    final Widget page;
+    if (isDesktopHost) {
+      page = Column(
+        children: [
+          DesktopDetailTopBar(title: title, onBack: onBack),
+          Expanded(child: child),
+        ],
+      );
+    } else {
+      page = MobileGlassHeaderPage(
+        header: SizedBox(
+          height: kMobileTopBarHeight,
+          child: Padding(
+            // Same place and margins as the other phone top bars.
+            padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
+            child: Row(
+              children: [
+                MobileRoundButton(icon: Icons.chevron_left_rounded, tooltip: context.l10n.back, onTap: onBack),
+                const SizedBox(width: 14),
+                Expanded(child: MobilePageTitle(title)),
+              ],
+            ),
+          ),
+        ),
+        body: (context, headerHeight) => _SubpageTopInset(height: headerHeight, child: child),
+      );
+    }
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
       body: PhoenixWallpaper(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Column(
-              children: [
-                DesktopDetailTopBar(title: title, onBack: onBack),
-                Expanded(child: child),
-              ],
-            ),
+            page,
             ?overlay,
           ],
         ),
       ),
     );
   }
+}
+
+class _SubpageTopInset extends InheritedWidget {
+  const _SubpageTopInset({required this.height, required super.child});
+
+  final double height;
+
+  @override
+  bool updateShouldNotify(_SubpageTopInset old) => old.height != height;
 }
 
 /// Precision-drawn native Windows 11 caption buttons (1px crisp hairline glyphs,

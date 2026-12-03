@@ -794,11 +794,14 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                           onTap: _select,
                         ),
                       Expanded(
-                        child: SingleChildScrollView(
+                        // Builder: on phones the page scrolls under the top bar, so
+                        // it starts below it (DesktopSubpage.topInsetOf).
+                        child: Builder(
+                          builder: (context) => SingleChildScrollView(
                           controller: _scroll,
                           padding: EdgeInsets.fromLTRB(
                             desktop ? 28 : hPad,
-                            desktop ? 30 : 20,
+                            desktop ? 30 : DesktopSubpage.topInsetOf(context) + 20,
                             desktop ? PhoenixMetrics.pageGutter : hPad,
                             bottomPad,
                           ),
@@ -824,6 +827,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     )
                                   // Phones: the same categories, collapsible, one open at a time.
                                   : MobileSettingsSections(
+                                      topInset: DesktopSubpage.topInsetOf(context),
                                       sections: [
                                         for (var i = 0; i < sections.length; i++)
                                           (
@@ -836,6 +840,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     ),
                             ),
                           ),
+                        ),
                         ),
                       ),
                     ],
