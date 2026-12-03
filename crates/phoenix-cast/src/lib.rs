@@ -14,6 +14,7 @@ pub mod external;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -104,13 +105,48 @@ pub struct CastSessionInfo {
     pub title: String,
     /// Best-known playing vs paused state.
     pub playing: bool,
-    /// Best-known playback position in seconds (tracked live for external players).
+    /// Best-known playback position in seconds (polled live from TVs and external players).
     #[serde(default)]
     pub position_secs: Option<u64>,
-    /// Best-known total media duration in seconds (tracked live for external players).
+    /// Best-known total media duration in seconds (polled live from TVs and external players).
     #[serde(default)]
     pub duration_secs: Option<u64>,
 }
+
+/// Whether a TV is playing, as it reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeviceState {
+    /// Playing.
+    Playing,
+    /// Paused.
+    Paused,
+    /// Loading or buffering; its position may read 0 meanwhile.
+    Loading,
+    /// Stopped, finished, or nothing loaded.
+    Stopped,
+    /// A state this app doesn't know.
+    #[default]
+    Unknown,
+}
+
+/// What a DLNA renderer or Chromecast reported about its playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DevicePlaybackStatus {
+    /// Transport state.
+    pub state: DeviceState,
+    /// Position in whole seconds, if the device reports one.
+    pub position_secs: Option<u64>,
+    /// Length in whole seconds, if known (never 0).
+    pub duration_secs: Option<u64>,
+    /// The device says the media played to its end.
+    pub finished: bool,
+}
+
+/// How often a TV is asked where it has got to.
+const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Tells cast sessions apart, so a poll never writes into a newer session.
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Trait abstracting casting discovery and remote transport control.
 #[async_trait]
@@ -162,6 +198,14 @@ enum ActiveBackend {
 struct ActiveState {
     info: CastSessionInfo,
     backend: ActiveBackend,
+    /// Unique per `play`.
+    session: u64,
+    /// Bumped by every pause, resume and seek, so a status poll that was
+    /// already on its way can't undo what the user just did.
+    commands: u64,
+    /// Where a DLNA TV still has to be sought to once it plays: DLNA has no
+    /// start time, and most renderers refuse a seek while they load.
+    pending_start: Option<u64>,
 }
 
 type ExternalPlayersCache = Arc<Mutex<Option<(Instant, Vec<CastDevice>)>>>;
@@ -231,6 +275,17 @@ impl PhoenixCastManager {
             && let Some(st) = guard.as_mut()
         {
             st.info.playing = playing;
+            st.commands += 1;
+        }
+    }
+
+    fn set_position(&self, position_secs: f32) {
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(st) = guard.as_mut()
+        {
+            st.info.position_secs = Some(position_secs.max(0.0).floor() as u64);
+            st.commands += 1;
+            st.pending_start = None;
         }
     }
     /// Detects locally installed external media players (VLC, mpv) separately from network Cast devices.
@@ -344,11 +399,27 @@ impl CastController for PhoenixCastManager {
             position_secs: media.start_position_secs,
             duration_secs: None,
         };
+        let session = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+        let polls_device = !matches!(backend, ActiveBackend::External { .. });
+        let pending_start = match backend {
+            ActiveBackend::Dlna { .. } => media.start_position_secs.filter(|s| *s > 0),
+            _ => None,
+        };
         if let Ok(mut guard) = self.active.lock() {
             *guard = Some(ActiveState {
                 info: info.clone(),
                 backend,
+                session,
+                commands: 0,
+                pending_start,
             });
+        }
+        if polls_device {
+            tokio::spawn(poll_device_loop(
+                self.http.clone(),
+                self.active.clone(),
+                session,
+            ));
         }
         Ok(info)
     }
@@ -424,6 +495,7 @@ impl CastController for PhoenixCastManager {
                 ));
             }
         }
+        self.set_position(position_secs);
         Ok(())
     }
 
@@ -548,6 +620,120 @@ async fn poll_external_player_loop(
     }
 }
 
+/// Asks the TV of cast `session` every [`DEVICE_POLL_INTERVAL`] where it has
+/// got to, until that session ends or is replaced.
+async fn poll_device_loop(
+    http: reqwest::Client,
+    active: Arc<Mutex<Option<ActiveState>>>,
+    session: u64,
+) {
+    let mut failures = 0u32;
+    loop {
+        tokio::time::sleep(DEVICE_POLL_INTERVAL).await;
+        let Some((backend, commands)) = active.lock().ok().and_then(|guard| {
+            guard
+                .as_ref()
+                .filter(|st| st.session == session)
+                .map(|st| (st.backend.clone(), st.commands))
+        }) else {
+            break;
+        };
+        let result = match &backend {
+            ActiveBackend::Dlna { control_url } => dlna::status(&http, control_url).await,
+            ActiveBackend::Chromecast {
+                host,
+                port,
+                transport_id,
+                media_session_id,
+                ..
+            } => {
+                chromecast::status(host.clone(), *port, transport_id.clone(), *media_session_id)
+                    .await
+            }
+            ActiveBackend::External { .. } => break,
+        };
+        match result {
+            Ok(status) => {
+                failures = 0;
+                let mut start_at = None;
+                if let Ok(mut guard) = active.lock()
+                    && let Some(st) = guard.as_mut()
+                    && st.session == session
+                    && st.commands == commands
+                {
+                    if matches!(status.state, DeviceState::Playing | DeviceState::Paused) {
+                        start_at = st.pending_start.take();
+                    }
+                    if start_at.is_none() {
+                        apply_device_status(&mut st.info, status);
+                    }
+                }
+                if let (Some(start), ActiveBackend::Dlna { control_url }) = (start_at, &backend) {
+                    match dlna::seek(&http, control_url, start as f32).await {
+                        Ok(()) => {
+                            if let Ok(mut guard) = active.lock()
+                                && let Some(st) = guard.as_mut()
+                                && st.session == session
+                                && st.commands == commands
+                            {
+                                st.info.position_secs = Some(start);
+                                st.info.duration_secs =
+                                    status.duration_secs.or(st.info.duration_secs);
+                                st.info.playing = status.state == DeviceState::Playing;
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "TV refused the seek to the resume point");
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                failures += 1;
+                // Once per outage, not every two seconds.
+                if failures == 3 {
+                    tracing::warn!(error = %e, "cast device stopped answering status polls");
+                }
+            }
+        }
+    }
+}
+
+/// Folds one TV status report into the session snapshot.
+fn apply_device_status(info: &mut CastSessionInfo, status: DevicePlaybackStatus) {
+    if let Some(duration) = status.duration_secs {
+        info.duration_secs = Some(duration);
+    }
+    match status.state {
+        DeviceState::Playing | DeviceState::Paused => {
+            info.playing = status.state == DeviceState::Playing;
+            if let Some(pos) = status.position_secs {
+                info.position_secs = Some(pos);
+            }
+        }
+        // Positions read 0 while a TV loads or seeks: keep the last good one.
+        DeviceState::Loading => {}
+        DeviceState::Stopped => {
+            info.playing = false;
+            let near_end = matches!(
+                (info.position_secs, info.duration_secs),
+                (Some(pos), Some(dur)) if dur > 0 && pos.saturating_mul(100) >= dur.saturating_mul(90)
+            );
+            // Played to the end: record it, so it counts as watched.
+            if (status.finished || near_end)
+                && let Some(dur) = info.duration_secs
+            {
+                info.position_secs = Some(dur);
+            }
+        }
+        DeviceState::Unknown => {
+            if let Some(pos) = status.position_secs.filter(|p| *p > 0) {
+                info.position_secs = Some(pos);
+            }
+        }
+    }
+}
+
 fn apply_external_status(info: &mut CastSessionInfo, status: external::ExternalPlaybackStatus) {
     info.playing = status.playing;
     if status.duration_secs > 0 {
@@ -588,6 +774,232 @@ mod tests {
             position_secs: None,
             duration_secs: None,
         }
+    }
+
+    fn status(state: DeviceState, pos: Option<u64>, dur: Option<u64>) -> DevicePlaybackStatus {
+        DevicePlaybackStatus {
+            state,
+            position_secs: pos,
+            duration_secs: dur,
+            finished: false,
+        }
+    }
+
+    #[test]
+    fn tv_status_tracks_position_and_keeps_it_through_loading() {
+        let mut info = sample_external_info();
+        info.position_secs = Some(600); // cast resumed from 10:00
+        apply_device_status(&mut info, status(DeviceState::Loading, Some(0), None));
+        assert_eq!(info.position_secs, Some(600), "a loading TV reads 0:00");
+        apply_device_status(
+            &mut info,
+            status(DeviceState::Playing, Some(1830), Some(5400)),
+        );
+        assert_eq!(
+            (info.position_secs, info.duration_secs),
+            (Some(1830), Some(5400))
+        );
+        assert!(info.playing);
+        apply_device_status(&mut info, status(DeviceState::Paused, Some(1832), None));
+        assert_eq!(info.position_secs, Some(1832));
+        assert_eq!(
+            info.duration_secs,
+            Some(5400),
+            "kept when a report lacks it"
+        );
+        assert!(!info.playing);
+        apply_device_status(&mut info, status(DeviceState::Unknown, Some(0), None));
+        assert_eq!(info.position_secs, Some(1832));
+    }
+
+    #[test]
+    fn tv_that_stops_at_the_end_counts_as_watched() {
+        let mut info = sample_external_info();
+        apply_device_status(
+            &mut info,
+            status(DeviceState::Playing, Some(5290), Some(5400)),
+        );
+        // DLNA renderers stop and reset RelTime to 0 at the end.
+        apply_device_status(&mut info, status(DeviceState::Stopped, Some(0), None));
+        assert_eq!(info.position_secs, Some(5400));
+        assert!(!info.playing);
+
+        // Stopped half-way: the position stays where it was.
+        let mut info = sample_external_info();
+        apply_device_status(
+            &mut info,
+            status(DeviceState::Playing, Some(2000), Some(5400)),
+        );
+        apply_device_status(&mut info, status(DeviceState::Stopped, None, None));
+        assert_eq!(info.position_secs, Some(2000));
+
+        // A Chromecast says so outright.
+        let mut info = sample_external_info();
+        apply_device_status(
+            &mut info,
+            status(DeviceState::Playing, Some(1000), Some(5400)),
+        );
+        apply_device_status(
+            &mut info,
+            DevicePlaybackStatus {
+                finished: true,
+                ..status(DeviceState::Stopped, None, None)
+            },
+        );
+        assert_eq!(info.position_secs, Some(5400));
+    }
+
+    /// A DLNA renderer that loads for a moment, then plays in real time.
+    #[derive(Default)]
+    struct FakeRenderer {
+        actions: Vec<String>,
+        polls: u32,
+        position: u64,
+    }
+
+    async fn serve_fake_renderer(listener: tokio::net::TcpListener, tv: Arc<Mutex<FakeRenderer>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let tv = tv.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                // Read headers + body (the envelopes are small).
+                loop {
+                    let Ok(n) = sock.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf);
+                    if let Some(head_end) = text.find("\r\n\r\n") {
+                        let len = text[..head_end]
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= head_end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let text = String::from_utf8_lossy(&buf).to_string();
+                let action = text
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("soapaction"))
+                    .and_then(|l| l.rsplit('#').next())
+                    .map(|a| a.trim().trim_end_matches('"').to_owned())
+                    .unwrap_or_default();
+                let body = {
+                    let mut tv = tv.lock().expect("tv");
+                    tv.actions.push(action.clone());
+                    match action.as_str() {
+                        "Seek" => {
+                            let target = dlna::extract_xml_tag(&text, "Target").unwrap_or_default();
+                            tv.position = dlna::parse_rel_time(&target).unwrap_or(0);
+                            String::new()
+                        }
+                        "GetTransportInfo" => {
+                            tv.polls += 1;
+                            // Loading on the first poll, playing after.
+                            let state = if tv.polls == 1 {
+                                "TRANSITIONING"
+                            } else {
+                                "PLAYING"
+                            };
+                            if tv.polls > 2 {
+                                tv.position += 2;
+                            }
+                            format!("<CurrentTransportState>{state}</CurrentTransportState>")
+                        }
+                        "GetPositionInfo" => format!(
+                            "<TrackDuration>1:30:00</TrackDuration><RelTime>{}</RelTime>",
+                            dlna::format_rel_time(tv.position as f32)
+                        ),
+                        _ => String::new(),
+                    }
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            });
+        }
+    }
+
+    /// This machine's private LAN address (DLNA control URLs must be on the LAN).
+    fn lan_ipv4() -> Option<std::net::IpAddr> {
+        let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+        sock.connect("10.255.255.255:9").ok()?;
+        let ip = sock.local_addr().ok()?.ip();
+        dlna::is_safe_lan_ip(ip).then_some(ip)
+    }
+
+    #[tokio::test]
+    #[ignore = "binds a fake TV on this machine's LAN address and waits ~9 s"]
+    async fn dlna_cast_starts_at_the_resume_point_and_reports_the_tv_position() {
+        let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let tv = Arc::new(Mutex::new(FakeRenderer::default()));
+        tokio::spawn(serve_fake_renderer(listener, tv.clone()));
+
+        let manager = PhoenixCastManager::new().expect("manager");
+        let device = CastDevice {
+            id: "dlna:test".into(),
+            name: "Test TV".into(),
+            kind: CastDeviceKind::Dlna,
+            address: format!("http://{ip}:{port}/upnp/control/avtransport"),
+            model: None,
+        };
+        let media = CastMedia {
+            url: format!("http://{ip}:5000/stream/0/0"),
+            title: "Sintel".into(),
+            content_type: "video/mp4".into(),
+            poster_url: None,
+            subtitle_url: None,
+            subtitle_path: None,
+            start_position_secs: Some(600),
+        };
+        let started = manager.play(&device, &media).await.expect("play");
+        assert_eq!(started.position_secs, Some(600));
+
+        // Poll 1 (2 s): loading, no seek yet. Poll 2 (4 s): playing, so it seeks to 10:00.
+        tokio::time::sleep(Duration::from_millis(4600)).await;
+        {
+            let tv = tv.lock().expect("tv");
+            assert_eq!(
+                tv.actions.iter().filter(|a| *a == "Seek").count(),
+                1,
+                "{:?}",
+                tv.actions
+            );
+            assert!(tv.position >= 600, "TV sought to the resume point");
+        }
+        // Polls 3 and 4: the TV moves on and the session follows it.
+        tokio::time::sleep(Duration::from_millis(4000)).await;
+        let live = manager.active_session().expect("session");
+        assert!(live.playing);
+        assert_eq!(live.duration_secs, Some(5400));
+        assert!(
+            matches!(live.position_secs, Some(p) if (602..=606).contains(&p)),
+            "{live:?}"
+        );
+
+        // A user seek shows at once, before the next poll.
+        manager.seek(1800.0).await.expect("seek");
+        assert_eq!(
+            manager.active_session().expect("session").position_secs,
+            Some(1800)
+        );
+        manager.stop().await.expect("stop");
     }
 
     #[test]
@@ -643,6 +1055,9 @@ mod tests {
             backend: ActiveBackend::External {
                 child: child.clone(),
             },
+            session: 0,
+            commands: 0,
+            pending_start: None,
         });
 
         // Wait up to 2s for the short-lived process to finish; active_session() must clear it

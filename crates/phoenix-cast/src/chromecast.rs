@@ -1,8 +1,11 @@
 //! Google Chromecast mDNS discovery (`_googlecast._tcp.local.`) and Cast v2 control.
 
-use crate::{CastDevice, CastDeviceKind, CastError, CastMedia};
+use crate::{CastDevice, CastDeviceKind, CastError, CastMedia, DevicePlaybackStatus, DeviceState};
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use rust_cast::channels::media::{GenericMediaMetadata, Image, Media, Metadata, StreamType};
+use rust_cast::channels::media::{
+    GenericMediaMetadata, IdleReason, Image, LoadOptions, Media, Metadata, PlayerState,
+    StatusEntry, StreamType,
+};
 use rust_cast::channels::receiver::CastDeviceApp;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -127,9 +130,19 @@ pub async fn play(
             duration: None,
             metadata: Some(meta),
         };
+        // Start where the viewer was, not at 0:00.
+        let options = LoadOptions {
+            current_time: media.start_position_secs.unwrap_or(0) as f64,
+            autoplay: true,
+        };
         let status = device
             .media
-            .load(&app.transport_id, &app.session_id, &cast_media)
+            .load_with_opts(
+                app.transport_id.as_str(),
+                app.session_id.as_str(),
+                &cast_media,
+                options,
+            )
             .map_err(|e| CastError::Protocol(e.to_string()))?;
         let media_session_id = status
             .entries
@@ -220,6 +233,62 @@ pub async fn seek(
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
+/// Asks an active Chromecast session where it is and whether it plays.
+pub async fn status(
+    host: String,
+    port: u16,
+    transport_id: String,
+    media_session_id: i32,
+) -> Result<DevicePlaybackStatus, CastError> {
+    tokio::task::spawn_blocking(move || {
+        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
+            .map_err(|e| CastError::Network(e.to_string()))?;
+        device
+            .connection
+            .connect(&transport_id)
+            .map_err(|e| CastError::Protocol(e.to_string()))?;
+        let status = device
+            .media
+            .get_status(&transport_id, Some(media_session_id))
+            .map_err(|e| CastError::Protocol(e.to_string()))?;
+        Ok(status
+            .entries
+            .iter()
+            .find(|e| e.media_session_id == media_session_id)
+            .or(status.entries.first())
+            .map(status_from_entry)
+            // No media entry: the receiver dropped it (finished or stopped on the TV).
+            .unwrap_or(DevicePlaybackStatus {
+                state: DeviceState::Stopped,
+                ..DevicePlaybackStatus::default()
+            }))
+    })
+    .await
+    .map_err(|e| CastError::Protocol(e.to_string()))?
+}
+
+/// Maps one Cast media status entry onto the shared status shape.
+pub fn status_from_entry(entry: &StatusEntry) -> DevicePlaybackStatus {
+    let state = match entry.player_state {
+        PlayerState::Playing => DeviceState::Playing,
+        PlayerState::Paused => DeviceState::Paused,
+        PlayerState::Buffering => DeviceState::Loading,
+        PlayerState::Idle => DeviceState::Stopped,
+    };
+    let secs = |t: f32| (t.is_finite() && t >= 0.0).then(|| t.floor() as u64);
+    DevicePlaybackStatus {
+        state,
+        position_secs: entry.current_time.and_then(secs),
+        duration_secs: entry
+            .media
+            .as_ref()
+            .and_then(|m| m.duration)
+            .and_then(secs)
+            .filter(|d| *d > 0),
+        finished: matches!(entry.idle_reason, Some(IdleReason::Finished)),
+    }
+}
+
 /// Stops the active Default Media Receiver app on a Chromecast.
 pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
@@ -237,4 +306,56 @@ pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), Cas
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(state: PlayerState, time: Option<f32>, duration: Option<f32>) -> StatusEntry {
+        StatusEntry {
+            media_session_id: 1,
+            media: Some(Media {
+                content_id: "http://192.168.1.10:5000/stream/0/0".into(),
+                content_type: "video/mp4".into(),
+                stream_type: StreamType::Buffered,
+                duration,
+                metadata: None,
+            }),
+            playback_rate: 1.0,
+            player_state: state,
+            current_item_id: None,
+            loading_item_id: None,
+            preloaded_item_id: None,
+            idle_reason: None,
+            extended_status: None,
+            current_time: time,
+            supported_media_commands: 15,
+        }
+    }
+
+    #[test]
+    fn maps_cast_media_status() {
+        let st = status_from_entry(&entry(PlayerState::Playing, Some(441.7), Some(888.04)));
+        assert_eq!(st.state, DeviceState::Playing);
+        assert_eq!(st.position_secs, Some(441));
+        assert_eq!(st.duration_secs, Some(888));
+        assert!(!st.finished);
+
+        let buffering = status_from_entry(&entry(PlayerState::Buffering, Some(0.0), None));
+        assert_eq!(buffering.state, DeviceState::Loading);
+        assert_eq!(buffering.duration_secs, None);
+
+        let mut done = entry(PlayerState::Idle, None, None);
+        done.idle_reason = Some(IdleReason::Finished);
+        let done = status_from_entry(&done);
+        assert_eq!(done.state, DeviceState::Stopped);
+        assert!(done.finished);
+
+        assert_eq!(
+            status_from_entry(&entry(PlayerState::Paused, Some(f32::NAN), Some(-1.0)))
+                .position_secs,
+            None
+        );
+    }
 }

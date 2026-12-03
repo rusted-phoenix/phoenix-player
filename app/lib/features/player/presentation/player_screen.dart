@@ -921,11 +921,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   Future<void> _stopCastingAndResumeLocal() async {
     final info = _info;
-    // Flush the latest external player position before handing off back to libmpv.
-    if (_lastPlaybackWasExternal) {
+    final tv = _castSession;
+    final fromTv = tv != null && tv.device.kind != 'external';
+    // Save where the TV or external player got to before handing back to libmpv.
+    if (_lastPlaybackWasExternal || fromTv) {
       _persistProgress();
     }
-    final resumeAt = _lastPlaybackWasExternal ? _externalPositionSecs : null;
+    final resumeAt = _lastPlaybackWasExternal
+        ? _externalPositionSecs
+        : (fromTv ? _castClock.positionSecs.round() : null);
     try {
       await cast_api.castStop();
     } catch (_) {}
@@ -1006,6 +1010,33 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  /// Follows the TV's reported position (polled in Rust) and keeps the cast
+  /// overlay's position and play state current.
+  void _syncTvCast(CastSessionItem cast) {
+    CastSessionItem? live;
+    try {
+      live = cast_api.activeCastSession();
+    } catch (e) {
+      debugPrint('cast poll failed: $e');
+    }
+    final playing = live?.playing ?? cast.playing;
+    _castClock.sync(live?.positionSecs, playing: playing);
+    final next = CastSessionItem(
+      device: cast.device,
+      mediaUrl: cast.mediaUrl,
+      title: cast.title,
+      playing: playing,
+      positionSecs: _castClock.positionSecs.round(),
+      durationSecs: live?.durationSecs ?? cast.durationSecs,
+    );
+    if (mounted &&
+        (next.playing != cast.playing ||
+            next.positionSecs != cast.positionSecs ||
+            next.durationSecs != cast.durationSecs)) {
+      setState(() => _castSession = next);
+    }
+  }
+
   /// Applies a fresh external player snapshot from Rust without wiping valid cached values.
   void _absorbExternalSnapshot(CastSessionItem? snap) {
     if (snap == null) return;
@@ -1016,8 +1047,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   /// Returns `(positionSecs, durationSecs)` from the active playback source
-  /// (live external player telemetry for VLC/mpv, else built-in libmpv).
+  /// (the TV while casting, live telemetry for VLC/mpv, else built-in libmpv).
   (int, int) _currentPlaybackPosition() {
+    final cast = _castSession;
+    if (cast != null && cast.device.kind != 'external') {
+      final localDur = _player.state.duration.inSeconds;
+      final dur = (cast.durationSecs != null && cast.durationSecs! > 0)
+          ? cast.durationSecs!
+          : (localDur > 0 ? localDur : (_active.fallbackDurationSecs ?? 0));
+      return (_castClock.positionSecs.round(), dur);
+    }
     if (_lastPlaybackWasExternal) {
       final pos = _externalPositionSecs ?? 0;
       final dur = (_externalDurationSecs != null && _externalDurationSecs! > 0)
@@ -1239,7 +1278,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
     final cast = _castSession;
-    if (cast != null && cast.device.kind != 'external') _castClock.tick(playing: cast.playing);
+    if (cast != null && cast.device.kind != 'external') _syncTvCast(cast);
     // Sync live playback position from external players (VLC/mpv) and auto-close
     // the player screen + flush Continue Watching as soon as the external window exits.
     if (_castSession != null && _castSession!.device.kind == 'external') {
@@ -3502,9 +3541,11 @@ class _CastRemoteOverlay extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
               ),
-              if (isExternal &&
-                  ((session.durationSecs != null && session.durationSecs! > 0) ||
-                      (session.positionSecs != null && session.positionSecs! >= kMinResumeSecs))) ...[
+              // A TV shows it once it reports its length, i.e. answers position polls.
+              if ((session.durationSecs != null && session.durationSecs! > 0) ||
+                  (isExternal &&
+                      session.positionSecs != null &&
+                      session.positionSecs! >= kMinResumeSecs)) ...[
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

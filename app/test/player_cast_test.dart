@@ -48,4 +48,29 @@ void main() {
     expect(clock.positionSecs, 1740);
     expect((CastClock()..start(5)).seekTarget(-30), 0);
   });
+
+  test('the TV position follows what the TV reports, counting on between its reports', () {
+    final clock = CastClock()..start(600);
+    clock.sync(600, playing: true); // the start position, as the session began
+    expect(clock.positionSecs, 600);
+    // The TV took 20 s to load, then reports every two seconds.
+    clock.sync(582, playing: true);
+    expect(clock.positionSecs, 582, reason: 'the TV is the truth, not the estimate');
+    clock.sync(582, playing: true); // same old report: a second passed meanwhile
+    expect(clock.positionSecs, 583);
+    clock.sync(584, playing: true);
+    expect(clock.positionSecs, 584);
+    // Paused on the TV's own remote: it keeps reporting the same second.
+    clock
+      ..sync(900, playing: false)
+      ..sync(900, playing: false)
+      ..sync(900, playing: false);
+    expect(clock.positionSecs, 900);
+    // A TV that never reports: plain estimate.
+    final silent = CastClock()..start(60);
+    for (var i = 0; i < 30; i++) {
+      silent.sync(null, playing: true);
+    }
+    expect(silent.positionSecs, 90);
+  });
 }

@@ -1,6 +1,6 @@
 //! Pure-Rust DLNA / UPnP MediaRenderer discovery (SSDP) and AVTransport SOAP control.
 
-use crate::{CastDevice, CastDeviceKind, CastError, CastMedia};
+use crate::{CastDevice, CastDeviceKind, CastError, CastMedia, DevicePlaybackStatus, DeviceState};
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::time::Duration;
@@ -276,7 +276,7 @@ fn find_tag_close(xml: &str, tag: &str) -> Option<usize> {
     xml.find(&close).map(|i| i + close.len())
 }
 
-fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+pub(crate) fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
     let start = find_tag_open(xml, tag)?;
     let after_open = &xml[start..];
     let gt = after_open.find('>')?;
@@ -363,6 +363,18 @@ async fn soap_action(
     action: &str,
     body_xml: &str,
 ) -> Result<(), CastError> {
+    soap_request(http, control_url, action, body_xml)
+        .await
+        .map(|_| ())
+}
+
+/// Sends one AVTransport SOAP action and returns the response body.
+async fn soap_request(
+    http: &reqwest::Client,
+    control_url: &str,
+    action: &str,
+    body_xml: &str,
+) -> Result<String, CastError> {
     let validated = validate_control_url(control_url)?;
     let envelope = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
@@ -388,7 +400,9 @@ async fn soap_action(
             "DLNA {action} failed ({status}): {text}"
         )));
     }
-    Ok(())
+    read_bounded_utf8(resp, MAX_SOAP_ERR_BYTES)
+        .await
+        .ok_or_else(|| CastError::Protocol(format!("DLNA {action}: unreadable response")))
 }
 
 /// Loads `media` on a DLNA renderer and starts playback.
@@ -439,6 +453,63 @@ pub async fn seek(
     let target = format_rel_time(position_secs);
     let body = format!("<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>{target}</Target>");
     soap_action(http, control_url, "Seek", &body).await
+}
+
+/// Asks a DLNA renderer where it is (`GetPositionInfo`) and whether it plays
+/// (`GetTransportInfo`).
+pub async fn status(
+    http: &reqwest::Client,
+    control_url: &str,
+) -> Result<DevicePlaybackStatus, CastError> {
+    let instance = "<InstanceID>0</InstanceID>";
+    let transport = soap_request(http, control_url, "GetTransportInfo", instance).await?;
+    let position = soap_request(http, control_url, "GetPositionInfo", instance).await?;
+    Ok(parse_status(&transport, &position))
+}
+
+/// Builds a status from `GetTransportInfo` and `GetPositionInfo` responses.
+pub fn parse_status(transport_xml: &str, position_xml: &str) -> DevicePlaybackStatus {
+    let state = match extract_xml_tag(transport_xml, "CurrentTransportState")
+        .unwrap_or_default()
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "PLAYING" => DeviceState::Playing,
+        "PAUSED_PLAYBACK" | "PAUSED_RECORDING" => DeviceState::Paused,
+        "TRANSITIONING" => DeviceState::Loading,
+        "STOPPED" | "NO_MEDIA_PRESENT" => DeviceState::Stopped,
+        _ => DeviceState::Unknown,
+    };
+    DevicePlaybackStatus {
+        state,
+        position_secs: extract_xml_tag(position_xml, "RelTime")
+            .as_deref()
+            .and_then(parse_rel_time),
+        duration_secs: extract_xml_tag(position_xml, "TrackDuration")
+            .as_deref()
+            .and_then(parse_rel_time)
+            .filter(|d| *d > 0),
+        finished: false,
+    }
+}
+
+/// Parses a UPnP time (`H+:MM:SS`, optionally `.fff` or `.F/F`) into whole
+/// seconds. `NOT_IMPLEMENTED` and other junk give `None`.
+pub fn parse_rel_time(text: &str) -> Option<u64> {
+    let text = text.trim().trim_start_matches('+');
+    let whole = text.split('.').next()?;
+    let mut parts = whole.split(':');
+    let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let h: u64 = h.parse().ok()?;
+    let m: u64 = m.parse().ok()?;
+    let s: u64 = s.parse().ok()?;
+    if m >= 60 || s >= 60 {
+        return None;
+    }
+    Some(h * 3600 + m * 60 + s)
 }
 
 #[cfg(test)]
@@ -501,6 +572,41 @@ mod tests {
         assert!(didl.contains("Tom &amp; Jerry &lt;HD&gt;"));
         assert!(didl.contains("a=1&amp;b=2"));
         assert!(didl.contains("sec:CaptionInfoEx"));
+    }
+
+    #[test]
+    fn reads_position_and_state_from_soap_responses() {
+        // Shapes as a typical renderer answers; values synthetic.
+        let transport = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
+            <u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+            <CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>
+            <CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>
+            </u:GetTransportInfoResponse></s:Body></s:Envelope>"#;
+        let position = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
+            <u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+            <Track>1</Track><TrackDuration>0:14:48.000</TrackDuration>
+            <TrackMetaData>NOT_IMPLEMENTED</TrackMetaData><TrackURI>http://192.168.1.10:5000/stream/0/0</TrackURI>
+            <RelTime>0:07:21.512</RelTime><AbsTime>NOT_IMPLEMENTED</AbsTime>
+            <RelCount>2147483647</RelCount><AbsCount>2147483647</AbsCount>
+            </u:GetPositionInfoResponse></s:Body></s:Envelope>"#;
+        let st = parse_status(transport, position);
+        assert_eq!(st.state, DeviceState::Paused);
+        assert_eq!(st.position_secs, Some(441));
+        assert_eq!(st.duration_secs, Some(888));
+
+        // Renderers that know nothing yet.
+        let idle = parse_status(
+            "<CurrentTransportState>TRANSITIONING</CurrentTransportState>",
+            "<TrackDuration>00:00:00</TrackDuration><RelTime>NOT_IMPLEMENTED</RelTime>",
+        );
+        assert_eq!(idle.state, DeviceState::Loading);
+        assert_eq!(idle.position_secs, None);
+        assert_eq!(idle.duration_secs, None);
+
+        assert_eq!(parse_rel_time("01:01:05"), Some(3665));
+        assert_eq!(parse_rel_time("10:00:00.5/2"), Some(36000));
+        assert_eq!(parse_rel_time("0:61:00"), None);
+        assert_eq!(parse_rel_time("12:34"), None);
     }
 
     #[test]
