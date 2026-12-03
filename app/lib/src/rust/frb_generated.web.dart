@@ -209,11 +209,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
-  WatchProgressItem? dco_decode_opt_box_autoadd_watch_progress_item(
-    dynamic raw,
-  );
-
-  @protected
   RecommendedMovie dco_decode_recommended_movie(dynamic raw);
 
   @protected
@@ -502,11 +497,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
-
-  @protected
-  WatchProgressItem? sse_decode_opt_box_autoadd_watch_progress_item(
-    SseDeserializer deserializer,
-  );
 
   @protected
   RecommendedMovie sse_decode_recommended_movie(SseDeserializer deserializer);
@@ -880,12 +870,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_box_autoadd_watch_progress_item(
-    WatchProgressItem? self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_recommended_movie(

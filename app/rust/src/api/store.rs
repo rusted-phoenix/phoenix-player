@@ -49,14 +49,6 @@ pub fn toggle_favorite(item: StoredMediaItem) -> Result<bool> {
     Ok(added)
 }
 
-/// Records that the user opened a title's details page: a weak, local interest
-/// signal for the personal "For You" picks (never leaves the device).
-#[flutter_rust_bridge::frb(sync)]
-pub fn record_title_view(item: StoredMediaItem) -> Result<()> {
-    state()?.store.record_title_view(item.into())?;
-    Ok(())
-}
-
 /// Returns all watched movies & shows, newest first.
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_watched() -> Result<Vec<StoredMediaItem>> {
@@ -121,12 +113,6 @@ pub fn list_continue_watching() -> Result<Vec<WatchProgressItem>> {
         .into_iter()
         .map(Into::into)
         .collect())
-}
-
-/// Returns saved playback progress for `key` (`imdb_id` or `imdb_id:SxxEyy`).
-#[flutter_rust_bridge::frb(sync)]
-pub fn get_watch_progress(key: String) -> Result<Option<WatchProgressItem>> {
-    Ok(state()?.store.get_progress(&key).map(Into::into))
 }
 
 /// Saves playback progress (auto-marks watched and clears at >= 90%).

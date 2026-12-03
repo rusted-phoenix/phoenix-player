@@ -106,7 +106,6 @@ async fn personal_picks_live() {
             "Joker",
             ContentKind::Movie,
             Signals {
-                views: 2,
                 last_activity: n - 2 * d,
                 ..Signals::default()
             },
@@ -170,7 +169,6 @@ async fn review_user_scenarios_live() {
             "Gladiator",
             ContentKind::Movie,
             Signals {
-                views: 2,
                 last_activity: n - 120,
                 ..Signals::default()
             },
@@ -180,7 +178,6 @@ async fn review_user_scenarios_live() {
             "The Odyssey",
             ContentKind::Movie,
             Signals {
-                views: 3,
                 last_activity: n - 180,
                 ..Signals::default()
             },

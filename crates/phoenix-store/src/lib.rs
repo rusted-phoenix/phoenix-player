@@ -161,21 +161,6 @@ pub struct StoredMedia {
     pub added_at: i64,
 }
 
-/// Most title views kept for personal recommendations (oldest are dropped).
-pub const MAX_TITLE_VIEWS: usize = 300;
-
-/// How often and how recently the user opened a title's details page: a weak,
-/// local interest signal for personal recommendations.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TitleView {
-    /// Snapshot of the viewed title.
-    pub media: StoredMedia,
-    /// Number of times the details page was opened.
-    pub count: u32,
-    /// Unix seconds of the latest view.
-    pub last_at: i64,
-}
-
 /// Saved playback resume position scoped to a specific torrent
 /// (`{imdb_id}#{info_hash}` or `{imdb_id}:S01E02#{info_hash}`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,19 +298,13 @@ pub trait AppStore: Send + Sync {
     /// the recommender reads how far each title was watched.
     fn list_all_progress(&self) -> Vec<WatchProgress>;
 
-    /// Records that the user opened `item`'s details page (count + timestamp);
-    /// keeps the [`MAX_TITLE_VIEWS`] most recent titles.
-    fn record_title_view(&self, item: StoredMedia) -> Result<(), StoreError>;
-    /// Returns recorded title views, most recent first.
-    fn list_title_views(&self) -> Vec<TitleView>;
-
     /// Returns per-episode watch timestamps (Unix seconds) for watched episodes.
     fn list_watched_episode_dates(&self) -> BTreeMap<String, i64>;
     /// Unix timestamp of the last recommendation reset (signals at or before this
     /// time are ignored by the recommender).
     fn recommendations_reset_at(&self) -> Option<i64>;
-    /// Zeroes learned recommendation state (clears title views and moves the
-    /// reset cutoff past all existing history) while keeping Favorites, Watched,
+    /// Zeroes learned recommendation state (moves the reset cutoff past all
+    /// existing history) while keeping Favorites, Watched,
     /// watched episodes, and Continue Watching intact.
     fn reset_recommendations(&self) -> Result<(), StoreError>;
     /// Zero-allocation check for whether any post-reset positive signal
@@ -362,7 +341,6 @@ struct StoreData {
     watched_episodes: BTreeSet<String>,
     watched_episode_dates: BTreeMap<String, i64>,
     progress: BTreeMap<String, WatchProgress>,
-    title_views: BTreeMap<String, TitleView>,
     recommendations_reset_at: Option<i64>,
 }
 
@@ -502,8 +480,10 @@ impl JsonFileStore {
         let (result, serialized) = {
             let mut g = self.state.write().map_err(|_| StoreError::Lock)?;
             let (res, dirty) = mutate(&mut g);
+            // Compact JSON: the player saves progress every few seconds and the
+            // state grows with synced history, so indentation is pure overhead.
             let bytes = if dirty {
-                Some(serde_json::to_vec_pretty(&*g)?)
+                Some(serde_json::to_vec(&*g)?)
             } else {
                 None
             };
@@ -786,53 +766,6 @@ impl AppStore for JsonFileStore {
         items
     }
 
-    fn record_title_view(&self, mut item: StoredMedia) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
-            let now = now_unix();
-            item.added_at = now;
-            match g.title_views.get_mut(&item.imdb_id) {
-                Some(view) => {
-                    view.count = view.count.saturating_add(1);
-                    view.last_at = now;
-                    view.media = item;
-                }
-                None => {
-                    g.title_views.insert(
-                        item.imdb_id.clone(),
-                        TitleView {
-                            media: item,
-                            count: 1,
-                            last_at: now,
-                        },
-                    );
-                }
-            }
-            while g.title_views.len() > MAX_TITLE_VIEWS {
-                let oldest = g
-                    .title_views
-                    .iter()
-                    .min_by_key(|(_, v)| v.last_at)
-                    .map(|(k, _)| k.clone());
-                match oldest {
-                    Some(k) => {
-                        g.title_views.remove(&k);
-                    }
-                    None => break,
-                }
-            }
-            ((), true)
-        })
-    }
-
-    fn list_title_views(&self) -> Vec<TitleView> {
-        let Ok(g) = self.state.read() else {
-            return Vec::new();
-        };
-        let mut items: Vec<_> = g.title_views.values().cloned().collect();
-        items.sort_by_key(|v| std::cmp::Reverse(v.last_at));
-        items
-    }
-
     fn list_watched_episode_dates(&self) -> BTreeMap<String, i64> {
         let Ok(g) = self.state.read() else {
             return BTreeMap::new();
@@ -856,13 +789,11 @@ impl AppStore for JsonFileStore {
                 .chain(g.watched.values().map(|m| m.added_at))
                 .chain(g.watched_episode_dates.values().copied())
                 .chain(g.progress.values().map(|p| p.updated_at))
-                .chain(g.title_views.values().map(|v| v.last_at))
                 .chain(g.recommendations_reset_at)
                 .max()
                 .unwrap_or(0);
             let cutoff = now_unix().max(max_existing);
             g.recommendations_reset_at = Some(cutoff);
-            g.title_views.clear();
             ((), true)
         })
     }
@@ -1086,52 +1017,6 @@ mod tests {
         assert_eq!(backups.len(), 1, "expected one corrupt backup");
         assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn title_views_count_reopens_and_survive_reload() {
-        let dir = temp_path("views");
-        let path = dir.join("state.json");
-        let store = JsonFileStore::open(&path).unwrap();
-        store.record_title_view(sample_movie("tt0000001")).unwrap();
-        store.record_title_view(sample_movie("tt0000002")).unwrap();
-        store.record_title_view(sample_movie("tt0000001")).unwrap();
-        let reopened = JsonFileStore::open(&path).unwrap();
-        let views = reopened.list_title_views();
-        assert_eq!(views.len(), 2);
-        let first = views
-            .iter()
-            .find(|v| v.media.imdb_id == "tt0000001")
-            .unwrap();
-        assert_eq!(first.count, 2);
-        assert!(first.last_at > 0);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn title_views_are_capped_dropping_the_oldest() {
-        let dir = temp_path("views-cap");
-        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
-        {
-            let mut g = store.state.write().unwrap();
-            for i in 0..MAX_TITLE_VIEWS {
-                let id = format!("tt{i:07}");
-                g.title_views.insert(
-                    id.clone(),
-                    TitleView {
-                        media: sample_movie(&id),
-                        count: 1,
-                        last_at: i64::try_from(i).unwrap() + 1,
-                    },
-                );
-            }
-        }
-        store.record_title_view(sample_movie("tt9999999")).unwrap();
-        let views = store.list_title_views();
-        assert_eq!(views.len(), MAX_TITLE_VIEWS);
-        assert_eq!(views[0].media.imdb_id, "tt9999999");
-        assert!(!views.iter().any(|v| v.media.imdb_id == "tt0000000"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1561,6 +1446,28 @@ mod tests {
     }
 
     #[test]
+    fn legacy_title_views_load_and_are_dropped_on_the_next_save() {
+        let dir = temp_path("legacy-views");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        std::fs::write(
+            &file,
+            r#"{"favorites":{},"title_views":{"tt0000001":{"count":3,"last_at":5}}}"#,
+        )
+        .unwrap();
+        let store = JsonFileStore::open(&file).unwrap();
+        store.toggle_favorite(sample_movie("tt0000002")).unwrap();
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("title_views"));
+        assert!(!raw.contains('\n'), "state file is written as compact JSON");
+        assert_eq!(
+            JsonFileStore::open(&file).unwrap().list_favorites().len(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn watched_episode_dates_track_and_clear_with_toggles_and_reload() {
         let dir = temp_path("ep-dates");
         let file = dir.join("state.json");
@@ -1598,14 +1505,12 @@ mod tests {
         store.toggle_favorite(fav).unwrap();
         store.toggle_watched(watched).unwrap();
         store.toggle_episode_watched("tt0000003", 1, 1).unwrap();
-        store.record_title_view(sample_movie("tt0000004")).unwrap();
 
         assert!(store.recommendations_reset_at().is_none());
         store.reset_recommendations().unwrap();
 
         let cutoff = store.recommendations_reset_at().unwrap();
         assert!(cutoff > 0);
-        assert!(store.list_title_views().is_empty());
         // Library items stay intact, all at or before cutoff.
         assert_eq!(store.list_favorites().len(), 1);
         assert!(store.list_favorites()[0].added_at <= cutoff);
@@ -1639,8 +1544,7 @@ mod tests {
         let store = JsonFileStore::open(dir.join("state.json")).unwrap();
         assert!(!store.has_recommendation_history());
 
-        // Details views and brief < 10% playback do not trigger recommendations.
-        store.record_title_view(sample_movie("tt0000001")).unwrap();
+        // Brief < 10% playback does not trigger recommendations.
         store
             .save_progress(WatchProgress {
                 key: "tt0000001#abc".into(),

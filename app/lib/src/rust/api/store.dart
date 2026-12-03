@@ -26,11 +26,6 @@ List<StoredMediaItem> listFavorites() =>
 bool toggleFavorite({required StoredMediaItem item}) =>
     RustLib.instance.api.crateApiStoreToggleFavorite(item: item);
 
-/// Records that the user opened a title's details page: a weak, local interest
-/// signal for the personal "For You" picks (never leaves the device).
-void recordTitleView({required StoredMediaItem item}) =>
-    RustLib.instance.api.crateApiStoreRecordTitleView(item: item);
-
 /// Returns all watched movies & shows, newest first.
 List<StoredMediaItem> listWatched() =>
     RustLib.instance.api.crateApiStoreListWatched();
@@ -71,10 +66,6 @@ void setSeasonWatched({
 /// Returns in-progress movies & episodes for "Continue Watching".
 List<WatchProgressItem> listContinueWatching() =>
     RustLib.instance.api.crateApiStoreListContinueWatching();
-
-/// Returns saved playback progress for `key` (`imdb_id` or `imdb_id:SxxEyy`).
-WatchProgressItem? getWatchProgress({required String key}) =>
-    RustLib.instance.api.crateApiStoreGetWatchProgress(key: key);
 
 /// Saves playback progress (auto-marks watched and clears at >= 90%).
 void saveWatchProgress({required WatchProgressItem progress}) =>

@@ -2132,7 +2132,6 @@ dependencies = [
  "phoenix-core",
  "phoenix-torrent",
  "tokio",
- "tracing",
  "tracing-subscriber",
 ]
 

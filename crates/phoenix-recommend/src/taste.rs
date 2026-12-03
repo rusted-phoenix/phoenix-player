@@ -45,9 +45,6 @@ pub struct Signals {
     pub episodes_watched: u32,
     /// Best playback fraction (0–1) of any saved progress for the title.
     pub progress: Option<f32>,
-    /// Times the details page was opened (kept for compatibility; does not
-    /// influence taste or mark a title as seen).
-    pub views: u32,
     /// Unix seconds of the latest activity on the title; `0` = unknown (e.g.
     /// legacy watched-episode keys without a date), treated as ~90 days old.
     pub last_activity: i64,
@@ -525,26 +522,6 @@ mod tests {
         assert!(
             fav_watched > binge && binge > watched && watched > one_ep && one_ep > mid_progress
         );
-    }
-
-    #[test]
-    fn details_views_never_influence_taste_or_seen() {
-        let viewed = Signals {
-            views: 5,
-            last_activity: NOW - D,
-            ..Signals::default()
-        };
-        assert_eq!(engagement(&viewed, NOW), 0.0);
-        assert!(!viewed.is_seen());
-        assert_eq!(viewed.like_origin(), None);
-
-        let history = vec![(
-            entry("gladiator", ContentKind::Movie, viewed),
-            prof("gladiator", &["Action", "Adventure", "Drama"]),
-        )];
-        let t = TasteProfile::learn(&history, ContentKind::Movie, NOW);
-        assert!(t.is_empty());
-        assert!(!t.seen.contains("gladiator"));
     }
 
     #[test]
