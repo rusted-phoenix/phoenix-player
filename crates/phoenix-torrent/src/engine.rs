@@ -58,7 +58,8 @@ pub fn fits_in_free_space(needed: u64, free: u64, reserve: u64) -> bool {
 /// Room on the drive that holds the downloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageSpace {
-    /// Free bytes on that drive (`None` when the system can't tell).
+    /// Free bytes on that drive, minus what running streams and downloads
+    /// still have to download (`None` when the system can't tell).
     pub free_bytes: Option<u64>,
     /// Bytes held by streams of this session that may be deleted to make room
     /// (not background downloads).

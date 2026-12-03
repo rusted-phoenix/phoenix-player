@@ -300,7 +300,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     SmoothWheel.suspend();
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     final settings = ref.read(settingsProvider);
-    _keepCacheAfterPlayback = settings.keepCacheAfterPlayback;
+    _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
     _downloadNextEpisode = settings.downloadNextEpisode;
     _preferredLanguage = settings.language;
     _softwareVideo = settings.softwareVideoRendering;

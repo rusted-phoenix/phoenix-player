@@ -89,7 +89,10 @@ Future<void> queueTorrentDownload(
           backgroundColor: const Color(0xFF281316),
           behavior: SnackBarBehavior.floating,
           content: Text(
-            l.couldNotStartDownload('$e'),
+            switch (parseNotEnoughSpace(e)) {
+              final short? => l.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble())),
+              null => l.couldNotStartDownload('$e'),
+            },
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
@@ -801,6 +804,7 @@ class SourcesSection extends ConsumerWidget {
           coolingDownHosts: coolingHosts,
           onConfigureSources: () => unawaited(context.push('/settings')),
           fits: ref.watch(sourceFitsProvider),
+          downloadFits: ref.watch(sourceDownloadFitsProvider),
           onSelect: onSelect,
           onDoubleTapPlay: onDoubleTapPlay,
           onDownload: onDownload,
@@ -917,6 +921,7 @@ class TorrentSourcesList extends StatefulWidget {
     this.coolingDownHosts = const [],
     this.onConfigureSources,
     this.fits,
+    this.downloadFits,
   });
 
   final List<SourceItem> sources;
@@ -934,6 +939,11 @@ class TorrentSourcesList extends StatefulWidget {
   /// Whether a source fits on the drive; the ones that don't are greyed out
   /// and can't be picked. `null` = all fit.
   final bool Function(SourceItem)? fits;
+
+  /// Whether a source fits as a download (downloads never delete earlier
+  /// videos to make room); the download button is hidden when it doesn't.
+  /// `null` = all fit.
+  final bool Function(SourceItem)? downloadFits;
 
   @override
   State<TorrentSourcesList> createState() => _TorrentSourcesListState();
@@ -1069,7 +1079,9 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
       tooBig: widget.fits != null && !widget.fits!(s),
       onTap: () => widget.onSelect(s),
       onDoubleTap: () => widget.onDoubleTapPlay(s),
-      onDownload: widget.onDownload != null ? () => widget.onDownload!(s) : null,
+      onDownload: widget.onDownload != null && (widget.downloadFits == null || widget.downloadFits!(s))
+          ? () => widget.onDownload!(s)
+          : null,
     );
   }
 }

@@ -342,12 +342,8 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
         title: l.settingsStorage,
         description: l.settingsDescStorage,
         children: [
-          TvToggleRow(
-            title: l.keepDownloadedFiles,
-            subtitle: l.keepDownloadedFilesSubtitle,
-            value: settings.keepCacheAfterPlayback,
-            onChanged: notifier.setKeepCache,
-          ),
+          // No "Keep downloaded files" on TV: videos are always deleted
+          // after playback there (see keepsDownloadedFiles).
           TvActionRow(
             title: _clearing ? l.clearing : l.clearCache,
             subtitle: _clearNotice ??

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart' show AppSettings;
 import 'package:phoenix/features/player/application/storage_space.dart';
 import 'package:phoenix/features/sources/presentation/sources_section.dart' show friendlySourceError;
 import 'package:phoenix/l10n/l10n.dart';
@@ -119,6 +120,48 @@ void main() {
     await tester.tap(find.text('1080p').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(picked, [small]);
+  });
+
+  test('downloaded files are never kept on TV, whatever the stored setting says', () {
+    const keep = AppSettings(keepCacheAfterPlayback: true);
+    addTearDown(() => debugTvUiOverride = null);
+    debugTvUiOverride = false;
+    expect(keepsDownloadedFiles(keep), isTrue);
+    expect(keepsDownloadedFiles(const AppSettings()), isFalse);
+    debugTvUiOverride = true;
+    expect(keepsDownloadedFiles(keep), isFalse);
+  });
+
+  testWidgets('desktop source list: no download button on a source that does not fit as a download', (tester) async {
+    final big = _src('2160p', 2160, size: 40 * _gb, hash: 'b2');
+    final small = _src('1080p', 1080, size: 2 * _gb, hash: 'c3');
+    final downloaded = <SourceItem>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Material(
+          child: TorrentSourcesList(
+            sources: [big, small],
+            loading: false,
+            selected: small,
+            progressByHash: const {},
+            cachedHashes: const {},
+            onSelect: (_) {},
+            onDoubleTapPlay: (_) {},
+            onDownload: downloaded.add,
+            // Fits to play (earlier videos would be deleted) but not as a download.
+            fits: (_) => true,
+            downloadFits: (s) => s != big,
+          ),
+        ),
+      ),
+    );
+    expect(find.text("Won't fit"), findsNothing);
+    expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.download_rounded));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(downloaded, [small]);
   });
 
   testWidgets('TV sources panel: a source that does not fit is greyed out and skipped by the focus', (tester) async {

@@ -2,7 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../src/rust/api/stream.dart' as stream_api;
 import '../../../src/rust/api/types.dart';
+import '../../../ui/theme/phoenix_focus.dart' show isTvUi;
 import '../../browse/application/library_providers.dart';
+
+/// Whether downloaded files are kept after playback. Always off on TV: TV
+/// boxes have little storage, and TV Settings has no such switch.
+bool keepsDownloadedFiles(AppSettings settings) => !isTvUi && settings.keepCacheAfterPlayback;
+
+/// [keepsDownloadedFiles] for the current settings.
+final effectiveKeepCacheProvider = Provider.autoDispose<bool>(
+  (ref) => keepsDownloadedFiles(ref.watch(settingsProvider)),
+);
 
 /// Room on the drive that holds the torrent cache.
 class StorageRoom {
@@ -62,14 +72,26 @@ final storageRoomProvider = Provider.autoDispose<StorageRoom?>((ref) {
 });
 
 /// Whether a source fits on the drive (see [sourceFitsStorage]), for greying
-/// out the source lists and for the automatic pick.
+/// out the source lists and for the automatic pick. Counts earlier videos of
+/// this session as free when downloaded files aren't kept (playing deletes
+/// them to make room).
 final sourceFitsProvider = Provider.autoDispose<bool Function(SourceItem)>((ref) {
+  final keep = ref.watch(effectiveKeepCacheProvider);
+  return _fitsWith(ref, canReclaim: !keep);
+});
+
+/// Whether a source fits as a download: downloads never delete earlier
+/// videos, so only the free space counts.
+final sourceDownloadFitsProvider = Provider.autoDispose<bool Function(SourceItem)>(
+  (ref) => _fitsWith(ref, canReclaim: false),
+);
+
+bool Function(SourceItem) _fitsWith(Ref ref, {required bool canReclaim}) {
   final room = ref.watch(storageRoomProvider);
   if (room == null) return (_) => true;
-  final keep = ref.watch(settingsProvider.select((s) => s.keepCacheAfterPlayback));
   final cached = ref.watch(cachedTorrentHashesProvider).value ?? const <String>{};
   return (s) {
     final hash = extractInfoHash(s.magnet);
-    return sourceFitsStorage(s, room, canReclaim: !keep, cached: hash != null && cached.contains(hash));
+    return sourceFitsStorage(s, room, canReclaim: canReclaim, cached: hash != null && cached.contains(hash));
   };
-});
+}

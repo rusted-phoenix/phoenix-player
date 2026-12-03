@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/downloads/application/drop_providers.dart';
+import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
@@ -221,7 +222,13 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         );
     } catch (e) {
       if (mounted) {
-        setState(() => _inspectError = context.l10n.downloadFailed('$e'));
+        final l = context.l10n;
+        setState(
+          () => _inspectError = switch (parseNotEnoughSpace(e)) {
+            final short? => l.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble())),
+            null => l.downloadFailed('$e'),
+          },
+        );
       }
     }
   }

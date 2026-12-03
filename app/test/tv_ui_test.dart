@@ -393,8 +393,9 @@ void main() {
         await _press(tester, LogicalKeyboardKey.arrowDown); // Storage & cache
       }
       expect(find.text('Clear cache'), findsOneWidget);
-      await _press(tester, LogicalKeyboardKey.arrowRight); // Keep downloaded files
-      await _press(tester, LogicalKeyboardKey.arrowDown); // Clear cache
+      // No "Keep downloaded files" on TV: videos are always deleted after playback.
+      expect(find.text('Keep downloaded files after playback'), findsNothing);
+      await _press(tester, LogicalKeyboardKey.arrowRight); // Clear cache
       await _press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('Cancel'), findsOneWidget);

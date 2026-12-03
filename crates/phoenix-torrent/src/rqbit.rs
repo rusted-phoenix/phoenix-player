@@ -12,7 +12,7 @@ use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet, ManagedTorrent, Session,
-    SessionOptions, TorrentStatsState, torrent_from_bytes,
+    SessionOptions, TorrentStats, TorrentStatsState, torrent_from_bytes,
 };
 use phoenix_core::{FileEntry, FileHint, pick_video_file};
 use rand::RngCore;
@@ -303,6 +303,17 @@ pub(crate) fn has_cached_file_on_disk(
     false
 }
 
+/// Bytes a torrent still has to download: its selected files minus what is
+/// on disk, or nothing when it is paused, finished or failed.
+fn outstanding_of(stats: &TorrentStats) -> u64 {
+    // While initializing, `total_bytes` is the whole torrent, not the
+    // selected files: count it once it is live.
+    if stats.finished || !matches!(stats.state, TorrentStatsState::Live) {
+        return 0;
+    }
+    stats.total_bytes.saturating_sub(stats.progress_bytes)
+}
+
 impl RqbitEngine {
     /// Creates the session and starts the HTTP stream server on `0.0.0.0`
     /// (accessible locally via `127.0.0.1` and from LAN devices for casting).
@@ -458,6 +469,18 @@ impl RqbitEngine {
         fs4::available_space(&self.download_dir).ok()
     }
 
+    /// Bytes that running torrents other than `keep` still have to download
+    /// (their selected files minus what is on disk). Paused and finished
+    /// torrents don't grow, so they count nothing.
+    fn outstanding_bytes(&self, keep: Option<usize>) -> u64 {
+        self.session
+            .with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect::<Vec<_>>())
+            .into_iter()
+            .filter(|(id, _)| Some(*id) != keep)
+            .map(|(_, h)| outstanding_of(&h.stats()))
+            .fold(0u64, u64::saturating_add)
+    }
+
     /// Streams of this session whose data may be deleted to make room: every
     /// torrent except background downloads and `keep`, oldest first, with the
     /// bytes each holds on disk.
@@ -482,8 +505,10 @@ impl RqbitEngine {
         out
     }
 
-    /// Makes sure `needed` more bytes fit on the drive. With `free_space`,
-    /// deletes earlier streams of this session (oldest first) until they do.
+    /// Makes sure `needed` more bytes fit on the drive, next to what running
+    /// torrents (streams and queued downloads) still have to download. With
+    /// `free_space`, deletes earlier streams of this session (oldest first)
+    /// until they do.
     async fn make_room(
         &self,
         needed: u64,
@@ -491,9 +516,10 @@ impl RqbitEngine {
         free_space: bool,
     ) -> Result<(), TorrentError> {
         // Can't measure (unusual file system): don't block playback.
-        let Some(mut free) = self.free_bytes() else {
+        let Some(free) = self.free_bytes() else {
             return Ok(());
         };
+        let mut free = free.saturating_sub(self.outstanding_bytes(keep));
         if fits_in_free_space(needed, free, self.storage_reserve) {
             return Ok(());
         }
@@ -510,7 +536,9 @@ impl RqbitEngine {
                     tracing::warn!(torrent_id = id, error = %e, "couldn't delete an earlier stream");
                     continue;
                 }
-                free = self.free_bytes().unwrap_or(free);
+                if let Some(now) = self.free_bytes() {
+                    free = now.saturating_sub(self.outstanding_bytes(keep));
+                }
                 if fits_in_free_space(needed, free, self.storage_reserve) {
                     return Ok(());
                 }
@@ -820,7 +848,9 @@ impl TorrentEngine for RqbitEngine {
 
     fn storage_space(&self) -> StorageSpace {
         StorageSpace {
-            free_bytes: self.free_bytes(),
+            free_bytes: self
+                .free_bytes()
+                .map(|f| f.saturating_sub(self.outstanding_bytes(None))),
             reclaimable_bytes: self.reclaimable(None).iter().map(|(_, b)| b).sum(),
             reserve_bytes: self.storage_reserve,
         }
@@ -1061,6 +1091,50 @@ impl TorrentEngine for RqbitEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stats_of(
+        state: TorrentStatsState,
+        total: u64,
+        progress: u64,
+        finished: bool,
+    ) -> TorrentStats {
+        TorrentStats {
+            state,
+            file_progress: Vec::new(),
+            error: None,
+            progress_bytes: progress,
+            uploaded_bytes: 0,
+            total_bytes: total,
+            finished,
+            live: None,
+        }
+    }
+
+    #[test]
+    fn only_running_torrents_still_need_space() {
+        // A running download still claims what it hasn't fetched yet.
+        assert_eq!(
+            outstanding_of(&stats_of(TorrentStatsState::Live, 1000, 300, false)),
+            700
+        );
+        // Paused, finished, failed or still initializing: nothing more is written.
+        assert_eq!(
+            outstanding_of(&stats_of(TorrentStatsState::Paused, 1000, 300, false)),
+            0
+        );
+        assert_eq!(
+            outstanding_of(&stats_of(TorrentStatsState::Live, 1000, 1000, true)),
+            0
+        );
+        assert_eq!(
+            outstanding_of(&stats_of(TorrentStatsState::Error, 1000, 0, false)),
+            0
+        );
+        assert_eq!(
+            outstanding_of(&stats_of(TorrentStatsState::Initializing, 1000, 0, false)),
+            0
+        );
+    }
 
     #[test]
     fn rewrites_loopback_to_lan_ip() {
