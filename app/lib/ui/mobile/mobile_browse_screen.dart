@@ -8,7 +8,7 @@ import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
-    show browseFanartOf, browsePosterOf, openLibraryEntry;
+    show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
@@ -104,13 +104,6 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final first = page.value?.items.firstOrNull;
 
-    bool onScroll(ScrollNotification n) {
-      if (n.metrics.pixels > n.metrics.maxScrollExtent - 700) {
-        ref.read(browseProvider(query).notifier).loadMore();
-      }
-      return false;
-    }
-
     // The grid scrolls under the header, which frosts over it.
     return MobileGlassHeaderPage(
       header: Column(
@@ -196,8 +189,9 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   message: l.nothingFoundHint,
                 ),
               )
-            : NotificationListener<ScrollNotification>(
-                onNotification: onScroll,
+            : BrowseEndListener(
+                ahead: (_) => 700,
+                onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
                 child: GridView.builder(
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.fromLTRB(

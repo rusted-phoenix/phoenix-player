@@ -116,16 +116,6 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
     final first = page.value?.items.firstOrNull;
 
-    bool onScroll(ScrollNotification n) {
-      // Fetch the next page ~1.5 screens ahead so fast wheel scrolling on a
-      // tall window doesn't reach the end before it arrives.
-      final m = n.metrics;
-      if (m.extentAfter < math.max(900.0, m.viewportDimension * 1.5)) {
-        ref.read(browseProvider(query).notifier).loadMore();
-      }
-      return false;
-    }
-
     return page.when(
       loading: () => const Center(
         child: SizedBox(
@@ -164,8 +154,11 @@ class DesktopBrowseScreen extends ConsumerWidget {
                 style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.bodyLarge),
               ),
             )
-          : NotificationListener<ScrollNotification>(
-              onNotification: onScroll,
+          : BrowseEndListener(
+              // Fetch the next page ~1.5 screens ahead so fast wheel scrolling
+              // on a tall window doesn't reach the end before it arrives.
+              ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
+              onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
               child: CustomScrollView(
                 scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                 slivers: [
@@ -766,4 +759,37 @@ class DesktopEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Calls [onNearEnd] while the browse list's end is less than [ahead] away:
+/// when the user scrolls, and also after layout (first build, more titles, a
+/// window resize). So a list that doesn't fill the screen yet, like a sparse
+/// genre on a tall window, keeps loading until it does or the catalog ends;
+/// scroll events alone never come for a list that can't scroll.
+class BrowseEndListener extends StatelessWidget {
+  /// Wraps [child], the browse scroll view.
+  const BrowseEndListener({super.key, required this.ahead, required this.onNearEnd, required this.child});
+
+  /// How far before the end to ask for more, from the current metrics.
+  final double Function(ScrollMetrics metrics) ahead;
+
+  /// Loads the next page; must ignore calls while a load is running.
+  final VoidCallback onNearEnd;
+
+  /// The scroll view.
+  final Widget child;
+
+  bool _check(ScrollMetrics m, int depth) {
+    if (depth == 0 && m.axis == Axis.vertical && m.extentAfter < ahead(m)) onNearEnd();
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) => _check(n.metrics, n.depth),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) => _check(n.metrics, n.depth),
+          child: child,
+        ),
+      );
 }

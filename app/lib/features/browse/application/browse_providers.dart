@@ -35,8 +35,9 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   bool _loadingMore = false;
 
   /// One load keeps asking for pages until it has this many titles, so a
-  /// sparse list (Newest + a rare genre, filtered on the Rust side) still fills
-  /// the screen; scrolling, which loads the rest, needs a full screen.
+  /// sparse list (Newest + a rare genre, filtered on the Rust side) comes in
+  /// useful chunks. The screens call [loadMore] again until the grid reaches
+  /// past the bottom of the window (`BrowseEndListener`).
   static const _minItemsPerLoad = 24;
 
   /// ...but makes at most this many calls.
