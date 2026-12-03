@@ -555,6 +555,9 @@ pub fn rank_and_limit(
 ) -> Vec<SubtitleTrack> {
     let pref = preferred_lang.map(str::trim).unwrap_or("");
     let pref_lower = pref.to_ascii_lowercase();
+    // Settings store two-letter codes ("de"), providers send three-letter ones
+    // ("ger"): compare the languages they name, not the spelling.
+    let pref_language = language_display_name(&pref_lower);
 
     let mut per_lang: HashMap<String, usize> = HashMap::new();
     let mut ranked: Vec<(u8, SubtitleTrack)> = Vec::new();
@@ -566,7 +569,9 @@ pub fn rank_and_limit(
                 && (t.lang_code.eq_ignore_ascii_case(&pref_lower)
                     || t.language_name
                         .to_ascii_lowercase()
-                        .starts_with(&pref_lower))
+                        .starts_with(&pref_lower)
+                    || (pref_language != "Other"
+                        && language_display_name(&t.lang_code) == pref_language))
             {
                 0
             } else if t.lang_code == "eng" || t.lang_code == "en" {
@@ -709,6 +714,41 @@ mod tests {
         assert_eq!(ranked[1].lang_code, "spa");
         assert_eq!(ranked[2].lang_code, "eng");
         assert_eq!(ranked[3].lang_code, "fra");
+    }
+
+    #[test]
+    fn ranks_preferred_language_first_from_a_two_letter_code() {
+        let mk = |id: &str, code: &str| SubtitleTrack {
+            id: id.into(),
+            lang_code: code.into(),
+            language_name: language_display_name(code).into(),
+            url: format!("https://example.com/{id}.srt"),
+            filename: None,
+            release_name: None,
+            source: "opensubtitles-v3".into(),
+        };
+        // Settings keep "de"/"es"/"pt"/"tr"/"zh"; the addon sends ISO 639-2 codes,
+        // whose names don't start with the two-letter code ("German" vs "de").
+        for (pref, wanted) in [
+            ("de", "ger"),
+            ("es", "spa"),
+            ("pt", "por"),
+            ("tr", "tur"),
+            ("zh", "chi"),
+        ] {
+            let input = vec![
+                mk("1", "ara"),
+                mk("2", "eng"),
+                mk("3", wanted),
+                mk("4", "pob"),
+            ];
+            let ranked = rank_and_limit(input, Some(pref), 5);
+            assert_eq!(ranked[0].lang_code, wanted, "preferred {pref}");
+            assert_eq!(ranked[1].lang_code, "eng", "English next for {pref}");
+        }
+        // Brazilian Portuguese stays its own language.
+        let ranked = rank_and_limit(vec![mk("1", "por"), mk("2", "pob")], Some("pob"), 5);
+        assert_eq!(ranked[0].lang_code, "pob");
     }
 
     #[test]

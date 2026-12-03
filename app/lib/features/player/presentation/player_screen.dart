@@ -32,7 +32,9 @@ import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
+import '../application/cast_clock.dart';
 import '../application/next_episode.dart';
+import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
 import '../application/stream_ids.dart';
@@ -247,7 +249,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   // Casting / external player state
   CastSessionItem? _castSession;
   bool _castBusy = false;
-  double _castPositionSecs = 0;
+  /// Estimated TV position (DLNA / Chromecast don't report it), for relative seeks.
+  final CastClock _castClock = CastClock();
   bool _lastPlaybackWasExternal = false;
   bool _savedExternalOnce = false;
   int? _externalPositionSecs;
@@ -681,11 +684,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         url: item.url,
         langCode: item.langCode,
       );
+      // Another episode / source started meanwhile, or the user picked one.
       if (_disposed || !mounted || req != _active) return false;
-      if (!userInitiated && _userPickedSubtitle) {
-        setState(() => _downloadingSubId = null);
-        return false;
-      }
+      if (!userInitiated && _userPickedSubtitle) return false;
       final track = SubtitleTrack.uri(
         localPath,
         title: item.releaseName ?? item.filename ?? item.languageName,
@@ -698,17 +699,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _lastOnlineSub = item;
         _activeOnlineSubId = item.id;
         _activeOnlineSubPath = localPath;
-        _downloadingSubId = null;
       });
       _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, item.languageName)));
       return true;
     } catch (e) {
-      if (mounted) {
-        setState(() => _downloadingSubId = null);
-        if (userInitiated) _showOsd(currentL10n.osdSubtitleDownloadFailed);
-      }
+      if (mounted && userInitiated) _showOsd(currentL10n.osdSubtitleDownloadFailed);
       return false;
     } finally {
+      // On every way out: a flag left set would block every later subtitle pick
+      // (the first line above), e.g. after the next episode started mid-download.
+      if (!_disposed && mounted && _downloadingSubId == item.id) {
+        setState(() => _downloadingSubId = null);
+      }
       if (isOpenSubtitlesComItem(item) && !_disposed && mounted) {
         ref.invalidate(openSubtitlesStatusProvider);
       }
@@ -838,7 +840,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           : (_active.resumePositionSecs != null && _active.resumePositionSecs! >= kMinResumeSecs
               ? _active.resumePositionSecs
               : null);
-      _castPositionSecs = (resumeSecs ?? localPos).toDouble();
+      _castClock.start((resumeSecs ?? localPos).toDouble());
       await _player.pause();
       final session = await cast_api.castStream(
         device: device,
@@ -907,10 +909,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _seekCastRelative(double deltaSecs) async {
     final sess = _castSession;
     if (sess == null || sess.device.kind == 'external') return;
-    final next = (_castPositionSecs + deltaSecs).clamp(0.0, 86400.0);
+    final next = _castClock.seekTarget(deltaSecs);
     try {
       await cast_api.castSeek(positionSecs: next);
-      _castPositionSecs = next;
+      _castClock.start(next);
       _showOsd(currentL10n.osdCastSeek(formatTimestamp(next.round())));
     } catch (e) {
       _showOsd(currentL10n.osdSeekError('$e'));
@@ -1236,6 +1238,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
+    final cast = _castSession;
+    if (cast != null && cast.device.kind != 'external') _castClock.tick(playing: cast.playing);
     // Sync live playback position from external players (VLC/mpv) and auto-close
     // the player screen + flush Continue Watching as soon as the external window exits.
     if (_castSession != null && _castSession!.device.kind == 'external') {
@@ -1518,18 +1522,30 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // ⌘ on macOS (Ctrl+arrows switch Spaces there), Ctrl elsewhere.
     final ctrl = isShortcutModifierPressed();
     final shift = HardwareKeyboard.instance.isShiftPressed;
+    final seekSecs = seekKeySecs(key, ctrl: ctrl, shift: shift);
+    if (_castSession != null) {
+      // The video plays on the TV / in the external player: keys drive that.
+      switch (remoteKeyAction(key)) {
+        case RemoteKey.playPause:
+          unawaited(_toggleCastPlayPause());
+          return KeyEventResult.handled;
+        case RemoteKey.seek:
+          if (seekSecs != null) unawaited(_seekCastRelative(seekSecs.toDouble()));
+          return KeyEventResult.handled;
+        case RemoteKey.ignored:
+          return KeyEventResult.handled;
+        case RemoteKey.asUsual:
+          break;
+      }
+    }
+    if (seekSecs != null) {
+      _seekRelative(seekSecs);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.space) {
       unawaited(_player.playOrPause());
       _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
       _showControls();
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowRight) {
-      _seekRelative(ctrl ? 600 : (shift ? 60 : 10));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowLeft) {
-      _seekRelative(ctrl ? -600 : (shift ? -60 : -10));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
