@@ -192,7 +192,7 @@ class _MobileContinueWatchingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(continueWatchingProvider);
+    final items = continueWatchingCards(ref.watch(continueWatchingProvider));
     if (items.isEmpty) return const SizedBox.shrink();
     return _ContinueWatchingRail(
       items: items,

@@ -155,7 +155,7 @@ class _HomeContinueWatchingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final continueWatching = ref.watch(continueWatchingProvider);
+    final continueWatching = continueWatchingCards(ref.watch(continueWatchingProvider));
     if (continueWatching.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
@@ -198,7 +198,7 @@ class _HomeContinueWatchingSection extends ConsumerWidget {
           }
         },
         onOpenDetails: (p) => openLibraryEntry(context, LibraryEntry.fromStored(p.media)),
-        onDismiss: (p) => ref.read(continueWatchingProvider.notifier).remove(p.key),
+        onDismiss: (p) => ref.read(continueWatchingProvider.notifier).removeCard(p),
       ),
     );
   }

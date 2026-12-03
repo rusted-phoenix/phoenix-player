@@ -32,8 +32,10 @@ String? formatAirDate(int? unixSecs) {
 
 /// Picks the initial season & episode when opening a show:
 /// 1. Active in-progress resume episode (`>= kMinResumeSecs`), if it still exists.
-/// 2. If any episode of this show is marked watched, the next unwatched episode
-///    after the highest watched one (wrapping to the first unwatched if needed).
+/// 2. If any episode of this show is marked watched, the next unwatched aired
+///    episode after the highest watched one (wrapping to the first unwatched if
+///    needed); caught up, the latest aired one. Episodes that haven't aired yet
+///    have no sources, so they are never picked here.
 /// 3. Otherwise, the first regular episode (S01E01; specials are skipped).
 /// 4. With only specials, the last special season.
 ({int season, int? episode}) pickInitialEpisode({
@@ -41,8 +43,11 @@ String? formatAirDate(int? unixSecs) {
   required WatchProgressItem? lastProgress,
   required Set<String> watchedEpisodes,
   required String showImdbId,
+  int? nowUnixSecs,
 }) {
   if (allEpisodes.isEmpty) return (season: 1, episode: null);
+  final now = nowUnixSecs ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  bool aired(EpisodeItem e) => e.firstAired == null || e.firstAired! <= now;
   final seasons = {for (final e in allEpisodes) e.season}.toList()..sort();
   if (lastProgress != null &&
       lastProgress.positionSecs >= kMinResumeSecs &&
@@ -65,18 +70,16 @@ String? formatAirDate(int? unixSecs) {
       }
     }
     if (highestWatchedIdx >= 0) {
+      bool unwatched(EpisodeItem e) =>
+          aired(e) && !watchedEpisodes.contains(episodeWatchedKey(showImdbId, e.season, e.episode));
       for (var i = highestWatchedIdx + 1; i < regular.length; i++) {
         final e = regular[i];
-        if (!watchedEpisodes.contains(episodeWatchedKey(showImdbId, e.season, e.episode))) {
-          return (season: e.season, episode: e.episode);
-        }
+        if (unwatched(e)) return (season: e.season, episode: e.episode);
       }
       for (final e in regular) {
-        if (!watchedEpisodes.contains(episodeWatchedKey(showImdbId, e.season, e.episode))) {
-          return (season: e.season, episode: e.episode);
-        }
+        if (unwatched(e)) return (season: e.season, episode: e.episode);
       }
-      final last = regular.last;
+      final last = regular.lastWhere(aired, orElse: () => regular[highestWatchedIdx]);
       return (season: last.season, episode: last.episode);
     }
     // Nothing watched yet: start at the beginning (S01E01), like any streaming

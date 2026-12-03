@@ -378,6 +378,8 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
       );
     }
 
+    // The store lists newest first, titles added since then come last: compare.
+    final newest = all.reduce((a, b) => b.stored.addedAt > a.stored.addedAt ? b : a);
     final movieCount = all.where((e) => e.isMovie).length;
     final showCount = all.length - movieCount;
     final entries = all.where((e) {
@@ -418,7 +420,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                     // Wallpaper: the most recently added title's art.
                     SetShellWallpaper(
                       tab: widget.watched ? '/watched' : '/favorites',
-                      url: all.isEmpty ? null : all.last.stored.fanart ?? all.last.stored.poster,
+                      url: newest.stored.fanart ?? newest.stored.poster,
                     ),
                     PhoenixEyebrow(l.library),
                     const SizedBox(height: 4),

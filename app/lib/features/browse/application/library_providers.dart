@@ -351,10 +351,30 @@ class LibraryEntry {
                 fanart: stored.fanart,
               );
 
+  const LibraryEntry._(this.id, this.movie, this.show, this.stored);
+
   final String id;
   final MovieItem? movie;
   final ShowItem? show;
   final StoredMediaItem stored;
+
+  /// The same entry, added at [unixSecs] (orders Recently added).
+  LibraryEntry addedAt(int unixSecs) => LibraryEntry._(
+        id,
+        movie,
+        show,
+        StoredMediaItem(
+          imdbId: stored.imdbId,
+          isMovie: stored.isMovie,
+          title: stored.title,
+          year: stored.year,
+          numSeasons: stored.numSeasons,
+          rating: stored.rating,
+          poster: stored.poster,
+          fanart: stored.fanart,
+          addedAt: unixSecs,
+        ),
+      );
 
   bool get isMovie => stored.isMovie;
   String get title => stored.title;
@@ -433,6 +453,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
     );
   }
 
+  /// A title added now. Entries built from catalog items carry no add time (the
+  /// store sets it on disk), and without one they would sort last in Recently
+  /// added until the next start.
+  static LibraryEntry _stamped(LibraryEntry entry) => entry.stored.addedAt > 0
+      ? entry
+      : entry.addedAt(DateTime.now().millisecondsSinceEpoch ~/ 1000);
+
   static bool _sameKeys(Map<String, LibraryEntry> a, Map<String, LibraryEntry> b) =>
       a.length == b.length && a.keys.every(b.containsKey);
 
@@ -441,7 +468,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (next.containsKey(entry.id)) {
       next.remove(entry.id);
     } else {
-      next[entry.id] = entry;
+      next[entry.id] = _stamped(entry);
     }
     state = LibraryState(
       favorites: next,
@@ -458,7 +485,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     if (next.containsKey(entry.id)) {
       next.remove(entry.id);
     } else {
-      next[entry.id] = entry;
+      next[entry.id] = _stamped(entry);
     }
     state = LibraryState(
       favorites: state.favorites,
@@ -635,12 +662,32 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
     refresh();
   }
 
-  void remove(String key) {
-    try {
-      store.clearWatchProgress(key: key);
-    } catch (_) {}
-    state = [for (final p in state) if (p.key != key) p];
+  /// Removes every saved position (one per torrent) of [card]'s movie or
+  /// episode, so dismissing its Continue Watching card doesn't bring up an
+  /// older torrent's card in its place.
+  void removeCard(WatchProgressItem card) {
+    final scope = progressScopeKey(card);
+    final keys = {for (final p in state) if (progressScopeKey(p) == scope) p.key};
+    for (final key in keys) {
+      try {
+        store.clearWatchProgress(key: key);
+      } catch (_) {}
+    }
+    state = [for (final p in state) if (!keys.contains(p.key)) p];
   }
+}
+
+/// The movie or episode a saved position belongs to (`tt1` or `tt1:S01E02`),
+/// whichever torrent it was played from.
+String progressScopeKey(WatchProgressItem p) =>
+    watchProgressKey(imdbId: p.media.imdbId, season: p.season, episode: p.episode);
+
+/// Continue Watching cards: the latest position of each movie or episode.
+/// Positions are kept per torrent, so a title started on one torrent and
+/// continued on another has two; [items] is newest first, as the store lists it.
+List<WatchProgressItem> continueWatchingCards(List<WatchProgressItem> items) {
+  final seen = <String>{};
+  return [for (final p in items) if (seen.add(progressScopeKey(p))) p];
 }
 
 /// Lowercase info-hashes of torrents currently cached/retained in Downloads.
