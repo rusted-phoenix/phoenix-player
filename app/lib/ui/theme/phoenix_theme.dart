@@ -79,6 +79,21 @@ abstract final class PhoenixColors {
 
 /// Shared desktop control dimensions so inputs, buttons, and dropdowns align
 /// on the exact same pixel grid across every screen.
+/// How far down a shell tab page starts its own content. Desktop pages start
+/// below the floating top bar; the TV shell has no top bar and sets less.
+class ShellPageInset extends InheritedWidget {
+  const ShellPageInset({super.key, required this.top, required super.child});
+
+  final double top;
+
+  /// The inset around [context]; the desktop one when no shell set it.
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellPageInset>()?.top ?? PhoenixMetrics.shellBarExtent + 30;
+
+  @override
+  bool updateShouldNotify(ShellPageInset oldWidget) => oldWidget.top != top;
+}
+
 abstract final class PhoenixMetrics {
   /// Standard height for form inputs, toolbar buttons, and Settings dropdowns.
   static const double controlHeight = 40.0;

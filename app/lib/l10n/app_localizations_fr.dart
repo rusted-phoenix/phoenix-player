@@ -2218,4 +2218,37 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get renderLostBody =>
       'Le pilote graphique a perdu la surface d\'affichage de l\'application, la fenêtre ne peut donc plus se mettre à jour. Redémarrer Phoenix Player maintenant ?';
+
+  @override
+  String tvSourcesCount(int count) {
+    return 'Sources · $count';
+  }
+
+  @override
+  String get tvChooseSource => 'Choisir une source';
+
+  @override
+  String tvSourcesSubtitle(String title) {
+    return '$title · les plus saines d\'abord';
+  }
+
+  @override
+  String tvPlaysSource(String details) {
+    return 'Lit : $details';
+  }
+
+  @override
+  String get tvKeyOk => 'OK';
+
+  @override
+  String get tvKeyHoldOk => 'Maintenir OK';
+
+  @override
+  String get tvHintMoreActions => 'Plus d\'actions';
+
+  @override
+  String get tvHintPlayEpisode => 'Lire l\'épisode';
+
+  @override
+  String get tvHintEpisodeActions => 'Marquer comme vu, choisir une source';
 }

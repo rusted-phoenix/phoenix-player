@@ -283,7 +283,10 @@ class _TvShellState extends ConsumerState<TvShell> {
                   child: Focus(
                     focusNode: _contentNode,
                     onKeyEvent: _onContentKey,
-                    child: TvShellScope(openRail: _openRail, child: widget.child),
+                    child: TvShellScope(
+                      openRail: _openRail,
+                      child: ShellPageInset(top: TvMetrics.safeTop + 6, child: widget.child),
+                    ),
                   ),
                 ),
               ),

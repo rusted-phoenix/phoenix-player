@@ -108,6 +108,57 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       expect(taps, 1);
     });
+
+    testWidgets('on TV, a held OK activates once, not on every key repeat', (tester) async {
+      debugTvUiOverride = true;
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(home: TvFocusable(autofocus: true, onActivate: () => taps++, child: const Text('Play'))),
+      );
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect(taps, 1);
+    });
+
+    testWidgets('on TV, holding OK calls onLongActivate instead of onActivate', (tester) async {
+      debugTvUiOverride = true;
+      var taps = 0;
+      var holds = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvFocusable(
+            autofocus: true,
+            onActivate: () => taps++,
+            onLongActivate: () => holds++,
+            child: const Text('card'),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // A short press activates on release.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      expect(taps, 0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect((taps, holds), (1, 0));
+
+      // Held past the hold time: the long action, and no activation on release.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pump(kTvHoldDuration + const Duration(milliseconds: 50));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect((taps, holds), (1, 1));
+
+      // The remote's own key repeat counts as a hold too.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect((taps, holds), (1, 2));
+    });
   });
 
   testWidgets('a page covered by another one in the same navigator offers no D-pad targets', (tester) async {

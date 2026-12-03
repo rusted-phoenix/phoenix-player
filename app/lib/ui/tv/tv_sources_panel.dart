@@ -1,0 +1,315 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../features/browse/application/library_providers.dart';
+import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../l10n/l10n.dart';
+import '../../src/rust/api/types.dart';
+import '../desktop/details_common.dart' show pinResumableSources, qualitiesFor;
+import '../theme/phoenix_theme.dart';
+import 'tv_theme.dart';
+import 'tv_widgets.dart';
+
+/// What the TV sources panel lists. The details page keeps it current while
+/// the panel is open, so streams that are still arriving show up.
+class TvSourcesData {
+  const TvSourcesData({
+    required this.title,
+    required this.sources,
+    required this.progressByHash,
+    required this.cachedHashes,
+    required this.loading,
+    this.selected,
+  });
+
+  /// The movie or episode.
+  final String title;
+  final List<SourceItem> sources;
+  final Map<String, WatchProgressItem> progressByHash;
+  final Set<String> cachedHashes;
+  final bool loading;
+
+  /// What Play would use: it gets the focus when the panel opens.
+  final SourceItem? selected;
+}
+
+/// The "Sources · N" side panel of the TV details pages: quality chips over
+/// every stream, resumable ones first. OK plays a stream, holding OK
+/// downloads it; Back closes the panel.
+Future<void> showTvSourcesPanel(
+  BuildContext context, {
+  required ValueListenable<TvSourcesData> data,
+  required ValueChanged<SourceItem> onPlay,
+  required ValueChanged<SourceItem> onDownload,
+}) {
+  return showTvSidePanel<void>(
+    context,
+    builder: (panelContext) => _TvSourcesPanel(
+      data: data,
+      onPlay: (s) {
+        Navigator.of(panelContext).pop();
+        onPlay(s);
+      },
+      onDownload: (s) {
+        Navigator.of(panelContext).pop();
+        onDownload(s);
+      },
+    ),
+  );
+}
+
+class _TvSourcesPanel extends ConsumerStatefulWidget {
+  const _TvSourcesPanel({required this.data, required this.onPlay, required this.onDownload});
+
+  final ValueListenable<TvSourcesData> data;
+  final ValueChanged<SourceItem> onPlay;
+  final ValueChanged<SourceItem> onDownload;
+
+  @override
+  ConsumerState<_TvSourcesPanel> createState() => _TvSourcesPanelState();
+}
+
+class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
+  /// Quality chip; null = All.
+  String? _filter;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return ValueListenableBuilder<TvSourcesData>(
+      valueListenable: widget.data,
+      builder: (context, d, _) {
+        final qualities = qualitiesFor(d.sources);
+        final filter = qualities.contains(_filter) ? _filter : null;
+        final visible = pinResumableSources(
+          filter == null ? d.sources : d.sources.where((s) => s.quality == filter).toList(),
+          d.progressByHash,
+        );
+        final focusIndex = d.selected == null ? 0 : visible.indexWhere((s) => s.magnet == d.selected!.magnet);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.tvChooseSource,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.heading,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l.tvSourcesSubtitle(d.title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+            ),
+            if (qualities.length > 1) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TvChip(label: l.filterAll, active: filter == null, onPressed: () => setState(() => _filter = null)),
+                  for (final q in qualities)
+                    TvChip(label: q, active: filter == q, onPressed: () => setState(() => _filter = q)),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            Expanded(
+              child: visible.isEmpty
+                  ? _Empty(loading: d.loading)
+                  : ListView.separated(
+                      clipBehavior: Clip.none,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) => _SourceRow(
+                        source: visible[i],
+                        autofocus: i == (focusIndex < 0 ? 0 : focusIndex),
+                        progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
+                        cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
+                        onPlay: () => widget.onPlay(visible[i]),
+                        onDownload: () => widget.onDownload(visible[i]),
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 14),
+            TvKeyHints(
+              hints: [
+                TvKeyHint(l.tvKeyOk, l.play),
+                TvKeyHint(l.tvKeyHoldOk, l.download),
+                TvKeyHint(l.back, l.close),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Empty extends ConsumerWidget {
+  const _Empty({required this.loading});
+
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
+    final status = ref.watch(sourceProviderStatusProvider);
+    final hasProviders = status?.hasConfiguredProviders ?? configured;
+    final cooling = status?.coolingDownHosts ?? const <String>[];
+    final String text;
+    if (loading) {
+      text = l.searchingProviders;
+    } else if (!hasProviders) {
+      text = '${l.noSourcesConfigured}\n${l.noSourcesConfiguredHint}';
+    } else if (cooling.isNotEmpty) {
+      text = l.noSourcesFoundCooling(cooling.join(', '));
+    } else {
+      text = l.noSourcesFound;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (loading) ...[
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.bodyLarge, height: 1.45),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    required this.source,
+    required this.autofocus,
+    required this.progress,
+    required this.cached,
+    required this.onPlay,
+    required this.onDownload,
+  });
+
+  final SourceItem source;
+  final bool autofocus;
+  final WatchProgressItem? progress;
+  final bool cached;
+  final VoidCallback onPlay;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final s = source;
+    final title = (s.title != null && s.title!.trim().isNotEmpty)
+        ? s.title!.trim()
+        : '${s.quality} ${s.language?.toUpperCase() ?? ''}'.trim();
+    final rawProvider = s.provider ?? '';
+    final dot = rawProvider.indexOf(' · ');
+    final provider = dot >= 0 ? rawProvider.substring(dot + 3) : rawProvider;
+    final resume = progress != null && progress!.positionSecs >= kMinResumeSecs ? progress!.positionSecs : null;
+    final details = [
+      l.seedCount(s.seeds),
+      if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
+      if (provider.isNotEmpty) provider,
+    ].join(' · ');
+    return TvPanelRow(
+      autofocus: autofocus,
+      height: 54,
+      title: title,
+      onPressed: onPlay,
+      onLongPress: onDownload,
+      leading: (focused) => Container(
+        width: 58,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+          border: Border.all(color: focused ? TvColors.textOnLight : PhoenixColors.borderStrong, width: 1.5),
+        ),
+        child: Text(
+          s.quality,
+          maxLines: 1,
+          style: TextStyle(
+            color: focused ? PhoenixColors.ctaPrimaryOn : PhoenixColors.textPrimary,
+            fontSize: PhoenixType.body,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+      subtitle: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: torrentHealthColor(s.seeds)),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+      trailing: resume == null && !cached
+          ? null
+          : (focused) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (resume != null)
+                  _Badge(label: l.resumeAt(formatTimestamp(resume)), color: PhoenixColors.accent, filled: true),
+                if (resume != null && cached) const SizedBox(width: 6),
+                if (cached)
+                  _Badge(
+                    label: l.cachedBadge,
+                    color: focused ? TvColors.textOnLight : PhoenixColors.healthyGreen,
+                    filled: false,
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.label, required this.color, required this.filled});
+
+  final String label;
+  final Color color;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: filled ? color : null,
+        borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+        border: filled ? null : Border.all(color: color),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: filled ? PhoenixColors.accentOn : color,
+          fontSize: PhoenixType.small,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}

@@ -2209,4 +2209,37 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get renderLostBody =>
       'Der Grafiktreiber hat die Zeichenfläche der App verloren, deshalb kann sich das Fenster nicht mehr aktualisieren. Phoenix Player jetzt neu starten?';
+
+  @override
+  String tvSourcesCount(int count) {
+    return 'Quellen · $count';
+  }
+
+  @override
+  String get tvChooseSource => 'Quelle wählen';
+
+  @override
+  String tvSourcesSubtitle(String title) {
+    return '$title · gesündeste zuerst';
+  }
+
+  @override
+  String tvPlaysSource(String details) {
+    return 'Spielt: $details';
+  }
+
+  @override
+  String get tvKeyOk => 'OK';
+
+  @override
+  String get tvKeyHoldOk => 'OK halten';
+
+  @override
+  String get tvHintMoreActions => 'Weitere Aktionen';
+
+  @override
+  String get tvHintPlayEpisode => 'Folge abspielen';
+
+  @override
+  String get tvHintEpisodeActions => 'Als gesehen markieren, Quelle wählen';
 }

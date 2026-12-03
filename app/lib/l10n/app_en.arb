@@ -1815,5 +1815,56 @@
   "renderLostBody": "The graphics driver lost the app's drawing surface, so the window can no longer update. Restart Phoenix Player now?",
   "@renderLostBody": {
     "description": "Body of that message box; Yes restarts the app, No keeps the frozen window."
+  },
+  "tvSourcesCount": "Sources · {count}",
+  "@tvSourcesCount": {
+    "description": "TV details button that opens the sources side panel.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tvChooseSource": "Choose a source",
+  "@tvChooseSource": {
+    "description": "Title of the TV sources side panel."
+  },
+  "tvSourcesSubtitle": "{title} · healthiest first",
+  "@tvSourcesSubtitle": {
+    "description": "Under the TV sources panel title: the movie or episode title.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "tvPlaysSource": "Plays: {details}",
+  "@tvPlaysSource": {
+    "description": "TV details: which source Play uses (quality, size, seeds).",
+    "placeholders": {
+      "details": {
+        "type": "String"
+      }
+    }
+  },
+  "tvKeyOk": "OK",
+  "@tvKeyOk": {
+    "description": "Name of the remote's OK (center) key in key hints."
+  },
+  "tvKeyHoldOk": "Hold OK",
+  "@tvKeyHoldOk": {
+    "description": "Holding the remote's OK key, in key hints."
+  },
+  "tvHintMoreActions": "More actions",
+  "@tvHintMoreActions": {
+    "description": "Key hint: what holding OK on a card does."
+  },
+  "tvHintPlayEpisode": "Play episode",
+  "@tvHintPlayEpisode": {
+    "description": "Key hint: what OK on an episode does."
+  },
+  "tvHintEpisodeActions": "Mark watched, pick a source",
+  "@tvHintEpisodeActions": {
+    "description": "Key hint: what holding OK on an episode does."
   }
 }

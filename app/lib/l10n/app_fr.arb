@@ -608,5 +608,14 @@
   "aboutLicense": "Logiciel libre et open source sous licence GNU General Public License v3.",
   "aboutCopyright": "© {year} contributeurs de Phoenix Player",
   "renderLostTitle": "Phoenix Player ne peut plus rien afficher",
-  "renderLostBody": "Le pilote graphique a perdu la surface d'affichage de l'application, la fenêtre ne peut donc plus se mettre à jour. Redémarrer Phoenix Player maintenant ?"
+  "renderLostBody": "Le pilote graphique a perdu la surface d'affichage de l'application, la fenêtre ne peut donc plus se mettre à jour. Redémarrer Phoenix Player maintenant ?",
+  "tvSourcesCount": "Sources · {count}",
+  "tvChooseSource": "Choisir une source",
+  "tvSourcesSubtitle": "{title} · les plus saines d'abord",
+  "tvPlaysSource": "Lit : {details}",
+  "tvKeyOk": "OK",
+  "tvKeyHoldOk": "Maintenir OK",
+  "tvHintMoreActions": "Plus d'actions",
+  "tvHintPlayEpisode": "Lire l'épisode",
+  "tvHintEpisodeActions": "Marquer comme vu, choisir une source"
 }

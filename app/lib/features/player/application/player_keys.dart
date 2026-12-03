@@ -39,3 +39,50 @@ RemoteKey remoteKeyAction(LogicalKeyboardKey key) {
   }
   return RemoteKey.ignored;
 }
+
+/// What a remote key does in the player on a TV (Android TV remote).
+enum TvPlayerKey {
+  /// OK (or the remote's play/pause key): play / pause.
+  playPause,
+
+  /// Left / Right (or rewind / fast forward): seek by [tvSeekSecs].
+  seek,
+
+  /// Up / Down with the controls hidden: show them, focus on their buttons.
+  showControls,
+
+  /// A button of the controls has the focus: the key moves between them or
+  /// presses the button, as on any TV screen.
+  passThrough,
+
+  /// A held OK, Up or Down: nothing more (only seeking repeats).
+  ignored,
+}
+
+/// The key's job in the TV player; [controlFocused] when a button of the
+/// controls has the focus, [repeat] for a key that is held down.
+TvPlayerKey tvPlayerKeyAction(LogicalKeyboardKey key, {required bool controlFocused, required bool repeat}) {
+  if (key == LogicalKeyboardKey.mediaPlayPause) return repeat ? TvPlayerKey.ignored : TvPlayerKey.playPause;
+  if (key == LogicalKeyboardKey.mediaFastForward || key == LogicalKeyboardKey.mediaRewind) return TvPlayerKey.seek;
+  if (controlFocused) return TvPlayerKey.passThrough;
+  if (tvSeekSecs(key) != null) return TvPlayerKey.seek;
+  if (key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.gameButtonA ||
+      key == LogicalKeyboardKey.space) {
+    return repeat ? TvPlayerKey.ignored : TvPlayerKey.playPause;
+  }
+  if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+    return repeat ? TvPlayerKey.ignored : TvPlayerKey.showControls;
+  }
+  return TvPlayerKey.passThrough;
+}
+
+/// Seconds a TV remote key seeks: Left / rewind back 10 s, Right / fast
+/// forward ahead 10 s; `null` for any other key.
+int? tvSeekSecs(LogicalKeyboardKey key) {
+  if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.mediaFastForward) return 10;
+  if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.mediaRewind) return -10;
+  return null;
+}

@@ -27,7 +27,10 @@ import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_home_screen.dart';
+import '../ui/tv/tv_movie_screen.dart';
 import '../ui/tv/tv_search_screen.dart';
+import '../ui/tv/tv_show_screen.dart';
+import '../ui/tv/tv_widgets.dart' show TvZoom;
 import '../ui/tv/tv_shell.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
@@ -173,7 +176,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           final movie = state.extra! as MovieItem;
           return _cinemaTransition(
             state.pageKey,
-            isDesktop
+            isTv
+                ? TvMovieScreen(movie: movie)
+                : isDesktop
                 ? DesktopMovieDetailsScreen(movie: movie)
                 : MobileMovieDetailsScreen(movie: movie),
           );
@@ -185,7 +190,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           final show = state.extra! as ShowItem;
           return _cinemaTransition(
             state.pageKey,
-            isDesktop
+            isTv
+                ? TvShowScreen(show: show)
+                : isDesktop
                 ? DesktopShowDetailsScreen(show: show)
                 : MobileShowDetailsScreen(show: show),
           );
@@ -194,12 +201,18 @@ GoRouter createPhoenixRouter(UiMode mode) {
       GoRoute(
         path: '/downloads',
         pageBuilder: (_, state) =>
-            _cinemaTransition(state.pageKey, const DesktopDownloadsScreen()),
+            _cinemaTransition(
+              state.pageKey,
+              isTv ? const TvZoom(child: DesktopDownloadsScreen()) : const DesktopDownloadsScreen(),
+            ),
       ),
       GoRoute(
         path: '/settings',
         pageBuilder: (_, state) =>
-            _cinemaTransition(state.pageKey, const DesktopSettingsScreen()),
+            _cinemaTransition(
+              state.pageKey,
+              isTv ? const TvZoom(child: DesktopSettingsScreen()) : const DesktopSettingsScreen(),
+            ),
       ),
       GoRoute(
         path: '/player',

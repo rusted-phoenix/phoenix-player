@@ -95,7 +95,10 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
     return Stack(
       children: [
         if (q.isNotEmpty)
-          Positioned.fill(child: DesktopSearchScreen(query: q))
+          Positioned.fill(
+            // Results start below the search field.
+            child: ShellPageInset(top: TvMetrics.safeTop + 44 + 22, child: DesktopSearchScreen(query: q)),
+          )
         else
           Center(
             child: Column(

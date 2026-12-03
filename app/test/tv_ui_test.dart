@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -16,7 +18,9 @@ import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
+import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
+import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame;
 
 MovieItem _movie(int i, String title) => MovieItem(
   imdbId: 'tt900000$i',
@@ -65,6 +69,9 @@ List<Override> get _overrides => [
   continueWatchingProvider.overrideWith(_NoProgress.new),
   browseProvider.overrideWith2(_EmptyBrowse.new),
   genresProvider.overrideWith((ref, kind) async => const []),
+  movieSourcesProvider.overrideWith((ref, id) async => const []),
+  similarMoviesProvider.overrideWith((ref, id) async => [_bunny, _tears]),
+  cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
 ];
 
 Future<GoRouter> _pumpApp(WidgetTester tester, UiMode mode) async {
@@ -195,6 +202,58 @@ void main() {
     final primary = FocusManager.instance.primaryFocus;
     expect(primary, isNotNull);
     expect(primary!.debugLabel, isNot(startsWith('tv-rail')));
+    await _finish(tester);
+  });
+
+  testWidgets('TV movie page: Play has the focus, Sources opens the side panel, Back closes it', (tester) async {
+    debugTvUiOverride = true;
+    final router = await _pumpApp(tester, UiMode.tv);
+    unawaited(router.push('/movie', extra: _sintel));
+    await tester.pumpAndSettle();
+    expect(find.byType(TvMovieScreen), findsOneWidget);
+    expect(find.text('More like this'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Plays: 1080p · 50 seeds'), findsOneWidget);
+
+    // Play starts with the focus; Right goes to Sources, OK opens the panel.
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-sources-button');
+    await _press(tester, LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a source'), findsOneWidget);
+    expect(find.text('50 seeds'), findsOneWidget);
+
+    // Back closes the panel and returns to the movie page.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a source'), findsNothing);
+    expect(find.byType(TvMovieScreen), findsOneWidget);
+    await _finish(tester);
+  });
+
+  testWidgets('TV movie page: entering More like this lands on its first card', (tester) async {
+    debugTvUiOverride = true;
+    final router = await _pumpApp(tester, UiMode.tv);
+    unawaited(router.push('/movie', extra: _sintel));
+    await tester.pumpAndSettle();
+
+    // From the last button (far right), Down still enters the row at its first card.
+    for (var i = 0; i < 4; i++) {
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+    }
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    final primary = FocusManager.instance.primaryFocus;
+    expect(primary?.debugLabel, 'tv-row-card');
+    final firstCard = tester.getRect(find.byType(TvCardFrame).first);
+    expect(primary!.rect.center.dx, closeTo(firstCard.center.dx, 30));
+
+    // Right moves along the row (it does not bounce back to the first card).
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final next = FocusManager.instance.primaryFocus!;
+    expect(next, isNot(same(primary)));
+    expect(next.debugLabel, 'tv-row-card');
     await _finish(tester);
   });
 }

@@ -170,9 +170,9 @@ class DesktopBrowseScreen extends ConsumerWidget {
                 scrollCacheExtent: const ScrollCacheExtent.pixels(800),
                 slivers: [
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
+                    padding: EdgeInsets.fromLTRB(
                       PhoenixMetrics.pageGutter,
-                      PhoenixMetrics.shellBarExtent + 30,
+                      ShellPageInset.of(context),
                       PhoenixMetrics.pageGutter,
                       22,
                     ),
@@ -404,9 +404,9 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             PhoenixMetrics.pageGutter,
-            PhoenixMetrics.shellBarExtent + 30,
+            ShellPageInset.of(context),
             PhoenixMetrics.pageGutter,
             18,
           ),
@@ -565,9 +565,9 @@ class DesktopSearchScreen extends ConsumerWidget {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             PhoenixMetrics.pageGutter,
-            PhoenixMetrics.shellBarExtent + 30,
+            ShellPageInset.of(context),
             PhoenixMetrics.pageGutter,
             6,
           ),

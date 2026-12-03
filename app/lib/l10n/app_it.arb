@@ -608,5 +608,14 @@
   "aboutLicense": "Software libero e open source con licenza GNU General Public License v3.",
   "aboutCopyright": "© {year} collaboratori di Phoenix Player",
   "renderLostTitle": "Phoenix Player non riesce più a disegnare",
-  "renderLostBody": "Il driver grafico ha perso la superficie di disegno dell'app, quindi la finestra non può più aggiornarsi. Riavviare Phoenix Player ora?"
+  "renderLostBody": "Il driver grafico ha perso la superficie di disegno dell'app, quindi la finestra non può più aggiornarsi. Riavviare Phoenix Player ora?",
+  "tvSourcesCount": "Fonti · {count}",
+  "tvChooseSource": "Scegli una fonte",
+  "tvSourcesSubtitle": "{title} · le più sane prima",
+  "tvPlaysSource": "Riproduce: {details}",
+  "tvKeyOk": "OK",
+  "tvKeyHoldOk": "Tieni premuto OK",
+  "tvHintMoreActions": "Altre azioni",
+  "tvHintPlayEpisode": "Riproduci episodio",
+  "tvHintEpisodeActions": "Segna come visto, scegli una fonte"
 }

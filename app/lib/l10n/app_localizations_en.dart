@@ -2194,4 +2194,37 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get renderLostBody =>
       'The graphics driver lost the app\'s drawing surface, so the window can no longer update. Restart Phoenix Player now?';
+
+  @override
+  String tvSourcesCount(int count) {
+    return 'Sources · $count';
+  }
+
+  @override
+  String get tvChooseSource => 'Choose a source';
+
+  @override
+  String tvSourcesSubtitle(String title) {
+    return '$title · healthiest first';
+  }
+
+  @override
+  String tvPlaysSource(String details) {
+    return 'Plays: $details';
+  }
+
+  @override
+  String get tvKeyOk => 'OK';
+
+  @override
+  String get tvKeyHoldOk => 'Hold OK';
+
+  @override
+  String get tvHintMoreActions => 'More actions';
+
+  @override
+  String get tvHintPlayEpisode => 'Play episode';
+
+  @override
+  String get tvHintEpisodeActions => 'Mark watched, pick a source';
 }

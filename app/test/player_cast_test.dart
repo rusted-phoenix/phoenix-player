@@ -73,4 +73,41 @@ void main() {
     }
     expect(silent.positionSecs, 90);
   });
+
+  group('TV remote in the player', () {
+    TvPlayerKey action(LogicalKeyboardKey k, {bool control = false, bool repeat = false}) =>
+        tvPlayerKeyAction(k, controlFocused: control, repeat: repeat);
+
+    test('with the controls hidden OK pauses, Left/Right seek, Up/Down show the controls', () {
+      expect(action(LogicalKeyboardKey.select), TvPlayerKey.playPause);
+      expect(action(LogicalKeyboardKey.enter), TvPlayerKey.playPause);
+      expect(action(LogicalKeyboardKey.arrowLeft), TvPlayerKey.seek);
+      expect(action(LogicalKeyboardKey.arrowRight), TvPlayerKey.seek);
+      expect(action(LogicalKeyboardKey.arrowUp), TvPlayerKey.showControls);
+      expect(action(LogicalKeyboardKey.arrowDown), TvPlayerKey.showControls);
+      expect(tvSeekSecs(LogicalKeyboardKey.arrowLeft), -10);
+      expect(tvSeekSecs(LogicalKeyboardKey.mediaFastForward), 10);
+    });
+
+    test('held keys: seeking scans, OK and Up/Down do not repeat', () {
+      expect(action(LogicalKeyboardKey.arrowRight, repeat: true), TvPlayerKey.seek);
+      expect(action(LogicalKeyboardKey.select, repeat: true), TvPlayerKey.ignored);
+      expect(action(LogicalKeyboardKey.arrowDown, repeat: true), TvPlayerKey.ignored);
+    });
+
+    test('with a button focused the arrows and OK are left to the buttons', () {
+      for (final k in [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.select,
+      ]) {
+        expect(action(k, control: true), TvPlayerKey.passThrough, reason: k.debugName);
+      }
+      // The remote's media keys work anywhere.
+      expect(action(LogicalKeyboardKey.mediaPlayPause, control: true), TvPlayerKey.playPause);
+      expect(action(LogicalKeyboardKey.mediaRewind, control: true), TvPlayerKey.seek);
+    });
+  });
 }

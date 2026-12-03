@@ -9,10 +9,11 @@ import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../theme/phoenix_focus.dart';
-import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_shell.dart' show TvShellScope;
+import 'tv_movie_screen.dart' show showTvTitleActions;
 import 'tv_theme.dart';
+import 'tv_widgets.dart';
 
 /// Android TV Home, in the style TV launchers use: one row of cards in focus,
 /// the next one peeking in below, and a large hero at the top that describes
@@ -39,6 +40,8 @@ class _TvItem {
     required this.kicker,
     required this.meta,
     required this.onOpen,
+    required this.entry,
+    this.watch,
     this.rating,
     this.poster,
     this.backdrop,
@@ -60,6 +63,12 @@ class _TvItem {
   /// How far it was watched (0–1), for Continue watching.
   final double? progress;
   final void Function(BuildContext context, WidgetRef ref) onOpen;
+
+  /// The title, for the quick actions (hold OK).
+  final LibraryEntry entry;
+
+  /// The Continue watching card this item stands for.
+  final WatchProgressItem? watch;
 }
 
 class _TvRowData {
@@ -225,6 +234,16 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     return KeyEventResult.ignored;
   }
 
+  void _showActions(_TvItem item) {
+    final watch = item.watch;
+    showTvTitleActions(
+      context,
+      ref,
+      item.entry,
+      onRemoveFromContinue: watch == null ? null : () => ref.read(continueWatchingProvider.notifier).removeCard(watch),
+    );
+  }
+
   List<_TvRowData> _buildRows(BuildContext context, HomeFeed feed) {
     final l = context.l10n;
     final rows = <_TvRowData>[];
@@ -285,6 +304,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     backdrop: m.fanart,
     synopsis: m.synopsis.isEmpty ? null : m.synopsis,
     onOpen: (context, _) => context.push('/movie', extra: m),
+    entry: LibraryEntry.movie(m),
   );
 
   _TvItem _showItem(AppLocalizations l, ShowItem s, String kicker) => _TvItem(
@@ -299,6 +319,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     poster: s.poster,
     backdrop: s.fanart,
     onOpen: (context, _) => context.push('/show', extra: s),
+    entry: LibraryEntry.show(s),
   );
 
   _TvItem _progressItem(AppLocalizations l, WatchProgressItem p) {
@@ -323,6 +344,8 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
       backdrop: m.fanart,
       progress: p.durationSecs > 0 ? (p.positionSecs / p.durationSecs).clamp(0.0, 1.0) : null,
       onOpen: (context, ref) => resumeWatchProgress(context, ref, p),
+      entry: LibraryEntry.fromStored(m),
+      watch: p,
     );
   }
 
@@ -380,7 +403,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
           top: 0,
           width: 660,
           height: 371,
-          child: _HeroBackdrop(url: hero?.backdrop ?? hero?.poster, fallback: hero?.poster),
+          child: TvHeroBackdrop(url: hero?.backdrop ?? hero?.poster, fallback: hero?.poster),
         ),
         Positioned(
           left: TvMetrics.pageInset,
@@ -414,68 +437,12 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
                         autofocusFirst: i == 0,
                         onFocus: (col) => _onCardFocus(row.id, col),
                         onOpen: (item) => item.onOpen(context, ref),
+                        onActions: _showActions,
                       ),
                     // Room for the last row to come up to the top.
                     const SizedBox(height: 540 - _rowsTop),
                   ],
                 ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _HeroBackdrop extends StatelessWidget {
-  const _HeroBackdrop({required this.url, this.fallback});
-
-  final String? url;
-
-  /// Shown when [url] does not load (some backdrops are missing upstream).
-  final String? fallback;
-
-  @override
-  Widget build(BuildContext context) {
-    final u = url;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
-          child: u == null
-              ? const SizedBox.expand(key: ValueKey('none'))
-              : SizedBox.expand(
-                  key: ValueKey(u),
-                  child: _Art(
-                    urls: [u, ?fallback],
-                    memCacheWidth: 1320,
-                    alignment: Alignment.topCenter,
-                  ),
-                ),
-        ),
-        // Melt into the page on the left and at the bottom.
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              stops: [0.0, 0.28, 0.7],
-              colors: [PhoenixColors.bg, Color(0xD1070709), Color(0x00070709)],
-            ),
-          ),
-        ),
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 181,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                stops: [0.08, 1.0],
-                colors: [PhoenixColors.bg, Color(0x00070709)],
               ),
             ),
           ),
@@ -571,6 +538,7 @@ class _TvRow extends StatelessWidget {
     required this.autofocusFirst,
     required this.onFocus,
     required this.onOpen,
+    required this.onActions,
   });
 
   final _TvRowData row;
@@ -579,6 +547,7 @@ class _TvRow extends StatelessWidget {
   final bool autofocusFirst;
   final ValueChanged<int> onFocus;
   final ValueChanged<_TvItem> onOpen;
+  final ValueChanged<_TvItem> onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -621,6 +590,7 @@ class _TvRow extends StatelessWidget {
                 dim: focusedRow ? 0.72 : 0.5,
                 onFocus: () => onFocus(i),
                 onOpen: () => onOpen(row.items[i]),
+                onActions: () => onActions(row.items[i]),
               ),
             ),
           ),
@@ -639,6 +609,7 @@ class _TvCard extends StatefulWidget {
     required this.dim,
     required this.onFocus,
     required this.onOpen,
+    required this.onActions,
   });
 
   final _TvItem item;
@@ -650,6 +621,7 @@ class _TvCard extends StatefulWidget {
   final double dim;
   final VoidCallback onFocus;
   final VoidCallback onOpen;
+  final VoidCallback onActions;
 
   @override
   State<_TvCard> createState() => _TvCardState();
@@ -676,7 +648,7 @@ class _TvCardState extends State<_TvCard> {
           children: [
             const ColoredBox(color: PhoenixColors.bgElevated),
             if (art != null)
-              _Art(urls: arts, memCacheWidth: landscape ? 400 : 240),
+              TvArt(urls: arts, memCacheWidth: landscape ? 400 : 240),
             if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(
@@ -731,12 +703,14 @@ class _TvCardState extends State<_TvCard> {
       label: item.title,
       child: GestureDetector(
         onTap: widget.onOpen,
+        onLongPress: widget.onActions,
         child: TvFocusable(
           focusNode: widget.focusNode,
           autofocus: widget.autofocus,
           ring: false,
           scrollIntoView: false,
           onActivate: widget.onOpen,
+          onLongActivate: widget.onActions,
           onFocusChange: (f) {
             setState(() => _focused = f);
             if (f) widget.onFocus();
@@ -761,26 +735,6 @@ class _TvCardState extends State<_TvCard> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Network artwork that tries the next URL in [urls] when one fails to load.
-class _Art extends StatelessWidget {
-  const _Art({required this.urls, required this.memCacheWidth, this.alignment = Alignment.center});
-
-  final List<String> urls;
-  final int memCacheWidth;
-  final Alignment alignment;
-
-  @override
-  Widget build(BuildContext context) {
-    if (urls.isEmpty) return const SizedBox.expand();
-    return PhoenixNetworkImage(
-      imageUrl: urls.first,
-      memCacheWidth: memCacheWidth,
-      alignment: alignment,
-      errorWidget: (_, _, _) => _Art(urls: urls.sublist(1), memCacheWidth: memCacheWidth, alignment: alignment),
     );
   }
 }

@@ -25,6 +25,7 @@ import '../../../ui/mobile/mobile_platform.dart'
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_controls.dart';
+import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../accounts/application/accounts_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -157,6 +158,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String? _error;
   Timer? _poll;
   Timer? _hideControlsTimer;
+
+  /// When a held remote key last seeked (TV), to scan at a steady pace.
+  DateTime? _lastTvSeek;
   Timer? _osdTimer;
   Timer? _singleTapTimer;
   StreamSubscription<Duration>? _durationSub;
@@ -972,9 +976,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _scheduleHideControls() {
     _hideControlsTimer?.cancel();
     if (!_player.state.playing || _drawerOpen) return;
-    _hideControlsTimer = Timer(const Duration(seconds: 3), () {
+    // A TV viewer sits further away and moves with a remote: a bit longer.
+    _hideControlsTimer = Timer(Duration(seconds: isTvUi ? 5 : 3), () {
       if (!_disposed && mounted && _player.state.playing && !_drawerOpen) {
         setState(() => _controlsVisible = false);
+        // The remote goes back to seeking / pausing, not to a hidden button.
+        if (isTvUi) _focusNode.requestFocus();
       }
     });
   }
@@ -1555,7 +1562,82 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _showControls();
   }
 
+  /// A TV remote (ADR 0019): with the controls hidden OK plays / pauses,
+  /// Left / Right seek (held: scan), Up / Down bring up the controls with the
+  /// focus on play / pause; while a control has the focus the remote moves
+  /// between them like on any TV screen. Null = not a TV key, go on as usual.
+  KeyEventResult? _onTvKey(KeyEvent event) {
+    if (!isTvUi || _castSession != null || event is KeyUpEvent) return null;
+    final key = event.logicalKey;
+    final repeat = event is KeyRepeatEvent;
+    final controlFocused = !_focusNode.hasPrimaryFocus && _focusNode.hasFocus;
+    switch (tvPlayerKeyAction(key, controlFocused: controlFocused, repeat: repeat)) {
+      case TvPlayerKey.playPause:
+        unawaited(_player.playOrPause());
+        _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
+        _showControls();
+        return KeyEventResult.handled;
+      case TvPlayerKey.seek:
+        final now = DateTime.now();
+        final last = _lastTvSeek;
+        if (!repeat || last == null || now.difference(last) >= const Duration(milliseconds: 180)) {
+          _lastTvSeek = now;
+          final secs = tvSeekSecs(key);
+          if (secs != null) _seekRelative(secs);
+          _showControls();
+        }
+        return KeyEventResult.handled;
+      case TvPlayerKey.showControls:
+        _showControls();
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirstControl());
+        return KeyEventResult.handled;
+      case TvPlayerKey.passThrough:
+        // Keep the controls up while the remote is busy with them.
+        if (controlFocused) _showControls();
+        return controlFocused ? KeyEventResult.ignored : null;
+      case TvPlayerKey.ignored:
+        return KeyEventResult.handled;
+    }
+  }
+
+  /// Puts the remote's focus on the bottom row's first control (play / pause).
+  void _focusFirstControl() {
+    if (!mounted || !_controlsVisible) return;
+    final controls = tvFocusCandidates(_focusNode, except: _focusNode);
+    if (controls.isEmpty) return;
+    controls.sort((a, b) {
+      final byRow = b.rect.bottom.round().compareTo(a.rect.bottom.round());
+      return byRow != 0 ? byRow : a.rect.left.compareTo(b.rect.left);
+    });
+    // The lowest row, leftmost of the controls on it.
+    final bottom = controls.first.rect.bottom;
+    final row = controls.where((n) => (n.rect.bottom - bottom).abs() < 24).toList()
+      ..sort((a, b) => a.rect.left.compareTo(b.rect.left));
+    row.first.requestFocus();
+  }
+
+  /// Back on a TV closes the subtitle panel, then hides the controls, then
+  /// leaves (true = it was handled here).
+  bool _tvBack() {
+    if (!isTvUi) return false;
+    if (_drawerOpen) {
+      setState(() => _drawerOpen = false);
+      _scheduleHideControls();
+      _focusNode.requestFocus();
+      return true;
+    }
+    if (_controlsVisible && _info != null && _error == null) {
+      _hideControlsTimer?.cancel();
+      setState(() => _controlsVisible = false);
+      _focusNode.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final tv = _onTvKey(event);
+    if (tv != null) return tv;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     // ⌘ on macOS (Ctrl+arrows switch Spaces there), Ctrl elsewhere.
@@ -1730,7 +1812,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
+        if (!didPop && !_tvBack()) {
           unawaited(_closePlayer());
         }
       },

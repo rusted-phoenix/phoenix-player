@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../mobile/mobile_platform.dart' show isAndroidTv;
@@ -20,6 +22,16 @@ const double kTvFocusRingWidth = 2.5;
 
 /// Gap between a light control and a ring drawn [TvFocusRing.outside] it.
 const double kTvFocusRingGap = 3;
+
+/// How long OK must be held for [TvFocusable.onLongActivate].
+const kTvHoldDuration = Duration(milliseconds: 500);
+
+/// Whether [key] is the remote's OK (or a keyboard's Enter).
+bool isTvOkKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.select ||
+    key == LogicalKeyboardKey.enter ||
+    key == LogicalKeyboardKey.numpadEnter ||
+    key == LogicalKeyboardKey.gameButtonA;
 
 /// The focus ring drawn over a focused control or card (inside its bounds).
 BoxDecoration tvFocusRing(double radius) => BoxDecoration(
@@ -82,7 +94,8 @@ class _OutsideRingPainter extends CustomPainter {
 }
 
 /// Makes [child] reachable with a TV remote: the D-pad moves focus onto it,
-/// OK / Enter calls [onActivate], a focused child is scrolled into view (centred,
+/// OK / Enter calls [onActivate] (holding it calls [onLongActivate] instead,
+/// when given; a held OK never activates twice), a focused child is scrolled into view (centred,
 /// like a TV launcher row) and gets a ring unless [ring] is false (the child then
 /// draws its own focus look from [onFocusChange]).
 ///
@@ -93,6 +106,7 @@ class TvFocusable extends StatefulWidget {
     super.key,
     required this.child,
     required this.onActivate,
+    this.onLongActivate,
     this.onFocusChange,
     this.radius = PhoenixRadius.md,
     this.ring = true,
@@ -106,6 +120,10 @@ class TvFocusable extends StatefulWidget {
 
   /// Null = disabled: the remote skips it.
   final VoidCallback? onActivate;
+
+  /// OK held for [kTvHoldDuration] (or until the remote repeats the key):
+  /// quick actions. OK then does not also call [onActivate].
+  final VoidCallback? onLongActivate;
   final ValueChanged<bool>? onFocusChange;
 
   /// Corner radius of the ring (match the child's shape).
@@ -134,6 +152,11 @@ class _TvFocusableState extends State<TvFocusable> {
 
   FocusNode get _node => widget.focusNode ?? _ownNode;
 
+  /// OK went down on this control and is not up yet.
+  bool _okDown = false;
+  bool _longFired = false;
+  Timer? _holdTimer;
+
   @override
   void didUpdateWidget(TvFocusable old) {
     super.didUpdateWidget(old);
@@ -149,8 +172,48 @@ class _TvFocusableState extends State<TvFocusable> {
 
   @override
   void dispose() {
+    _holdTimer?.cancel();
     _ownNode.dispose();
     super.dispose();
+  }
+
+  void _activate() {
+    widget.onActivate?.call();
+    _keepFocusAfterActivate();
+  }
+
+  void _fireLong() {
+    _holdTimer?.cancel();
+    if (!mounted || !_okDown || _longFired) return;
+    _longFired = true;
+    widget.onLongActivate?.call();
+  }
+
+  /// OK with [TvFocusable.onLongActivate]: a short press activates on key up,
+  /// a long one fires the long action. Without it, a held OK's repeats are
+  /// swallowed so it does not activate again and again.
+  KeyEventResult _onOkKey(FocusNode _, KeyEvent event) {
+    if (!isTvOkKey(event.logicalKey) || widget.onActivate == null || !_node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    if (widget.onLongActivate == null) {
+      return event is KeyRepeatEvent ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    switch (event) {
+      case KeyDownEvent():
+        _okDown = true;
+        _longFired = false;
+        _holdTimer?.cancel();
+        _holdTimer = Timer(kTvHoldDuration, _fireLong);
+      case KeyRepeatEvent():
+        _fireLong();
+      case KeyUpEvent():
+        _holdTimer?.cancel();
+        final shortPress = _okDown && !_longFired;
+        _okDown = false;
+        if (shortPress) _activate();
+    }
+    return KeyEventResult.handled;
   }
 
   void _onFocusChange(bool focused) {
@@ -190,23 +253,33 @@ class _TvFocusableState extends State<TvFocusable> {
   @override
   Widget build(BuildContext context) {
     if (!isTvUi) return widget.child;
-    return FocusableActionDetector(
-      focusNode: _node,
-      autofocus: widget.autofocus,
-      enabled: widget.onActivate != null,
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            widget.onActivate?.call();
-            _keepFocusAfterActivate();
-            return null;
-          },
-        ),
-      },
-      onFocusChange: _onFocusChange,
-      child: widget.ring
-          ? TvFocusRing(focused: _focused, radius: widget.radius, outside: widget.ringOutside, child: widget.child)
-          : widget.child,
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onOkKey,
+      child: FocusableActionDetector(
+        focusNode: _node,
+        autofocus: widget.autofocus,
+        enabled: widget.onActivate != null,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+        },
+        onFocusChange: (f) {
+          if (!f) {
+            _holdTimer?.cancel();
+            _okDown = false;
+          }
+          _onFocusChange(f);
+        },
+        child: widget.ring
+            ? TvFocusRing(focused: _focused, radius: widget.radius, outside: widget.ringOutside, child: widget.child)
+            : widget.child,
+      ),
     );
   }
 }

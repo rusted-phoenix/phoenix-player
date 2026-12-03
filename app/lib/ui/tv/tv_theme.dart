@@ -25,6 +25,9 @@ abstract final class TvMetrics {
   /// Left edge of a page's own content, from the right edge of the closed rail.
   static const double pageInset = 28;
 
+  /// Left edge of a full-screen page without the rail (details, player).
+  static const double detailsInset = 48;
+
   /// Right safe margin.
   static const double safeRight = 48;
 
@@ -57,4 +60,22 @@ abstract final class TvColors {
 
   /// The synopsis under a hero title.
   static const synopsis = Color(0xFFD8DBE2);
+
+  /// TV buttons at rest.
+  static const button = Color(0x1AFFFFFF);
+
+  /// Filter chips at rest.
+  static const chip = Color(0x14FFFFFF);
+
+  /// Rows of a side panel at rest.
+  static const panelRow = Color(0x0DFFFFFF);
+
+  /// Dims the page behind a side panel.
+  static const panelScrim = Color(0x9E070709);
+
+  /// Secondary text on a focused (white) row.
+  static const textOnLight = Color(0xFF3B3F48);
+
+  /// Badges over artwork (an episode's Watched mark).
+  static const badgeBackground = Color(0xBF09090B);
 }

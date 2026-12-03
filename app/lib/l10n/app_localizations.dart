@@ -3757,6 +3757,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The graphics driver lost the app\'s drawing surface, so the window can no longer update. Restart Phoenix Player now?'**
   String get renderLostBody;
+
+  /// TV details button that opens the sources side panel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources · {count}'**
+  String tvSourcesCount(int count);
+
+  /// Title of the TV sources side panel.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a source'**
+  String get tvChooseSource;
+
+  /// Under the TV sources panel title: the movie or episode title.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} · healthiest first'**
+  String tvSourcesSubtitle(String title);
+
+  /// TV details: which source Play uses (quality, size, seeds).
+  ///
+  /// In en, this message translates to:
+  /// **'Plays: {details}'**
+  String tvPlaysSource(String details);
+
+  /// Name of the remote's OK (center) key in key hints.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get tvKeyOk;
+
+  /// Holding the remote's OK key, in key hints.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold OK'**
+  String get tvKeyHoldOk;
+
+  /// Key hint: what holding OK on a card does.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions'**
+  String get tvHintMoreActions;
+
+  /// Key hint: what OK on an episode does.
+  ///
+  /// In en, this message translates to:
+  /// **'Play episode'**
+  String get tvHintPlayEpisode;
+
+  /// Key hint: what holding OK on an episode does.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark watched, pick a source'**
+  String get tvHintEpisodeActions;
 }
 
 class _AppLocalizationsDelegate
