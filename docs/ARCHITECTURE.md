@@ -54,10 +54,14 @@ a cast first probes the file and climbs down a ladder until the device plays it:
    when there is one.
 
 A device that refuses the load (Chromecast `LOAD_FAILED`, DLNA SOAP fault) or stops
-without ever playing gets the next step automatically. Conversions are fragmented
-MP4 for Chromecast and MPEG-TS for DLNA, streamed live from `ffmpeg`'s output, so they
-can't be byte-seeked: a seek restarts `ffmpeg` at the new time (`-ss`) and reloads the
-device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
+without ever playing gets the next step automatically. DLNA TVs get MPEG-TS streamed
+live from `ffmpeg`'s output. Chromecasts get HLS: an EVENT playlist that grows as
+`ffmpeg` writes 4 s segments (MPEG-TS; fragmented MP4 when HEVC is copied) into a
+folder of their own, paced to about playback speed after a one-minute head start;
+segments ten minutes behind the device are deleted, and the folder when the cast moves
+on. (The Default Media Receiver never starts a long progressive MP4 that is still
+being written.) Neither can be byte-seeked: a seek restarts `ffmpeg` at the new time
+(`-ss`) and reloads the device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
 executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
 `Contents/Resources/ffmpeg`, signed to run inside the app's sandbox

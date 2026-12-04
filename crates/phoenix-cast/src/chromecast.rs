@@ -185,11 +185,14 @@ fn load_options(media: &CastMedia) -> LoadOptions {
         })
         .into_iter()
         .collect();
+    let fmp4 = media.hls_fmp4.then(|| "fmp4".to_owned());
     LoadOptions {
         current_time: media.start_position_secs.unwrap_or(0) as f64,
         autoplay: true,
         active_track_ids: text_tracks.iter().map(|t| t.id).collect(),
         text_tracks,
+        hls_segment_format: fmp4.clone(),
+        hls_video_segment_format: fmp4,
     }
 }
 
@@ -419,6 +422,40 @@ mod tests {
         // No subtitle: no tracks and no active ids (the receiver rejects an empty list).
         let off = load_options(&CastMedia::default());
         assert!(off.text_tracks.is_empty() && off.active_track_ids.is_empty());
+    }
+
+    #[test]
+    fn an_hls_stream_with_mp4_segments_says_so() {
+        let load = |hls_fmp4| {
+            let media = CastMedia {
+                url: "http://192.168.1.10:5001/t/s/1/0/video.m3u8".into(),
+                content_type: "application/x-mpegURL".into(),
+                hls_fmp4,
+                ..CastMedia::default()
+            };
+            let payload = rust_cast::channels::media::load_payload(
+                7,
+                "session".into(),
+                &Media {
+                    content_id: media.url.clone(),
+                    content_type: media.content_type.clone(),
+                    stream_type: StreamType::Buffered,
+                    duration: None,
+                    metadata: None,
+                },
+                None,
+                &load_options(&media),
+            )
+            .unwrap();
+            serde_json::from_str::<serde_json::Value>(&payload).unwrap()
+        };
+        let fmp4 = load(true);
+        assert_eq!(fmp4["media"]["hlsSegmentFormat"], "fmp4");
+        assert_eq!(fmp4["media"]["hlsVideoSegmentFormat"], "fmp4");
+        // MPEG-TS segments: the receiver's default, nothing sent.
+        let ts = load(false);
+        assert!(ts["media"].get("hlsSegmentFormat").is_none());
+        assert!(ts["media"].get("hlsVideoSegmentFormat").is_none());
     }
 
     fn entry(state: PlayerState, time: Option<f32>, duration: Option<f32>) -> StatusEntry {

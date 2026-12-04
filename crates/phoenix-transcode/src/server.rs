@@ -1,14 +1,19 @@
-//! LAN HTTP server that runs `ffmpeg` per request and streams its output to the device.
+//! LAN HTTP server that runs `ffmpeg` and serves its output to the device.
 //!
-//! - `GET`/`HEAD /t/{secret}/{job}/{start}/video.{mp4|ts}`: the converted stream from
-//!   `start` seconds (no length, not byte-seekable; a seek is a new URL).
+//! - `GET`/`HEAD /t/{secret}/{job}/{start}/video.ts` (DLNA): the converted stream from
+//!   `start` seconds, ffmpeg's output as it comes (no length, not byte-seekable; a seek
+//!   is a new URL).
+//! - `GET /t/{secret}/{job}/{start}/video.m3u8` (Chromecast): a growing HLS playlist of
+//!   the conversion from `start`, written by one ffmpeg into its own folder; the
+//!   segments (`segNNNNN.ts`, or `init.mp4` + `segNNNNN.m4s`) sit next to it. Segments
+//!   far behind what the device last fetched are deleted.
 //! - `GET /t/{secret}/{job}/{start}/sub.vtt` (or `sub.srt`): the job's subtitle, shifted
 //!   to match. A TV that asks with `getCaptionInfo.sec` gets the SRT URL in the video
 //!   response's `CaptionInfo.sec` header (Samsung).
 //!
 //! Like the torrent stream server, every route sits under an unguessable per-run token.
 
-use crate::plan::{Plan, Target, ffmpeg_args};
+use crate::plan::{HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args};
 use crate::tools::{VideoEncoder, command};
 use crate::vtt::shift_vtt;
 use axum::Router;
@@ -20,8 +25,9 @@ use axum::routing::get;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
@@ -30,6 +36,18 @@ use tokio_util::sync::CancellationToken;
 /// ffmpeg processes one job may run at once. TVs often open a second connection to
 /// look at the start of a stream; a third means the oldest is stale.
 const MAX_RUNS_PER_JOB: usize = 2;
+
+/// How long a playlist request waits for the first segment (the torrent may be slow).
+const PLAYLIST_WAIT: Duration = Duration::from_secs(90);
+
+/// Segments kept behind the newest one the device fetched (10 minutes of film), so the
+/// TV can still skip back a little on its own.
+const HLS_KEEP_BEHIND: u64 = 600 / HLS_SEGMENT_SECS;
+
+/// [`HlsRun::outcome`] values.
+const RUNNING: u8 = 0;
+const FINISHED: u8 = 1;
+const FAILED: u8 = 2;
 
 /// Converted-stream DLNA features: no byte or time seeking, transcoded, streaming.
 const DLNA_TRANSCODED_FEATURES: &str =
@@ -42,14 +60,43 @@ pub(crate) struct JobEntry {
     pub(crate) subtitle: Option<String>,
     /// Running ffmpeg processes, oldest first.
     pub(crate) running: Vec<(u64, CancellationToken)>,
+    /// The HLS conversion a Chromecast plays (one start at a time).
+    pub(crate) hls: Option<HlsRun>,
 }
 
 impl JobEntry {
+    /// A new job with nothing running.
+    pub(crate) fn new(source_url: String, plan: Plan, subtitle: Option<String>) -> Self {
+        Self {
+            source_url,
+            plan,
+            subtitle,
+            running: Vec::new(),
+            hls: None,
+        }
+    }
+
+    /// Stops every conversion of the job (an HLS run's folder is deleted).
     pub(crate) fn stop_all(&mut self) {
         for (_, token) in self.running.drain(..) {
             token.cancel();
         }
+        if let Some(run) = self.hls.take() {
+            run.token.cancel();
+        }
     }
+}
+
+/// One ffmpeg writing HLS for a Chromecast.
+pub(crate) struct HlsRun {
+    start: u64,
+    dir: PathBuf,
+    /// Cancelled to stop ffmpeg and delete `dir`.
+    token: CancellationToken,
+    /// [`RUNNING`], [`FINISHED`] or [`FAILED`].
+    outcome: Arc<AtomicU8>,
+    /// Newest segment the device fetched.
+    newest: u64,
 }
 
 /// State shared by the request handlers.
@@ -60,6 +107,8 @@ pub(crate) struct Shared {
     pub(crate) ffmpeg: Arc<PathBuf>,
     pub(crate) encoder: VideoEncoder,
     pub(crate) next_run: Arc<AtomicU64>,
+    /// Folder holding this server's HLS conversions (one subfolder each).
+    pub(crate) work_dir: Arc<PathBuf>,
 }
 
 /// The running server.
@@ -162,6 +211,13 @@ async fn serve_job(
         };
         return (StatusCode::OK, base_headers(content_type), body).into_response();
     }
+    if plan.target == Target::Chromecast {
+        return if file == format!("video.{}", Target::Chromecast.extension()) {
+            serve_playlist(&method, &shared, job, start, &plan, &source_url).await
+        } else {
+            serve_segment(&method, &shared, job, start, &file).await
+        };
+    }
     if file != format!("video.{}", plan.target.extension()) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -188,7 +244,7 @@ async fn serve_job(
         return (StatusCode::OK, headers).into_response();
     }
 
-    let args = ffmpeg_args(&plan, &source_url, start, shared.encoder);
+    let args = ffmpeg_args(&plan, &source_url, start, shared.encoder, &Output::Pipe);
     tracing::debug!(job, start, ?args, "starting cast conversion");
     let mut cmd = command(&shared.ffmpeg);
     cmd.args(&args)
@@ -245,4 +301,265 @@ async fn serve_job(
 
     let body = Body::from_stream(ReaderStream::with_capacity(stdout, 64 * 1024));
     (StatusCode::OK, headers, body).into_response()
+}
+
+/// The HLS playlist of the conversion from `start`, once it lists a segment. Starts
+/// the conversion (and stops one from another start) when needed.
+async fn serve_playlist(
+    method: &Method,
+    shared: &Shared,
+    job: u64,
+    start: u64,
+    plan: &Plan,
+    source_url: &str,
+) -> Response {
+    let headers = base_headers(Target::Chromecast.content_type());
+    if method == Method::HEAD {
+        return (StatusCode::OK, headers).into_response();
+    }
+    let Some((dir, outcome)) = ensure_hls(shared, job, start, plan, source_url) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let deadline = Instant::now() + PLAYLIST_WAIT;
+    loop {
+        // Read the outcome first: a run that just finished has written its last playlist.
+        let state = outcome.load(Ordering::Acquire);
+        if let Ok(text) = tokio::fs::read_to_string(dir.join(HLS_PLAYLIST)).await
+            && text.contains("#EXTINF")
+        {
+            return (StatusCode::OK, headers, playlist_from_start(&text)).into_response();
+        }
+        if state != RUNNING {
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+        if Instant::now() >= deadline {
+            return StatusCode::GATEWAY_TIMEOUT.into_response();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// `playlist` told to play from its start: an EVENT playlist may otherwise be joined at
+/// its newest segment, like a live stream.
+fn playlist_from_start(playlist: &str) -> String {
+    if playlist.contains("#EXT-X-START") {
+        return playlist.to_owned();
+    }
+    match playlist.split_once('\n') {
+        Some((first, rest)) => format!("{first}\n#EXT-X-START:TIME-OFFSET=0\n{rest}"),
+        None => playlist.to_owned(),
+    }
+}
+
+/// The folder and outcome of the job's HLS run from `start`, starting it when the job
+/// has none (an older start's run is stopped first). `None` when the job is gone or
+/// ffmpeg won't start.
+fn ensure_hls(
+    shared: &Shared,
+    job: u64,
+    start: u64,
+    plan: &Plan,
+    source_url: &str,
+) -> Option<(PathBuf, Arc<AtomicU8>)> {
+    let mut jobs = shared.jobs.lock().ok()?;
+    let entry = jobs.get_mut(&job)?;
+    if let Some(run) = &entry.hls
+        && run.start == start
+    {
+        return Some((run.dir.clone(), run.outcome.clone()));
+    }
+    if let Some(old) = entry.hls.take() {
+        old.token.cancel();
+    }
+    let run = shared.next_run.fetch_add(1, Ordering::Relaxed);
+    let dir = shared.work_dir.join(format!("{job}-{start}-{run}"));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        tracing::warn!(error = %e, dir = %dir.display(), "could not create the conversion folder");
+        return None;
+    }
+    let args = ffmpeg_args(plan, source_url, start, shared.encoder, &Output::Hls);
+    tracing::debug!(job, start, ?args, "starting cast conversion (HLS)");
+    let mut cmd = command(&shared.ffmpeg);
+    cmd.args(&args)
+        .current_dir(&dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not start ffmpeg");
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        }
+    };
+    let token = CancellationToken::new();
+    let outcome = Arc::new(AtomicU8::new(RUNNING));
+    entry.hls = Some(HlsRun {
+        start,
+        dir: dir.clone(),
+        token: token.clone(),
+        outcome: outcome.clone(),
+        newest: 0,
+    });
+
+    let (run_dir, run_outcome) = (dir.clone(), outcome.clone());
+    tokio::spawn(async move {
+        let stderr = child.stderr.take();
+        let err_tail = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(mut e) = stderr {
+                let _ = (&mut e).take(16 * 1024).read_to_end(&mut buf).await;
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+        tokio::select! {
+            () = token.cancelled() => {
+                let _ = child.kill().await;
+            }
+            status = child.wait() => {
+                let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+                run_outcome.store(if ok { FINISHED } else { FAILED }, Ordering::Release);
+                if !ok {
+                    let msg = err_tail.await.unwrap_or_default();
+                    tracing::warn!(job, start, error = %msg.trim(), "cast conversion failed");
+                }
+                // The finished film stays until the cast moves on.
+                token.cancelled().await;
+            }
+        }
+        if let Err(e) = tokio::fs::remove_dir_all(&run_dir).await {
+            tracing::debug!(error = %e, "could not delete the conversion folder");
+        }
+    });
+    Some((dir, outcome))
+}
+
+/// A file an HLS conversion writes: `Some(None)` for the init segment,
+/// `Some(Some(n))` for segment `n`, `None` for any other name.
+fn hls_file(name: &str) -> Option<Option<u64>> {
+    if name == crate::plan::HLS_INIT {
+        return Some(None);
+    }
+    let (stem, ext) = name.rsplit_once('.')?;
+    let digits = stem.strip_prefix("seg")?;
+    if !matches!(ext, "ts" | "m4s")
+        || digits.is_empty()
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    digits.parse().ok().map(Some)
+}
+
+/// A segment of the job's HLS run from `start`; fetching one deletes those far behind.
+async fn serve_segment(
+    method: &Method,
+    shared: &Shared,
+    job: u64,
+    start: u64,
+    file: &str,
+) -> Response {
+    let Some(index) = hls_file(file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let found = shared.jobs.lock().ok().and_then(|mut jobs| {
+        let run = jobs
+            .get_mut(&job)?
+            .hls
+            .as_mut()
+            .filter(|r| r.start == start)?;
+        let prune = match index {
+            Some(n) if n > run.newest => {
+                run.newest = n;
+                n.checked_sub(HLS_KEEP_BEHIND)
+            }
+            _ => None,
+        };
+        Some((run.dir.clone(), prune))
+    });
+    let Some((dir, prune_below)) = found else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let content_type = if file.ends_with(".ts") {
+        "video/mp2t"
+    } else {
+        "video/mp4"
+    };
+    let headers = base_headers(content_type);
+    if method == Method::HEAD {
+        return (StatusCode::OK, headers).into_response();
+    }
+    let Ok(bytes) = tokio::fs::read(dir.join(file)).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if let Some(below) = prune_below {
+        tokio::spawn(prune_segments(dir, below));
+    }
+    (StatusCode::OK, headers, bytes).into_response()
+}
+
+/// Deletes the segments numbered below `below` in `dir`.
+async fn prune_segments(dir: PathBuf, below: u64) {
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        if let Some(Some(n)) = name.to_str().and_then(hls_file)
+            && n < below
+        {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+}
+
+/// Deletes conversion folders an earlier run of the app left behind (it quit or crashed
+/// mid-cast): every folder in `base` other than `keep` untouched for a day.
+pub(crate) fn sweep_stale(base: &std::path::Path, keep: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(24 * 3600));
+        if path != keep && stale && path.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_segment_names_are_served() {
+        assert_eq!(hls_file("seg00012.ts"), Some(Some(12)));
+        assert_eq!(hls_file("seg00012.m4s"), Some(Some(12)));
+        assert_eq!(hls_file("init.mp4"), Some(None));
+        for bad in [
+            "index.m3u8",
+            "seg.ts",
+            "seg12.mp4",
+            "seg-1.ts",
+            "../seg00001.ts",
+            "seg0001.ts.tmp",
+            "video.ts",
+        ] {
+            assert_eq!(hls_file(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_playlist_is_played_from_its_start() {
+        let p = "#EXTM3U\n#EXT-X-VERSION:6\n#EXTINF:4.0,\nseg00000.ts\n";
+        let out = playlist_from_start(p);
+        assert!(out.starts_with("#EXTM3U\n#EXT-X-START:TIME-OFFSET=0\n#EXT-X-VERSION:6"));
+        assert_eq!(playlist_from_start(&out), out);
+    }
 }

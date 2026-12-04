@@ -75,10 +75,8 @@ async fn converts_for_an_old_chromecast_and_a_dlna_tv() {
     let http = reqwest::Client::new();
     let host = "127.0.0.1".parse().unwrap();
 
-    for (profile, ext) in [
-        (DeviceProfile::chromecast(Some("Chromecast")), "mp4"),
-        (DeviceProfile::dlna(), "ts"),
-    ] {
+    {
+        let (profile, ext) = (DeviceProfile::dlna(), "ts");
         let p = plan(Level::Full, Some(&info), &profile).unwrap();
         let vtt = "WEBVTT\n\n00:00:12.000 --> 00:00:14.000\nHello".to_owned();
         let job = tc.register(source.clone(), p, Some(vtt)).await.unwrap();
@@ -106,6 +104,116 @@ async fn converts_for_an_old_chromecast_and_a_dlna_tv() {
         assert_eq!(http.get(&url).send().await.unwrap().status(), 404);
     }
     println!("encoder: {:?}", tc.encoder().await.unwrap());
+}
+
+/// Fetches an HLS conversion until its playlist ends; returns the init segment (if
+/// any) followed by every segment, and the playlist.
+async fn fetch_hls(http: &reqwest::Client, url: &str) -> (Vec<u8>, String) {
+    let base = url.rsplit_once('/').unwrap().0.to_owned();
+    for _ in 0..240 {
+        let playlist = http.get(url).send().await.unwrap().text().await.unwrap();
+        if playlist.contains("#EXT-X-ENDLIST") {
+            let mut bytes = Vec::new();
+            let init = playlist
+                .lines()
+                .find_map(|l| l.strip_prefix("#EXT-X-MAP:URI=\""))
+                .map(|l| l.trim_end_matches('"').to_owned());
+            let files = init.into_iter().chain(
+                playlist
+                    .lines()
+                    .filter(|l| !l.starts_with('#') && !l.is_empty())
+                    .map(str::to_owned),
+            );
+            for file in files {
+                let got = http.get(format!("{base}/{file}")).send().await.unwrap();
+                assert_eq!(got.status(), 200, "{file}");
+                bytes.extend_from_slice(&got.bytes().await.unwrap());
+            }
+            return (bytes, playlist);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    panic!("the playlist never ended");
+}
+
+#[tokio::test]
+#[ignore = "runs the bundled FFmpeg (tools/fetch-ffmpeg.ps1) for a few seconds"]
+async fn a_chromecast_gets_hls_from_the_start_it_asked_for() {
+    let tools = tools().expect("FFmpeg not found; run tools/fetch-ffmpeg.ps1");
+    let file = sample(&tools).await;
+    let work = file.with_file_name("hls-work");
+    let tc = Transcoder::new(tools.clone()).with_work_dir(work.clone());
+    let source = file.to_string_lossy().into_owned();
+    let info = tc.probe(&source).await.unwrap();
+    let http = reqwest::Client::new();
+    let host = "127.0.0.1".parse().unwrap();
+
+    // An old Chromecast: H.264 in MPEG-TS segments. A Google TV one: HEVC copied into
+    // fragmented MP4 segments.
+    for (profile, level, codec, ext) in [
+        (
+            DeviceProfile::chromecast(Some("Chromecast")),
+            Level::Full,
+            "h264",
+            "ts",
+        ),
+        (
+            DeviceProfile::chromecast(Some("Chromecast with Google TV")),
+            Level::Remux,
+            "hevc",
+            "mp4",
+        ),
+    ] {
+        let p = plan(level, Some(&info), &profile).unwrap();
+        let job = tc.register(source.clone(), p, None).await.unwrap();
+        let url = tc.stream_url(job, 10, host).await.unwrap();
+        assert!(url.ends_with("/10/video.m3u8"), "{url}");
+        let (bytes, playlist) = fetch_hls(&http, &url).await;
+        assert!(
+            playlist.contains("#EXT-X-START:TIME-OFFSET=0"),
+            "{playlist}"
+        );
+        assert!(
+            playlist.contains("#EXT-X-PLAYLIST-TYPE:EVENT"),
+            "{playlist}"
+        );
+        // Converted video is cut every 4 s at the forced key frames; a copy only where
+        // the original has key frames.
+        if level == Level::Full {
+            assert!(playlist.matches("#EXTINF").count() >= 3, "{playlist}");
+        }
+
+        let out = file.with_extension(format!("hls.{ext}"));
+        std::fs::write(&out, &bytes).unwrap();
+        let got = tc.probe(&out.to_string_lossy()).await.unwrap();
+        assert_eq!(got.video.as_ref().unwrap().codec, codec);
+        assert_eq!(got.main_audio().unwrap().codec, "aac");
+        // From 10 s of 20. A copy starts at the key frame before 10 s (here 0 s).
+        let secs = got.duration_secs.unwrap();
+        let expected = if level == Level::Full {
+            8.0..=12.5
+        } else {
+            8.0..=20.5
+        };
+        assert!(expected.contains(&secs), "{secs} s");
+
+        // Released: ffmpeg stops and its folder goes.
+        tc.release(job);
+        assert_eq!(http.get(&url).send().await.unwrap().status(), 404);
+        let mut left = 1;
+        for _ in 0..20 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            left = std::fs::read_dir(&work)
+                .unwrap()
+                .flatten()
+                .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten())
+                .count();
+            if left == 0 {
+                break;
+            }
+        }
+        assert_eq!(left, 0, "conversion folder left behind");
+    }
 }
 
 #[tokio::test]

@@ -95,6 +95,7 @@ pub async fn cast_stream(
             subtitle_language,
             start_position_secs: start_position_secs.and_then(|s| u64::try_from(s).ok()),
             duration_secs: None,
+            hls_fmp4: false,
         };
         let session = cast.play(&target, &media).await?;
         Ok(session.into())

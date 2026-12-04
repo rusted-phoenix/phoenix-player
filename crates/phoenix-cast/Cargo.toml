@@ -24,3 +24,6 @@ tokio.workspace = true
 tracing.workspace = true
 phoenix-transcode.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

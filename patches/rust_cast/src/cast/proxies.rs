@@ -192,6 +192,11 @@ pub mod media {
         // Phoenix patch: side-loaded text tracks (subtitles).
         #[serde(skip_serializing_if = "Option::is_none", default)]
         pub tracks: Option<Vec<Track>>,
+        // Phoenix patch: segment formats of an HLS stream ("fmp4", "ts", "aac").
+        #[serde(rename = "hlsSegmentFormat", skip_serializing_if = "Option::is_none", default)]
+        pub hls_segment_format: Option<String>,
+        #[serde(rename = "hlsVideoSegmentFormat", skip_serializing_if = "Option::is_none", default)]
+        pub hls_video_segment_format: Option<String>,
     }
 
     /// https://developers.google.com/cast/docs/reference/web_sender/chrome.cast.media.Track

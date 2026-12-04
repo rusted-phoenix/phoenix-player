@@ -14,12 +14,13 @@ mod server;
 pub mod tools;
 pub mod vtt;
 
-pub use plan::{DeviceProfile, Level, Plan, Target};
+pub use plan::{DeviceProfile, Level, Output, Plan, Target};
 pub use probe::MediaInfo;
 pub use tools::{FfmpegTools, VideoEncoder};
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -47,6 +48,8 @@ pub struct JobId(u64);
 /// Probes files and serves conversions.
 pub struct Transcoder {
     tools: FfmpegTools,
+    /// Where HLS conversions are written (a subfolder per app run).
+    work_dir: PathBuf,
     server: tokio::sync::OnceCell<server::Server>,
     next_job: AtomicU64,
 }
@@ -70,14 +73,34 @@ fn random_hex(bytes: usize) -> String {
     })
 }
 
+/// `program` as an absolute path when it is a relative path (`bin/ffmpeg`); a bare
+/// name (`ffmpeg`, found on `PATH`) stays as it is.
+fn absolute_program(program: &std::path::Path) -> PathBuf {
+    if program.components().count() > 1 {
+        std::path::absolute(program).unwrap_or_else(|_| program.to_path_buf())
+    } else {
+        program.to_path_buf()
+    }
+}
+
 impl Transcoder {
     /// A transcoder using `tools`; nothing runs until the first probe or conversion.
+    /// Chromecast conversions are written under the system temp folder.
     pub fn new(tools: FfmpegTools) -> Self {
         Self {
             tools,
+            work_dir: std::env::temp_dir().join("phoenix-cast"),
             server: tokio::sync::OnceCell::new(),
             next_job: AtomicU64::new(1),
         }
+    }
+
+    /// Writes Chromecast conversions under `dir` instead (a phone's app cache folder:
+    /// the system temp folder isn't writable there). Call before the first conversion.
+    #[must_use]
+    pub fn with_work_dir(mut self, dir: PathBuf) -> Self {
+        self.work_dir = dir;
+        self
     }
 
     /// The FFmpeg programs in use.
@@ -99,12 +122,17 @@ impl Transcoder {
         self.server
             .get_or_try_init(|| async {
                 let encoder = tools::detect_encoder(&self.tools.ffmpeg).await;
+                let secret = random_hex(16);
+                let work_dir = self.work_dir.join(&secret[..8]);
+                server::sweep_stale(&self.work_dir, &work_dir);
                 server::start(server::Shared {
-                    secret: Arc::from(random_hex(16)),
+                    secret: Arc::from(secret),
                     jobs: Arc::new(Mutex::new(HashMap::new())),
-                    ffmpeg: Arc::new(self.tools.ffmpeg.clone()),
+                    // Absolute: HLS conversions run in their own folder.
+                    ffmpeg: Arc::new(absolute_program(&self.tools.ffmpeg)),
                     encoder,
                     next_run: Arc::new(AtomicU64::new(1)),
+                    work_dir: Arc::new(work_dir),
                 })
                 .await
                 .map_err(|e| TranscodeError::Server(e.to_string()))
@@ -136,15 +164,7 @@ impl Transcoder {
                     old.stop_all();
                 }
             }
-            jobs.insert(
-                id,
-                server::JobEntry {
-                    source_url,
-                    plan,
-                    subtitle: subtitle_vtt,
-                    running: Vec::new(),
-                },
-            );
+            jobs.insert(id, server::JobEntry::new(source_url, plan, subtitle_vtt));
         }
         Ok(JobId(id))
     }

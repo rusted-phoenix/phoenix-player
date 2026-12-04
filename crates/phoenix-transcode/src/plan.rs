@@ -4,10 +4,20 @@
 use crate::probe::{MediaInfo, VideoInfo};
 use crate::tools::VideoEncoder;
 
+/// Length of one HLS segment of a Chromecast conversion, in seconds.
+pub const HLS_SEGMENT_SECS: u64 = 4;
+
+/// Playlist file name inside an HLS conversion's folder.
+pub const HLS_PLAYLIST: &str = "index.m3u8";
+
+/// Init segment file name of an HLS conversion with fragmented MP4 segments.
+pub const HLS_INIT: &str = "init.mp4";
+
 /// Kind of device; decides the output container of a conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// Chromecast Default Media Receiver: fragmented MP4.
+    /// Chromecast Default Media Receiver: HLS, written to a folder as it converts. The
+    /// receiver never starts a long progressive MP4 that is still being written.
     Chromecast,
     /// DLNA renderer: MPEG-TS.
     Dlna,
@@ -17,7 +27,7 @@ impl Target {
     /// MIME type of the converted stream.
     pub fn content_type(self) -> &'static str {
         match self {
-            Self::Chromecast => "video/mp4",
+            Self::Chromecast => "application/x-mpegURL",
             Self::Dlna => "video/mpeg",
         }
     }
@@ -25,7 +35,7 @@ impl Target {
     /// File extension used in the converted stream's URL.
     pub fn extension(self) -> &'static str {
         match self {
-            Self::Chromecast => "mp4",
+            Self::Chromecast => "m3u8",
             Self::Dlna => "ts",
         }
     }
@@ -190,6 +200,25 @@ pub struct Plan {
     pub audio: AudioAction,
 }
 
+impl Plan {
+    /// HLS segments are fragmented MP4 (else MPEG-TS) when HEVC is copied for a
+    /// Chromecast: the receiver reads HEVC from MP4 only.
+    pub fn hls_fmp4(&self) -> bool {
+        self.target == Target::Chromecast && self.hevc_copy
+    }
+}
+
+/// Where `ffmpeg` writes a conversion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    /// MPEG-TS to stdout (DLNA: the TV reads the response as it is written).
+    Pipe,
+    /// An HLS playlist ([`HLS_PLAYLIST`]) and its segments in the current folder
+    /// (Chromecast); run ffmpeg in the conversion's own folder. Relative names, since
+    /// ffmpeg finds the playlist's folder by `/` only and reads `%` in names.
+    Hls,
+}
+
 /// Where a cast starts: the original when the device surely plays it (or when nothing
 /// is known about the file), else a conversion.
 pub fn first_level(info: Option<&MediaInfo>, profile: &DeviceProfile) -> Level {
@@ -265,12 +294,13 @@ const TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,\
                        tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
 
 /// Full `ffmpeg` arguments that read `source_url` from `start_secs` and write the
-/// converted stream to stdout.
+/// converted stream to `output`.
 pub fn ffmpeg_args(
     plan: &Plan,
     source_url: &str,
     start_secs: u64,
     encoder: VideoEncoder,
+    output: &Output,
 ) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     let mut push = |items: &[&str]| a.extend(items.iter().map(|s| (*s).to_owned()));
@@ -289,6 +319,18 @@ pub fn ffmpeg_args(
     if start_secs > 0 {
         push(&["-ss", &start_secs.to_string()]);
     }
+    if *output == Output::Hls {
+        // HLS segments pile up on disk: convert a minute ahead, then about as fast as
+        // the film plays (catching up after the torrent stalls), not the whole film at once.
+        push(&[
+            "-readrate",
+            "1",
+            "-readrate_initial_burst",
+            "60",
+            "-readrate_catchup",
+            "4",
+        ]);
+    }
     push(&["-fflags", "+genpts", "-i", source_url]);
     push(&["-map", "0:V:0?"]);
     match plan.audio_index {
@@ -300,7 +342,7 @@ pub fn ffmpeg_args(
     match plan.video {
         VideoAction::Copy => {
             push(&["-c:v", "copy"]);
-            if plan.hevc_copy && plan.target == Target::Chromecast {
+            if plan.hls_fmp4() {
                 push(&["-tag:v", "hvc1"]);
             }
         }
@@ -313,15 +355,21 @@ pub fn ffmpeg_args(
                 format!("{scale},format=nv12")
             };
             push(&["-vf", &filter, "-c:v", encoder.ffmpeg_name()]);
+            // The forced key frames below must be IDR frames, or HLS can't cut there
+            // (AMF otherwise keeps its 250-frame GOP).
             match encoder {
-                VideoEncoder::X264 => push(&["-preset", "veryfast", "-crf", "21"]),
-                VideoEncoder::Nvenc => push(&["-preset", "p4", "-b:v", "8M"]),
-                VideoEncoder::Qsv => push(&["-preset", "faster", "-b:v", "8M"]),
-                VideoEncoder::Amf => push(&["-quality", "balanced", "-b:v", "8M"]),
+                VideoEncoder::X264 => {
+                    push(&["-preset", "veryfast", "-crf", "21", "-forced-idr", "1"]);
+                }
+                VideoEncoder::Nvenc => push(&["-preset", "p4", "-b:v", "8M", "-forced-idr", "1"]),
+                VideoEncoder::Qsv => push(&["-preset", "faster", "-b:v", "8M", "-forced_idr", "1"]),
+                VideoEncoder::Amf => {
+                    push(&["-quality", "balanced", "-b:v", "8M", "-forced_idr", "1"]);
+                }
                 VideoEncoder::VideoToolbox => push(&["-b:v", "8M", "-realtime", "1"]),
             }
             push(&["-maxrate", "12M", "-bufsize", "24M", "-profile:v", "high"]);
-            // A key frame every 2 s keeps start-up and fragments short.
+            // A key frame every 2 s keeps start-up, segments and fragments short.
             push(&["-force_key_frames", "expr:gte(t,n_forced*2)"]);
         }
     }
@@ -335,16 +383,38 @@ pub fn ffmpeg_args(
         "-max_muxing_queue_size",
         "4096",
     ]);
-    match plan.target {
-        Target::Chromecast => push(&[
-            "-f",
-            "mp4",
-            "-movflags",
-            "frag_keyframe+empty_moov+default_base_moof",
-        ]),
-        Target::Dlna => push(&["-f", "mpegts"]),
+    match output {
+        Output::Pipe => push(&["-f", "mpegts", "pipe:1"]),
+        Output::Hls => {
+            // An EVENT playlist that grows as segments are written (temp_file: a segment
+            // is listed only once complete); the receiver plays it from the start.
+            push(&[
+                "-f",
+                "hls",
+                "-hls_time",
+                &HLS_SEGMENT_SECS.to_string(),
+                "-hls_list_size",
+                "0",
+                "-hls_playlist_type",
+                "event",
+                "-hls_flags",
+                "independent_segments+temp_file",
+            ]);
+            let segments = if plan.hls_fmp4() {
+                push(&[
+                    "-hls_segment_type",
+                    "fmp4",
+                    "-hls_fmp4_init_filename",
+                    HLS_INIT,
+                ]);
+                "seg%05d.m4s"
+            } else {
+                push(&["-hls_segment_type", "mpegts"]);
+                "seg%05d.ts"
+            };
+            push(&["-hls_segment_filename", segments, HLS_PLAYLIST]);
+        }
     }
-    push(&["pipe:1"]);
     a
 }
 
@@ -426,8 +496,17 @@ mod tests {
         .unwrap();
         assert_eq!(gtv.video, VideoAction::Copy);
         assert!(gtv.hevc_copy);
-        let args = ffmpeg_args(&gtv, "http://127.0.0.1:1/x", 0, VideoEncoder::X264);
+        assert!(gtv.hls_fmp4());
+        let args = ffmpeg_args(
+            &gtv,
+            "http://127.0.0.1:1/x",
+            0,
+            VideoEncoder::X264,
+            &Output::Hls,
+        );
         assert!(args.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
+        assert!(args.windows(2).any(|w| w == ["-hls_segment_type", "fmp4"]));
+        assert_eq!(args.last().map(String::as_str), Some(HLS_PLAYLIST));
     }
 
     #[test]
@@ -461,7 +540,13 @@ mod tests {
         }
         let full = plan(Level::Full, Some(&file), &DeviceProfile::dlna()).unwrap();
         assert_eq!(full.video, VideoAction::Encode { tonemap: true });
-        let args = ffmpeg_args(&full, "http://127.0.0.1:1/x", 600, VideoEncoder::Amf);
+        let args = ffmpeg_args(
+            &full,
+            "http://127.0.0.1:1/x",
+            600,
+            VideoEncoder::Amf,
+            &Output::Pipe,
+        );
         let vf = args
             .iter()
             .position(|a| a == "-vf")
@@ -473,5 +558,45 @@ mod tests {
         assert!(matches!((ss, input), (Some(s), Some(i)) if s < i));
         assert_eq!(args.last().map(String::as_str), Some("pipe:1"));
         assert!(args.windows(2).any(|w| w == ["-f", "mpegts"]));
+        // A pipe is paced by the TV reading it: no read rate limit.
+        assert!(!args.iter().any(|a| a == "-readrate"));
+        // AMF cuts only at IDR frames.
+        assert!(args.windows(2).any(|w| w == ["-forced_idr", "1"]));
+    }
+
+    #[test]
+    fn a_chromecast_gets_a_growing_hls_playlist_with_ts_segments() {
+        let file = info(MKV, ("hevc", "yuv420p10le", 1080), &["eac3"]);
+        let p = DeviceProfile::chromecast(Some("Smart TV Pro"));
+        let plan = plan(Level::Remux, Some(&file), &p).unwrap();
+        assert_eq!(plan.video, VideoAction::Encode { tonemap: false });
+        assert!(!plan.hls_fmp4());
+        assert_eq!(Target::Chromecast.content_type(), "application/x-mpegURL");
+        let args = ffmpeg_args(
+            &plan,
+            "http://127.0.0.1:1/x",
+            102,
+            VideoEncoder::Amf,
+            &Output::Hls,
+        );
+        assert!(args.windows(2).any(|w| w == ["-f", "hls"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["-hls_playlist_type", "event"])
+        );
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["-hls_segment_type", "mpegts"])
+        );
+        assert!(args.windows(2).any(|w| w == ["-hls_list_size", "0"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["-hls_segment_filename", "seg%05d.ts"])
+        );
+        // Paced to the film after a head start; the rate limit is an input option.
+        let rate = args.iter().position(|a| a == "-readrate");
+        let input = args.iter().position(|a| a == "-i");
+        assert!(matches!((rate, input), (Some(r), Some(i)) if r < i));
+        assert!(!args.iter().any(|a| a == "pipe:1"));
     }
 }

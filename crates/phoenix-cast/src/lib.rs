@@ -109,6 +109,10 @@ pub struct CastMedia {
     /// Length in seconds, when known (told to devices that can't find it themselves).
     #[serde(default)]
     pub duration_secs: Option<u64>,
+    /// An HLS stream (`url`) whose segments are fragmented MP4, not MPEG-TS (a converted
+    /// stream copying HEVC to a Chromecast).
+    #[serde(default)]
+    pub hls_fmp4: bool,
 }
 
 /// Snapshot of the currently active cast session.
@@ -266,6 +270,7 @@ impl Conversion {
             return Ok(self.original.clone());
         };
         let target = plan.target;
+        let hls_fmp4 = plan.hls_fmp4();
         let job = match self.job {
             Some(job) => job,
             None => {
@@ -291,6 +296,7 @@ impl Conversion {
         Ok(CastMedia {
             url,
             content_type: target.content_type().into(),
+            hls_fmp4,
             subtitle_url,
             start_position_secs: None,
             source_url: None,
@@ -1182,6 +1188,7 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
         };
         match result {
             Ok(mut status) => {
+                tracing::debug!(?status, "cast device status");
                 failures = 0;
                 let mut retry = false;
                 if let Ok(mut guard) = active.lock()
@@ -1549,6 +1556,7 @@ mod tests {
             start_position_secs: Some(600),
             source_url: None,
             duration_secs: None,
+            hls_fmp4: false,
         };
         let started = manager.play(&device, &media).await.expect("play");
         assert_eq!(started.position_secs, Some(600));
@@ -1729,6 +1737,7 @@ mod tests {
             start_position_secs: None,
             source_url: None,
             duration_secs: None,
+            hls_fmp4: false,
         };
         assert!(manager.launch_external_player(&rogue, &media).is_err());
     }
@@ -1757,6 +1766,7 @@ mod tests {
                     start_position_secs: Some(30),
                     source_url: None,
                     duration_secs: None,
+                    hls_fmp4: false,
                 },
             )
             .await

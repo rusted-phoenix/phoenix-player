@@ -524,6 +524,7 @@ mod tests {
             start_position_secs: start,
             source_url: None,
             duration_secs: None,
+            hls_fmp4: false,
         }
     }
 

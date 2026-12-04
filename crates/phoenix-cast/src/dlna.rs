@@ -643,6 +643,7 @@ mod tests {
             start_position_secs: None,
             source_url: None,
             duration_secs: None,
+            hls_fmp4: false,
         });
         assert!(didl.contains("Tom &amp; Jerry &lt;HD&gt;"));
         assert!(didl.contains("a=1&amp;b=2"));
@@ -672,6 +673,7 @@ mod tests {
             start_position_secs: None,
             source_url: None,
             duration_secs: None,
+            hls_fmp4: false,
         });
         let matroska = didl.find("http-get:*:video/x-matroska:");
         let mkv = didl.find("http-get:*:video/x-mkv:");

@@ -552,6 +552,8 @@ impl Media {
             metadata,
             duration: self.duration,
             tracks: None,
+            hls_segment_format: None,
+            hls_video_segment_format: None,
         }
     }
 }
@@ -764,6 +766,11 @@ pub struct LoadOptions {
     pub text_tracks: Vec<TextTrack>,
     /// Ids of the tracks to show (Phoenix patch).
     pub active_track_ids: Vec<u32>,
+    /// HLS segment format, `hlsSegmentFormat` (Phoenix patch): `"fmp4"` for fragmented
+    /// MP4 segments; `None` = MPEG-TS, the receiver's default.
+    pub hls_segment_format: Option<String>,
+    /// HLS video segment format, `hlsVideoSegmentFormat` (Phoenix patch).
+    pub hls_video_segment_format: Option<String>,
 }
 
 impl Default for LoadOptions {
@@ -773,6 +780,8 @@ impl Default for LoadOptions {
             autoplay: true,
             text_tracks: Vec::new(),
             active_track_ids: Vec::new(),
+            hls_segment_format: None,
+            hls_video_segment_format: None,
         }
     }
 }
@@ -1666,6 +1675,8 @@ pub fn load_payload(
 
         media: {
             let mut encoded = media.encode();
+            encoded.hls_segment_format = options.hls_segment_format.clone();
+            encoded.hls_video_segment_format = options.hls_video_segment_format.clone();
             if !options.text_tracks.is_empty() {
                 encoded.tracks = Some(
                     options
