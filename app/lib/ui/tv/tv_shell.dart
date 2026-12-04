@@ -9,7 +9,6 @@ import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../l10n/l10n.dart';
 import '../desktop/desktop_browse_screen.dart' show warmUpBrowsePosters;
-import '../desktop/desktop_wallpaper.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
@@ -273,7 +272,10 @@ class _TvShellState extends ConsumerState<TvShell> {
       child: Scaffold(
         backgroundColor: PhoenixColors.bg,
         body: PhoenixWallpaper(
-          imageUrl: ref.watch(shellWallpaperProvider(wallpaperKeyFor(widget.location))),
+          // No imageUrl: no blurred artwork behind the TV pages (user decision
+          // 2026-12-04), only the plain tinted glow, like Home and the details
+          // pages, which show their own sharp artwork. Browse grids still ask
+          // for one; it is ignored here.
           child: Stack(
             children: [
               Positioned.fill(

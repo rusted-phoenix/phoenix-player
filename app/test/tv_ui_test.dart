@@ -14,9 +14,11 @@ import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
+import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
+import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
@@ -156,6 +158,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(TvShell), findsOneWidget);
     expect(find.byType(DesktopBrowseScreen), findsOneWidget);
+
+    // The browse grid asks for a blurred artwork wallpaper; TV keeps the plain one.
+    ProviderScope.containerOf(tester.element(find.byType(TvShell)))
+        .read(shellWallpaperProvider('/movies').notifier)
+        .show('https://img.example.test/sintel-fanart.jpg');
+    await tester.pump();
+    expect(tester.widget<PhoenixWallpaper>(find.byType(PhoenixWallpaper)).imageUrl, isNull);
     await _finish(tester);
   });
 
