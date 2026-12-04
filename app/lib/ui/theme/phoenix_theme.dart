@@ -753,10 +753,14 @@ class TiltCard3D extends StatefulWidget {
     this.hoverScale = 1.022,
     this.hoverLiftY = -4,
     this.onHoverChanged,
+    this.onLongActivate,
   });
 
   final Widget child;
   final VoidCallback onTap;
+
+  /// TV: holding OK on the card (quick actions); null = OK only opens it.
+  final VoidCallback? onLongActivate;
   final double borderRadius;
   final double maxTilt;
   final double hoverScale;
@@ -832,6 +836,7 @@ class _TiltCard3DState extends State<TiltCard3D> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     return TvFocusable(
       onActivate: widget.onTap,
+      onLongActivate: widget.onLongActivate,
       ring: false,
       onFocusChange: _onFocusChange,
       child: _buildCard(context),

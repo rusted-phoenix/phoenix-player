@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
+import '../tv/tv_widgets.dart' show TvAction, showTvActions;
 import '../../l10n/l10n.dart';
 
 /// Decode width (physical px) of grid posters; [warmUpPosters] uses the same
@@ -46,6 +49,30 @@ class DesktopMediaCard extends StatefulWidget {
 class _DesktopMediaCardState extends State<DesktopMediaCard> {
   bool _hovered = false;
 
+  void _showTvActions() {
+    final l = context.l10n;
+    unawaited(
+      showTvActions(
+        context,
+        title: widget.title,
+        actions: [
+          TvAction(icon: Icons.info_outline_rounded, label: l.details, onSelected: widget.onTap),
+          TvAction(
+            icon: widget.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            iconColor: widget.isFavorite ? PhoenixColors.favorite : null,
+            label: widget.isFavorite ? l.removeFromFavorites : l.addToFavorites,
+            onSelected: widget.onToggleFavorite,
+          ),
+          TvAction(
+            icon: widget.isWatched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+            label: widget.isWatched ? l.markUnwatched : l.markWatched,
+            onSelected: widget.onToggleWatched,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // The rim keeps its colour on hover: a bright 1 px line around a tilted
@@ -58,6 +85,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         Expanded(
           child: TiltCard3D(
             onTap: widget.onTap,
+            // TV: the heart and eye can't be reached with the remote, so
+            // holding OK offers them (as on the TV Home cards).
+            onLongActivate: isTvUi ? _showTvActions : null,
             borderRadius: PhoenixRadius.lg,
             maxTilt: 0.045,
             hoverScale: 1.024,

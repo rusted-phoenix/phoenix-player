@@ -148,6 +148,10 @@ class _TvButtonState extends State<TvButton> {
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
+              // Rows that gain or lose a button (Start over, Trailer) hand
+              // this state to a button of the other kind: a fixed icon-only
+              // width can't animate to "fit the label", so switch, don't tween.
+              key: ValueKey(widget.label == null && !widget.labelOnFocus),
               duration: const Duration(milliseconds: 140),
               height: TvButton.height,
               // A button that grows a label on focus has no fixed width to
