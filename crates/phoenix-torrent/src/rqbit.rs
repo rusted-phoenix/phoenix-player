@@ -463,7 +463,6 @@ impl RqbitEngine {
         })
     }
 
-    /// Refuses network work while the kill switch interface is down.
     /// Free bytes on the download drive, `None` when the system can't tell.
     fn free_bytes(&self) -> Option<u64> {
         fs4::available_space(&self.download_dir).ok()
@@ -550,6 +549,7 @@ impl RqbitEngine {
         })
     }
 
+    /// Refuses network work while the kill switch interface is down.
     fn ensure_network(&self) -> Result<(), TorrentError> {
         self.kill_switch
             .check_now()

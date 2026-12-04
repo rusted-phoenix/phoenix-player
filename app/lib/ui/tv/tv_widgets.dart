@@ -28,6 +28,10 @@ class TvArt extends StatelessWidget {
 
 /// Artwork at the top right of a TV page that melts into the page on the
 /// left and at the bottom; it cross-fades when [url] changes.
+///
+/// The artwork itself fades out (an alpha mask), so the shell's wallpaper
+/// shows through: painting a solid page colour over its edges left a darker
+/// band with a visible edge, because the wallpaper is lighter and tinted.
 class TvHeroBackdrop extends StatelessWidget {
   const TvHeroBackdrop({super.key, required this.url, this.fallback});
 
@@ -36,46 +40,41 @@ class TvHeroBackdrop extends StatelessWidget {
   /// Shown when [url] does not load (some backdrops are missing upstream).
   final String? fallback;
 
+  /// How far up from the bottom edge the artwork fades in (logical pixels).
+  static const double _bottomFade = 200;
+
   @override
   Widget build(BuildContext context) {
     final u = url;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
-          child: u == null
-              ? const SizedBox.expand(key: ValueKey('none'))
-              : SizedBox.expand(
-                  key: ValueKey(u),
-                  child: TvArt(urls: [u, ?fallback], memCacheWidth: 1400, alignment: Alignment.topCenter),
-                ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              stops: [0.0, 0.3, 0.72],
-              colors: [PhoenixColors.bg, Color(0xD9070709), Color(0x00070709)],
-            ),
+    return RepaintBoundary(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) => const LinearGradient(
+          stops: [0.0, 0.3, 0.72],
+          colors: [Color(0x00FFFFFF), Color(0x26FFFFFF), Color(0xFFFFFFFF)],
+        ).createShader(rect),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: [
+              (0.08 * _bottomFade / rect.height).clamp(0.0, 1.0),
+              (_bottomFade / rect.height).clamp(0.0, 1.0),
+            ],
+            colors: const [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+          ).createShader(rect),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            child: u == null
+                ? const SizedBox.expand(key: ValueKey('none'))
+                : SizedBox.expand(
+                    key: ValueKey(u),
+                    child: TvArt(urls: [u, ?fallback], memCacheWidth: 1400, alignment: Alignment.topCenter),
+                  ),
           ),
         ),
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 200,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                stops: [0.08, 1.0],
-                colors: [PhoenixColors.bg, Color(0x00070709)],
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

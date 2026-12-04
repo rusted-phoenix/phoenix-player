@@ -38,6 +38,7 @@ import '../application/next_episode.dart';
 import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
+import '../application/stream_cache.dart';
 import '../application/storage_space.dart';
 import '../../../ui/tv/tv_player_chrome.dart';
 import '../application/stream_ids.dart';
@@ -150,7 +151,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// instead of a silent black screen.
   bool _videoOutputFailed = false;
   bool _videoOutputNoticeDismissed = false;
-  final FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = newPlayerFocusNode();
   late PlayRequest _active = widget.request;
 
   StreamInfo? _info;
@@ -176,6 +177,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// TV: when the current Left / Right press started (held = faster steps).
   DateTime? _tvSeekHeldSince;
   final _tvPlayNode = FocusNode(debugLabel: 'tv-player-play');
+  final _tvTracksNode = FocusNode(debugLabel: 'tv-player-tracks');
   Timer? _osdTimer;
   Timer? _singleTapTimer;
   StreamSubscription<Duration>? _durationSub;
@@ -1298,14 +1300,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _ => ('#00000000', '2.5', '1'),
       };
       await Future.wait([
-        platform.setProperty('cache', 'yes'),
-        platform.setProperty('cache-secs', '60'),
-        platform.setProperty('demuxer-max-bytes', '200MiB'),
-        platform.setProperty('demuxer-readahead-secs', '30'),
+        // Phones and TVs: the torrent is already on disk and mpv has no writable
+        // temp dir there ("Failed to create file cache"), so its cache stays in
+        // memory; smaller on TVs, which have little of it.
+        for (final p in streamCacheProperties(tv: isTvUi, diskCache: isDesktopHost).entries)
+          platform.setProperty(p.key, p.value),
         platform.setProperty('network-timeout', '120'),
-        // Phones: the torrent is already on disk and mpv has no writable temp dir
-        // there ("Failed to create file cache"), so keep its cache in memory.
-        if (!isDesktopHost) platform.setProperty('cache-on-disk', 'no'),
         platform.setProperty('alang', _mpvLangCodes(_preferredLanguage)),
         platform.setProperty('sub-scale', _subScale.toStringAsFixed(2)),
         platform.setProperty('sub-delay', _subDelaySecs.toStringAsFixed(1)),
@@ -1700,9 +1700,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return true;
     }
     if (_drawerOpen) {
-      setState(() => _drawerOpen = false);
+      setState(() {
+        _drawerOpen = false;
+        _controlsVisible = true;
+      });
       _scheduleHideControls();
       _focusNode.requestFocus();
+      // Back to the button that opened the panel, once the controls take
+      // focus again (they are excluded from focus while it is open).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tvTracksNode.context != null) _tvTracksNode.requestFocus();
+      });
       return true;
     }
     if (_controlsVisible && _info != null && _error == null) {
@@ -1941,6 +1949,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _openingTimer?.cancel();
     _tvSeekTimer?.cancel();
     _tvPlayNode.dispose();
+    _tvTracksNode.dispose();
     _hideControlsTimer?.cancel();
     _osdTimer?.cancel();
     _singleTapTimer?.cancel();
@@ -2254,6 +2263,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           p == null ? const SizedBox.shrink() : _ProgressBadge(progress: p, margin: false),
                     ),
                     playFocusNode: _tvPlayNode,
+                    tracksFocusNode: _tvTracksNode,
                     onPlayPause: () {
                       if (_tvSeekTarget != null) {
                         _commitTvSeek();

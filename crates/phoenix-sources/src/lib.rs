@@ -959,10 +959,16 @@ fn parse_stremio_streams_bytes(
             .iter()
             .find_map(|l| parse_stremio_seeds(l))
             .unwrap_or(0);
-        let size_bytes = lines
-            .iter()
-            .find_map(|l| parse_stremio_size(l))
-            .or_else(|| s.behavior_hints.as_ref().and_then(|b| b.video_size));
+        // `videoSize` is the one file that gets played and downloaded; the
+        // size in the title is often the whole torrent, which for a season
+        // pack is many times one episode (and would wrongly fail the
+        // free-space check).
+        let size_bytes = s
+            .behavior_hints
+            .as_ref()
+            .and_then(|b| b.video_size)
+            .filter(|&n| n > 0)
+            .or_else(|| lines.iter().find_map(|l| parse_stremio_size(l)));
         let indexer = lines.iter().find_map(|l| parse_stremio_indexer(l));
         let provider = match indexer {
             Some(idx) => format!("{provider_label} · {idx}"),
@@ -1257,6 +1263,29 @@ mod tests {
         assert!(list[0].magnet.contains("custom.tracker.test"));
         // Only addon-supplied trackers are added; nothing is hardcoded.
         assert_eq!(list[0].magnet.matches("&tr=").count(), 1);
+    }
+
+    #[test]
+    fn size_is_the_played_file_not_the_whole_pack() {
+        let json = r#"{
+            "streams": [{
+                "name": "Example 1080p",
+                "description": "Open.Series.S01.1080p\n👥 30 📦 24.0 GB 🔍 Archive",
+                "infoHash": "a111111111111111111111111111111111111111",
+                "fileIdx": 3,
+                "behaviorHints": {"filename": "Open.Series.S01E04.1080p.mkv", "videoSize": 1500000000}
+            }, {
+                "name": "Example 720p",
+                "description": "Sintel.2010.720p\n👥 9 📦 700 MB",
+                "infoHash": "0123456789abcdef0123456789abcdef01234567"
+            }]
+        }"#;
+        let list = parse_stremio_streams_json(json, "addon.example.test").unwrap();
+        let pack = list.iter().find(|s| s.file_index == Some(3)).unwrap();
+        assert_eq!(pack.size_bytes, Some(1_500_000_000));
+        // Without `videoSize` the title size is still used.
+        let single = list.iter().find(|s| s.file_index.is_none()).unwrap();
+        assert!(single.size_bytes.is_some_and(|n| n > 600_000_000));
     }
 
     #[test]

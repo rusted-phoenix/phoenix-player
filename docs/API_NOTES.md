@@ -62,6 +62,9 @@ Parser notes (`crates/phoenix-sources/src/lib.rs`):
 - Reads `infoHash` (40-char hex) or extracts `btih:` from `magnet:` `url`.
 - Supports both `title` and `description` (Stremio v3 spec), `fileIdx`, `behaviorHints.filename`,
   `behaviorHints.videoSize`, and `sources` (`tracker:...` entries).
+- A source's size is `behaviorHints.videoSize` (the one file that is played and downloaded)
+  when the addon sends it, else the size in the title, which is often the whole torrent
+  (a season pack for an episode).
 - Builds the magnet from the info hash plus any `tracker:` entries the addon sent (no
   trackers are hardcoded; DHT finds peers otherwise), deduplicates across addons by
   `(info_hash, file_index)`, and sorts by swarm health (`seeds + peers`).

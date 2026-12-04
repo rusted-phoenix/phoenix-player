@@ -9,6 +9,12 @@ import '../theme/phoenix_theme.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
 
+/// The player's own key-handling focus node. On a TV it is never a stop for
+/// the remote: the D-pad search looks at every focusable node on the screen,
+/// and this one covers the whole screen, so Up from the Play button (or Left
+/// in the subtitles panel) landed on it and the focus vanished.
+FocusNode newPlayerFocusNode() => FocusNode(debugLabel: 'player', skipTraversal: isTvUi);
+
 /// One stream that fires whenever any of [streams] does (listened to only
 /// while someone listens to it).
 Stream<Object?> mergeTicks(List<Stream<Object?>> streams) {
@@ -74,6 +80,7 @@ class TvPlayerChrome extends StatefulWidget {
     this.onNextEpisode,
     this.onOtherSource,
     this.playFocusNode,
+    this.tracksFocusNode,
   });
 
   /// Shown (and reachable by the remote) only while true.
@@ -112,6 +119,10 @@ class TvPlayerChrome extends StatefulWidget {
 
   /// Focus node of the play / pause button (the player focuses it first).
   final FocusNode? playFocusNode;
+
+  /// Focus node of the Audio & subtitles button (focus goes back there when
+  /// the panel closes).
+  final FocusNode? tracksFocusNode;
 
   @override
   State<TvPlayerChrome> createState() => _TvPlayerChromeState();
@@ -254,7 +265,10 @@ class _TvPlayerChromeState extends State<TvPlayerChrome> {
                   right: TvMetrics.safeRight,
                   bottom: TvMetrics.safeBottom,
                   child: StreamBuilder<Object?>(
-                    stream: widget.ticks,
+                    // Hidden, it stays off the player's events: they fire
+                    // many times a second, and a weak TV box would rebuild
+                    // the controls for nothing the whole film.
+                    stream: widget.visible ? widget.ticks : null,
                     builder: (context, _) {
                       final clock = widget.read();
                       return Column(
@@ -300,6 +314,7 @@ class _TvPlayerChromeState extends State<TvPlayerChrome> {
                               ),
                               const SizedBox(width: 12),
                               TvButton(
+                                focusNode: widget.tracksFocusNode,
                                 icon: Icons.subtitles_rounded,
                                 label: l.audioAndSubtitles,
                                 labelOnFocus: true,

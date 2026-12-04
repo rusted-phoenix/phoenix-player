@@ -73,7 +73,13 @@ void main() {
     });
     tearDown(() => ticks.close());
 
-    Widget chrome({bool visible = true, Duration? pending, bool next = true, bool other = false}) => TvPlayerChrome(
+    Widget chrome({
+      bool visible = true,
+      Duration? pending,
+      bool next = true,
+      bool other = false,
+      FocusNode? tracks,
+    }) => TvPlayerChrome(
       visible: visible,
       title: 'Sintel',
       read: () => TvPlaybackClock(
@@ -92,7 +98,20 @@ void main() {
       onNextEpisode: next ? () => calls.add('next') : null,
       onOtherSource: other ? () => calls.add('other') : null,
       playFocusNode: FocusNode(debugLabel: 'play'),
+      tracksFocusNode: tracks,
     );
+
+    testWidgets('the player can put the focus back on Audio & subtitles (after the panel closes)', (tester) async {
+      final tracks = FocusNode(debugLabel: 'tracks');
+      addTearDown(tracks.dispose);
+      await _pumpTv(tester, chrome(tracks: tracks));
+      tracks.requestFocus();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Audio & subtitles'), findsOneWidget);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(calls, ['tracks']);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets('show the title, the times and big buttons for the remote (all fit on a TV)', (tester) async {
       await _pumpTv(tester, chrome(other: true));
@@ -207,6 +226,120 @@ void main() {
       expect(find.text('Next episode'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  testWidgets('hidden controls do not rebuild on every player event', (tester) async {
+    final ticks = StreamController<Object?>.broadcast();
+    addTearDown(ticks.close);
+    var reads = 0;
+    Widget chromeWith({required bool visible}) => TvPlayerChrome(
+      visible: visible,
+      title: 'Sintel',
+      read: () {
+        reads++;
+        return const TvPlaybackClock(position: Duration.zero, duration: Duration(minutes: 1), playing: true);
+      },
+      ticks: ticks.stream,
+      onPlayPause: () {},
+      onScrub: (_, _) {},
+      onSeekRelative: (_) {},
+      onOpenTracks: () {},
+      onInteract: () {},
+    );
+    await _pumpTv(tester, chromeWith(visible: false));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(ticks.hasListener, isFalse);
+    reads = 0;
+    for (var i = 0; i < 10; i++) {
+      ticks.add(null);
+      await tester.pump();
+    }
+    expect(reads, 0);
+    await _pumpTv(tester, chromeWith(visible: true));
+    expect(ticks.hasListener, isTrue);
+    reads = 0;
+    ticks.add(null);
+    await tester.pump();
+    expect(reads, greaterThan(0));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('inside the player the remote never lands on the player itself (an invisible full-screen stop)',
+      (tester) async {
+    // The player wraps everything in its own focus node for its key handling,
+    // as PlayerScreen does; the D-pad search looks at the whole screen.
+    debugTvUiOverride = true;
+    final root = newPlayerFocusNode();
+    final play = FocusNode(debugLabel: 'play');
+    final ticks = StreamController<Object?>.broadcast();
+    addTearDown(root.dispose);
+    addTearDown(play.dispose);
+    addTearDown(ticks.close);
+    var panel = false;
+    late StateSetter setOuter;
+    await _pumpTv(
+      tester,
+      Focus(
+        focusNode: root,
+        child: StatefulBuilder(
+          builder: (context, set) {
+            setOuter = set;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                TvPlayerChrome(
+                  visible: !panel,
+                  title: 'Sintel',
+                  read: () => const TvPlaybackClock(position: Duration.zero, duration: Duration(minutes: 1), playing: true),
+                  ticks: ticks.stream,
+                  onPlayPause: () {},
+                  onScrub: (_, _) {},
+                  onSeekRelative: (_) {},
+                  onOpenTracks: () {},
+                  onInteract: () {},
+                  playFocusNode: play,
+                ),
+                if (panel)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: 400,
+                    child: TvTracksPanel(
+                      subtitles: [
+                        TvTrackOption(title: 'Off', selected: true, onSelect: () {}),
+                        TvTrackOption(title: '1 · English', selected: false, onSelect: () {}),
+                      ],
+                      audio: const [],
+                      subScale: 1,
+                      subDelaySecs: 0,
+                      onChangeSubScale: (_) {},
+                      onChangeSubDelay: (_) {},
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    play.requestFocus();
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+    }
+    expect(_focused, isNot('player'), reason: 'Right past the last button');
+    play.requestFocus();
+    await tester.pump();
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    expect(_focused, 'tv-seek-bar');
+
+    setOuter(() => panel = true);
+    await tester.pump(const Duration(milliseconds: 300));
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvTracksPanel>(), isNotNull,
+        reason: 'Left inside the panel');
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('TV subtitles & audio panel', () {
