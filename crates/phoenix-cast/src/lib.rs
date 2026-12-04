@@ -1874,7 +1874,7 @@ mod tests {
             ffmpeg: "no-such-ffmpeg".into(),
             ffprobe: "no-such-ffprobe".into(),
         }));
-        c.profile = DeviceProfile::chromecast(Some("Smart TV Pro"));
+        c.profile = DeviceProfile::chromecast(Some("Chromecast"));
         c.info = Some(MediaInfo {
             format_name: "matroska,webm".into(),
             duration_secs: Some(5400.4),

@@ -48,6 +48,9 @@ play what torrent releases usually are (MKV with HEVC 10-bit, DTS, TrueHD, AV1).
 a cast first probes the file and climbs down a ladder until the device plays it:
 
 1. **Direct**: the original URL, only when the device surely plays container + codecs.
+   Devices list codecs they surely play and ones they likely play (HEVC on DLNA TVs,
+   HEVC/VP9/4K on Chromecast-enabled TVs of unknown model); a likely codec is tried
+   repackaged, with the next step to fall back on.
 2. **Remux**: copy what the device plays, convert only the rest (often just the audio
    to AAC). Cheap. Video the device can't take as it is becomes HEVC Main 10 up to 4K
    with HDR kept when the device decodes 4K HEVC, the source is taller than 1080p or

@@ -51,6 +51,26 @@ pub struct VideoSupport {
     pub ten_bit: bool,
     /// Tallest picture it plays.
     pub max_height: u32,
+    /// Known to play it. Else only likely: a cast tries it (repackaged, never the
+    /// original as it is) and moves on to a full conversion if the device refuses.
+    pub sure: bool,
+}
+
+impl VideoSupport {
+    const fn new(codec: &'static str, ten_bit: bool, max_height: u32, sure: bool) -> Self {
+        Self {
+            codec,
+            ten_bit,
+            max_height,
+            sure,
+        }
+    }
+
+    fn plays(&self, v: &VideoInfo) -> bool {
+        self.codec == v.codec
+            && (v.height == 0 || v.height <= self.max_height)
+            && (v.is_8bit_420() || (self.ten_bit && v.is_10bit_420()))
+    }
 }
 
 /// What a device plays without help.
@@ -67,40 +87,29 @@ pub struct DeviceProfile {
     pub hevc_output: bool,
 }
 
-const H264_1080: VideoSupport = VideoSupport {
-    codec: "h264",
-    ten_bit: false,
-    max_height: 1088,
-};
+const H264_1080: VideoSupport = VideoSupport::new("h264", false, 1088, true);
 
 impl DeviceProfile {
-    /// A Chromecast by its mDNS model name. Ultra and Google TV models also decode HEVC
-    /// and VP9 in 4K; older ones (and unknown models) H.264 up to 1080p.
+    /// A Chromecast by its mDNS model name. Ultra and Google TV models decode HEVC
+    /// (10-bit) and VP9 in 4K; the first Chromecasts and Nest Hubs H.264 up to 1080p
+    /// only. Anything else (TVs with Chromecast built in, unknown models) most likely
+    /// does what a Google TV does: tried, with 1080p H.264 to fall back on.
     pub fn chromecast(model: Option<&str>) -> Self {
-        let model = model.unwrap_or_default().to_ascii_lowercase();
+        let model = model.unwrap_or_default().trim().to_ascii_lowercase();
         let modern = ["ultra", "google tv", "streamer"]
             .iter()
             .any(|m| model.contains(m));
-        let mut video = vec![H264_1080];
-        if modern {
-            video = vec![
-                VideoSupport {
-                    codec: "h264",
-                    ten_bit: false,
-                    max_height: 2160,
-                },
-                VideoSupport {
-                    codec: "hevc",
-                    ten_bit: true,
-                    max_height: 2160,
-                },
-                VideoSupport {
-                    codec: "vp9",
-                    ten_bit: false,
-                    max_height: 2160,
-                },
-            ];
-        }
+        let old = model == "chromecast" || model.contains("nest hub");
+        let video = if old {
+            vec![H264_1080]
+        } else {
+            vec![
+                H264_1080,
+                VideoSupport::new("h264", false, 2160, modern),
+                VideoSupport::new("hevc", true, 2160, modern),
+                VideoSupport::new("vp9", false, 2160, modern),
+            ]
+        };
         Self {
             target: Target::Chromecast,
             video,
@@ -115,16 +124,8 @@ impl DeviceProfile {
         Self {
             target: Target::Dlna,
             video: vec![
-                VideoSupport {
-                    codec: "h264",
-                    ten_bit: false,
-                    max_height: 2160,
-                },
-                VideoSupport {
-                    codec: "hevc",
-                    ten_bit: true,
-                    max_height: 2160,
-                },
+                VideoSupport::new("h264", false, 2160, true),
+                VideoSupport::new("hevc", true, 2160, false),
             ],
             audio: vec!["aac", "mp3", "ac3"],
             hevc_output: false,
@@ -149,12 +150,9 @@ impl DeviceProfile {
             && (v.height > 1088 || v.is_hdr())
     }
 
+    /// Plays (or most likely plays) video `v`.
     fn plays_video(&self, v: &VideoInfo) -> bool {
-        self.video.iter().any(|s| {
-            s.codec == v.codec
-                && (v.height == 0 || v.height <= s.max_height)
-                && (v.is_8bit_420() || (s.ten_bit && v.is_10bit_420()))
-        })
+        self.video.iter().any(|s| s.plays(v))
     }
 
     fn plays_audio(&self, codec: &str) -> bool {
@@ -168,10 +166,11 @@ impl DeviceProfile {
             Target::Chromecast => info.is_mp4(),
             Target::Dlna => info.is_mp4() || info.is_mpegts(),
         };
-        // HEVC on a DLNA TV is only "probably": tried as a cheap copy first (Remux).
-        let video = info.video.as_ref().is_none_or(|v| {
-            self.plays_video(v) && !(self.target == Target::Dlna && v.codec == "hevc")
-        });
+        // A codec it only likely plays is tried as a cheap copy first (Remux).
+        let video = info
+            .video
+            .as_ref()
+            .is_none_or(|v| self.video.iter().any(|s| s.sure && s.plays(v)));
         let audio = info.main_audio().is_none_or(|a| self.plays_audio(&a.codec));
         container && video && audio
     }
@@ -825,6 +824,42 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_chromecast_tv_tries_hevc_and_4k_then_falls_back_to_h264() {
+        let file = info(MKV, ("hevc", "yuv420p10le", 1080), &["eac3"]);
+        for model in [Some("Smart TV Pro"), Some("BRAVIA 4K VH2"), None] {
+            let tv = DeviceProfile::chromecast(model);
+            assert_eq!(first_level(Some(&file), &tv), Level::Remux);
+            let copy = plan(Level::Remux, Some(&file), &tv).unwrap();
+            assert_eq!(copy.video, VideoAction::Copy, "{model:?}");
+            assert!(copy.hls_fmp4());
+            assert_eq!(
+                next_level(Level::Remux, Some(&file), &tv),
+                Some(Level::Full)
+            );
+            assert_eq!(
+                plan(Level::Full, Some(&file), &tv).unwrap().video,
+                VideoAction::Encode { tonemap: false }
+            );
+            // Even an MP4 it would likely play is repackaged first, never sent as it is.
+            let mp4 = info(MP4, ("hevc", "yuv420p10le", 2160), &["aac"]);
+            assert_eq!(first_level(Some(&mp4), &tv), Level::Remux);
+        }
+        // The first Chromecasts and Nest Hubs: H.264 only, no HEVC to try.
+        for model in ["Chromecast", "Google Nest Hub"] {
+            let old = DeviceProfile::chromecast(Some(model));
+            assert_eq!(
+                plan(Level::Remux, Some(&file), &old).unwrap().video,
+                VideoAction::Encode { tonemap: false },
+                "{model}"
+            );
+        }
+        // A Google TV surely plays an HEVC MP4: sent as it is.
+        let mp4 = info(MP4, ("hevc", "yuv420p10le", 2160), &["aac"]);
+        let gtv = DeviceProfile::chromecast(Some("Chromecast with Google TV"));
+        assert_eq!(first_level(Some(&mp4), &gtv), Level::Direct);
+    }
+
+    #[test]
     fn hevc_on_dlna_is_tried_as_a_copy_then_converted() {
         let file = info(MKV, ("hevc", "yuv420p10le", 2160), &["aac"]);
         let p = DeviceProfile::dlna();
@@ -882,7 +917,7 @@ mod tests {
     #[test]
     fn a_chromecast_gets_a_growing_hls_playlist_with_ts_segments() {
         let file = info(MKV, ("hevc", "yuv420p10le", 1080), &["eac3"]);
-        let p = DeviceProfile::chromecast(Some("Smart TV Pro"));
+        let p = DeviceProfile::chromecast(Some("Chromecast"));
         let plan = plan(Level::Remux, Some(&file), &p).unwrap();
         assert_eq!(plan.video, VideoAction::Encode { tonemap: false });
         assert!(!plan.hls_fmp4());
@@ -919,7 +954,7 @@ mod tests {
     fn a_converted_film_is_one_playlist_from_start_to_end() {
         let mut file = info(MKV, ("hevc", "yuv420p10le", 1080), &["eac3"]);
         file.duration_secs = Some(10.5);
-        let p = DeviceProfile::chromecast(Some("Smart TV Pro"));
+        let p = DeviceProfile::chromecast(Some("Chromecast"));
         let plan = plan(Level::Remux, Some(&file), &p).unwrap();
         assert!(plan.whole_film());
         assert_eq!(plan.segment_count(), 3);
