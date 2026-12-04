@@ -237,7 +237,14 @@ struct Conversion {
     level: Level,
     job: Option<JobId>,
     /// Where in the film the converted stream starts; the device counts from 0 there.
+    /// Always 0 for a whole-film conversion; before [`Conversion::media`], where the
+    /// next load should begin.
     offset: u64,
+    /// Where in the film the current load began.
+    load_start: u64,
+    /// The device gets the whole film and seeks in it by itself
+    /// ([`phoenix_transcode::Plan::whole_film`]).
+    whole_film: bool,
     /// This machine's address on the device's network.
     host: IpAddr,
     /// URL this machine reads the original from.
@@ -256,6 +263,12 @@ impl Conversion {
         self.level != Level::Direct
     }
 
+    /// A seek restarts the conversion at the new time and reloads the device (a
+    /// conversion that starts where the device begins: not a whole film).
+    fn seeks_by_reload(&self) -> bool {
+        self.converting() && !self.whole_film
+    }
+
     /// Length of the whole film, from the probe.
     fn total_secs(&self) -> Option<u64> {
         self.info
@@ -271,6 +284,7 @@ impl Conversion {
         };
         let target = plan.target;
         let hls_fmp4 = plan.hls_fmp4();
+        let whole_film = plan.whole_film();
         let job = match self.job {
             Some(job) => job,
             None => {
@@ -283,9 +297,17 @@ impl Conversion {
                 job
             }
         };
+        // A whole film starts at 0 and the device is told where to begin (the URL's
+        // start only says where to begin converting); otherwise the stream starts there.
+        let start = self.offset;
+        self.load_start = start;
+        self.whole_film = whole_film;
+        if whole_film {
+            self.offset = 0;
+        }
         let url = self
             .transcoder
-            .stream_url(job, self.offset, self.host)
+            .stream_url(job, start, self.host)
             .await
             .map_err(|e| CastError::Protocol(format!("conversion: {e}")))?;
         // The subtitle, shifted to match the converted stream's start.
@@ -298,7 +320,7 @@ impl Conversion {
             content_type: target.content_type().into(),
             hls_fmp4,
             subtitle_url,
-            start_position_secs: None,
+            start_position_secs: (whole_film && start > 0).then_some(start),
             source_url: None,
             duration_secs: self.total_secs().map(|t| t.saturating_sub(self.offset)),
             ..self.original.clone()
@@ -311,9 +333,11 @@ impl Conversion {
             return false;
         };
         self.release();
-        if self.level == Level::Direct {
-            self.offset = self.original.start_position_secs.unwrap_or(0);
-        }
+        self.offset = if self.level == Level::Direct {
+            self.original.start_position_secs.unwrap_or(0)
+        } else {
+            self.load_start
+        };
         self.level = next;
         true
     }
@@ -501,6 +525,8 @@ impl PhoenixCastManager {
             } else {
                 media.start_position_secs.unwrap_or(0)
             },
+            load_start: media.start_position_secs.unwrap_or(0),
+            whole_film: false,
             host,
             source,
             subtitle_vtt,
@@ -618,7 +644,7 @@ impl PhoenixCastManager {
                     && let Some(st) = guard.as_mut()
                     && st.session == session
                 {
-                    let offset = conversion.as_ref().map_or(0, |c| c.offset);
+                    let offset = conversion.as_ref().map_or(0, |c| c.load_start);
                     st.backend = backend;
                     st.info.converting = conversion.as_ref().is_some_and(Conversion::converting);
                     st.info.position_secs = Some(offset);
@@ -1005,7 +1031,7 @@ impl CastController for PhoenixCastManager {
 
     async fn seek(&self, position_secs: f32) -> Result<(), CastError> {
         let state = self.current()?;
-        if let Some(conversion) = state.conversion.clone().filter(Conversion::converting) {
+        if let Some(conversion) = state.conversion.clone().filter(Conversion::seeks_by_reload) {
             return self.seek_converted(state, conversion, position_secs).await;
         }
         match state.backend {
@@ -1810,6 +1836,8 @@ mod tests {
             level,
             job: None,
             offset: 600,
+            load_start: 600,
+            whole_film: false,
             host: IpAddr::from([192, 168, 1, 10]),
             source: "http://127.0.0.1:5000/stream/0/0".into(),
             subtitle_vtt: None,
@@ -1834,6 +1862,52 @@ mod tests {
         let mut st = status(DeviceState::Playing, Some(30), Some(5400));
         watch_conversion(&mut c, &mut st);
         assert_eq!(st.position_secs, Some(30));
+    }
+
+    #[tokio::test]
+    async fn a_resumed_converted_film_shows_film_time_and_seeks_on_the_device() {
+        // 10-bit HEVC on a Chromecast that plays H.264 only, resumed at 19:00.
+        let mut c = conversion_for_test(Level::Remux);
+        c.transcoder = Arc::new(Transcoder::new(phoenix_transcode::FfmpegTools {
+            ffmpeg: "no-such-ffmpeg".into(),
+            ffprobe: "no-such-ffprobe".into(),
+        }));
+        c.profile = DeviceProfile::chromecast(Some("Smart TV Pro"));
+        c.info = Some(MediaInfo {
+            format_name: "matroska,webm".into(),
+            duration_secs: Some(5400.4),
+            video: Some(phoenix_transcode::probe::VideoInfo {
+                index: 0,
+                codec: "hevc".into(),
+                pix_fmt: Some("yuv420p10le".into()),
+                height: 1080,
+                color_transfer: None,
+            }),
+            audio: Vec::new(),
+        });
+        c.offset = 1140;
+        c.load_start = 1140;
+
+        let Ok(media) = c.media().await else {
+            panic!("no media for the device");
+        };
+        // The whole film, with the device told where to begin: it shows 19:00 of 1:30:00
+        // and can go back to the start.
+        assert!(c.whole_film);
+        assert_eq!(c.offset, 0);
+        assert_eq!(media.start_position_secs, Some(1140));
+        assert_eq!(media.duration_secs, Some(5400));
+        assert_eq!(media.content_type, "application/x-mpegURL");
+        assert!(media.url.ends_with("/1140/video.m3u8"), "{}", media.url);
+        // Seeks go to the device; positions are already film time.
+        assert!(!c.seeks_by_reload());
+        let mut st = status(DeviceState::Playing, Some(1150), None);
+        watch_conversion(&mut c, &mut st);
+        assert_eq!(
+            (st.position_secs, st.duration_secs),
+            (Some(1150), Some(5400))
+        );
+        c.release();
     }
 
     #[test]

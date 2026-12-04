@@ -6,7 +6,7 @@
 //! cargo test -p phoenix-cast --test real_device -- --ignored --nocapture
 //! ```
 //! Needs FFmpeg (`tools\fetch-ffmpeg.ps1`) for files the device can't play. The file is
-//! converted from 102 s as the app would; `PHOENIX_TEST_SEEK=<secs>` seeks after 30 s.
+//! converted from 102 s (`PHOENIX_TEST_START`) as the app would; `PHOENIX_TEST_SEEK=<secs>` seeks after 30 s.
 //! `PHOENIX_TEST_CAST_URL` (+ `PHOENIX_TEST_CAST_TYPE`) casts a URL as it is instead.
 
 use phoenix_cast::{CastController, CastDevice, CastDeviceKind, CastMedia, PhoenixCastManager};
@@ -74,7 +74,12 @@ async fn casts_a_file_and_reports_what_the_device_does() {
         source_url: Some(file),
         title: "Phoenix test".into(),
         content_type: "video/x-matroska".into(),
-        start_position_secs: Some(102),
+        start_position_secs: Some(
+            std::env::var("PHOENIX_TEST_START")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(102),
+        ),
         ..CastMedia::default()
     };
     let started = manager.play(&device, &media).await.expect("play");

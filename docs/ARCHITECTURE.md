@@ -55,13 +55,19 @@ a cast first probes the file and climbs down a ladder until the device plays it:
 
 A device that refuses the load (Chromecast `LOAD_FAILED`, DLNA SOAP fault) or stops
 without ever playing gets the next step automatically. DLNA TVs get MPEG-TS streamed
-live from `ffmpeg`'s output. Chromecasts get HLS: an EVENT playlist that grows as
-`ffmpeg` writes 4 s segments (MPEG-TS; fragmented MP4 when HEVC is copied) into a
-folder of their own, paced to about playback speed after a one-minute head start;
-segments ten minutes behind the device are deleted, and the folder when the cast moves
-on. (The Default Media Receiver never starts a long progressive MP4 that is still
-being written.) Neither can be byte-seeked: a seek restarts `ffmpeg` at the new time
-(`-ss`) and reloads the device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
+live from `ffmpeg`'s output. Chromecasts get HLS (the Default Media Receiver never
+starts a long progressive MP4 that is still being written). When the video is
+re-encoded, the playlist is the whole film in 4 s MPEG-TS segments (VOD), and a segment
+is converted when the device asks for it: `ffmpeg` runs from there (`-ss`, film-time
+timestamps via `-output_ts_offset`, forced key frames so every segment starts where the
+playlist says) and goes on at about playback speed after a one-minute head start. The
+device is told where to begin, shows the film's own time and seeks by itself. When the
+video is copied (segments can only start at the original's key frames), the playlist
+grows as `ffmpeg` writes from the start time (fragmented MP4 segments for HEVC). Either
+way segments far from the device are deleted, and the folder when the cast moves on.
+DLNA streams and copied-video playlists can't be seeked inside: a seek restarts
+`ffmpeg` at the new time and reloads the device, and positions are counted from that
+start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
 executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
 `Contents/Resources/ffmpeg`, signed to run inside the app's sandbox

@@ -7,13 +7,21 @@
 //!   the conversion from `start`, written by one ffmpeg into its own folder; the
 //!   segments (`segNNNNN.ts`, or `init.mp4` + `segNNNNN.m4s`) sit next to it. Segments
 //!   far behind what the device last fetched are deleted.
+//!
+//!   When the video is re-encoded ([`Plan::whole_film`]) the playlist is instead the
+//!   whole film (VOD), answered at once, and `start` only says where to begin
+//!   converting. A segment is served from disk, or waited for when a running ffmpeg
+//!   gets there soon, or else ffmpeg is restarted at that segment: the device seeks by
+//!   itself and shows the film's own time.
 //! - `GET /t/{secret}/{job}/{start}/sub.vtt` (or `sub.srt`): the job's subtitle, shifted
 //!   to match. A TV that asks with `getCaptionInfo.sec` gets the SRT URL in the video
 //!   response's `CaptionInfo.sec` header (Samsung).
 //!
 //! Like the torrent stream server, every route sits under an unguessable per-run token.
 
-use crate::plan::{HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args};
+use crate::plan::{
+    HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args, segment_name,
+};
 use crate::tools::{VideoEncoder, command};
 use crate::vtt::shift_vtt;
 use axum::Router;
@@ -44,6 +52,25 @@ const PLAYLIST_WAIT: Duration = Duration::from_secs(90);
 /// TV can still skip back a little on its own.
 const HLS_KEEP_BEHIND: u64 = 600 / HLS_SEGMENT_SECS;
 
+/// Segments kept ahead of the one the device asked for last (a seek back leaves the
+/// conversion that ran ahead on disk).
+const FILM_KEEP_AHEAD: u64 = 1800 / HLS_SEGMENT_SECS;
+
+/// A segment this many past where a running conversion is will come soon enough to
+/// wait for it instead of starting another conversion there.
+const FILM_WAIT_AHEAD: u64 = 3;
+
+/// How long a segment request waits for its segment.
+const SEGMENT_WAIT: Duration = Duration::from_secs(60);
+
+/// A conversion younger than this is kept when another one starts (the device fetches
+/// a couple of places at once while it loads).
+const FILM_RUN_GRACE: Duration = Duration::from_secs(5);
+
+/// Content type a playlist is served with (RFC 8216; the LOAD request names the
+/// stream `application/x-mpegURL`, which receivers take as the same).
+const HLS_MIME: &str = "application/vnd.apple.mpegurl";
+
 /// [`HlsRun::outcome`] values.
 const RUNNING: u8 = 0;
 const FINISHED: u8 = 1;
@@ -62,6 +89,8 @@ pub(crate) struct JobEntry {
     pub(crate) running: Vec<(u64, CancellationToken)>,
     /// The HLS conversion a Chromecast plays (one start at a time).
     pub(crate) hls: Option<HlsRun>,
+    /// The whole-film conversion ([`Plan::whole_film`]).
+    pub(crate) film: Option<FilmState>,
 }
 
 impl JobEntry {
@@ -73,6 +102,7 @@ impl JobEntry {
             subtitle,
             running: Vec::new(),
             hls: None,
+            film: None,
         }
     }
 
@@ -84,7 +114,43 @@ impl JobEntry {
         if let Some(run) = self.hls.take() {
             run.token.cancel();
         }
+        if let Some(film) = self.film.take() {
+            for run in &film.runs {
+                run.token.cancel();
+            }
+            remove_dir_soon(film.dir);
+        }
     }
+}
+
+/// A whole-film conversion: its folder and the ffmpeg runs writing segments into it.
+pub(crate) struct FilmState {
+    dir: PathBuf,
+    runs: Vec<FilmRun>,
+}
+
+/// One ffmpeg writing whole-film segments from `first` on.
+struct FilmRun {
+    first: u64,
+    /// The next segment of this run not seen on disk yet.
+    frontier: u64,
+    started: Instant,
+    token: CancellationToken,
+    outcome: Arc<AtomicU8>,
+}
+
+/// Deletes `dir` once the ffmpeg processes that were just told to stop have let go of
+/// its files (Windows refuses to delete open files).
+fn remove_dir_soon(dir: PathBuf) {
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        tracing::debug!(dir = %dir.display(), "could not delete the conversion folder");
+    });
 }
 
 /// One ffmpeg writing HLS for a Chromecast.
@@ -212,10 +278,14 @@ async fn serve_job(
         return (StatusCode::OK, base_headers(content_type), body).into_response();
     }
     if plan.target == Target::Chromecast {
-        return if file == format!("video.{}", Target::Chromecast.extension()) {
-            serve_playlist(&method, &shared, job, start, &plan, &source_url).await
-        } else {
-            serve_segment(&method, &shared, job, start, &file).await
+        let playlist = file == format!("video.{}", Target::Chromecast.extension());
+        return match (plan.whole_film(), playlist) {
+            (true, true) => serve_film_playlist(&method, &shared, job, start, &plan, &source_url),
+            (true, false) => {
+                serve_film_segment(&method, &shared, job, &file, &plan, &source_url).await
+            }
+            (false, true) => serve_playlist(&method, &shared, job, start, &plan, &source_url).await,
+            (false, false) => serve_segment(&method, &shared, job, start, &file).await,
         };
     }
     if file != format!("video.{}", plan.target.extension()) {
@@ -313,7 +383,7 @@ async fn serve_playlist(
     plan: &Plan,
     source_url: &str,
 ) -> Response {
-    let headers = base_headers(Target::Chromecast.content_type());
+    let headers = base_headers(HLS_MIME);
     if method == Method::HEAD {
         return (StatusCode::OK, headers).into_response();
     }
@@ -432,6 +502,236 @@ fn ensure_hls(
         }
     });
     Some((dir, outcome))
+}
+
+/// The whole-film playlist; starts converting at `start` seconds (where the device
+/// will begin) unless a conversion is running already.
+fn serve_film_playlist(
+    method: &Method,
+    shared: &Shared,
+    job: u64,
+    start: u64,
+    plan: &Plan,
+    source_url: &str,
+) -> Response {
+    let headers = base_headers(HLS_MIME);
+    let Some(playlist) = plan.whole_film_playlist() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if method == Method::HEAD {
+        return (StatusCode::OK, headers).into_response();
+    }
+    let first = (start / HLS_SEGMENT_SECS).min(plan.segment_count().saturating_sub(1));
+    let started = shared.jobs.lock().ok().and_then(|mut jobs| {
+        let entry = jobs.get_mut(&job)?;
+        let film = film_state(shared, job, entry)?;
+        if !film
+            .runs
+            .iter()
+            .any(|r| r.outcome.load(Ordering::Acquire) == RUNNING)
+        {
+            start_film_run(shared, job, film, first, plan, source_url);
+        }
+        Some(())
+    });
+    if started.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    (StatusCode::OK, headers, playlist).into_response()
+}
+
+/// The job's whole-film state, made (with its folder) on first use.
+fn film_state<'a>(shared: &Shared, job: u64, entry: &'a mut JobEntry) -> Option<&'a mut FilmState> {
+    if entry.film.is_none() {
+        let dir = shared.work_dir.join(format!("{job}-film"));
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            tracing::warn!(error = %e, dir = %dir.display(), "could not create the conversion folder");
+            return None;
+        }
+        entry.film = Some(FilmState {
+            dir,
+            runs: Vec::new(),
+        });
+    }
+    entry.film.as_mut()
+}
+
+/// Starts ffmpeg writing segments from `first` on. Stops the other runs, except one
+/// that only just started (the device may be fetching two places while it loads).
+fn start_film_run(
+    shared: &Shared,
+    job: u64,
+    film: &mut FilmState,
+    first: u64,
+    plan: &Plan,
+    source_url: &str,
+) {
+    film.runs.retain(|r| {
+        let keep =
+            r.started.elapsed() < FILM_RUN_GRACE && r.outcome.load(Ordering::Acquire) == RUNNING;
+        if !keep {
+            r.token.cancel();
+        }
+        keep
+    });
+    while film.runs.len() > 1 {
+        film.runs.remove(0).token.cancel();
+    }
+    let start = first * HLS_SEGMENT_SECS;
+    let args = ffmpeg_args(
+        plan,
+        source_url,
+        start,
+        shared.encoder,
+        &Output::HlsSegments { first },
+    );
+    tracing::debug!(job, first, "starting cast conversion (whole film)");
+    let mut cmd = command(&shared.ffmpeg);
+    cmd.args(&args)
+        .current_dir(&film.dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not start ffmpeg");
+            return;
+        }
+    };
+    let token = CancellationToken::new();
+    let outcome = Arc::new(AtomicU8::new(RUNNING));
+    film.runs.push(FilmRun {
+        first,
+        frontier: first,
+        started: Instant::now(),
+        token: token.clone(),
+        outcome: outcome.clone(),
+    });
+    tokio::spawn(async move {
+        let stderr = child.stderr.take();
+        let err_tail = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(mut e) = stderr {
+                let _ = (&mut e).take(16 * 1024).read_to_end(&mut buf).await;
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+        tokio::select! {
+            () = token.cancelled() => {
+                let _ = child.kill().await;
+                outcome.store(FINISHED, Ordering::Release);
+            }
+            status = child.wait() => {
+                let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+                outcome.store(if ok { FINISHED } else { FAILED }, Ordering::Release);
+                if !ok {
+                    let msg = err_tail.await.unwrap_or_default();
+                    tracing::warn!(job, first, error = %msg.trim(), "cast conversion failed");
+                }
+            }
+        }
+    });
+}
+
+/// What a whole-film segment request does next.
+enum FilmStep {
+    Serve(PathBuf),
+    Wait,
+    Fail(StatusCode),
+}
+
+/// Serves whole-film segment `file`, converting it first when nobody has.
+async fn serve_film_segment(
+    method: &Method,
+    shared: &Shared,
+    job: u64,
+    file: &str,
+    plan: &Plan,
+    source_url: &str,
+) -> Response {
+    let Some(Some(n)) = hls_file(file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if n >= plan.segment_count() || !file.ends_with(".ts") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let headers = base_headers("video/mp2t");
+    if method == Method::HEAD {
+        return (StatusCode::OK, headers).into_response();
+    }
+    let name = segment_name(n, false);
+    let deadline = Instant::now() + SEGMENT_WAIT;
+    loop {
+        let step = shared.jobs.lock().ok().and_then(|mut jobs| {
+            let entry = jobs.get_mut(&job)?;
+            let film = film_state(shared, job, entry)?;
+            let path = film.dir.join(&name);
+            if path.exists() {
+                return Some(FilmStep::Serve(path));
+            }
+            for run in &mut film.runs {
+                while film.dir.join(segment_name(run.frontier, false)).exists() {
+                    run.frontier += 1;
+                }
+            }
+            // A run that started right here and ended without it: there is no such
+            // segment (past the real end), or ffmpeg failed.
+            if let Some(run) = film.runs.iter().rev().find(|r| r.first == n) {
+                match run.outcome.load(Ordering::Acquire) {
+                    FINISHED if !run.token.is_cancelled() => {
+                        return Some(FilmStep::Fail(StatusCode::NOT_FOUND));
+                    }
+                    FAILED => return Some(FilmStep::Fail(StatusCode::BAD_GATEWAY)),
+                    _ => {}
+                }
+            }
+            // Coming soon: a run is about to write it. (Behind a run's frontier but
+            // not on disk means deleted since: convert it again.)
+            let coming = film.runs.iter().any(|r| {
+                r.outcome.load(Ordering::Acquire) == RUNNING
+                    && r.frontier <= n
+                    && n <= r.frontier + FILM_WAIT_AHEAD
+            });
+            if !coming {
+                start_film_run(shared, job, film, n, plan, source_url);
+            }
+            Some(FilmStep::Wait)
+        });
+        match step {
+            None => return StatusCode::NOT_FOUND.into_response(),
+            Some(FilmStep::Fail(code)) => return code.into_response(),
+            Some(FilmStep::Serve(path)) => {
+                let Ok(bytes) = tokio::fs::read(&path).await else {
+                    return StatusCode::NOT_FOUND.into_response();
+                };
+                if let Some(dir) = path.parent() {
+                    tokio::spawn(prune_film(dir.to_path_buf(), n));
+                }
+                return (StatusCode::OK, headers, bytes).into_response();
+            }
+            Some(FilmStep::Wait) => {}
+        }
+        if Instant::now() >= deadline {
+            return StatusCode::GATEWAY_TIMEOUT.into_response();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Deletes whole-film segments far from segment `at`, the one the device asked for
+/// last: more than [`HLS_KEEP_BEHIND`] behind or [`FILM_KEEP_AHEAD`] ahead.
+async fn prune_film(dir: PathBuf, at: u64) {
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        if let Some(Some(n)) = name.to_str().and_then(hls_file)
+            && (n + HLS_KEEP_BEHIND < at || n > at + FILM_KEEP_AHEAD)
+        {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
 }
 
 /// A file an HLS conversion writes: `Some(None)` for the init segment,
