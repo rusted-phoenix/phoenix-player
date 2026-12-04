@@ -17,6 +17,9 @@ entitlements="$root/app/macos/Runner/FfmpegHelper.entitlements"
   exit 1
 }
 [[ -d "$app/Contents" ]] || { echo "Not an app bundle: $app" >&2; exit 1; }
+# Check the programs run before signing them: once they carry the inherit entitlement,
+# macOS stops them (SIGTRAP) unless the sandboxed app itself starts them.
+"$src/ffmpeg" -hide_banner -version | head -n 1
 
 dest="$app/Contents/Resources/ffmpeg"
 rm -rf "$dest"
@@ -27,4 +30,4 @@ for bin in ffmpeg ffprobe; do
 done
 codesign --force --sign - --preserve-metadata=entitlements,requirements,flags "$app"
 codesign --verify --strict --verbose=2 "$app"
-"$dest/ffmpeg" -hide_banner -version | head -n 1
+codesign --display --entitlements - "$dest/ffmpeg"
