@@ -61,6 +61,9 @@ pub struct DeviceProfile {
     pub video: Vec<VideoSupport>,
     /// Audio codecs it decodes (ffprobe names).
     pub audio: Vec<&'static str>,
+    /// This machine can convert to HEVC Main 10 (see `Transcoder::hevc_output`): a
+    /// device that decodes 4K HEVC then gets 4K/HDR conversions instead of 1080p H.264.
+    pub hevc_output: bool,
 }
 
 const H264_1080: VideoSupport = VideoSupport {
@@ -101,6 +104,7 @@ impl DeviceProfile {
             target: Target::Chromecast,
             video,
             audio: vec!["aac", "mp3", "opus", "vorbis", "flac"],
+            hevc_output: false,
         }
     }
 
@@ -122,7 +126,26 @@ impl DeviceProfile {
                 },
             ],
             audio: vec!["aac", "mp3", "ac3"],
+            hevc_output: false,
         }
+    }
+
+    /// The same device, with conversions to HEVC when `yes` (see [`Self::hevc_output`]).
+    #[must_use]
+    pub fn with_hevc_output(mut self, yes: bool) -> Self {
+        self.hevc_output = yes;
+        self
+    }
+
+    /// A conversion of `v` keeps 4K and HDR: this machine writes HEVC Main 10, the
+    /// device decodes it in 4K, and there is something to keep (taller than 1080p, or HDR).
+    fn keeps_4k_hdr(&self, v: &VideoInfo) -> bool {
+        self.hevc_output
+            && self
+                .video
+                .iter()
+                .any(|s| s.codec == "hevc" && s.ten_bit && s.max_height >= 2160)
+            && (v.height > 1088 || v.is_hdr())
     }
 
     fn plays_video(&self, v: &VideoInfo) -> bool {
@@ -174,6 +197,8 @@ pub enum VideoAction {
         /// Tone-map HDR to SDR first.
         tonemap: bool,
     },
+    /// Converted to HEVC Main 10 at most 4K, HDR kept, on the graphics card.
+    EncodeHevc,
 }
 
 /// What happens to the audio stream.
@@ -209,7 +234,10 @@ impl Plan {
     /// where the playlist says: forced key frames) and a known length.
     pub fn whole_film(&self) -> bool {
         self.target == Target::Chromecast
-            && matches!(self.video, VideoAction::Encode { .. })
+            && matches!(
+                self.video,
+                VideoAction::Encode { .. } | VideoAction::EncodeHevc
+            )
             && self.duration_secs.is_some_and(|d| d >= 1.0)
     }
 
@@ -222,7 +250,8 @@ impl Plan {
     }
 
     /// The whole-film HLS playlist (VOD): [`HLS_SEGMENT_SECS`] segments named
-    /// `segNNNNN.ts`, the last one what is left. `None` unless [`Plan::whole_film`].
+    /// `segNNNNN.ts` (fragmented MP4: `segNNNNN.m4s` after [`HLS_INIT`]), the last one
+    /// what is left. `None` unless [`Plan::whole_film`].
     pub fn whole_film_playlist(&self) -> Option<String> {
         use std::fmt::Write;
         if !self.whole_film() {
@@ -230,11 +259,16 @@ impl Plan {
         }
         let total = self.duration_secs.unwrap_or(0.0);
         let count = self.segment_count();
+        let fmp4 = self.hls_fmp4();
         let mut p = format!(
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n\
+            "#EXTM3U\n#EXT-X-VERSION:{}\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n\
              #EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n",
+            if fmp4 { 7 } else { 3 },
             HLS_SEGMENT_SECS + 1
         );
+        if fmp4 {
+            let _ = writeln!(p, "#EXT-X-MAP:URI=\"{HLS_INIT}\"");
+        }
         for n in 0..count {
             let start = (n * HLS_SEGMENT_SECS) as f64;
             let len = if n + 1 == count {
@@ -242,16 +276,17 @@ impl Plan {
             } else {
                 HLS_SEGMENT_SECS as f64
             };
-            let _ = write!(p, "#EXTINF:{len:.3},\n{}\n", segment_name(n, false));
+            let _ = write!(p, "#EXTINF:{len:.3},\n{}\n", segment_name(n, fmp4));
         }
         p.push_str("#EXT-X-ENDLIST\n");
         Some(p)
     }
 
-    /// HLS segments are fragmented MP4 (else MPEG-TS) when HEVC is copied for a
-    /// Chromecast: the receiver reads HEVC from MP4 only.
+    /// HLS segments are fragmented MP4 (else MPEG-TS) when a Chromecast gets HEVC,
+    /// copied or converted: the receiver reads HEVC from MP4 only.
     pub fn hls_fmp4(&self) -> bool {
-        self.target == Target::Chromecast && self.hevc_copy
+        self.target == Target::Chromecast
+            && (self.hevc_copy || self.video == VideoAction::EncodeHevc)
     }
 }
 
@@ -265,8 +300,11 @@ pub enum Output {
     /// ffmpeg finds the playlist's folder by `/` only and reads `%` in names.
     Hls,
     /// Segments of a whole-film playlist ([`Plan::whole_film`]) from segment `first`
-    /// on, in the current folder, with the film's own timestamps; `start_secs` must be
-    /// `first * HLS_SEGMENT_SECS`. ffmpeg's own playlist (`run-<first>.m3u8`) is unused.
+    /// on, in the current folder; `start_secs` must be `first * HLS_SEGMENT_SECS`.
+    /// MPEG-TS segments ([`segment_name`]) carry the film's own timestamps. Fragmented
+    /// MP4 ones start at 0 whatever ffmpeg is told: they are written per run
+    /// ([`run_segment_name`], [`run_init_name`]) and shifted to film time when served.
+    /// ffmpeg's own playlist (`run-<first>.m3u8`) is unused.
     HlsSegments {
         /// Number of the first segment written.
         first: u64,
@@ -317,13 +355,14 @@ pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> 
                 return plan(Level::Full, None, profile);
             };
             let video_copy = info.video.as_ref().is_some_and(|v| profile.plays_video(v));
+            let hevc = info.video.as_ref().is_some_and(|v| profile.keeps_4k_hdr(v));
             Some(Plan {
                 duration_secs: info.duration_secs,
                 target: profile.target,
-                video: if video_copy {
-                    VideoAction::Copy
-                } else {
-                    VideoAction::Encode { tonemap }
+                video: match (video_copy, hevc) {
+                    (true, _) => VideoAction::Copy,
+                    (false, true) => VideoAction::EncodeHevc,
+                    (false, false) => VideoAction::Encode { tonemap },
                 },
                 hevc_copy: video_copy && info.video.as_ref().is_some_and(|v| v.codec == "hevc"),
                 audio_index: audio.map(|a| a.index),
@@ -428,14 +467,36 @@ pub fn ffmpeg_args(
             // A key frame every 2 s keeps start-up, segments and fragments short.
             push(&["-force_key_frames", "expr:gte(t,n_forced*2)"]);
         }
+        VideoAction::EncodeHevc => {
+            // 10-bit 4:2:0 up to 4K; colour tags (BT.2020, PQ/HLG) carry over from the
+            // source. Decoding stays on the processor: faster than the card here.
+            let filter = "scale=w='min(3840,iw)':h='min(2160,ih)':\
+                          force_original_aspect_ratio=decrease:force_divisible_by=2,\
+                          format=p010le";
+            // Only planned when the encoder writes HEVC (`DeviceProfile::hevc_output`).
+            let name = encoder.hevc_name().unwrap_or("libx265");
+            push(&["-vf", filter, "-c:v", name, "-profile:v", "main10"]);
+            match encoder {
+                VideoEncoder::Nvenc => push(&["-preset", "p4", "-forced-idr", "1"]),
+                VideoEncoder::Qsv => push(&["-preset", "faster", "-forced_idr", "1"]),
+                VideoEncoder::Amf => push(&["-quality", "balanced", "-forced_idr", "1"]),
+                VideoEncoder::VideoToolbox => push(&["-realtime", "1"]),
+                VideoEncoder::X264 => push(&["-preset", "veryfast"]),
+            }
+            push(&["-b:v", "20M", "-maxrate", "30M", "-bufsize", "60M"]);
+            push(&["-force_key_frames", "expr:gte(t,n_forced*2)"]);
+            if plan.hls_fmp4() {
+                push(&["-tag:v", "hvc1"]);
+            }
+        }
     }
     match plan.audio {
         AudioAction::Copy => push(&["-c:a", "copy"]),
         AudioAction::Encode => push(&["-c:a", "aac", "-ac", "2", "-b:a", "192k"]),
     }
-    // Streams start at 0, except whole-film segments: they keep the film's clock
-    // (make_zero would undo -output_ts_offset).
-    let shift = if matches!(output, Output::HlsSegments { .. }) {
+    // Streams start at 0, except MPEG-TS whole-film segments: they keep the film's
+    // clock (make_zero would undo -output_ts_offset).
+    let shift = if matches!(output, Output::HlsSegments { .. }) && !plan.hls_fmp4() {
         "make_non_negative"
     } else {
         "make_zero"
@@ -478,8 +539,11 @@ pub fn ffmpeg_args(
             push(&["-hls_segment_filename", segments, HLS_PLAYLIST]);
         }
         Output::HlsSegments { first } => {
-            // Timestamps on the film's clock, so segments of different runs line up.
-            push(&["-output_ts_offset", &start_secs.to_string()]);
+            let fmp4 = plan.hls_fmp4();
+            if !fmp4 {
+                // Timestamps on the film's clock, so segments of different runs line up.
+                push(&["-output_ts_offset", &start_secs.to_string()]);
+            }
             push(&[
                 "-f",
                 "hls",
@@ -489,12 +553,28 @@ pub fn ffmpeg_args(
                 "0",
                 "-hls_flags",
                 "independent_segments+temp_file",
-                "-hls_segment_type",
-                "mpegts",
                 "-start_number",
                 &first.to_string(),
+            ]);
+            let segments = if fmp4 {
+                // No edit list: every run's init segment is then the same, and a
+                // segment's time is only its `tfdt` (shifted when served).
+                push(&[
+                    "-hls_segment_type",
+                    "fmp4",
+                    "-hls_fmp4_init_filename",
+                    &run_init_name(*first),
+                    "-hls_segment_options",
+                    "use_editlist=0",
+                ]);
+                format!("r{first}-seg%05d.m4s")
+            } else {
+                push(&["-hls_segment_type", "mpegts"]);
+                "seg%05d.ts".to_owned()
+            };
+            push(&[
                 "-hls_segment_filename",
-                "seg%05d.ts",
+                &segments,
                 &format!("run-{first}.m3u8"),
             ]);
         }
@@ -505,6 +585,17 @@ pub fn ffmpeg_args(
 /// File name of segment `n` (`segNNNNN.ts`, or `.m4s` for fragmented MP4).
 pub fn segment_name(n: u64, fmp4: bool) -> String {
     format!("seg{n:05}.{}", if fmp4 { "m4s" } else { "ts" })
+}
+
+/// File name of fragmented-MP4 segment `n` as the whole-film run from segment
+/// `first` writes it (see [`Output::HlsSegments`]).
+pub fn run_segment_name(first: u64, n: u64) -> String {
+    format!("r{first}-seg{n:05}.m4s")
+}
+
+/// File name of the init segment the whole-film run from segment `first` writes.
+pub fn run_init_name(first: u64) -> String {
+    format!("r{first}-init.mp4")
 }
 
 #[cfg(test)]
@@ -735,6 +826,77 @@ mod tests {
                 .any(|w| w == ["-hls_segment_filename", "seg%05d.ts"])
         );
         assert_eq!(args.last().map(String::as_str), Some("run-285.m3u8"));
+    }
+
+    #[test]
+    fn a_4k_hdr_conversion_stays_4k_hdr_where_the_device_and_this_machine_can() {
+        let mut file = info(MKV, ("av1", "yuv420p10le", 2160), &["eac3"]);
+        if let Some(v) = file.video.as_mut() {
+            v.color_transfer = Some("smpte2084".into());
+        }
+        let gtv = DeviceProfile::chromecast(Some("Chromecast with Google TV"));
+        // This machine writes no HEVC: 1080p H.264, tone-mapped.
+        let sdr = plan(Level::Remux, Some(&file), &gtv).unwrap();
+        assert_eq!(sdr.video, VideoAction::Encode { tonemap: true });
+        assert!(!sdr.hls_fmp4());
+
+        let gtv = gtv.with_hevc_output(true);
+        let hdr = plan(Level::Remux, Some(&file), &gtv).unwrap();
+        assert_eq!(hdr.video, VideoAction::EncodeHevc);
+        assert!(hdr.whole_film() && hdr.hls_fmp4());
+        let playlist = hdr.whole_film_playlist().unwrap();
+        assert!(playlist.contains("#EXT-X-VERSION:7\n"));
+        assert!(playlist.contains("#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.000,\nseg00000.m4s\n"));
+        // The last step is still 1080p H.264, the one every device plays.
+        assert_eq!(
+            next_level(Level::Remux, Some(&file), &gtv),
+            Some(Level::Full)
+        );
+        assert_eq!(
+            plan(Level::Full, Some(&file), &gtv).unwrap().video,
+            VideoAction::Encode { tonemap: true }
+        );
+
+        let args = ffmpeg_args(
+            &hdr,
+            "http://127.0.0.1:1/x",
+            285 * HLS_SEGMENT_SECS,
+            VideoEncoder::Amf,
+            &Output::HlsSegments { first: 285 },
+        );
+        let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+        assert!(has(["-c:v", "hevc_amf"]) && has(["-profile:v", "main10"]));
+        assert!(has(["-tag:v", "hvc1"]) && has(["-forced_idr", "1"]));
+        assert!(has(["-hls_segment_type", "fmp4"]));
+        assert!(has(["-hls_fmp4_init_filename", "r285-init.mp4"]));
+        assert!(has(["-hls_segment_options", "use_editlist=0"]));
+        assert!(has(["-hls_segment_filename", "r285-seg%05d.m4s"]));
+        assert!(has(["-avoid_negative_ts", "make_zero"]));
+        // fMP4 ignores the offset; segments are moved to film time when served.
+        assert!(!args.iter().any(|a| a == "-output_ts_offset"));
+        let vf = args.iter().position(|a| a == "-vf").map(|i| &args[i + 1]);
+        assert!(vf.is_some_and(|f| f.contains("min(3840,iw)") && f.ends_with("format=p010le")));
+        assert!(!vf.is_some_and(|f| f.contains("tonemap")));
+
+        // Nothing to keep (1080p SDR) or an old Chromecast: H.264 as before.
+        let small = info(MKV, ("av1", "yuv420p", 1080), &["eac3"]);
+        assert_eq!(
+            plan(Level::Remux, Some(&small), &gtv).unwrap().video,
+            VideoAction::Encode { tonemap: false }
+        );
+        let old = DeviceProfile::chromecast(Some("Chromecast")).with_hevc_output(true);
+        assert_eq!(
+            plan(Level::Remux, Some(&file), &old).unwrap().video,
+            VideoAction::Encode { tonemap: true }
+        );
+        // A DLNA TV gets 4K HEVC in MPEG-TS first, then 1080p H.264 if that fails.
+        let tv = DeviceProfile::dlna().with_hevc_output(true);
+        let dlna = plan(Level::Remux, Some(&file), &tv).unwrap();
+        assert_eq!(dlna.video, VideoAction::EncodeHevc);
+        assert!(!dlna.hls_fmp4());
+        let args = ffmpeg_args(&dlna, "x.mkv", 0, VideoEncoder::Nvenc, &Output::Pipe);
+        assert!(args.windows(2).any(|w| w == ["-c:v", "hevc_nvenc"]));
+        assert!(!args.iter().any(|a| a == "hvc1"));
     }
 
     #[test]

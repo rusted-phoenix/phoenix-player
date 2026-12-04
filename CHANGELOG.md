@@ -12,6 +12,8 @@ also its release notes on GitHub.
   device still refuses a video it automatically tries a more compatible version. While a
   converted video is casting to a Chromecast, the TV shows the film's own time and you
   can jump anywhere in it; on a DLNA TV, jumping to another time takes a few seconds.
+  On a computer whose graphics card can do it, 4K and HDR videos stay 4K and HDR on
+  devices that play them.
 - Subtitles show on Chromecasts and DLNA TVs: the subtitle you chose in the player goes
   to the TV in the forms TVs look for, and a cast panel button lets you switch or turn
   off subtitles while casting. For subtitles built into the video, a downloaded

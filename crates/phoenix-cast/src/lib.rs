@@ -484,7 +484,8 @@ impl PhoenixCastManager {
             CastDeviceKind::Dlna => DeviceProfile::dlna(),
             CastDeviceKind::Chromecast => DeviceProfile::chromecast(device.model.as_deref()),
             CastDeviceKind::ExternalPlayer => return None,
-        };
+        }
+        .with_hevc_output(transcoder.hevc_output().await);
         let host = device_ip(device).and_then(local_ip_towards).or_else(|| {
             url::Url::parse(&media.url)
                 .ok()?

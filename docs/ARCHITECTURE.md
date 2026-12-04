@@ -49,7 +49,10 @@ a cast first probes the file and climbs down a ladder until the device plays it:
 
 1. **Direct**: the original URL, only when the device surely plays container + codecs.
 2. **Remux**: copy what the device plays, convert only the rest (often just the audio
-   to AAC). Cheap.
+   to AAC). Cheap. Video the device can't take as it is becomes HEVC Main 10 up to 4K
+   with HDR kept when the device decodes 4K HEVC, the source is taller than 1080p or
+   HDR, and the PC's graphics card writes HEVC (checked once with a short test encode);
+   otherwise it is converted as in the next step.
 3. **Full**: H.264 8-bit ≤1080p + AAC stereo, HDR tone-mapped. Uses the GPU encoder
    when there is one.
 
@@ -60,7 +63,8 @@ starts a long progressive MP4 that is still being written). When the video is
 re-encoded, the playlist is the whole film in 4 s MPEG-TS segments (VOD), and a segment
 is converted when the device asks for it: `ffmpeg` runs from there (`-ss`, film-time
 timestamps via `-output_ts_offset`, forced key frames so every segment starts where the
-playlist says) and goes on at about playback speed after a one-minute head start. The
+playlist says; HEVC conversions use fragmented MP4 segments instead, written per run
+and moved to film time by the server, which rewrites each fragment's decode time) and goes on at about playback speed after a one-minute head start. The
 device is told where to begin, shows the film's own time and seeks by itself. When the
 video is copied (segments can only start at the original's key frames), the playlist
 grows as `ffmpeg` writes from the start time (fragmented MP4 segments for HEVC). Either

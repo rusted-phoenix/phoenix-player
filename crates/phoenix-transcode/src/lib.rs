@@ -8,6 +8,7 @@
 //! Casting decides when to use it (`phoenix-cast`); without FFmpeg the app plays
 //! originals only.
 
+mod fmp4;
 pub mod plan;
 pub mod probe;
 mod server;
@@ -118,10 +119,17 @@ impl Transcoder {
         Ok(self.server().await?.shared.encoder)
     }
 
+    /// Conversions can be HEVC Main 10 up to 4K with HDR kept (this machine's graphics
+    /// card writes it); set [`DeviceProfile::hevc_output`] from it.
+    pub async fn hevc_output(&self) -> bool {
+        self.server().await.is_ok_and(|s| s.shared.hevc)
+    }
+
     async fn server(&self) -> Result<&server::Server, TranscodeError> {
         self.server
             .get_or_try_init(|| async {
                 let encoder = tools::detect_encoder(&self.tools.ffmpeg).await;
+                let hevc = tools::detect_hevc(&self.tools.ffmpeg, encoder).await;
                 let secret = random_hex(16);
                 let work_dir = self.work_dir.join(&secret[..8]);
                 server::sweep_stale(&self.work_dir, &work_dir);
@@ -131,6 +139,7 @@ impl Transcoder {
                     // Absolute: HLS conversions run in their own folder.
                     ffmpeg: Arc::new(absolute_program(&self.tools.ffmpeg)),
                     encoder,
+                    hevc,
                     next_run: Arc::new(AtomicU64::new(1)),
                     work_dir: Arc::new(work_dir),
                 })

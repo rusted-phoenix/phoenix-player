@@ -90,6 +90,18 @@ impl VideoEncoder {
         }
     }
 
+    /// The same GPU's HEVC encoder (4K/HDR conversions); `None` for x264 (software
+    /// HEVC is far too slow for 4K in real time).
+    pub fn hevc_name(self) -> Option<&'static str> {
+        match self {
+            Self::Nvenc => Some("hevc_nvenc"),
+            Self::Qsv => Some("hevc_qsv"),
+            Self::Amf => Some("hevc_amf"),
+            Self::VideoToolbox => Some("hevc_videotoolbox"),
+            Self::X264 => None,
+        }
+    }
+
     /// Hardware encoders worth trying on this OS, best first.
     fn hardware_candidates() -> &'static [VideoEncoder] {
         if cfg!(target_os = "macos") {
@@ -135,4 +147,39 @@ pub(crate) async fn detect_encoder(ffmpeg: &Path) -> VideoEncoder {
     }
     tracing::info!("cast conversion uses software encoding (x264)");
     VideoEncoder::X264
+}
+
+/// Whether `encoder`'s GPU also encodes 10-bit HEVC (Main 10): what 4K/HDR conversions
+/// need. Checked by encoding a test clip, like [`detect_encoder`].
+pub(crate) async fn detect_hevc(ffmpeg: &Path, encoder: VideoEncoder) -> bool {
+    let Some(name) = encoder.hevc_name() else {
+        return false;
+    };
+    let mut cmd = command(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=1280x720:d=0.2",
+        "-vf",
+        "format=p010le",
+        "-c:v",
+        name,
+        "-profile:v",
+        "main10",
+        "-f",
+        "null",
+        "-",
+    ]);
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    let ok = tokio::time::timeout(Duration::from_secs(15), cmd.status())
+        .await
+        .is_ok_and(|r| r.is_ok_and(|s| s.success()));
+    if ok {
+        tracing::info!(encoder = name, "4K/HDR cast conversion available");
+    }
+    ok
 }

@@ -20,7 +20,8 @@
 //! Like the torrent stream server, every route sits under an unguessable per-run token.
 
 use crate::plan::{
-    HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args, segment_name,
+    HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args, run_init_name,
+    run_segment_name, segment_name,
 };
 use crate::tools::{VideoEncoder, command};
 use crate::vtt::shift_vtt;
@@ -127,6 +128,33 @@ impl JobEntry {
 pub(crate) struct FilmState {
     dir: PathBuf,
     runs: Vec<FilmRun>,
+    /// First segment of every run started so far, newest last: fragmented-MP4 runs
+    /// name their files after it ([`run_segment_name`]).
+    firsts: Vec<u64>,
+}
+
+impl FilmState {
+    /// Moves each run's frontier past the segments it has written.
+    fn advance_frontiers(&mut self, fmp4: bool) {
+        for run in &mut self.runs {
+            while self
+                .dir
+                .join(film_segment(fmp4, run.first, run.frontier))
+                .exists()
+            {
+                run.frontier += 1;
+            }
+        }
+    }
+}
+
+/// File name of whole-film segment `n` as the run from segment `first` writes it.
+fn film_segment(fmp4: bool, first: u64, n: u64) -> String {
+    if fmp4 {
+        run_segment_name(first, n)
+    } else {
+        segment_name(n, false)
+    }
 }
 
 /// One ffmpeg writing whole-film segments from `first` on.
@@ -172,6 +200,8 @@ pub(crate) struct Shared {
     pub(crate) jobs: Arc<Mutex<HashMap<u64, JobEntry>>>,
     pub(crate) ffmpeg: Arc<PathBuf>,
     pub(crate) encoder: VideoEncoder,
+    /// `encoder` also writes HEVC Main 10 (4K/HDR conversions).
+    pub(crate) hevc: bool,
     pub(crate) next_run: Arc<AtomicU64>,
     /// Folder holding this server's HLS conversions (one subfolder each).
     pub(crate) work_dir: Arc<PathBuf>,
@@ -551,6 +581,7 @@ fn film_state<'a>(shared: &Shared, job: u64, entry: &'a mut JobEntry) -> Option<
         entry.film = Some(FilmState {
             dir,
             runs: Vec::new(),
+            firsts: Vec::new(),
         });
     }
     entry.film.as_mut()
@@ -598,6 +629,8 @@ fn start_film_run(
             return;
         }
     };
+    film.firsts.retain(|&f| f != first);
+    film.firsts.push(first);
     let token = CancellationToken::new();
     let outcome = Arc::new(AtomicU8::new(RUNNING));
     film.runs.push(FilmRun {
@@ -635,12 +668,17 @@ fn start_film_run(
 
 /// What a whole-film segment request does next.
 enum FilmStep {
-    Serve(PathBuf),
+    /// Serve this file, written by the run from segment `first`.
+    Serve {
+        path: PathBuf,
+        first: u64,
+    },
     Wait,
     Fail(StatusCode),
 }
 
-/// Serves whole-film segment `file`, converting it first when nobody has.
+/// Serves whole-film segment `file` (or, for fragmented MP4, the init segment),
+/// converting it first when nobody has.
 async fn serve_film_segment(
     method: &Method,
     shared: &Shared,
@@ -649,65 +687,50 @@ async fn serve_film_segment(
     plan: &Plan,
     source_url: &str,
 ) -> Response {
-    let Some(Some(n)) = hls_file(file) else {
-        return StatusCode::NOT_FOUND.into_response();
+    let fmp4 = plan.hls_fmp4();
+    // `None`: the init segment.
+    let wanted = match hls_file(file) {
+        Some(None) if fmp4 => None,
+        Some(Some(n)) if n < plan.segment_count() && file == segment_name(n, fmp4) => Some(n),
+        _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    if n >= plan.segment_count() || !file.ends_with(".ts") {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let headers = base_headers("video/mp2t");
+    let headers = base_headers(if fmp4 { "video/mp4" } else { "video/mp2t" });
     if method == Method::HEAD {
         return (StatusCode::OK, headers).into_response();
     }
-    let name = segment_name(n, false);
     let deadline = Instant::now() + SEGMENT_WAIT;
     loop {
         let step = shared.jobs.lock().ok().and_then(|mut jobs| {
             let entry = jobs.get_mut(&job)?;
             let film = film_state(shared, job, entry)?;
-            let path = film.dir.join(&name);
-            if path.exists() {
-                return Some(FilmStep::Serve(path));
-            }
-            for run in &mut film.runs {
-                while film.dir.join(segment_name(run.frontier, false)).exists() {
-                    run.frontier += 1;
-                }
-            }
-            // A run that started right here and ended without it: there is no such
-            // segment (past the real end), or ffmpeg failed.
-            if let Some(run) = film.runs.iter().rev().find(|r| r.first == n) {
-                match run.outcome.load(Ordering::Acquire) {
-                    FINISHED if !run.token.is_cancelled() => {
-                        return Some(FilmStep::Fail(StatusCode::NOT_FOUND));
-                    }
-                    FAILED => return Some(FilmStep::Fail(StatusCode::BAD_GATEWAY)),
-                    _ => {}
-                }
-            }
-            // Coming soon: a run is about to write it. (Behind a run's frontier but
-            // not on disk means deleted since: convert it again.)
-            let coming = film.runs.iter().any(|r| {
-                r.outcome.load(Ordering::Acquire) == RUNNING
-                    && r.frontier <= n
-                    && n <= r.frontier + FILM_WAIT_AHEAD
-            });
-            if !coming {
-                start_film_run(shared, job, film, n, plan, source_url);
-            }
-            Some(FilmStep::Wait)
+            film.advance_frontiers(fmp4);
+            Some(match wanted {
+                None => init_step(shared, job, film, plan, source_url),
+                Some(n) => segment_step(shared, job, film, n, plan, source_url),
+            })
         });
         match step {
             None => return StatusCode::NOT_FOUND.into_response(),
             Some(FilmStep::Fail(code)) => return code.into_response(),
-            Some(FilmStep::Serve(path)) => {
-                let Ok(bytes) = tokio::fs::read(&path).await else {
+            Some(FilmStep::Serve { path, first }) => {
+                let Ok(mut bytes) = tokio::fs::read(&path).await else {
                     return StatusCode::NOT_FOUND.into_response();
                 };
-                if let Some(dir) = path.parent() {
-                    tokio::spawn(prune_film(dir.to_path_buf(), n));
+                match wanted {
+                    // Still being written: wait for the rest.
+                    None if crate::fmp4::timescales(&bytes).is_none() => {}
+                    None => return (StatusCode::OK, headers, bytes).into_response(),
+                    Some(n) => {
+                        if fmp4 && !to_film_time(&path, first, &mut bytes).await {
+                            tracing::warn!(job, n, "could not move a segment to film time");
+                            return StatusCode::BAD_GATEWAY.into_response();
+                        }
+                        if let Some(dir) = path.parent() {
+                            tokio::spawn(prune_film(dir.to_path_buf(), n));
+                        }
+                        return (StatusCode::OK, headers, bytes).into_response();
+                    }
                 }
-                return (StatusCode::OK, headers, bytes).into_response();
             }
             Some(FilmStep::Wait) => {}
         }
@@ -718,6 +741,91 @@ async fn serve_film_segment(
     }
 }
 
+/// The init segment: any run's will do (they are all the same). Starts a run when
+/// none is writing one.
+fn init_step(
+    shared: &Shared,
+    job: u64,
+    film: &mut FilmState,
+    plan: &Plan,
+    source_url: &str,
+) -> FilmStep {
+    for &first in film.firsts.iter().rev() {
+        let path = film.dir.join(run_init_name(first));
+        if path.exists() {
+            return FilmStep::Serve { path, first };
+        }
+    }
+    if !film
+        .runs
+        .iter()
+        .any(|r| r.outcome.load(Ordering::Acquire) == RUNNING)
+    {
+        if film
+            .runs
+            .last()
+            .is_some_and(|r| r.outcome.load(Ordering::Acquire) == FAILED)
+        {
+            return FilmStep::Fail(StatusCode::BAD_GATEWAY);
+        }
+        start_film_run(shared, job, film, 0, plan, source_url);
+    }
+    FilmStep::Wait
+}
+
+/// Segment `n`: serves it if written, else waits for the run about to write it or
+/// starts one there.
+fn segment_step(
+    shared: &Shared,
+    job: u64,
+    film: &mut FilmState,
+    n: u64,
+    plan: &Plan,
+    source_url: &str,
+) -> FilmStep {
+    let fmp4 = plan.hls_fmp4();
+    for &first in film.firsts.iter().rev().filter(|&&f| f <= n) {
+        let path = film.dir.join(film_segment(fmp4, first, n));
+        if path.exists() {
+            return FilmStep::Serve { path, first };
+        }
+    }
+    // A run that started right here and ended without it: there is no such segment
+    // (past the real end), or ffmpeg failed.
+    if let Some(run) = film.runs.iter().rev().find(|r| r.first == n) {
+        match run.outcome.load(Ordering::Acquire) {
+            FINISHED if !run.token.is_cancelled() => return FilmStep::Fail(StatusCode::NOT_FOUND),
+            FAILED => return FilmStep::Fail(StatusCode::BAD_GATEWAY),
+            _ => {}
+        }
+    }
+    // Coming soon: a run is about to write it. (Behind a run's frontier but not on
+    // disk means deleted since: convert it again.)
+    let coming = film.runs.iter().any(|r| {
+        r.outcome.load(Ordering::Acquire) == RUNNING
+            && r.frontier <= n
+            && n <= r.frontier + FILM_WAIT_AHEAD
+    });
+    if !coming {
+        start_film_run(shared, job, film, n, plan, source_url);
+    }
+    FilmStep::Wait
+}
+
+/// Shifts fragmented-MP4 segment `bytes` (at `path`, from the run that started at
+/// segment `first`) from that run's clock to the film's.
+async fn to_film_time(path: &std::path::Path, first: u64, bytes: &mut [u8]) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let Ok(init) = tokio::fs::read(dir.join(run_init_name(first))).await else {
+        return false;
+    };
+    crate::fmp4::timescales(&init)
+        .and_then(|scales| crate::fmp4::shift(bytes, &scales, first * HLS_SEGMENT_SECS))
+        .is_some()
+}
+
 /// Deletes whole-film segments far from segment `at`, the one the device asked for
 /// last: more than [`HLS_KEEP_BEHIND`] behind or [`FILM_KEEP_AHEAD`] ahead.
 async fn prune_film(dir: PathBuf, at: u64) {
@@ -726,12 +834,23 @@ async fn prune_film(dir: PathBuf, at: u64) {
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
-        if let Some(Some(n)) = name.to_str().and_then(hls_file)
+        if let Some(n) = name.to_str().and_then(film_segment_number)
             && (n + HLS_KEEP_BEHIND < at || n > at + FILM_KEEP_AHEAD)
         {
             let _ = tokio::fs::remove_file(entry.path()).await;
         }
     }
+}
+
+/// Number of a whole-film segment file: `segNNNNN.ts`, or `r<first>-segNNNNN.m4s`.
+fn film_segment_number(name: &str) -> Option<u64> {
+    let rest = match name.strip_prefix('r').and_then(|r| r.split_once('-')) {
+        Some((first, rest)) if !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()) => {
+            rest
+        }
+        _ => name,
+    };
+    hls_file(rest).flatten()
 }
 
 /// A file an HLS conversion writes: `Some(None)` for the init segment,
@@ -852,6 +971,22 @@ mod tests {
             "video.ts",
         ] {
             assert_eq!(hls_file(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn whole_film_runs_name_their_segments() {
+        assert_eq!(film_segment_number("seg00012.ts"), Some(12));
+        assert_eq!(film_segment_number("r285-seg00290.m4s"), Some(290));
+        assert_eq!(film_segment(true, 285, 290), "r285-seg00290.m4s");
+        assert_eq!(film_segment(false, 285, 290), "seg00290.ts");
+        for keep in [
+            "r285-init.mp4",
+            "run-285.m3u8",
+            "r-seg00001.m4s",
+            "rx-seg00001.m4s",
+        ] {
+            assert_eq!(film_segment_number(keep), None, "{keep}");
         }
     }
 

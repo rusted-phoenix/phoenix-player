@@ -356,6 +356,126 @@ async fn a_converted_film_is_one_playlist_the_device_seeks_in() {
     assert_eq!(left, 0, "conversion folder left behind");
 }
 
+/// Makes a 12 s 1440p H.264 10-bit HDR (PQ) + AC3 MKV, which no Chromecast plays as
+/// it is, in a temp folder.
+async fn hdr_sample(tools: &FfmpegTools) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("hdr.mkv");
+    let ok = tokio::process::Command::new(&tools.ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(["-f", "lavfi", "-i", "testsrc2=s=2560x1440:r=24:d=12"])
+        .args(["-f", "lavfi", "-i", "sine=f=440:d=12"])
+        .args(["-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020"])
+        .args(["-color_trc", "smpte2084", "-colorspace", "bt2020nc"])
+        .args(["-c:a", "ac3"])
+        .arg(&out)
+        .status()
+        .await
+        .unwrap()
+        .success();
+    assert!(ok, "could not make the HDR sample");
+    out
+}
+
+/// One stream entry of ffprobe's report on `path`.
+async fn probe_entry(tools: &FfmpegTools, path: &Path, stream: &str, entry: &str) -> String {
+    let out = tokio::process::Command::new(&tools.ffprobe)
+        .args(["-v", "error", "-select_streams", stream])
+        .args([
+            "-show_entries",
+            &format!("stream={entry}"),
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .await
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[tokio::test]
+#[ignore = "runs the bundled FFmpeg with this machine's graphics card for a minute"]
+async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock() {
+    let tools = tools().expect("FFmpeg not found; run tools/fetch-ffmpeg.ps1");
+    let file = hdr_sample(&tools).await;
+    let work = file.with_file_name("hdr-work");
+    let tc = Transcoder::new(tools.clone()).with_work_dir(work);
+    if !tc.hevc_output().await {
+        println!("this machine's encoder writes no HEVC Main 10; nothing to test");
+        return;
+    }
+    let source = file.to_string_lossy().into_owned();
+    let info = tc.probe(&source).await.unwrap();
+    let gtv = DeviceProfile::chromecast(Some("Chromecast with Google TV")).with_hevc_output(true);
+    let p = plan(Level::Remux, Some(&info), &gtv).unwrap();
+    assert_eq!(p.video, VideoAction::EncodeHevc);
+    assert!(p.whole_film() && p.hls_fmp4());
+    let job = tc.register(source.clone(), p, None).await.unwrap();
+    let http = reqwest::Client::new();
+    // Resuming at 8 s (segment 2), then back to the start.
+    let url = tc
+        .stream_url(job, 8, "127.0.0.1".parse().unwrap())
+        .await
+        .unwrap();
+    let playlist = http.get(&url).send().await.unwrap().text().await.unwrap();
+    assert!(
+        playlist.contains("#EXT-X-MAP:URI=\"init.mp4\""),
+        "{playlist}"
+    );
+    assert_eq!(playlist.matches(".m4s").count(), 3, "{playlist}");
+    let base = url.rsplit_once('/').unwrap().0.to_owned();
+    let get = |name: String| {
+        let http = http.clone();
+        async move {
+            let got = http.get(name).send().await.unwrap();
+            assert_eq!(got.status(), 200);
+            got.bytes().await.unwrap().to_vec()
+        }
+    };
+    let init = get(format!("{base}/init.mp4")).await;
+    for n in [2_u64, 0, 1] {
+        let seg = get(format!("{base}/seg{n:05}.m4s")).await;
+        let out = file.with_file_name(format!("hdr-seg{n}.mp4"));
+        std::fs::write(&out, [init.as_slice(), seg.as_slice()].concat()).unwrap();
+        let start = start_time(&tools, &out).await;
+        let expected = (n * 4) as f64;
+        assert!(
+            (start - expected).abs() < 0.2,
+            "segment {n} starts at {start}"
+        );
+        let video = probe_entry(&tools, &out, "v:0", "codec_name,profile,height").await;
+        assert!(video.starts_with("hevc,Main 10,1440"), "{video}");
+        let colour = probe_entry(&tools, &out, "v:0", "color_transfer,color_primaries").await;
+        assert_eq!(colour, "smpte2084,bt2020");
+        let audio_start: f64 = probe_entry(&tools, &out, "a:0", "start_time")
+            .await
+            .parse()
+            .unwrap();
+        assert!(
+            (audio_start - expected).abs() < 0.2,
+            "segment {n} audio starts at {audio_start}"
+        );
+    }
+
+    // An HLS player (ffmpeg's) through the whole film: one clock, no jumps.
+    let out = tokio::process::Command::new(&tools.ffmpeg)
+        .args(["-hide_banner", "-loglevel", "warning", "-i", &url])
+        .args(["-f", "null", "-"])
+        .output()
+        .await
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{log}");
+    assert!(
+        !log.contains("Non-monoton") && !log.contains("discontinuity"),
+        "{log}"
+    );
+    tc.release(job);
+}
+
 /// Seconds a segment of the conversion at `url`'s folder takes to arrive.
 async fn time_segment(http: &reqwest::Client, base: &str, n: u64) -> f64 {
     let at = std::time::Instant::now();
