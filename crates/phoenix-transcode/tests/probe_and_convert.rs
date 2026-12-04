@@ -96,6 +96,42 @@ async fn converts_for_an_old_chromecast_and_a_dlna_tv() {
         assert_eq!(v.codec, "h264");
         assert!(v.is_8bit_420(), "{:?}", v.pix_fmt);
         assert_eq!(got.main_audio().unwrap().codec, "aac");
+        // The stream's clock starts at 0 (plus the 1.4 s MPEG-TS adds).
+        let at = start_time(&tools, &out).await;
+        assert!((at - 1.4).abs() < 0.1, "starts at {at}");
+
+        // A DLNA time seek 5 s into that stream: converted from 0:15 of the film, on
+        // the stream's clock, and said so.
+        let seeked = http
+            .get(&url)
+            .header("TimeSeekRange.dlna.org", "npt=0:00:05.000-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(seeked.status(), 200);
+        let answer = seeked.headers()["timeseekrange.dlna.org"].to_str().unwrap();
+        assert!(answer.starts_with("npt=5.000-10.0"), "{answer}");
+        let features = seeked.headers()["contentfeatures.dlna.org"]
+            .to_str()
+            .unwrap();
+        assert!(features.starts_with("DLNA.ORG_OP=10;"), "{features}");
+        let bytes = seeked.bytes().await.unwrap();
+        std::fs::write(&out, &bytes).unwrap();
+        let at = start_time(&tools, &out).await;
+        assert!((at - 6.4).abs() < 0.1, "starts at {at}");
+        let audio: f64 = probe_entry(&tools, &out, "a:0", "start_time")
+            .await
+            .parse()
+            .unwrap();
+        assert!((audio - at).abs() < 0.1, "audio starts at {audio}");
+        let late = http
+            .get(&url)
+            .header("TimeSeekRange.dlna.org", "npt=11-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(late.status(), 416);
+        assert_eq!(tc.time_seeks(job).map(|(n, _)| n), Some(1));
 
         let sub = tc.subtitle_url(job, 10, host).await.unwrap();
         let sub = http.get(&sub).send().await.unwrap().text().await.unwrap();

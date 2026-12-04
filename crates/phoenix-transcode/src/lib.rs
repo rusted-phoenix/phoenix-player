@@ -238,6 +238,15 @@ impl Transcoder {
         }
     }
 
+    /// How many DLNA time seeks (`TimeSeekRange.dlna.org`) the device made in the job's
+    /// stream, and where the newest one went (seconds into the stream). `None` for an
+    /// unknown job.
+    pub fn time_seeks(&self, job: JobId) -> Option<(u64, f64)> {
+        let server = self.server.get()?;
+        let jobs = server.shared.jobs.lock().ok()?;
+        jobs.get(&job.0).map(|entry| entry.time_seeks)
+    }
+
     /// Stops the job's running conversions but keeps it (before loading a new start).
     pub fn stop_runs(&self, job: JobId) {
         if let Some(server) = self.server.get()

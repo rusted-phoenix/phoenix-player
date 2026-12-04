@@ -331,10 +331,10 @@ pub fn format_rel_time(seconds: f32) -> String {
 const DLNA_VIDEO_FEATURES: &str =
     "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
 
-/// DLNA fourth field for a converted stream: no seeking, transcoded (matches the
+/// DLNA fourth field for a converted stream: time seeking only, transcoded (matches the
 /// conversion server's `contentFeatures.dlna.org` header).
 const DLNA_CONVERTED_FEATURES: &str =
-    "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+    "DLNA.ORG_OP=10;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
 
 /// MIME types to offer for one file. Matroska goes by two names: most renderers list
 /// `video/x-matroska`, but some (several Samsung models among them) only accept

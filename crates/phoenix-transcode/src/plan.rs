@@ -363,7 +363,12 @@ impl Plan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Output {
     /// MPEG-TS to stdout (DLNA: the TV reads the response as it is written).
-    Pipe,
+    Pipe {
+        /// Where in the stream the TV asked to begin (DLNA time seek,
+        /// `TimeSeekRange.dlna.org`), in milliseconds after `start_secs`. The stream's
+        /// timestamps then count from there, as if it had played up to it.
+        seek_ms: u64,
+    },
     /// An HLS playlist ([`HLS_PLAYLIST`]) and its segments in the current folder
     /// (Chromecast); run ffmpeg in the conversion's own folder. Relative names, since
     /// ffmpeg finds the playlist's folder by `/` only and reads `%` in names.
@@ -506,7 +511,8 @@ pub fn ffmpeg_args(
     // Whole-film runs seek to their first segment (exactly, or just past a key frame).
     let seek = match output {
         Output::HlsSegments { first } => format_secs(plan.run_start(*first)),
-        _ => start_secs.to_string(),
+        Output::Pipe { seek_ms } => format_secs(start_secs as f64 + *seek_ms as f64 / 1000.0),
+        Output::Hls => start_secs.to_string(),
     };
     if seek != "0" {
         push(&["-ss", &seek]);
@@ -595,10 +601,11 @@ pub fn ffmpeg_args(
     // clock exactly (make_zero would undo -output_ts_offset; make_non_negative would
     // move the film's start by a reordering delay, and no later run's). MPEG-TS adds
     // its own 1.4 s, so nothing goes below 0.
-    let shift = if matches!(output, Output::HlsSegments { .. }) && !plan.hls_fmp4() {
-        "disabled"
-    } else {
-        "make_zero"
+    // A DLNA time seek likewise keeps the clock of the stream the TV asked into.
+    let shift = match output {
+        Output::HlsSegments { .. } if !plan.hls_fmp4() => "disabled",
+        Output::Pipe { seek_ms } if *seek_ms > 0 => "disabled",
+        _ => "make_zero",
     };
     push(&[
         "-avoid_negative_ts",
@@ -607,7 +614,12 @@ pub fn ffmpeg_args(
         "4096",
     ]);
     match output {
-        Output::Pipe => push(&["-f", "mpegts", "pipe:1"]),
+        Output::Pipe { seek_ms } => {
+            if *seek_ms > 0 {
+                push(&["-output_ts_offset", &format_secs(*seek_ms as f64 / 1000.0)]);
+            }
+            push(&["-f", "mpegts", "pipe:1"]);
+        }
         Output::Hls => {
             // An EVENT playlist that grows as segments are written (temp_file: a segment
             // is listed only once complete); the receiver plays it from the start.
@@ -895,7 +907,7 @@ mod tests {
             "http://127.0.0.1:1/x",
             600,
             VideoEncoder::Amf,
-            &Output::Pipe,
+            &Output::Pipe { seek_ms: 0 },
         );
         let vf = args
             .iter()
@@ -912,6 +924,27 @@ mod tests {
         assert!(!args.iter().any(|a| a == "-readrate"));
         // AMF cuts only at IDR frames.
         assert!(args.windows(2).any(|w| w == ["-forced_idr", "1"]));
+        assert!(!args.iter().any(|a| a == "-output_ts_offset"));
+    }
+
+    #[test]
+    fn a_dlna_time_seek_converts_from_there_on_the_stream_s_clock() {
+        let file = info(MKV, ("hevc", "yuv420p", 1080), &["eac3"]);
+        let full = plan(Level::Full, Some(&file), &DeviceProfile::dlna()).unwrap();
+        // The stream began at 600 s; the TV asked for 125.5 s into it.
+        let args = ffmpeg_args(
+            &full,
+            "x.mkv",
+            600,
+            VideoEncoder::Amf,
+            &Output::Pipe { seek_ms: 125_500 },
+        );
+        let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+        assert!(has(["-ss", "725.500"]));
+        assert!(has(["-output_ts_offset", "125.500"]));
+        // make_zero would undo the offset.
+        assert!(has(["-avoid_negative_ts", "disabled"]));
+        assert_eq!(args.last().map(String::as_str), Some("pipe:1"));
     }
 
     #[test]
@@ -1064,7 +1097,13 @@ mod tests {
         let dlna = plan(Level::Remux, Some(&file), &tv).unwrap();
         assert_eq!(dlna.video, VideoAction::EncodeHevc);
         assert!(!dlna.hls_fmp4());
-        let args = ffmpeg_args(&dlna, "x.mkv", 0, VideoEncoder::Nvenc, &Output::Pipe);
+        let args = ffmpeg_args(
+            &dlna,
+            "x.mkv",
+            0,
+            VideoEncoder::Nvenc,
+            &Output::Pipe { seek_ms: 0 },
+        );
         assert!(args.windows(2).any(|w| w == ["-c:v", "hevc_nvenc"]));
         assert!(!args.iter().any(|a| a == "hvc1"));
     }

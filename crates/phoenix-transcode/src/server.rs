@@ -77,9 +77,37 @@ const RUNNING: u8 = 0;
 const FINISHED: u8 = 1;
 const FAILED: u8 = 2;
 
-/// Converted-stream DLNA features: no byte or time seeking, transcoded, streaming.
+/// Converted-stream DLNA features: time seeking (`TimeSeekRange.dlna.org`) but no byte
+/// seeking, transcoded, streaming.
 const DLNA_TRANSCODED_FEATURES: &str =
-    "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+    "DLNA.ORG_OP=10;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+
+/// Request and response header of a DLNA time seek.
+const TIME_SEEK_HEADER: &str = "timeseekrange.dlna.org";
+
+/// Start of a DLNA time-seek request (`npt=123.4-`, `npt=0:02:03.4-500`), in seconds.
+/// `None` when it isn't one this server understands.
+fn parse_time_seek(value: &str) -> Option<f64> {
+    let range = value.trim().strip_prefix("npt=")?;
+    let (start, _end) = range.split_once('-')?;
+    let mut secs = 0.0;
+    for part in start.trim().split(':') {
+        let n: f64 = part.parse().ok()?;
+        if !n.is_finite() || n < 0.0 {
+            return None;
+        }
+        secs = secs * 60.0 + n;
+    }
+    Some(secs)
+}
+
+/// The `TimeSeekRange.dlna.org` answer to a seek to `at` in a stream `length` long.
+fn time_seek_answer(at: f64, length: Option<f64>) -> String {
+    match length {
+        Some(len) => format!("npt={at:.3}-{len:.3}/{len:.3}"),
+        None => format!("npt={at:.3}-/*"),
+    }
+}
 
 /// One cast's conversion.
 pub(crate) struct JobEntry {
@@ -92,6 +120,9 @@ pub(crate) struct JobEntry {
     pub(crate) hls: Option<HlsRun>,
     /// The whole-film conversion ([`Plan::whole_film`]).
     pub(crate) film: Option<FilmState>,
+    /// DLNA time seeks the device made, with where the newest one went (seconds into
+    /// the stream).
+    pub(crate) time_seeks: (u64, f64),
 }
 
 impl JobEntry {
@@ -104,6 +135,7 @@ impl JobEntry {
             running: Vec::new(),
             hls: None,
             film: None,
+            time_seeks: (0, 0.0),
         }
     }
 
@@ -411,7 +443,27 @@ async fn serve_job(
 
     let mut headers = base_headers(plan.target.content_type());
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("none"));
+    let mut seek_ms = 0;
     if plan.target == Target::Dlna {
+        if let Some(value) = request.get(TIME_SEEK_HEADER) {
+            let length = plan.duration_secs.map(|d| (d - start as f64).max(0.0));
+            let Some(at) = value.to_str().ok().and_then(parse_time_seek) else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if length.is_some_and(|len| at >= len) {
+                return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            }
+            if let Ok(answer) = HeaderValue::from_str(&time_seek_answer(at, length)) {
+                headers.insert(HeaderName::from_static(TIME_SEEK_HEADER), answer);
+            }
+            seek_ms = (at * 1000.0).round() as u64;
+            if method != Method::HEAD
+                && let Ok(mut jobs) = shared.jobs.lock()
+                && let Some(entry) = jobs.get_mut(&job)
+            {
+                entry.time_seeks = (entry.time_seeks.0 + 1, at);
+            }
+        }
         headers.insert(
             HeaderName::from_static("transfermode.dlna.org"),
             HeaderValue::from_static("Streaming"),
@@ -431,8 +483,9 @@ async fn serve_job(
         return (StatusCode::OK, headers).into_response();
     }
 
-    let args = ffmpeg_args(&plan, &source_url, start, shared.encoder, &Output::Pipe);
-    tracing::debug!(job, start, ?args, "starting cast conversion");
+    let output = Output::Pipe { seek_ms };
+    let args = ffmpeg_args(&plan, &source_url, start, shared.encoder, &output);
+    tracing::debug!(job, start, seek_ms, ?args, "starting cast conversion");
     let mut cmd = command(&shared.ffmpeg);
     cmd.args(&args)
         .stdout(Stdio::piped())
@@ -1087,6 +1140,22 @@ pub(crate) fn sweep_stale(base: &std::path::Path, keep: &std::path::Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_and_answers_dlna_time_seeks() {
+        use super::{parse_time_seek, time_seek_answer};
+        assert_eq!(parse_time_seek("npt=125.5-"), Some(125.5));
+        assert_eq!(parse_time_seek(" npt=0:02:05.500-"), Some(125.5));
+        assert_eq!(parse_time_seek("npt=1:00:00-1:30:00"), Some(3600.0));
+        assert_eq!(parse_time_seek("npt=0-"), Some(0.0));
+        assert_eq!(parse_time_seek("bytes=0-"), None);
+        assert_eq!(parse_time_seek("npt=now-"), None);
+        assert_eq!(parse_time_seek("npt=-5-"), None);
+        assert_eq!(
+            time_seek_answer(125.5, Some(5400.0)),
+            "npt=125.500-5400.000/5400.000"
+        );
+        assert_eq!(time_seek_answer(3.0, None), "npt=3.000-/*");
+    }
     use super::*;
 
     #[test]

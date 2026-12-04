@@ -11,7 +11,8 @@ also its release notes on GitHub.
   converts them on the fly on Windows and Mac (using the graphics card when it can), and if a
   device still refuses a video it automatically tries a more compatible version. While a
   converted or repackaged video is casting to a Chromecast, the TV shows the film's own
-  time and you can jump anywhere in it; on a DLNA TV, jumping to another time takes a few
+  time and you can jump anywhere in it. DLNA TVs that support it jump within a converted
+  video too, also with the TV's own remote; on other DLNA TVs a jump takes a few
   seconds. TVs with Chromecast built in first get HEVC and 4K video in its own quality,
   and a converted version only if they can't play it.
   On a computer whose graphics card can do it, 4K and HDR videos stay 4K and HDR on

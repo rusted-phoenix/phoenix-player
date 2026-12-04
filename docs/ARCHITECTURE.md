@@ -76,9 +76,15 @@ key frames at least 4 s apart, a run writes a file at every key frame
 run's own playlist to know which file holds which time. Either way the device is told
 where to begin, shows the film's own time and seeks by itself. Without a key frame
 index, copied video gets a playlist that grows as `ffmpeg` writes from the start time.
-Segments far from the device are deleted, and the folder when the cast moves on. DLNA
-streams and growing playlists can't be seeked inside: a seek restarts `ffmpeg` at the
-new time and reloads the device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
+Segments far from the device are deleted, and the folder when the cast moves on. A
+DLNA stream offers time seeking (`DLNA.ORG_OP=10`): when the TV seeks, it asks the
+stream again with `TimeSeekRange.dlna.org: npt=<time>-`, and the server runs `ffmpeg`
+from there with timestamps still on the stream's clock and says what it serves in the
+same header. A seek from the app tells the TV to seek (`AVTransport` `Seek`) and waits
+up to 5 s for that request; a TV that doesn't make it, a seek before the stream's
+start, and growing playlists instead restart `ffmpeg` at the new time and reload the
+device (after two misses in a row a cast only reloads). Positions are counted from
+the load's start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
 executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
 `Contents/Resources/ffmpeg`, signed to run inside the app's sandbox

@@ -178,6 +178,13 @@ const PROBE_WAIT: Duration = Duration::from_secs(20);
 /// could not play the stream.
 const FAILURE_GRACE: Duration = Duration::from_secs(5);
 
+/// How long a DLNA TV gets to ask the conversion for the time it was told to seek to.
+const TIME_SEEK_WAIT: Duration = Duration::from_secs(5);
+
+/// DLNA time seeks that went unanswered in a row before a cast stops trying them and
+/// only reloads.
+const TIME_SEEK_TRIES: u8 = 2;
+
 /// Tells cast sessions apart, so a poll never writes into a newer session.
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -256,6 +263,8 @@ struct Conversion {
     loaded_at: Instant,
     ever_played: bool,
     stopped_polls: u32,
+    /// DLNA time seeks in a row the TV didn't make (see [`TIME_SEEK_TRIES`]).
+    time_seek_misses: u8,
 }
 
 impl Conversion {
@@ -535,6 +544,7 @@ impl PhoenixCastManager {
             loaded_at: Instant::now(),
             ever_played: false,
             stopped_polls: 0,
+            time_seek_misses: 0,
         })
     }
 
@@ -665,6 +675,36 @@ impl PhoenixCastManager {
                 false
             }
         }
+    }
+
+    /// Tells a DLNA TV to seek in a converted stream; `true` once the TV asked the
+    /// conversion for that time ([`phoenix_transcode::Transcoder::time_seeks`]).
+    async fn dlna_time_seek(
+        &self,
+        control_url: &str,
+        conversion: &Conversion,
+        position_secs: f32,
+    ) -> bool {
+        let Some(job) = conversion.job else {
+            return false;
+        };
+        let at = position_secs - conversion.offset as f32;
+        let before = conversion.transcoder.time_seeks(job).map_or(0, |(n, _)| n);
+        if let Err(e) = dlna::seek(&self.http, control_url, at).await {
+            tracing::debug!(error = %e, "the TV refused a time seek");
+            return false;
+        }
+        let deadline = Instant::now() + TIME_SEEK_WAIT;
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if let Some((n, went)) = conversion.transcoder.time_seeks(job)
+                && n > before
+                && (went - f64::from(at)).abs() <= 10.0
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// Seeks a converted stream: restart the conversion at `position_secs` and reload.
@@ -1032,7 +1072,33 @@ impl CastController for PhoenixCastManager {
 
     async fn seek(&self, position_secs: f32) -> Result<(), CastError> {
         let state = self.current()?;
-        if let Some(conversion) = state.conversion.clone().filter(Conversion::seeks_by_reload) {
+        if let Some(mut conversion) = state.conversion.clone().filter(Conversion::seeks_by_reload) {
+            // A DLNA TV asks the conversion for the new time by itself (time seek);
+            // else, or before the stream's start, the conversion restarts there.
+            if let ActiveBackend::Dlna { control_url } = &state.backend
+                && conversion.time_seek_misses < TIME_SEEK_TRIES
+                && position_secs >= conversion.offset as f32
+            {
+                let seeked = self
+                    .dlna_time_seek(control_url, &conversion, position_secs)
+                    .await;
+                if seeked {
+                    if let Ok(mut guard) = self.active.lock()
+                        && let Some(st) = guard.as_mut()
+                        && st.session == state.session
+                        && let Some(c) = st.conversion.as_mut()
+                    {
+                        c.time_seek_misses = 0;
+                    }
+                    self.set_position(position_secs);
+                    return Ok(());
+                }
+                conversion.time_seek_misses += 1;
+                tracing::debug!(
+                    misses = conversion.time_seek_misses,
+                    "the TV did not seek in the converted stream; reloading there"
+                );
+            }
             return self.seek_converted(state, conversion, position_secs).await;
         }
         match state.backend {
@@ -1458,6 +1524,33 @@ mod tests {
         uris: Vec<String>,
         /// Acts like a TV that can't play the first thing it gets: it stays stopped.
         refuses_first: bool,
+        /// Seeks by asking its stream for the new time (DLNA time seek).
+        time_seeks: bool,
+        /// `TimeSeekRange.dlna.org` answers and body sizes the stream gave it.
+        time_seek_answers: Vec<(String, usize)>,
+    }
+
+    /// The fake TV asks `uri` for the stream from `at` seconds, like a TV that seeks.
+    async fn fake_time_seek(tv: Arc<Mutex<FakeRenderer>>, uri: String, at: u64) {
+        let Ok(resp) = reqwest::Client::new()
+            .get(&uri)
+            .header("TimeSeekRange.dlna.org", format!("npt={at}.000-"))
+            .send()
+            .await
+        else {
+            return;
+        };
+        let answer = resp
+            .headers()
+            .get("timeseekrange.dlna.org")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let size = resp.bytes().await.map_or(0, |b| b.len());
+        tv.lock()
+            .expect("tv")
+            .time_seek_answers
+            .push((answer, size));
     }
 
     async fn serve_fake_renderer(listener: tokio::net::TcpListener, tv: Arc<Mutex<FakeRenderer>>) {
@@ -1498,6 +1591,7 @@ mod tests {
                     .and_then(|l| l.rsplit('#').next())
                     .map(|a| a.trim().trim_end_matches('"').to_owned())
                     .unwrap_or_default();
+                let mut seek_to = None;
                 let body = {
                     let mut tv = tv.lock().expect("tv");
                     tv.actions.push(action.clone());
@@ -1505,6 +1599,9 @@ mod tests {
                         "Seek" => {
                             let target = dlna::extract_xml_tag(&text, "Target").unwrap_or_default();
                             tv.position = dlna::parse_rel_time(&target).unwrap_or(0);
+                            if tv.time_seeks {
+                                seek_to = tv.uris.last().cloned().map(|u| (u, tv.position));
+                            }
                             String::new()
                         }
                         "SetAVTransportURI" => {
@@ -1543,6 +1640,9 @@ mod tests {
                 );
                 let _ = sock.write_all(resp.as_bytes()).await;
                 let _ = sock.shutdown().await;
+                if let Some((uri, at)) = seek_to {
+                    fake_time_seek(tv, uri, at).await;
+                }
             });
         }
     }
@@ -1847,6 +1947,7 @@ mod tests {
             loaded_at: Instant::now() - FAILURE_GRACE,
             ever_played: false,
             stopped_polls: 0,
+            time_seek_misses: 0,
         }
     }
 
@@ -2058,7 +2159,8 @@ mod tests {
             .expect("body");
         assert!(bytes.len() > 50_000, "{} bytes", bytes.len());
 
-        // The TV now plays; seeking reloads the conversion at the new point.
+        // The TV now plays. This one doesn't time-seek: seeking reloads the conversion
+        // at the new point.
         tokio::time::sleep(Duration::from_millis(4500)).await;
         let live = manager.active_session().expect("session");
         assert!(live.playing && live.converting, "{live:?}");
@@ -2071,6 +2173,38 @@ mod tests {
         assert_eq!(
             manager.active_session().expect("session").position_secs,
             Some(12)
+        );
+
+        // A TV that time-seeks stays on its stream and asks it for the new time.
+        tv.lock().expect("tv").time_seeks = true;
+        manager.seek(16.0).await.expect("seek");
+        let (uris, answers) = {
+            let tv = tv.lock().expect("tv");
+            (tv.uris.clone(), tv.time_seek_answers.clone())
+        };
+        assert_eq!(uris.len(), 3, "no reload: {uris:?}");
+        assert_eq!(
+            manager.active_session().expect("session").position_secs,
+            Some(16)
+        );
+        // 4 s into the stream that starts at 0:12 of the 20 s film.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut answers = answers;
+        while answers.is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            answers = tv.lock().expect("tv").time_seek_answers.clone();
+        }
+        assert_eq!(answers.len(), 1, "{answers:?}");
+        // (The test film is 20.006 s long.)
+        assert!(answers[0].0.starts_with("npt=4.000-8.0"), "{answers:?}");
+        assert!(answers[0].1 > 20_000, "{answers:?}");
+
+        // Before the stream's start the TV can't seek: the conversion restarts there.
+        manager.seek(3.0).await.expect("seek");
+        let uris = tv.lock().expect("tv").uris.clone();
+        assert!(
+            uris.last().is_some_and(|u| u.ends_with("/3/video.ts")),
+            "{uris:?}"
         );
         manager.stop().await.expect("stop");
         assert_eq!(reqwest::get(&uris[2]).await.expect("get").status(), 404);
