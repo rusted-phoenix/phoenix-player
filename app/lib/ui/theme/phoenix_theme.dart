@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -378,6 +379,11 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
   }
 
   void _startTyping() {
+    if (_focus.hasFocus) {
+      // OK in the field after Back hid the keyboard: bring it back.
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      return;
+    }
     setState(() => _typing = true);
     _focus.canRequestFocus = true;
     _focus.requestFocus();
@@ -389,14 +395,9 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
     setState(() => _typing = false);
   }
 
-  /// TV: Up / Down while typing leave the field; the same press then moves on.
-  KeyEventResult _onEditKey(FocusNode _, KeyEvent event) {
-    final key = event.logicalKey;
-    if (isTvUi && event is! KeyUpEvent && (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp)) {
-      _stopTyping();
-    }
-    return KeyEventResult.ignored;
-  }
+  /// TV: the remote while typing, see [tvTypingKeyEvent].
+  KeyEventResult _onEditKey(FocusNode _, KeyEvent event) =>
+      tvTypingKeyEvent(context, event, typing: _typing && _focus.hasFocus, stopTyping: _stopTyping);
 
   @override
   Widget build(BuildContext context) {

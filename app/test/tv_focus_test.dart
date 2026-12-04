@@ -219,11 +219,122 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue);
+  });
 
-    // Up while typing stops typing and moves on.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pump();
-    expect(tester.testTextInput.isVisible, isFalse);
+  group('on TV, typing with the remote', () {
+    // Whether the TV's keyboard is up, as Android reports it.
+    bool? keyboardShown = true;
+    final original = tvKeyboardShown;
+    setUp(() {
+      debugTvUiOverride = true;
+      keyboardShown = true;
+      tvKeyboardShown = () async => keyboardShown;
+    });
+    tearDown(() {
+      debugTvUiOverride = null;
+      tvKeyboardShown = original;
+    });
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      // The remote's Back (logical goBack); the test simulator needs a physical key
+      // with an Android scan code, which Browser Back lacks.
+      await tester.sendKeyEvent(
+        key,
+        physicalKey: key == LogicalKeyboardKey.goBack ? PhysicalKeyboardKey.escape : null,
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<TextEditingController> pumpField(WidgetTester tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          actions: tvAppActions,
+          home: Material(
+            child: Column(
+              children: [
+                TvFocusable(autofocus: true, onActivate: () {}, child: const Text('above')),
+                PhoenixTextField(controller: controller, hintText: 'URL'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(tester.testTextInput.isVisible, isTrue);
+      return controller;
+    }
+
+    testWidgets('arrows that reach the app never close the open keyboard', (tester) async {
+      // Some TV keyboards move their highlight on the key release and let the
+      // press through: closing on it left no way to type.
+      await pumpField(tester);
+      for (final key in [
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+      ]) {
+        await press(tester, key);
+        expect(tester.testTextInput.isVisible, isTrue, reason: '$key');
+        expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('text-field-box'), reason: '$key');
+      }
+    });
+
+    testWidgets('once the keyboard is closed, the same press leaves the field and moves on', (tester) async {
+      await pumpField(tester);
+      keyboardShown = false; // Back or Done closed it; the field still has the focus.
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('text-field-box'));
+      expect(find.text('above'), findsOneWidget);
+      // Down comes back onto the field as a button, keyboard closed.
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('a keyboard that cannot say whether it is up keeps the remote; Back then ends typing', (tester) async {
+      await pumpField(tester);
+      keyboardShown = null; // Before Android 11.
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(tester.testTextInput.isVisible, isTrue);
+      // Back reaches the app only when the keyboard is already closed.
+      await press(tester, LogicalKeyboardKey.goBack);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
+      // The field is a button again: Up moves on.
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('text-field-box'));
+    });
+
+    testWidgets('the search field keeps the open keyboard on Down too', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          actions: tvAppActions,
+          home: const Material(child: TvSearchScreen(query: '')),
+        ),
+      );
+      await tester.pump();
+      FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'tv-search-box').requestFocus();
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.select);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-field');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-field');
+      keyboardShown = false;
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('tv-search-field'));
+    });
   });
 
   testWidgets('on TV, the search field is not a stop for the remote until OK', (tester) async {

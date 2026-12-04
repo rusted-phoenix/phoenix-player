@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,8 +14,9 @@ import 'tv_theme.dart';
 /// results of the desktop search page.
 ///
 /// The remote moves over the field like any button; OK starts typing with the
-/// TV's own keyboard. Submitting, Up or Down stops typing and keeps the focus
-/// on the field, so Down then goes to the results.
+/// TV's own keyboard. The keyboard keeps the remote while it is up; once it is
+/// closed (search key, Done or Back) the focus is on the field again, so Down
+/// goes to the results (see [tvTypingKeyEvent]).
 class TvSearchScreen extends StatefulWidget {
   const TvSearchScreen({super.key, required this.query});
 
@@ -71,6 +74,11 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
   }
 
   void _startTyping() {
+    if (_editNode.hasFocus) {
+      // OK in the field after Back hid the keyboard: bring it back.
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      return;
+    }
     setState(() => _typing = true);
     _editNode.canRequestFocus = true;
     _editNode.requestFocus();
@@ -82,15 +90,9 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
     setState(() => _typing = false);
   }
 
-  /// Up / Down while typing leave the field; the same key press then moves on
-  /// from it.
-  KeyEventResult _onEditKey(FocusNode _, KeyEvent event) {
-    final key = event.logicalKey;
-    if (isTvUi && event is! KeyUpEvent && (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp)) {
-      _stopTyping();
-    }
-    return KeyEventResult.ignored;
-  }
+  /// The remote while typing, see [tvTypingKeyEvent].
+  KeyEventResult _onEditKey(FocusNode _, KeyEvent event) =>
+      tvTypingKeyEvent(context, event, typing: _typing && _editNode.hasFocus, stopTyping: _stopTyping);
 
   void _submit(String value) {
     _stopTyping();

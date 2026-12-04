@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../mobile/mobile_platform.dart' show isAndroidTv;
+import '../mobile/mobile_platform.dart' show isAndroidTv, isSoftKeyboardShown;
 import 'phoenix_theme.dart';
 
 /// Test hook for [isTvUi]; null = follow the device.
@@ -488,4 +488,68 @@ class TvDirectionalFocusAction extends Action<DirectionalFocusIntent> {
     TraversalDirection.left => TraversalDirection.right,
     TraversalDirection.right => TraversalDirection.left,
   };
+}
+
+/// Whether the TV's on-screen keyboard is up (null = the system can't tell).
+/// Tests replace it.
+Future<bool?> Function() tvKeyboardShown = isSoftKeyboardShown;
+
+final _arrowDirections = <LogicalKeyboardKey, TraversalDirection>{
+  LogicalKeyboardKey.arrowUp: TraversalDirection.up,
+  LogicalKeyboardKey.arrowDown: TraversalDirection.down,
+  LogicalKeyboardKey.arrowLeft: TraversalDirection.left,
+  LogicalKeyboardKey.arrowRight: TraversalDirection.right,
+};
+
+/// Set when a Back press ended typing, so its key-up is swallowed too.
+bool _swallowBackUp = false;
+
+/// Remote keys for a TV text field while typing (OK opened the TV's keyboard).
+///
+/// The keyboard sees every key before the app. Gboard moves its highlight on
+/// the key press and keeps it, but other TV keyboards act on the release and
+/// let the press through to the app: closing the keyboard on that press (as
+/// the fields once did on Up / Down) left them with no way to type. So while
+/// typing:
+///
+/// * an arrow that reaches the app never closes the keyboard. Once the
+///   keyboard is known to be gone (Back or Done closed it; Android 11+ can
+///   tell), typing ends and the focus moves on with that same press;
+/// * a Back that reaches the app means the keyboard is already closed (it
+///   takes Back while it is up): typing ends, the page stays.
+///
+/// [stopTyping] puts the focus back on the field as a button.
+KeyEventResult tvTypingKeyEvent(
+  BuildContext context,
+  KeyEvent event, {
+  required bool typing,
+  required VoidCallback stopTyping,
+}) {
+  final key = event.logicalKey;
+  if (key == LogicalKeyboardKey.goBack && event is KeyUpEvent && _swallowBackUp) {
+    _swallowBackUp = false;
+    return KeyEventResult.handled;
+  }
+  if (!isTvUi || !typing) return KeyEventResult.ignored;
+  if (key == LogicalKeyboardKey.goBack) {
+    if (event is KeyDownEvent) {
+      _swallowBackUp = true;
+      stopTyping();
+    }
+    return KeyEventResult.handled;
+  }
+  final direction = _arrowDirections[key];
+  if (direction == null) return KeyEventResult.ignored;
+  if (event is KeyDownEvent) unawaited(_leaveIfKeyboardClosed(context, direction, stopTyping));
+  return KeyEventResult.handled;
+}
+
+Future<void> _leaveIfKeyboardClosed(BuildContext context, TraversalDirection direction, VoidCallback stopTyping) async {
+  final shown = await tvKeyboardShown();
+  if (shown != false || !context.mounted) return;
+  stopTyping();
+  // After the focus change lands on the field's box: move on with this press.
+  scheduleMicrotask(() {
+    if (context.mounted) Actions.maybeInvoke(context, DirectionalFocusIntent(direction));
+  });
 }

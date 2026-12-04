@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Android TV: moving around the on-screen keyboard with the remote no longer closes it
+  while you type, so search and other text fields work with TV keyboards that react when
+  a button is released.
+
 ## [1.0.0] - 2026-12-04
 
 First public release.

@@ -39,6 +39,18 @@ Future<void> detectDevice() async {
 bool useAndroidDirectVideo({required bool compatibilityMode}) =>
     !kIsWeb && Platform.isAndroid && (isAndroidEmulator || compatibilityMode);
 
+/// Whether the on-screen keyboard is up: Android 11+ only, null when the
+/// system can't tell (older Android, other platforms, errors). On a TV the
+/// keyboard floats over the app and reports no height, so view insets can't.
+Future<bool?> isSoftKeyboardShown() async {
+  if (kIsWeb || !Platform.isAndroid) return null;
+  try {
+    return await _deviceChannel.invokeMethod<bool>('isKeyboardShown');
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Opens an `http(s)` link in the system browser.
 ///
 /// Desktop goes through the Rust opener (no shell, validated URL). Phones

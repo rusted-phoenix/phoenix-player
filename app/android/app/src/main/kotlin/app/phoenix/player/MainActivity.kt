@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -43,6 +44,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "isEmulator" -> result.success(isEmulator())
                     "isTv" -> result.success(isTv())
+                    "isKeyboardShown" -> result.success(isKeyboardShown())
                     else -> result.notImplemented()
                 }
             }
@@ -103,6 +105,16 @@ class MainActivity : FlutterActivity() {
         val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    /**
+     * Whether the on-screen keyboard is up, or null when Android can't say (before 11).
+     * TV keyboards float over the app and report no height, so Flutter's view insets
+     * can't tell; the IME inset's visibility can.
+     */
+    private fun isKeyboardShown(): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return window?.decorView?.rootWindowInsets?.isVisible(WindowInsets.Type.ime())
     }
 
     /** Android Studio emulator (goldfish / ranchu) or another SDK image. */
