@@ -6,7 +6,6 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
-import '../../features/cast/presentation/cast_picker_dialog.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
@@ -345,20 +344,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             episode: activeEp.episode,
                           ),
                         ),
-                      ),
-                    if (selected != null && activeEp != null)
-                      PhoenixGlassButton(
-                        icon: Icons.cast_rounded,
-                        label: l.cast,
-                        onTap: () async {
-                          final picked = await showCastPickerDialog(context);
-                          if (picked != null && context.mounted) {
-                            await context.push(
-                              '/player',
-                              extra: buildRequest(selected, castDevice: picked),
-                            );
-                          }
-                        },
                       ),
                     PhoenixGlassButton(
                       icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,

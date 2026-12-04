@@ -223,10 +223,6 @@
   "watchNow": "Watch now",
   "startOver": "Start over",
   "download": "Download",
-  "cast": "Cast",
-  "@cast": {
-    "description": "Button: cast to a TV"
-  },
   "trailer": "Trailer",
   "inFavorites": "In Favorites",
   "addToFavorites": "Add to Favorites",

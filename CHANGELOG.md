@@ -32,6 +32,12 @@ also its release notes on GitHub.
 - Subtitle files saved in older text encodings (such as Windows-1252) are no longer
   left out when casting.
 
+### Removed
+
+- The Cast button on movie and show pages. Start the video and cast from the player
+  instead: it sends the subtitle you picked there (including subtitles built into the
+  video) and the spot you're at.
+
 ## [1.0.0] - 2026-12-04
 
 First public release.

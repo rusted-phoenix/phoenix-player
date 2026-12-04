@@ -260,9 +260,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get download => 'Download';
 
   @override
-  String get cast => 'Cast';
-
-  @override
   String get trailer => 'Trailer';
 
   @override

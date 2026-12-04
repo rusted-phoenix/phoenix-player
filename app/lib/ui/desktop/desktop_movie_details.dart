@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
-import '../../features/cast/presentation/cast_picker_dialog.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
@@ -177,20 +176,6 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             fallbackTitle: m.title,
                           ),
                         ),
-                      ),
-                    if (selected != null)
-                      PhoenixGlassButton(
-                        icon: Icons.cast_rounded,
-                        label: context.l10n.cast,
-                        onTap: () async {
-                          final picked = await showCastPickerDialog(context);
-                          if (picked != null && context.mounted) {
-                            await context.push(
-                              '/player',
-                              extra: buildRequest(selected, castDevice: picked),
-                            );
-                          }
-                        },
                       ),
                     if (m.trailer != null && m.trailer!.trim().isNotEmpty)
                       PhoenixGlassButton(

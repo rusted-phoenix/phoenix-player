@@ -536,12 +536,6 @@ abstract class AppLocalizations {
   /// **'Download'**
   String get download;
 
-  /// Button: cast to a TV
-  ///
-  /// In en, this message translates to:
-  /// **'Cast'**
-  String get cast;
-
   /// No description provided for @trailer.
   ///
   /// In en, this message translates to:

@@ -261,9 +261,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get download => 'Herunterladen';
 
   @override
-  String get cast => 'Streamen';
-
-  @override
   String get trailer => 'Trailer';
 
   @override

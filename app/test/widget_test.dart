@@ -1118,7 +1118,8 @@ void main() {
       expect(find.text('Sintel'), findsOneWidget);
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
-      expect(find.text('Cast'), findsOneWidget);
+      // Casting starts from the player, which knows the subtitle and position.
+      expect(find.text('Cast'), findsNothing);
       expect(find.text('Trailer'), findsOneWidget);
       expect(find.text('IMDb'), findsOneWidget);
       expect(find.textContaining('Colin Levy'), findsOneWidget);
