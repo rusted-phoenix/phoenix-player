@@ -160,6 +160,11 @@ jobs:
           flutter config --enable-macos-arm64-only
           flutter pub get
           flutter build macos --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+      # Cast conversion (ADR 0021): pinned static FFmpeg in Contents/Resources/ffmpeg.
+      - name: Bundle FFmpeg
+        run: |
+          bash tools/fetch-ffmpeg-macos.sh
+          bash tools/bundle-ffmpeg-macos.sh "app/build/macos/Build/Products/Release/Phoenix Player.app"
       # Drag-to-Applications disk image. Not notarized (no paid Apple account):
       # the app is ad-hoc signed by the build, users allow it once in
       # Privacy & Security or clear the quarantine flag.

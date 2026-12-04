@@ -59,7 +59,9 @@ MP4 for Chromecast and MPEG-TS for DLNA, streamed live from `ffmpeg`'s output, s
 can't be byte-seeked: a seek restarts `ffmpeg` at the new time (`-ss`) and reloads the
 device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
-executable; without it casts send the original file only.
+executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
+`Contents/Resources/ffmpeg`, signed to run inside the app's sandbox
+(`tools/bundle-ffmpeg-macos.sh`). Without it casts send the original file only.
 
 Subtitles go as a separate file, never burned in: Chromecasts get a WebVTT text track in
 the LOAD request (`rust_cast` patched under `patches/rust_cast`), DLNA TVs every form TVs

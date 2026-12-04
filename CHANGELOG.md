@@ -8,7 +8,7 @@ also its release notes on GitHub.
 ### Added
 
 - Casting works with videos your Chromecast or TV can't play by itself: Phoenix
-  converts them on the fly on Windows (using the graphics card when it can), and if a
+  converts them on the fly on Windows and Mac (using the graphics card when it can), and if a
   device still refuses a video it automatically tries a more compatible version. While a
   converted video is casting, jumping to another time takes a few seconds.
 - Subtitles show on Chromecasts and DLNA TVs: the subtitle you chose in the player goes
