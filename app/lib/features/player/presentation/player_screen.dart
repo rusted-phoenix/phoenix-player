@@ -35,6 +35,7 @@ import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
 import '../application/cast_clock.dart';
 import '../application/device_decoders.dart';
+import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
@@ -271,7 +272,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _playbackEnded = false;
 
   // Casting / external player state
-  CastSessionItem? _castSession;
+  CastSessionItem? _castSessionValue;
+  CastSessionItem? get _castSession => _castSessionValue;
+  set _castSession(CastSessionItem? session) {
+    _castSessionValue = session;
+    _updateKeepAwake();
+  }
+
+  /// Screen on while a video plays here or a cast runs (the phone is the TV's server).
+  final KeepAwake _keepAwake = KeepAwake();
+  bool _playingHere = false;
   bool _castBusy = false;
   /// Estimated TV position (DLNA / Chromecast don't report it), for relative seeks.
   final CastClock _castClock = CastClock();
@@ -353,6 +363,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _durationSub = _player.stream.duration.listen(_onDuration);
     _completedSub = _player.stream.completed.listen(_onCompleted);
     _playingSub = _player.stream.playing.listen((playing) {
+      _playingHere = playing;
+      _updateKeepAwake();
       if (playing) {
         _scrobble('start');
       } else if (_scrobbling && !_closing) {
@@ -2023,9 +2035,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return KeyEventResult.ignored;
   }
 
+  /// Keeps the screen on while playing here or casting to a device (not while an
+  /// external player on this computer has the video: that player keeps it on).
+  void _updateKeepAwake() {
+    final cast = _castSessionValue;
+    _keepAwake.set(
+      !_disposed &&
+          playerKeepsAwake(
+            playingHere: _playingHere,
+            castingToDevice: cast != null && cast.device.kind != 'external',
+          ),
+    );
+  }
+
   @override
   void dispose() {
     SmoothWheel.resume();
+    _keepAwake.set(false);
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;
     }
@@ -2128,6 +2154,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       child: RepaintBoundary(
                         child: Video(
                           controller: _video,
+                          // [KeepAwake] owns it: media_kit's lets the screen sleep
+                          // when a cast pauses the local player.
+                          wakelock: false,
                           controls: null, // our own controls (media_kit's NoVideoControls is null)
                           fit: _cropToFill ? BoxFit.cover : BoxFit.contain,
                         ),

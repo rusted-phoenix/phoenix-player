@@ -17,6 +17,9 @@ also its release notes on GitHub.
   and a converted version only if they can't play it.
   On a computer whose graphics card can do it, 4K and HDR videos stay 4K and HDR on
   devices that play them.
+- While you cast, your phone's or computer's screen stays on: the video goes to the TV
+  from your device, and a phone that locks itself would stop the cast. Keep Phoenix open
+  while casting from a phone.
 - Subtitles show on Chromecasts and DLNA TVs: the subtitle you chose in the player goes
   to the TV in the forms TVs look for, and a cast panel button lets you switch or turn
   off subtitles while casting. For subtitles built into the video, a downloaded
