@@ -11,6 +11,7 @@
 pub mod chromecast;
 pub mod dlna;
 pub mod external;
+mod sweep;
 
 use async_trait::async_trait;
 use phoenix_transcode::plan::{first_level, next_level, plan as conversion_plan};
@@ -851,13 +852,20 @@ impl CastController for PhoenixCastManager {
     async fn discover(&self, timeout: Duration) -> Result<Vec<CastDevice>, CastError> {
         let dlna_fut = dlna::discover_dlna(&self.http, timeout);
         let cc_fut = chromecast::discover_chromecasts(timeout);
+        // Without multicast (iOS, some routers) Chromecasts still answer unicast.
+        let cc_unicast_fut = sweep::discover_chromecasts_unicast(timeout);
 
-        let (dlna_res, cc_res) = tokio::join!(dlna_fut, cc_fut);
+        let (dlna_res, cc_res, cc_unicast) = tokio::join!(dlna_fut, cc_fut, cc_unicast_fut);
 
         let mut devices = Vec::new();
         match cc_res {
             Ok(list) => devices.extend(list),
             Err(e) => tracing::warn!(error = %e, "chromecast discovery failed"),
+        }
+        for dev in cc_unicast {
+            if !devices.iter().any(|d| d.id == dev.id) {
+                devices.push(dev);
+            }
         }
         match dlna_res {
             Ok(list) => devices.extend(list),

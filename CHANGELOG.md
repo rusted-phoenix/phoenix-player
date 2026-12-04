@@ -18,6 +18,8 @@ also its release notes on GitHub.
 - Android TV: sources whose video your TV box can't decode (for example 10-bit HEVC,
   4K, AV1 or Dolby Vision on boxes without the matching decoder) are greyed out and
   marked "Won't play on this TV", and are never picked automatically.
+- Chromecasts and TVs are also found on networks that block the usual discovery
+  messages, and on iPhone and iPad, which don't let apps send them.
 
 ### Fixed
 

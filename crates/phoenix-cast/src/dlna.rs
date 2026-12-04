@@ -132,6 +132,11 @@ pub async fn discover_dlna(
         );
         let _ = socket.send_to(msg.as_bytes(), SSDP_MULTICAST).await;
     }
+    // Without multicast (iOS, some routers) renderers still answer a unicast search.
+    crate::sweep::send_to_subnet(&socket, 1900, |ip| {
+        crate::sweep::unicast_msearch(ip, "urn:schemas-upnp-org:device:MediaRenderer:1")
+    })
+    .await;
 
     let mut locations = HashSet::new();
     let deadline = tokio::time::Instant::now() + timeout;
