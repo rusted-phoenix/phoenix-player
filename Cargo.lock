@@ -2103,7 +2103,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phoenix-cast"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "mdns-sd",
@@ -2120,7 +2120,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-catalog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "phoenix-core",
  "reqwest",
@@ -2134,7 +2134,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2147,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "regex",
  "serde",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-recommend"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "phoenix-catalog",
  "phoenix-core",
@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-secrets"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "keyring",
  "serde_json",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-sources"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "phoenix-core",
@@ -2189,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2199,7 +2199,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-subtitles"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-torrent"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-trakt"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-update"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix_bridge"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "flutter_rust_bridge",

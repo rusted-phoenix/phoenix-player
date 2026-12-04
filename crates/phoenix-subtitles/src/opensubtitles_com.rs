@@ -22,7 +22,7 @@ pub const DEFAULT_HOST: &str = "api.opensubtitles.com";
 pub const FILE_URL_PREFIX: &str = "opensubtitles-com://file/";
 /// `SubtitleTrack::source` value for this provider.
 pub const SOURCE: &str = "opensubtitles-com";
-const USER_AGENT: &str = "PhoenixPlayer v0.1.0";
+const USER_AGENT: &str = "PhoenixPlayer v1.0.0";
 
 /// Verifies that a production API host returned by `/login` stays on `opensubtitles.com`
 /// so API keys and Bearer JWTs can never be redirected to an attacker-controlled host.
