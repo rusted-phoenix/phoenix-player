@@ -12,6 +12,7 @@ mod fmp4;
 mod mkv;
 pub mod plan;
 pub mod probe;
+mod runner;
 mod server;
 pub mod tools;
 pub mod vtt;

@@ -37,6 +37,18 @@ fn tools() -> Option<FfmpegTools> {
     FfmpegTools::in_dir(&repo).or_else(FfmpegTools::locate)
 }
 
+/// The program the test helpers run for `tool`. Where FFmpeg is linked into the app
+/// (`tool` is a bare name, nothing to run), `PHOENIX_TEST_PROGRAMS` names a folder
+/// holding `ffmpeg` and `ffprobe` programs for the helpers.
+fn program(tool: &Path) -> PathBuf {
+    match std::env::var_os("PHOENIX_TEST_PROGRAMS") {
+        Some(dir) if tool.parent().is_none_or(|p| p.as_os_str().is_empty()) => {
+            Path::new(&dir).join(tool)
+        }
+        _ => tool.to_path_buf(),
+    }
+}
+
 /// Makes a 20 s HEVC 10-bit + AC3 MKV (test pattern) in a temp folder.
 /// `PHOENIX_TEST_SAMPLE` names one made elsewhere instead (Android's FFmpeg has no HEVC
 /// or AC3 encoder).
@@ -47,7 +59,7 @@ async fn sample(tools: &FfmpegTools) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("sample.mkv");
-    let ok = tokio::process::Command::new(&tools.ffmpeg)
+    let ok = tokio::process::Command::new(program(&tools.ffmpeg))
         .args(["-hide_banner", "-loglevel", "error", "-y"])
         .args(["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=20"])
         .args(["-f", "lavfi", "-i", "sine=f=440:d=20"])
@@ -311,7 +323,7 @@ async fn serves_the_subtitle_as_vtt_and_srt_and_tells_a_samsung_tv() {
 
 /// Where the first stream of the media file at `path` starts, in seconds.
 async fn start_time(tools: &FfmpegTools, path: &Path) -> f64 {
-    let out = tokio::process::Command::new(&tools.ffprobe)
+    let out = tokio::process::Command::new(program(&tools.ffprobe))
         .args([
             "-v",
             "error",
@@ -405,7 +417,7 @@ async fn hdr_sample(tools: &FfmpegTools) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("hdr.mkv");
-    let ok = tokio::process::Command::new(&tools.ffmpeg)
+    let ok = tokio::process::Command::new(program(&tools.ffmpeg))
         .args(["-hide_banner", "-loglevel", "error", "-y"])
         .args(["-f", "lavfi", "-i", "testsrc2=s=2560x1440:r=24:d=12"])
         .args(["-f", "lavfi", "-i", "sine=f=440:d=12"])
@@ -424,7 +436,7 @@ async fn hdr_sample(tools: &FfmpegTools) -> PathBuf {
 
 /// One stream entry of ffprobe's report on `path`.
 async fn probe_entry(tools: &FfmpegTools, path: &Path, stream: &str, entry: &str) -> String {
-    let out = tokio::process::Command::new(&tools.ffprobe)
+    let out = tokio::process::Command::new(program(&tools.ffprobe))
         .args(["-v", "error", "-select_streams", stream])
         .args([
             "-show_entries",
@@ -504,7 +516,7 @@ async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock()
     }
 
     // An HLS player (ffmpeg's) through the whole film: one clock, no jumps.
-    let out = tokio::process::Command::new(&tools.ffmpeg)
+    let out = tokio::process::Command::new(program(&tools.ffmpeg))
         .args(["-hide_banner", "-loglevel", "warning", "-i", &url])
         .args(["-f", "null", "-"])
         .output()
@@ -525,7 +537,7 @@ async fn copy_sample(tools: &FfmpegTools, codec: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join(format!("copy-{codec}.mkv"));
-    let mut cmd = tokio::process::Command::new(&tools.ffmpeg);
+    let mut cmd = tokio::process::Command::new(program(&tools.ffmpeg));
     cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
         .args(["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=20"])
         .args(["-f", "lavfi", "-i", "sine=f=440:d=20"]);
@@ -646,7 +658,7 @@ async fn copied_video_is_one_playlist_cut_at_the_film_s_own_key_frames() {
         }
 
         // An HLS player (ffmpeg's) through the whole film: one clock, no jumps.
-        let out = tokio::process::Command::new(&tools.ffmpeg)
+        let out = tokio::process::Command::new(program(&tools.ffmpeg))
             .args(["-hide_banner", "-loglevel", "warning", "-i", &url])
             .args(["-f", "null", "-"])
             .output()
@@ -756,7 +768,7 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
 
     // An HLS player (ffmpeg's) from 18:52: segments 283-284 from a new run, 285-287
     // from the first one, then on. The film's clock runs straight through.
-    let out = tokio::process::Command::new(&tc.tools().ffmpeg)
+    let out = tokio::process::Command::new(program(&tc.tools().ffmpeg))
         .args([
             "-hide_banner",
             "-loglevel",
@@ -802,7 +814,7 @@ async fn a_real_matroska_film_tells_its_key_frames() {
         at.elapsed().as_secs_f64()
     );
     for interval in ["0%+60", "1130%+40"] {
-        let out = tokio::process::Command::new(&tools.ffprobe)
+        let out = tokio::process::Command::new(program(&tools.ffprobe))
             .args(["-v", "error", "-read_intervals", interval])
             .args([
                 "-select_streams",

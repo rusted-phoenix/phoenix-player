@@ -17,8 +17,9 @@ also its release notes on GitHub.
   and a converted version only if they can't play it.
   On a computer whose graphics card can do it, 4K and HDR videos stay 4K and HDR on
   devices that play them.
-  Android phones now convert too, with the phone's own hardware encoder; there,
-  converted videos are 1080p (videos that only need repackaging keep 4K and HDR).
+  Android phones and iPhones now convert too, with the phone's own hardware encoder;
+  on Android phones, converted videos are 1080p (videos that only need repackaging keep
+  4K and HDR).
 - While you cast, your phone's or computer's screen stays on: the video goes to the TV
   from your device, and a phone that locks itself would stop the cast. Keep Phoenix open
   while casting from a phone.

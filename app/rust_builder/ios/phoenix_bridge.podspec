@@ -36,10 +36,21 @@ A new Flutter FFI plugin project.
     # created by this build step.
     :output_files => ["${BUILT_PRODUCTS_DIR}/libphoenix_bridge.a"],
   }
+  # Cast conversion: the in-app FFmpeg (tools/build-ffmpeg-ios.sh) goes into the Rust
+  # library; the system frameworks and libraries it needs are listed in its link.txt.
+  ffmpeg_link = File.join(File.dirname(File.realpath(__FILE__)), '..', '..', '..',
+                          'third_party', 'ffmpeg', 'ios', 'aarch64-apple-ios', 'link.txt')
+  ffmpeg_system_libs = !File.exist?(ffmpeg_link) ? [] : File.readlines(ffmpeg_link).map(&:strip).filter_map do |line|
+    if line.start_with?('framework=')
+      "-framework #{line.delete_prefix('framework=')}"
+    elsif !line.empty? && !line.start_with?('static=', '#')
+      "-l#{line.delete_prefix('dylib=')}"
+    end
+  end
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libphoenix_bridge.a',
+    'OTHER_LDFLAGS' => (['-force_load ${BUILT_PRODUCTS_DIR}/libphoenix_bridge.a'] + ffmpeg_system_libs).join(' '),
   }
 end

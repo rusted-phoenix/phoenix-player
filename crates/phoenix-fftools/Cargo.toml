@@ -1,0 +1,20 @@
+[package]
+name = "phoenix-fftools"
+description = "FFmpeg's ffmpeg and ffprobe tools run inside the app, where a platform can't start programs (iOS)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+# The workspace forbids unsafe code; this crate is the one place that calls into C, and
+# it offers only a safe API.
+[lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "warn"

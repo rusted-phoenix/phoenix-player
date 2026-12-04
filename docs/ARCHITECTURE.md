@@ -93,8 +93,15 @@ static `ffmpeg`/`ffprobe` from pinned sources with the NDK (FFmpeg + x264 + zimg
 casting uses); they ship in the APK as `libffmpeg.so`/`libffprobe.so`, since Android runs an
 app's programs only from its extracted native library folder, which the Rust side finds
 from `/proc/self/maps`. Phones encode with MediaCodec (8-bit input only, so no HEVC 10-bit
-conversions; a key frame every second, as it ignores forced key frames). Without FFmpeg
-casts send the original file only.
+conversions; a key frame every second, as it ignores forced key frames). iOS apps can't
+start programs, so there `tools/build-ffmpeg-ios.sh` builds the FFmpeg libraries and the
+`ffmpeg`/`ffprobe` tools as functions (each tool's `main` renamed, a reset of its globals
+and a cancel added, each tool packed into one object so their shared code doesn't clash),
+linked into the app by `crates/phoenix-fftools`, the workspace's only `unsafe` code. Every
+start of `ffmpeg`/`ffprobe` goes through `phoenix-transcode`'s runner, which runs the
+programs or, on iOS, the in-app tools: one conversion at a time (the newest takes over),
+each on its own thread, the DLNA stream through a pipe. The encoder there is
+VideoToolbox. Without FFmpeg casts send the original file only.
 
 Subtitles go as a separate file, never burned in: Chromecasts get a WebVTT text track in
 the LOAD request (`rust_cast` patched under `patches/rust_cast`), DLNA TVs every form TVs

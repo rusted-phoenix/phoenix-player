@@ -1,7 +1,8 @@
 //! What is inside a video file, as `ffprobe` reports it.
 
 use crate::TranscodeError;
-use crate::tools::{FfmpegTools, command};
+use crate::runner;
+use crate::tools::FfmpegTools;
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -175,8 +176,7 @@ pub fn parse_ffprobe_json(json: &str) -> Result<MediaInfo, TranscodeError> {
 
 /// Runs ffprobe on `url`.
 pub(crate) async fn probe(tools: &FfmpegTools, url: &str) -> Result<MediaInfo, TranscodeError> {
-    let mut cmd = command(&tools.ffprobe);
-    cmd.args([
+    let args = [
         "-v",
         "error",
         "-rw_timeout",
@@ -187,17 +187,15 @@ pub(crate) async fn probe(tools: &FfmpegTools, url: &str) -> Result<MediaInfo, T
         "-show_streams",
         "-i",
         url,
-    ]);
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
-    let out = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
-        .await
-        .map_err(|_| TranscodeError::Probe("ffprobe timed out".into()))??;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
+    ]
+    .map(str::to_owned);
+    let out = runner::ffprobe(&tools.ffprobe, &args, PROBE_TIMEOUT)
+        .await?
+        .ok_or_else(|| TranscodeError::Probe("ffprobe timed out".into()))?;
+    if !out.ok {
         return Err(TranscodeError::Probe(
-            err.trim().chars().take(300).collect(),
+            out.log.trim().chars().take(300).collect(),
         ));
     }
-    parse_ffprobe_json(&String::from_utf8_lossy(&out.stdout))
+    parse_ffprobe_json(&String::from_utf8_lossy(&out.report))
 }

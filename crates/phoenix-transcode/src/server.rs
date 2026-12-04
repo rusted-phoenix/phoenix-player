@@ -23,7 +23,8 @@ use crate::plan::{
     HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args, run_init_name,
     run_playlist_name, run_segment_name, segment_name,
 };
-use crate::tools::{VideoEncoder, command};
+use crate::runner::{self, Spawned};
+use crate::tools::VideoEncoder;
 use crate::vtt::shift_vtt;
 use axum::Router;
 use axum::body::Body;
@@ -33,11 +34,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
@@ -486,18 +485,17 @@ async fn serve_job(
     let output = Output::Pipe { seek_ms };
     let args = ffmpeg_args(&plan, &source_url, start, shared.encoder, &output);
     tracing::debug!(job, start, seek_ms, ?args, "starting cast conversion");
-    let mut cmd = command(&shared.ffmpeg);
-    cmd.args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    let Spawned {
+        mut process,
+        stdout: Some(stdout),
+    } = (match runner::spawn(&shared.ffmpeg, &args, None, true) {
+        Ok(s) => s,
         Err(e) => {
             tracing::warn!(error = %e, "could not start ffmpeg");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
-    };
-    let (Some(stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+    })
+    else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
 
@@ -514,18 +512,12 @@ async fn serve_job(
 
     let jobs = shared.jobs.clone();
     tokio::spawn(async move {
-        let err_tail = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let _ = (&mut stderr).take(16 * 1024).read_to_end(&mut buf).await;
-            String::from_utf8_lossy(&buf).into_owned()
-        });
         tokio::select! {
             () = token.cancelled() => {
-                let _ = child.kill().await;
+                process.kill().await;
             }
-            status = child.wait() => {
-                let failed = status.as_ref().map_or(true, |s| !s.success());
-                let msg = err_tail.await.unwrap_or_default();
+            (ok, msg) = process.wait() => {
+                let failed = !ok;
                 // A device that hangs up makes ffmpeg fail on a broken pipe: not news.
                 if failed && !msg.contains("Broken pipe") && !msg.contains("Invalid argument") {
                     tracing::warn!(job, start, error = %msg.trim(), "cast conversion failed");
@@ -619,13 +611,8 @@ fn ensure_hls(
     }
     let args = ffmpeg_args(plan, source_url, start, shared.encoder, &Output::Hls);
     tracing::debug!(job, start, ?args, "starting cast conversion (HLS)");
-    let mut cmd = command(&shared.ffmpeg);
-    cmd.args(&args)
-        .current_dir(&dir)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    let mut process = match runner::spawn(&shared.ffmpeg, &args, Some(&dir), false) {
+        Ok(s) => s.process,
         Err(e) => {
             tracing::warn!(error = %e, "could not start ffmpeg");
             let _ = std::fs::remove_dir_all(&dir);
@@ -644,23 +631,13 @@ fn ensure_hls(
 
     let (run_dir, run_outcome) = (dir.clone(), outcome.clone());
     tokio::spawn(async move {
-        let stderr = child.stderr.take();
-        let err_tail = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            if let Some(mut e) = stderr {
-                let _ = (&mut e).take(16 * 1024).read_to_end(&mut buf).await;
-            }
-            String::from_utf8_lossy(&buf).into_owned()
-        });
         tokio::select! {
             () = token.cancelled() => {
-                let _ = child.kill().await;
+                process.kill().await;
             }
-            status = child.wait() => {
-                let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+            (ok, msg) = process.wait() => {
                 run_outcome.store(if ok { FINISHED } else { FAILED }, Ordering::Release);
                 if !ok {
-                    let msg = err_tail.await.unwrap_or_default();
                     tracing::warn!(job, start, error = %msg.trim(), "cast conversion failed");
                 }
                 // The finished film stays until the cast moves on.
@@ -757,13 +734,8 @@ fn start_film_run(
         &Output::HlsSegments { first },
     );
     tracing::debug!(job, first, "starting cast conversion (whole film)");
-    let mut cmd = command(&shared.ffmpeg);
-    cmd.args(&args)
-        .current_dir(&film.dir)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    let mut process = match runner::spawn(&shared.ffmpeg, &args, Some(&film.dir), false) {
+        Ok(s) => s.process,
         Err(e) => {
             tracing::warn!(error = %e, "could not start ffmpeg");
             return;
@@ -781,24 +753,14 @@ fn start_film_run(
         outcome: outcome.clone(),
     });
     tokio::spawn(async move {
-        let stderr = child.stderr.take();
-        let err_tail = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            if let Some(mut e) = stderr {
-                let _ = (&mut e).take(16 * 1024).read_to_end(&mut buf).await;
-            }
-            String::from_utf8_lossy(&buf).into_owned()
-        });
         tokio::select! {
             () = token.cancelled() => {
-                let _ = child.kill().await;
+                process.kill().await;
                 outcome.store(FINISHED, Ordering::Release);
             }
-            status = child.wait() => {
-                let ok = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+            (ok, msg) = process.wait() => {
                 outcome.store(if ok { FINISHED } else { FAILED }, Ordering::Release);
                 if !ok {
-                    let msg = err_tail.await.unwrap_or_default();
                     tracing::warn!(job, first, error = %msg.trim(), "cast conversion failed");
                 }
             }

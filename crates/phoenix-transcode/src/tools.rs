@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use crate::runner;
+
+/// How long an encoder test may take.
+const TEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// File names of the two programs. Android ships them in the APK as native libraries
 /// (the only place an app may run programs from), so they are named like libraries.
 #[cfg(windows)]
@@ -30,10 +35,18 @@ impl FfmpegTools {
         (ffmpeg.is_file() && ffprobe.is_file()).then_some(Self { ffmpeg, ffprobe })
     }
 
-    /// Finds FFmpeg: `PHOENIX_FFMPEG_DIR`, then (Android) the APK's native library
-    /// folder, then the `ffmpeg` folder the Windows build puts next to the app's
-    /// executable (macOS: `Contents/Resources/ffmpeg`), then `PATH`.
+    /// Finds FFmpeg: inside the app where it is linked in (iOS), else
+    /// `PHOENIX_FFMPEG_DIR`, then (Android) the APK's native library folder, then the
+    /// `ffmpeg` folder the Windows build puts next to the app's executable (macOS:
+    /// `Contents/Resources/ffmpeg`), then `PATH`.
     pub fn locate() -> Option<Self> {
+        if phoenix_fftools::LINKED {
+            // Names only: the runner calls the linked-in tools.
+            return Some(Self {
+                ffmpeg: PathBuf::from("ffmpeg"),
+                ffprobe: PathBuf::from("ffprobe"),
+            });
+        }
         if let Some(dir) = std::env::var_os("PHOENIX_FFMPEG_DIR")
             && let Some(found) = Self::in_dir(Path::new(&dir))
         {
@@ -145,7 +158,7 @@ impl VideoEncoder {
 
     /// Hardware encoders worth trying on this OS, best first.
     fn hardware_candidates() -> &'static [VideoEncoder] {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
             &[Self::VideoToolbox]
         } else if cfg!(target_os = "android") {
             &[Self::MediaCodec]
@@ -155,32 +168,33 @@ impl VideoEncoder {
     }
 }
 
+/// A short test encode of `filter`ed test frames with `codec` (plus `extra` options).
+fn test_encode(filter: &str, codec: &str, extra: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=1280x720:d=0.2",
+        "-vf",
+        filter,
+        "-c:v",
+        codec,
+    ];
+    args.extend_from_slice(extra);
+    args.extend_from_slice(&["-f", "null", "-"]);
+    args.into_iter().map(str::to_owned).collect()
+}
+
 /// Picks the first hardware encoder that really encodes a test clip (a listed encoder
 /// fails when the GPU or its driver is missing), else x264.
 pub(crate) async fn detect_encoder(ffmpeg: &Path) -> VideoEncoder {
     for &enc in VideoEncoder::hardware_candidates() {
-        let mut cmd = command(ffmpeg);
-        cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=s=1280x720:d=0.2",
-            "-vf",
-            "format=nv12",
-            "-c:v",
-            enc.ffmpeg_name(),
-            "-f",
-            "null",
-            "-",
-        ]);
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
-        let ok = tokio::time::timeout(Duration::from_secs(15), cmd.status())
-            .await
-            .is_ok_and(|r| r.is_ok_and(|s| s.success()));
-        if ok {
+        let args = test_encode("format=nv12", enc.ffmpeg_name(), &[]);
+        if runner::ffmpeg_succeeds(ffmpeg, &args, TEST_TIMEOUT).await {
             tracing::info!(
                 encoder = enc.ffmpeg_name(),
                 "cast conversion uses hardware encoding"
@@ -198,29 +212,8 @@ pub(crate) async fn detect_hevc(ffmpeg: &Path, encoder: VideoEncoder) -> bool {
     let Some(name) = encoder.hevc_name() else {
         return false;
     };
-    let mut cmd = command(ffmpeg);
-    cmd.args([
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-f",
-        "lavfi",
-        "-i",
-        "testsrc2=s=1280x720:d=0.2",
-        "-vf",
-        "format=p010le",
-        "-c:v",
-        name,
-        "-profile:v",
-        "main10",
-        "-f",
-        "null",
-        "-",
-    ]);
-    cmd.stdout(Stdio::null()).stderr(Stdio::null());
-    let ok = tokio::time::timeout(Duration::from_secs(15), cmd.status())
-        .await
-        .is_ok_and(|r| r.is_ok_and(|s| s.success()));
+    let args = test_encode("format=p010le", name, &["-profile:v", "main10"]);
+    let ok = runner::ffmpeg_succeeds(ffmpeg, &args, TEST_TIMEOUT).await;
     if ok {
         tracing::info!(encoder = name, "4K/HDR cast conversion available");
     }

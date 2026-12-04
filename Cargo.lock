@@ -2157,6 +2157,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-fftools"
+version = "1.0.0"
+
+[[package]]
 name = "phoenix-recommend"
 version = "1.0.0"
 dependencies = [
@@ -2260,6 +2264,7 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "phoenix-core",
+ "phoenix-fftools",
  "rand 0.9.5",
  "reqwest",
  "serde",

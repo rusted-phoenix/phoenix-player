@@ -241,7 +241,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: third_party/ffmpeg/android
-          key: ffmpeg-android-${{ hashFiles('tools/build-ffmpeg-android.sh') }}-${{ hashFiles('app/android/app/build.gradle.kts') }}
+          key: ffmpeg-android-${{ hashFiles('tools/build-ffmpeg-android.sh', 'tools/ffmpeg-common.sh') }}-${{ hashFiles('app/android/app/build.gradle.kts') }}
       - name: Build FFmpeg for Android
         run: |
           sudo apt-get update -qq
@@ -310,6 +310,17 @@ jobs:
           cache: true
       - name: Release version
         run: bash tools/release-version.sh
+      # Cast conversion: FFmpeg linked into the app (iOS apps can't start programs),
+      # built from pinned sources; the Rust build and the pod pick it up.
+      - uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg/ios
+          key: ffmpeg-ios-${{ hashFiles('tools/build-ffmpeg-ios.sh', 'tools/ffmpeg-common.sh') }}
+      - name: Build FFmpeg for iOS
+        run: |
+          brew install autoconf automake libtool pkgconf || true
+          bash tools/build-ffmpeg-ios.sh
+          test -f third_party/ffmpeg/ios/aarch64-apple-ios/libphoenix_fftools.a
       - working-directory: app
         run: |
           xcodebuild -version
