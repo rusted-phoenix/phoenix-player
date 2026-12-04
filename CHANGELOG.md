@@ -10,8 +10,9 @@ also its release notes on GitHub.
 - Casting works with videos your Chromecast or TV can't play by itself: Phoenix
   converts them on the fly on Windows and Mac (using the graphics card when it can), and if a
   device still refuses a video it automatically tries a more compatible version. While a
-  converted video is casting to a Chromecast, the TV shows the film's own time and you
-  can jump anywhere in it; on a DLNA TV, jumping to another time takes a few seconds.
+  converted or repackaged video is casting to a Chromecast, the TV shows the film's own
+  time and you can jump anywhere in it; on a DLNA TV, jumping to another time takes a few
+  seconds.
   On a computer whose graphics card can do it, 4K and HDR videos stay 4K and HDR on
   devices that play them.
 - Subtitles show on Chromecasts and DLNA TVs: the subtitle you chose in the player goes

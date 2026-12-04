@@ -1833,6 +1833,7 @@ mod tests {
                 duration_secs: Some(5400.4),
                 video: None,
                 audio: Vec::new(),
+                keyframes: None,
             }),
             level,
             job: None,
@@ -1885,6 +1886,7 @@ mod tests {
                 color_transfer: None,
             }),
             audio: Vec::new(),
+            keyframes: None,
         });
         c.offset = 1140;
         c.load_start = 1140;

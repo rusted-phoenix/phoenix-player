@@ -13,12 +13,10 @@ workspace = true
 axum.workspace = true
 phoenix-core.workspace = true
 rand.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["process", "fs"] }
 tokio-util.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-reqwest.workspace = true

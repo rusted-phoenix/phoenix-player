@@ -9,6 +9,7 @@
 //! originals only.
 
 mod fmp4;
+mod mkv;
 pub mod plan;
 pub mod probe;
 mod server;
@@ -150,8 +151,13 @@ impl Transcoder {
     }
 
     /// Reads what is inside the file at `url`.
+    /// Matroska files also get their key frame times, from the file's own index.
     pub async fn probe(&self, url: &str) -> Result<MediaInfo, TranscodeError> {
-        probe::probe(&self.tools, url).await
+        let mut info = probe::probe(&self.tools, url).await?;
+        if info.format_name.starts_with("matroska") {
+            info.keyframes = mkv::keyframes(url).await;
+        }
+        Ok(info)
     }
 
     /// Registers a conversion of `source_url` (read by this machine) following `plan`,

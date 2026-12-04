@@ -21,7 +21,7 @@
 
 use crate::plan::{
     HLS_PLAYLIST, HLS_SEGMENT_SECS, Output, Plan, Target, ffmpeg_args, run_init_name,
-    run_segment_name, segment_name,
+    run_playlist_name, run_segment_name, segment_name,
 };
 use crate::tools::{VideoEncoder, command};
 use crate::vtt::shift_vtt;
@@ -135,8 +135,19 @@ pub(crate) struct FilmState {
 
 impl FilmState {
     /// Moves each run's frontier past the segments it has written.
-    fn advance_frontiers(&mut self, fmp4: bool) {
+    fn advance_frontiers(&mut self, plan: &Plan) {
+        let fmp4 = plan.hls_fmp4();
+        let count = plan.segment_count();
         for run in &mut self.runs {
+            if plan.copies_key_frames() {
+                let Some(files) = read_run(&self.dir, plan, run.first) else {
+                    continue;
+                };
+                while run.frontier < count && files.complete(plan, run.frontier) {
+                    run.frontier += 1;
+                }
+                continue;
+            }
             while self
                 .dir
                 .join(film_segment(fmp4, run.first, run.frontier))
@@ -146,6 +157,82 @@ impl FilmState {
             }
         }
     }
+}
+
+/// Added to fragmented-MP4 whole-film times, as MPEG-TS adds its own 1.4 s: keeps the
+/// decode times of video that reorders frames above 0 at the film's start. Players go
+/// by the playlist's times; the same offset on every segment changes nothing.
+const FMP4_OFFSET: f64 = 1.4;
+
+/// Slack when matching a copied run's key frame files to segment starts (ffmpeg lists
+/// lengths to the microsecond; key frames are at least a frame apart).
+const CUT_SLACK: f64 = 0.02;
+
+/// What a copied-video run has written, from its own playlist: each key frame file
+/// with its start in film seconds, how far that reaches, and whether the run is done.
+#[derive(Debug, Default, PartialEq)]
+struct RunFiles {
+    files: Vec<(String, f64)>,
+    covered: f64,
+    ended: bool,
+}
+
+impl RunFiles {
+    /// Reads ffmpeg's playlist of the run that started at film second `start`; only
+    /// whole entries (the name line ended) count, the playlist may be mid-write.
+    fn parse(text: &str, start: f64) -> Self {
+        let mut out = Self {
+            covered: start,
+            ..Self::default()
+        };
+        let mut length = None;
+        for line in text.split_inclusive('\n') {
+            let complete = line.ends_with('\n');
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("#EXTINF:") {
+                length = rest.split(',').next().and_then(|l| l.parse::<f64>().ok());
+            } else if line == "#EXT-X-ENDLIST" {
+                out.ended = true;
+            } else if !line.is_empty() && !line.starts_with('#') {
+                if let (true, Some(len)) = (complete, length.take()) {
+                    out.files.push((line.to_owned(), out.covered));
+                    out.covered += len;
+                }
+            }
+        }
+        out
+    }
+
+    /// The run has written all of segment `n`.
+    fn complete(&self, plan: &Plan, n: u64) -> bool {
+        if n + 1 >= plan.segment_count() {
+            self.ended
+        } else {
+            self.covered >= plan.segment_end(n) - CUT_SLACK
+        }
+    }
+
+    /// The files making up segment `n`, once the run has written all of it.
+    fn segment(&self, plan: &Plan, n: u64) -> Option<Vec<&str>> {
+        if !self.complete(plan, n) {
+            return None;
+        }
+        let (from, to) = (plan.segment_start(n), plan.segment_end(n));
+        let last = n + 1 >= plan.segment_count();
+        let names: Vec<&str> = self
+            .files
+            .iter()
+            .filter(|(_, t)| *t >= from - CUT_SLACK && (last || *t < to - CUT_SLACK))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        (!names.is_empty()).then_some(names)
+    }
+}
+
+/// [`RunFiles`] of the copied-video run from segment `first`, if it wrote its playlist.
+fn read_run(dir: &std::path::Path, plan: &Plan, first: u64) -> Option<RunFiles> {
+    let text = std::fs::read_to_string(dir.join(run_playlist_name(first))).ok()?;
+    Some(RunFiles::parse(&text, plan.run_key_frame(first)))
 }
 
 /// File name of whole-film segment `n` as the run from segment `first` writes it.
@@ -551,7 +638,7 @@ fn serve_film_playlist(
     if method == Method::HEAD {
         return (StatusCode::OK, headers).into_response();
     }
-    let first = (start / HLS_SEGMENT_SECS).min(plan.segment_count().saturating_sub(1));
+    let first = plan.segment_at(start as f64);
     let started = shared.jobs.lock().ok().and_then(|mut jobs| {
         let entry = jobs.get_mut(&job)?;
         let film = film_state(shared, job, entry)?;
@@ -668,9 +755,9 @@ fn start_film_run(
 
 /// What a whole-film segment request does next.
 enum FilmStep {
-    /// Serve this file, written by the run from segment `first`.
+    /// Serve these files, joined, written by the run from segment `first`.
     Serve {
-        path: PathBuf,
+        paths: Vec<PathBuf>,
         first: u64,
     },
     Wait,
@@ -703,7 +790,7 @@ async fn serve_film_segment(
         let step = shared.jobs.lock().ok().and_then(|mut jobs| {
             let entry = jobs.get_mut(&job)?;
             let film = film_state(shared, job, entry)?;
-            film.advance_frontiers(fmp4);
+            film.advance_frontiers(plan);
             Some(match wanted {
                 None => init_step(shared, job, film, plan, source_url),
                 Some(n) => segment_step(shared, job, film, n, plan, source_url),
@@ -712,22 +799,32 @@ async fn serve_film_segment(
         match step {
             None => return StatusCode::NOT_FOUND.into_response(),
             Some(FilmStep::Fail(code)) => return code.into_response(),
-            Some(FilmStep::Serve { path, first }) => {
-                let Ok(mut bytes) = tokio::fs::read(&path).await else {
+            Some(FilmStep::Serve { paths, first }) => {
+                let mut bytes = Vec::new();
+                for path in &paths {
+                    match tokio::fs::read(path).await {
+                        Ok(b) => bytes.extend_from_slice(&b),
+                        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
+                let Some(dir) = paths.first().and_then(|p| p.parent()).map(PathBuf::from) else {
                     return StatusCode::NOT_FOUND.into_response();
                 };
                 match wanted {
                     // Still being written: wait for the rest.
-                    None if crate::fmp4::timescales(&bytes).is_none() => {}
+                    None if crate::fmp4::tracks(&bytes).is_none() => {}
                     None => return (StatusCode::OK, headers, bytes).into_response(),
                     Some(n) => {
-                        if fmp4 && !to_film_time(&path, first, &mut bytes).await {
+                        // Video: this segment's key frame where the playlist has it; audio:
+                        // from where the run seeked to.
+                        let video_at = plan.segment_start(n) + FMP4_OFFSET;
+                        let other_at = plan.run_start(first) + FMP4_OFFSET;
+                        if fmp4 && !to_film_time(&dir, first, video_at, other_at, &mut bytes).await
+                        {
                             tracing::warn!(job, n, "could not move a segment to film time");
                             return StatusCode::BAD_GATEWAY.into_response();
                         }
-                        if let Some(dir) = path.parent() {
-                            tokio::spawn(prune_film(dir.to_path_buf(), n));
-                        }
+                        tokio::spawn(prune_film(dir, plan.clone(), n));
                         return (StatusCode::OK, headers, bytes).into_response();
                     }
                 }
@@ -753,7 +850,10 @@ fn init_step(
     for &first in film.firsts.iter().rev() {
         let path = film.dir.join(run_init_name(first));
         if path.exists() {
-            return FilmStep::Serve { path, first };
+            return FilmStep::Serve {
+                paths: vec![path],
+                first,
+            };
         }
     }
     if !film
@@ -785,9 +885,18 @@ fn segment_step(
 ) -> FilmStep {
     let fmp4 = plan.hls_fmp4();
     for &first in film.firsts.iter().rev().filter(|&&f| f <= n) {
-        let path = film.dir.join(film_segment(fmp4, first, n));
-        if path.exists() {
-            return FilmStep::Serve { path, first };
+        let paths = if plan.copies_key_frames() {
+            read_run(&film.dir, plan, first)
+                .and_then(|run| {
+                    run.segment(plan, n)
+                        .map(|names| names.iter().map(|f| film.dir.join(f)).collect())
+                })
+                .unwrap_or_default()
+        } else {
+            vec![film.dir.join(film_segment(fmp4, first, n))]
+        };
+        if !paths.is_empty() && paths.iter().all(|p| p.exists()) {
+            return FilmStep::Serve { paths, first };
         }
     }
     // A run that started right here and ended without it: there is no such segment
@@ -812,32 +921,56 @@ fn segment_step(
     FilmStep::Wait
 }
 
-/// Shifts fragmented-MP4 segment `bytes` (at `path`, from the run that started at
-/// segment `first`) from that run's clock to the film's.
-async fn to_film_time(path: &std::path::Path, first: u64, bytes: &mut [u8]) -> bool {
-    let Some(dir) = path.parent() else {
-        return false;
-    };
+/// Shifts fragmented-MP4 segment `bytes` (in `dir`, from the run that started at
+/// segment `first`) from that run's clock to the film's (see [`crate::fmp4::shift`]).
+async fn to_film_time(
+    dir: &std::path::Path,
+    first: u64,
+    video_at: f64,
+    other_at: f64,
+    bytes: &mut [u8],
+) -> bool {
     let Ok(init) = tokio::fs::read(dir.join(run_init_name(first))).await else {
         return false;
     };
-    crate::fmp4::timescales(&init)
-        .and_then(|scales| crate::fmp4::shift(bytes, &scales, first * HLS_SEGMENT_SECS))
+    crate::fmp4::tracks(&init)
+        .and_then(|tracks| crate::fmp4::shift(bytes, &tracks, video_at, other_at))
         .is_some()
 }
 
 /// Deletes whole-film segments far from segment `at`, the one the device asked for
-/// last: more than [`HLS_KEEP_BEHIND`] behind or [`FILM_KEEP_AHEAD`] ahead.
-async fn prune_film(dir: PathBuf, at: u64) {
+/// last: more than [`HLS_KEEP_BEHIND`] behind or [`FILM_KEEP_AHEAD`] ahead (copied
+/// video: the key frame files that far from it in time).
+async fn prune_film(dir: PathBuf, plan: Plan, at: u64) {
     let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
         return;
     };
+    let behind = (HLS_KEEP_BEHIND * HLS_SEGMENT_SECS) as f64;
+    let ahead = (FILM_KEEP_AHEAD * HLS_SEGMENT_SECS) as f64;
+    let now = plan.segment_start(at);
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
-        if let Some(n) = name.to_str().and_then(film_segment_number)
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if let Some(n) = film_segment_number(name)
             && (n + HLS_KEEP_BEHIND < at || n > at + FILM_KEEP_AHEAD)
         {
             let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+        // A copied-video run's playlist: its key frame files by time.
+        if let Some(first) = name
+            .strip_prefix("run-")
+            .and_then(|r| r.strip_suffix(".m3u8"))
+            .and_then(|f| f.parse::<u64>().ok())
+            && plan.copies_key_frames()
+            && let Ok(text) = tokio::fs::read_to_string(entry.path()).await
+        {
+            for (file, t) in RunFiles::parse(&text, plan.run_key_frame(first)).files {
+                if (t < now - behind || t > now + ahead) && !file.contains(['/', '\\']) {
+                    let _ = tokio::fs::remove_file(dir.join(file)).await;
+                }
+            }
         }
     }
 }
@@ -988,6 +1121,46 @@ mod tests {
         ] {
             assert_eq!(film_segment_number(keep), None, "{keep}");
         }
+    }
+
+    #[test]
+    fn a_copied_run_s_key_frame_files_are_joined_into_segments() {
+        use crate::plan::{AudioAction, VideoAction};
+        let plan = Plan {
+            target: Target::Chromecast,
+            video: VideoAction::Copy,
+            hevc_copy: false,
+            audio_index: None,
+            audio: AudioAction::Copy,
+            duration_secs: Some(30.0),
+            cuts: Some(vec![0.0, 4.5, 10.427, 20.0].into()),
+        };
+        // ffmpeg's playlist of the run from segment 1 (4.5 s), mid-write: the last
+        // name has no line end yet.
+        let text = "#EXTM3U\n#EXT-X-VERSION:6\n#EXTINF:2.461000,\nr1-k00000.ts\n\
+                    #EXTINF:3.466000,\nr1-k00001.ts\n#EXTINF:4.000000,\nr1-k00002.ts\n\
+                    #EXTINF:5.573000,\nr1-k00003.ts\n#EXTINF:4.2,\nr1-k0000";
+        let run = RunFiles::parse(text, 4.5);
+        assert_eq!(run.files.len(), 4);
+        assert!(!run.ended);
+        assert!((run.covered - 20.0).abs() < 1e-6);
+        assert_eq!(
+            run.segment(&plan, 1),
+            Some(vec!["r1-k00000.ts", "r1-k00001.ts"])
+        );
+        assert_eq!(
+            run.segment(&plan, 2),
+            Some(vec!["r1-k00002.ts", "r1-k00003.ts"])
+        );
+        // The last segment needs the run to have ended.
+        assert!(!run.complete(&plan, 3));
+        assert_eq!(run.segment(&plan, 3), None);
+        let done = RunFiles::parse(
+            "#EXTINF:4.5,\nr1-k00000.ts\n#EXTINF:5.927,\nr1-k00001.ts\n\
+             #EXTINF:9.573,\nr1-k00002.ts\n#EXTINF:10.0,\nr1-k00003.ts\n#EXT-X-ENDLIST\n",
+            4.5,
+        );
+        assert_eq!(done.segment(&plan, 3), Some(vec!["r1-k00003.ts"]));
     }
 
     #[test]

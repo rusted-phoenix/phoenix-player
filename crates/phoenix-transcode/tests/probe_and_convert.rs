@@ -144,7 +144,9 @@ async fn a_chromecast_gets_a_growing_playlist_of_copied_video() {
     let work = file.with_file_name("hls-work");
     let tc = Transcoder::new(tools.clone()).with_work_dir(work.clone());
     let source = file.to_string_lossy().into_owned();
-    let info = tc.probe(&source).await.unwrap();
+    let mut info = tc.probe(&source).await.unwrap();
+    // Without the file's key frames (no index), copied video keeps a growing playlist.
+    info.keyframes = None;
     let http = reqwest::Client::new();
     let host = "127.0.0.1".parse().unwrap();
 
@@ -314,7 +316,7 @@ async fn a_converted_film_is_one_playlist_the_device_seeks_in() {
     let base = url.rsplit_once('/').unwrap().0.to_owned();
 
     // Starts at 12 s (segment 3), seeks back to the start, then on to the end: every
-    // segment carries the film's own time (+ MPEG-TS's 1.4 s), whichever run made it.
+    // segment carries the film's own time (+ 2.4 s), whichever run made it.
     for n in [3_u64, 0, 1, 4, 2] {
         let got = http
             .get(format!("{base}/seg{n:05}.ts"))
@@ -325,7 +327,7 @@ async fn a_converted_film_is_one_playlist_the_device_seeks_in() {
         let out = file.with_file_name(format!("film-seg{n}.ts"));
         std::fs::write(&out, got.bytes().await.unwrap()).unwrap();
         let start = start_time(&tools, &out).await;
-        let expected = (n * 4) as f64 + 1.4;
+        let expected = (n * 4) as f64 + 2.4;
         assert!(
             (start - expected).abs() < 0.3,
             "segment {n} starts at {start}"
@@ -441,7 +443,7 @@ async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock()
         let out = file.with_file_name(format!("hdr-seg{n}.mp4"));
         std::fs::write(&out, [init.as_slice(), seg.as_slice()].concat()).unwrap();
         let start = start_time(&tools, &out).await;
-        let expected = (n * 4) as f64;
+        let expected = (n * 4) as f64 + 1.4;
         assert!(
             (start - expected).abs() < 0.2,
             "segment {n} starts at {start}"
@@ -476,11 +478,154 @@ async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock()
     tc.release(job);
 }
 
+/// Makes a 20 s MKV of `codec` video (key frames every 55 frames, so at uneven times,
+/// with B-frames) + AC3 in a temp folder.
+async fn copy_sample(tools: &FfmpegTools, codec: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join(format!("copy-{codec}.mkv"));
+    let mut cmd = tokio::process::Command::new(&tools.ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24:d=20"])
+        .args(["-f", "lavfi", "-i", "sine=f=440:d=20"]);
+    if codec == "hevc" {
+        cmd.args(["-c:v", "libx265", "-pix_fmt", "yuv420p10le"])
+            .args([
+                "-x265-params",
+                "keyint=55:min-keyint=55:scenecut=0:log-level=error",
+            ]);
+    } else {
+        cmd.args([
+            "-c:v",
+            "libx264",
+            "-g",
+            "55",
+            "-keyint_min",
+            "55",
+            "-sc_threshold",
+            "0",
+        ]);
+    }
+    let ok = cmd
+        .args(["-c:a", "ac3"])
+        .arg(&out)
+        .status()
+        .await
+        .unwrap()
+        .success();
+    assert!(ok, "could not make the {codec} sample");
+    out
+}
+
+#[tokio::test]
+#[ignore = "runs the bundled FFmpeg (tools/fetch-ffmpeg.ps1) for a few seconds"]
+async fn copied_video_is_one_playlist_cut_at_the_film_s_own_key_frames() {
+    let tools = tools().expect("FFmpeg not found; run tools/fetch-ffmpeg.ps1");
+    let http = reqwest::Client::new();
+    // H.264 for an older Chromecast (MPEG-TS), HEVC for a Google TV (fragmented MP4).
+    for (codec, model) in [
+        ("h264", "Chromecast"),
+        ("hevc", "Chromecast with Google TV"),
+    ] {
+        let file = copy_sample(&tools, codec).await;
+        let tc = Transcoder::new(tools.clone()).with_work_dir(file.with_file_name("copy-work"));
+        let source = file.to_string_lossy().into_owned();
+        let info = tc.probe(&source).await.unwrap();
+        assert!(
+            info.keyframes.as_ref().is_some_and(|k| k.len() >= 8),
+            "{codec}"
+        );
+        let p = plan(
+            Level::Remux,
+            Some(&info),
+            &DeviceProfile::chromecast(Some(model)),
+        )
+        .unwrap();
+        assert_eq!(p.video, VideoAction::Copy);
+        assert!(p.whole_film() && p.copies_key_frames(), "{codec}");
+        let fmp4 = p.hls_fmp4();
+        assert_eq!(fmp4, codec == "hevc");
+        let count = p.segment_count();
+        assert_eq!(count, 5, "{codec}: {:?}", p.cuts);
+        // Segment 0 starts with the film, at its first frame.
+        let first_frame = info.keyframes.as_ref().map_or(0.0, |k| k[0]);
+        let starts: Vec<f64> = (0..count)
+            .map(|n| p.segment_start(n).max(first_frame))
+            .collect();
+        let job = tc.register(source.clone(), p, None).await.unwrap();
+        // Resuming at 10 s: segment 2 (9.17 s on).
+        let url = tc
+            .stream_url(job, 10, "127.0.0.1".parse().unwrap())
+            .await
+            .unwrap();
+        let playlist = http.get(&url).send().await.unwrap().text().await.unwrap();
+        assert!(playlist.contains("#EXTINF:4.583,"), "{playlist}");
+        let base = url.rsplit_once('/').unwrap().0.to_owned();
+        let init = if fmp4 {
+            let got = http.get(format!("{base}/init.mp4")).send().await.unwrap();
+            assert_eq!(got.status(), 200);
+            got.bytes().await.unwrap().to_vec()
+        } else {
+            Vec::new()
+        };
+        let ext = if fmp4 { "m4s" } else { "ts" };
+        for n in [2_u64, 3, 0, 1, 4] {
+            let got = http
+                .get(format!("{base}/seg{n:05}.{ext}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(got.status(), 200, "{codec} segment {n}");
+            let out = file.with_file_name(format!(
+                "copy-{codec}-{n}.{}",
+                if fmp4 { "mp4" } else { "ts" }
+            ));
+            std::fs::write(
+                &out,
+                [init.as_slice(), &got.bytes().await.unwrap()].concat(),
+            )
+            .unwrap();
+            // 1.4 s later, as MPEG-TS has it (whole-film MPEG-TS: a second more).
+            let expected = starts[n as usize] + if fmp4 { 1.4 } else { 2.4 };
+            let start = start_time(&tools, &out).await;
+            assert!(
+                (start - expected).abs() < 0.05,
+                "{codec} segment {n} starts at {start}, not {expected}"
+            );
+            let audio: f64 = probe_entry(&tools, &out, "a:0", "start_time")
+                .await
+                .parse()
+                .unwrap();
+            // Audio frames don't line up with key frames; a run's audio starts where it
+            // seeked, just past its first key frame.
+            assert!(
+                audio > expected - 0.25 && audio < expected + 0.25,
+                "{codec} segment {n} audio starts at {audio}, not {expected}"
+            );
+        }
+
+        // An HLS player (ffmpeg's) through the whole film: one clock, no jumps.
+        let out = tokio::process::Command::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "warning", "-i", &url])
+            .args(["-f", "null", "-"])
+            .output()
+            .await
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{log}");
+        assert!(
+            !log.contains("Non-monoton") && !log.contains("discontinuity"),
+            "{codec}: {log}"
+        );
+        tc.release(job);
+    }
+}
+
 /// Seconds a segment of the conversion at `url`'s folder takes to arrive.
-async fn time_segment(http: &reqwest::Client, base: &str, n: u64) -> f64 {
+async fn time_segment(http: &reqwest::Client, base: &str, n: u64, ext: &str) -> f64 {
     let at = std::time::Instant::now();
     let got = http
-        .get(format!("{base}/seg{n:05}.ts"))
+        .get(format!("{base}/seg{n:05}.{ext}"))
         .send()
         .await
         .unwrap();
@@ -492,9 +637,12 @@ async fn time_segment(http: &reqwest::Client, base: &str, n: u64) -> f64 {
     at.elapsed().as_secs_f64()
 }
 
-/// `$env:PHOENIX_TEST_FILE = "<a long film>"` (re-encoded for an H.264-only
-/// Chromecast): resume at 19:00, play on, seek back to the start and near the end,
-/// printing how long each segment takes.
+/// `$env:PHOENIX_TEST_FILE = "<a long film>"`, cast to the Chromecast model in
+/// `PHOENIX_TEST_MODEL` (default an H.264-only one, so usually re-encoded; a
+/// "Chromecast with Google TV" gets HEVC copied): resume at 19:00, play on, seek back
+/// to the start and near the end, printing how long each segment takes. A torrent that
+/// isn't complete has holes when read as a file: `PHOENIX_TEST_UPTO=<secs>` keeps the
+/// test before them.
 #[tokio::test]
 #[ignore = "converts PHOENIX_TEST_FILE with the bundled FFmpeg"]
 async fn a_real_film_is_served_from_wherever_the_device_seeks() {
@@ -504,14 +652,30 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
     let tools = tools().expect("FFmpeg not found; run tools/fetch-ffmpeg.ps1");
     let tc = Transcoder::new(tools);
     let info = tc.probe(&file).await.unwrap();
-    let p = plan(
-        Level::Full,
-        Some(&info),
-        &DeviceProfile::chromecast(Some("Chromecast")),
-    )
-    .unwrap();
+    let model = std::env::var("PHOENIX_TEST_MODEL").unwrap_or_else(|_| "Chromecast".into());
+    let profile = DeviceProfile::chromecast(Some(&model)).with_hevc_output(tc.hevc_output().await);
+    let p = plan(first_level(Some(&info), &profile), Some(&info), &profile).unwrap();
+    println!("{model}: video {:?}, audio {:?}", p.video, p.audio);
+    let n = p.segment_count();
+    println!(
+        "last segments start at {:?}, film ends at {:?}",
+        (n.saturating_sub(4)..n)
+            .map(|i| p.segment_start(i))
+            .collect::<Vec<_>>(),
+        p.duration_secs
+    );
     assert!(p.whole_film());
     let last = p.segment_count() - 1;
+    let ext = if p.hls_fmp4() { "m4s" } else { "ts" };
+    let copied = p.copies_key_frames();
+    let end = std::env::var("PHOENIX_TEST_UPTO")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .map_or(last, |upto| p.segment_at(upto));
+    let resume = (0..=last)
+        .rev()
+        .find(|&n| p.segment_start(n) <= 1140.0)
+        .unwrap();
     let job = tc.register(file, p, None).await.unwrap();
     let url = tc
         .stream_url(job, 1140, "127.0.0.1".parse().unwrap())
@@ -526,20 +690,26 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
         last + 1
     );
     let base = url.rsplit_once('/').unwrap().0.to_owned();
-    assert!(playlist.contains(&format!("seg{last:05}.ts")));
+    assert!(playlist.contains(&format!("seg{last:05}.{ext}")));
+    if ext == "m4s" {
+        let at = std::time::Instant::now();
+        let init = http.get(format!("{base}/init.mp4")).send().await.unwrap();
+        assert_eq!(init.status(), 200);
+        println!("init segment: {:.2} s", at.elapsed().as_secs_f64());
+    }
     for (what, n) in [
-        ("resume at 19:00", 285),
-        ("next", 286),
-        ("next", 287),
+        ("resume at 19:00", resume),
+        ("next", resume + 1),
+        ("next", resume + 2),
         ("seek back to 0:00", 0),
         ("next", 1),
         ("seek +8 s", 3),
-        ("seek near the end", last - 2),
-        ("last segment", last),
+        ("seek near the end", end.saturating_sub(2)),
+        ("last segment", end),
     ] {
         println!(
             "{what:<32} seg {n:>5}: {:.2} s",
-            time_segment(&http, &base, n).await
+            time_segment(&http, &base, n, ext).await
         );
     }
 
@@ -562,9 +732,71 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
     let log = String::from_utf8_lossy(&out.stderr);
     println!("player log: {}", log.trim());
     assert!(out.status.success());
+    // Copied video: ffmpeg guesses each run's decode times (Matroska has none), a few
+    // frames apart between runs; where runs meet at a key frame, players start over
+    // from it. Shown times line up.
     assert!(
-        !log.contains("Non-monoton") && !log.contains("discontinuity"),
+        !log.contains("Non-monoton") && (copied || !log.contains("discontinuity")),
         "{log}"
     );
     tc.release(job);
+}
+
+/// `$env:PHOENIX_TEST_FILE = "<a Matroska film>"`: the key frames read from the file's
+/// index match the key frames ffprobe finds in the first minute and around 19:00.
+#[tokio::test]
+#[ignore = "reads PHOENIX_TEST_FILE"]
+async fn a_real_matroska_film_tells_its_key_frames() {
+    let Ok(file) = std::env::var("PHOENIX_TEST_FILE") else {
+        return;
+    };
+    let tools = tools().expect("FFmpeg not found; run tools/fetch-ffmpeg.ps1");
+    let tc = Transcoder::new(tools.clone());
+    let at = std::time::Instant::now();
+    let info = tc.probe(&file).await.unwrap();
+    let keys = info.keyframes.expect("no key frame index");
+    println!(
+        "{} key frames in {:.2} s (probe included)",
+        keys.len(),
+        at.elapsed().as_secs_f64()
+    );
+    for interval in ["0%+60", "1130%+40"] {
+        let out = tokio::process::Command::new(&tools.ffprobe)
+            .args(["-v", "error", "-read_intervals", interval])
+            .args([
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "packet=pts_time,flags",
+            ])
+            .args(["-of", "csv=p=0"])
+            .arg(&file)
+            .output()
+            .await
+            .unwrap();
+        let found: Vec<f64> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| l.contains('K'))
+            .filter_map(|l| l.split(',').next()?.parse().ok())
+            .collect();
+        assert!(!found.is_empty());
+        for k in &found {
+            assert!(
+                keys.iter().any(|x| (x - k).abs() < 0.002),
+                "key frame {k} not in the index"
+            );
+        }
+        // And nothing else (cue points of subtitle tracks aren't video key frames).
+        let (from, len) = interval.split_once("%+").unwrap();
+        let (from, len): (f64, f64) = (from.parse().unwrap(), len.parse().unwrap());
+        for x in keys
+            .iter()
+            .filter(|&&x| x >= from + 1.0 && x < from + len - 1.0)
+        {
+            assert!(
+                found.iter().any(|k| (x - k).abs() < 0.002),
+                "{x} in the index is no key frame"
+            );
+        }
+    }
 }

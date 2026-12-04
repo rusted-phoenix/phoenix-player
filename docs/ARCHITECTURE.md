@@ -64,14 +64,18 @@ re-encoded, the playlist is the whole film in 4 s MPEG-TS segments (VOD), and a 
 is converted when the device asks for it: `ffmpeg` runs from there (`-ss`, film-time
 timestamps via `-output_ts_offset`, forced key frames so every segment starts where the
 playlist says; HEVC conversions use fragmented MP4 segments instead, written per run
-and moved to film time by the server, which rewrites each fragment's decode time) and goes on at about playback speed after a one-minute head start. The
-device is told where to begin, shows the film's own time and seeks by itself. When the
-video is copied (segments can only start at the original's key frames), the playlist
-grows as `ffmpeg` writes from the start time (fragmented MP4 segments for HEVC). Either
-way segments far from the device are deleted, and the folder when the cast moves on.
-DLNA streams and copied-video playlists can't be seeked inside: a seek restarts
-`ffmpeg` at the new time and reloads the device, and positions are counted from that
-start. FFmpeg (GPLv3 build, pinned by
+and moved to film time by the server, which rewrites each fragment's decode time) and
+goes on at about playback speed after a one-minute head start. When the video is
+copied, the playlist is the whole film too if the file's key frames are known (a
+Matroska file's own index, `Cues`, read with a few range requests): segments start at
+key frames at least 4 s apart, a run writes a file at every key frame
+(`-hls_time 0.001`) and the server joins them into the playlist's segments, using the
+run's own playlist to know which file holds which time. Either way the device is told
+where to begin, shows the film's own time and seeks by itself. Without a key frame
+index, copied video gets a playlist that grows as `ffmpeg` writes from the start time.
+Segments far from the device are deleted, and the folder when the cast moves on. DLNA
+streams and growing playlists can't be seeked inside: a seek restarts `ffmpeg` at the
+new time and reloads the device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
 executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
 `Contents/Resources/ffmpeg`, signed to run inside the app's sandbox

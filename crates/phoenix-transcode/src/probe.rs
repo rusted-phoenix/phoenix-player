@@ -19,6 +19,9 @@ pub struct MediaInfo {
     pub video: Option<VideoInfo>,
     /// Every audio stream, in file order.
     pub audio: Vec<AudioInfo>,
+    /// Key frame times of the video in seconds, sorted, from the file's own index
+    /// (Matroska `Cues`); `None` when unknown.
+    pub keyframes: Option<Vec<f64>>,
 }
 
 /// One video stream.
@@ -166,6 +169,7 @@ pub fn parse_ffprobe_json(json: &str) -> Result<MediaInfo, TranscodeError> {
             .filter(|d| d.is_finite() && *d > 0.0),
         video,
         audio,
+        keyframes: None,
     })
 }
 

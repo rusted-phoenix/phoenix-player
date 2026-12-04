@@ -3,6 +3,7 @@
 
 use crate::probe::{MediaInfo, VideoInfo};
 use crate::tools::VideoEncoder;
+use std::sync::Arc;
 
 /// Length of one HLS segment of a Chromecast conversion, in seconds.
 pub const HLS_SEGMENT_SECS: u64 = 4;
@@ -225,28 +226,100 @@ pub struct Plan {
     pub audio: AudioAction,
     /// Length of the film in seconds, from the probe.
     pub duration_secs: Option<f64>,
+    /// Copied video: where each whole-film segment starts (seconds; key frames of the
+    /// original, see [`segment_starts`]). `None` when the file's key frames are unknown.
+    pub cuts: Option<Arc<[f64]>>,
 }
 
+/// Seconds MPEG-TS whole-film segments run behind the film's clock (plus the 1.4 s the
+/// muxer adds); see [`Output::HlsSegments`].
+pub const TS_LEAD: f64 = 1.0;
+
+/// How far past a key frame a stream-copy run seeks: ffmpeg seeks 3/23 s early when the
+/// video reorders frames, which would land on the key frame before.
+const COPY_SEEK_PAST: f64 = 0.2;
+
 impl Plan {
-    /// A Chromecast gets the whole film as one HLS playlist of [`HLS_SEGMENT_SECS`]
-    /// segments, each converted when the device asks for it: the device shows the film's
-    /// own time and seeks by itself. Needs re-encoded video (segments then start exactly
-    /// where the playlist says: forced key frames) and a known length.
+    /// A Chromecast gets the whole film as one HLS playlist of segments, each converted
+    /// when the device asks for it: the device shows the film's own time and seeks by
+    /// itself. Needs a known length and either re-encoded video (every
+    /// [`HLS_SEGMENT_SECS`], forced key frames) or copied video with its key frames
+    /// known ([`Plan::cuts`]).
     pub fn whole_film(&self) -> bool {
-        self.target == Target::Chromecast
-            && matches!(
-                self.video,
-                VideoAction::Encode { .. } | VideoAction::EncodeHevc
-            )
-            && self.duration_secs.is_some_and(|d| d >= 1.0)
+        let video = match self.video {
+            VideoAction::Encode { .. } | VideoAction::EncodeHevc => true,
+            VideoAction::Copy => self.cuts.is_some(),
+        };
+        self.target == Target::Chromecast && video && self.duration_secs.is_some_and(|d| d >= 1.0)
+    }
+
+    /// Copied video cut at the original's key frames ([`Plan::cuts`]).
+    pub fn copies_key_frames(&self) -> bool {
+        self.video == VideoAction::Copy && self.cuts.is_some()
     }
 
     /// Segments of the whole-film playlist (see [`Plan::whole_film`]).
     /// A remainder under a quarter second joins the last segment: ffmpeg writes no
     /// segment that short.
     pub fn segment_count(&self) -> u64 {
+        if let Some(cuts) = self.cuts.as_ref().filter(|_| self.copies_key_frames()) {
+            return cuts.len() as u64;
+        }
         let secs = self.duration_secs.unwrap_or(0.0).max(0.0);
         ((secs - 0.25) / HLS_SEGMENT_SECS as f64).ceil().max(1.0) as u64
+    }
+
+    /// Where whole-film segment `n` starts, in seconds of the film.
+    pub fn segment_start(&self, n: u64) -> f64 {
+        match self.cuts.as_ref().filter(|_| self.copies_key_frames()) {
+            Some(cuts) => usize::try_from(n)
+                .ok()
+                .and_then(|i| cuts.get(i))
+                .copied()
+                .unwrap_or_else(|| self.duration_secs.unwrap_or(0.0)),
+            None => (n * HLS_SEGMENT_SECS) as f64,
+        }
+    }
+
+    /// The segment that plays film second `secs`.
+    pub fn segment_at(&self, secs: f64) -> u64 {
+        let last = self.segment_count().saturating_sub(1);
+        match self.cuts.as_ref().filter(|_| self.copies_key_frames()) {
+            Some(cuts) => cuts.partition_point(|&s| s <= secs).saturating_sub(1) as u64,
+            None => ((secs.max(0.0) / HLS_SEGMENT_SECS as f64) as u64).min(last),
+        }
+    }
+
+    /// Where segment `n` ends: the next one's start, or the end of the film.
+    pub fn segment_end(&self, n: u64) -> f64 {
+        if n + 1 >= self.segment_count() {
+            self.duration_secs.unwrap_or(0.0)
+        } else {
+            self.segment_start(n + 1)
+        }
+    }
+
+    /// The first key frame a whole-film run from segment `first` writes. Copied video
+    /// starts a segment early: ffmpeg's guessed decode times of copied Matroska video
+    /// settle only after the first key frame, and segments where they haven't would
+    /// not join smoothly onto another run's.
+    pub fn run_key_frame(&self, first: u64) -> f64 {
+        if self.copies_key_frames() {
+            self.segment_start(first.saturating_sub(1))
+        } else {
+            self.segment_start(first)
+        }
+    }
+
+    /// The `-ss` of a whole-film run from segment `first` (0: none): where its
+    /// converted audio starts.
+    pub fn run_start(&self, first: u64) -> f64 {
+        let key = self.run_key_frame(first);
+        if key > 0.0 && self.copies_key_frames() {
+            key + COPY_SEEK_PAST
+        } else {
+            key
+        }
     }
 
     /// The whole-film HLS playlist (VOD): [`HLS_SEGMENT_SECS`] segments named
@@ -257,25 +330,22 @@ impl Plan {
         if !self.whole_film() {
             return None;
         }
-        let total = self.duration_secs.unwrap_or(0.0);
         let count = self.segment_count();
         let fmp4 = self.hls_fmp4();
+        let longest = (0..count)
+            .map(|n| self.segment_end(n) - self.segment_start(n))
+            .fold(HLS_SEGMENT_SECS as f64, f64::max);
         let mut p = format!(
             "#EXTM3U\n#EXT-X-VERSION:{}\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n\
              #EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n",
             if fmp4 { 7 } else { 3 },
-            HLS_SEGMENT_SECS + 1
+            longest.ceil() as u64 + 1
         );
         if fmp4 {
             let _ = writeln!(p, "#EXT-X-MAP:URI=\"{HLS_INIT}\"");
         }
         for n in 0..count {
-            let start = (n * HLS_SEGMENT_SECS) as f64;
-            let len = if n + 1 == count {
-                total - start
-            } else {
-                HLS_SEGMENT_SECS as f64
-            };
+            let len = self.segment_end(n) - self.segment_start(n);
             let _ = write!(p, "#EXTINF:{len:.3},\n{}\n", segment_name(n, fmp4));
         }
         p.push_str("#EXT-X-ENDLIST\n");
@@ -356,6 +426,14 @@ pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> 
             };
             let video_copy = info.video.as_ref().is_some_and(|v| profile.plays_video(v));
             let hevc = info.video.as_ref().is_some_and(|v| profile.keeps_4k_hdr(v));
+            let hevc_copy = video_copy && info.video.as_ref().is_some_and(|v| v.codec == "hevc");
+            let cuts: Option<Arc<[f64]>> = match (video_copy, &info.keyframes, info.duration_secs) {
+                (true, Some(keys), Some(total)) => Some(segment_starts(keys, total).into()),
+                _ => None,
+            };
+            // Copied HEVC cut at key frames for a Chromecast (fragmented MP4): audio is
+            // always converted, so it starts exactly where each run seeks.
+            let fmp4_cuts = profile.target == Target::Chromecast && hevc_copy && cuts.is_some();
             Some(Plan {
                 duration_secs: info.duration_secs,
                 target: profile.target,
@@ -364,13 +442,14 @@ pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> 
                     (false, true) => VideoAction::EncodeHevc,
                     (false, false) => VideoAction::Encode { tonemap },
                 },
-                hevc_copy: video_copy && info.video.as_ref().is_some_and(|v| v.codec == "hevc"),
+                hevc_copy,
                 audio_index: audio.map(|a| a.index),
-                audio: if audio.is_some_and(|a| profile.plays_audio(&a.codec)) {
+                audio: if audio.is_some_and(|a| profile.plays_audio(&a.codec)) && !fmp4_cuts {
                     AudioAction::Copy
                 } else {
                     AudioAction::Encode
                 },
+                cuts,
             })
         }
         Level::Full => Some(Plan {
@@ -380,8 +459,22 @@ pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> 
             hevc_copy: false,
             audio_index: audio.map(|a| a.index),
             audio: AudioAction::Encode,
+            cuts: None,
         }),
     }
+}
+
+/// Whole-film segment starts for copied video: the film's start, then each key frame
+/// at least [`HLS_SEGMENT_SECS`] after the previous start and a second before the end.
+pub fn segment_starts(keyframes: &[f64], duration: f64) -> Vec<f64> {
+    let mut starts = vec![0.0];
+    for &k in keyframes {
+        let last = starts.last().copied().unwrap_or(0.0);
+        if k - last >= HLS_SEGMENT_SECS as f64 && duration - k >= 1.0 {
+            starts.push(k);
+        }
+    }
+    starts
 }
 
 /// HDR → SDR (BT.709) with the `hable` curve, after scaling down.
@@ -411,8 +504,13 @@ pub fn ffmpeg_args(
             "10",
         ]);
     }
-    if start_secs > 0 {
-        push(&["-ss", &start_secs.to_string()]);
+    // Whole-film runs seek to their first segment (exactly, or just past a key frame).
+    let seek = match output {
+        Output::HlsSegments { first } => format_secs(plan.run_start(*first)),
+        _ => start_secs.to_string(),
+    };
+    if seek != "0" {
+        push(&["-ss", &seek]);
     }
     if matches!(output, Output::Hls | Output::HlsSegments { .. }) {
         // HLS segments pile up on disk: convert a minute ahead, then about as fast as
@@ -495,9 +593,11 @@ pub fn ffmpeg_args(
         AudioAction::Encode => push(&["-c:a", "aac", "-ac", "2", "-b:a", "192k"]),
     }
     // Streams start at 0, except MPEG-TS whole-film segments: they keep the film's
-    // clock (make_zero would undo -output_ts_offset).
+    // clock exactly (make_zero would undo -output_ts_offset; make_non_negative would
+    // move the film's start by a reordering delay, and no later run's). MPEG-TS adds
+    // its own 1.4 s, so nothing goes below 0.
     let shift = if matches!(output, Output::HlsSegments { .. }) && !plan.hls_fmp4() {
-        "make_non_negative"
+        "disabled"
     } else {
         "make_zero"
     };
@@ -540,21 +640,32 @@ pub fn ffmpeg_args(
         }
         Output::HlsSegments { first } => {
             let fmp4 = plan.hls_fmp4();
+            let copy = plan.copies_key_frames();
             if !fmp4 {
-                // Timestamps on the film's clock, so segments of different runs line up.
-                push(&["-output_ts_offset", &start_secs.to_string()]);
+                // Timestamps on the film's clock, so segments of different runs line up,
+                // a second late: video that reorders frames then never decodes before 0
+                // (the muxer would move run 0 alone by that delay).
+                let offset = format_secs(plan.run_start(*first) + TS_LEAD);
+                push(&["-output_ts_offset", &offset]);
             }
+            // Copied video: a file at every key frame (numbered from 0), joined into the
+            // playlist's segments when served. Else one file per segment.
+            let (hls_time, start_number) = if copy {
+                ("0.001".to_owned(), "0".to_owned())
+            } else {
+                (HLS_SEGMENT_SECS.to_string(), first.to_string())
+            };
             push(&[
                 "-f",
                 "hls",
                 "-hls_time",
-                &HLS_SEGMENT_SECS.to_string(),
+                &hls_time,
                 "-hls_list_size",
                 "0",
                 "-hls_flags",
                 "independent_segments+temp_file",
                 "-start_number",
-                &first.to_string(),
+                &start_number,
             ]);
             let segments = if fmp4 {
                 // No edit list: every run's init segment is then the same, and a
@@ -567,19 +678,42 @@ pub fn ffmpeg_args(
                     "-hls_segment_options",
                     "use_editlist=0",
                 ]);
-                format!("r{first}-seg%05d.m4s")
+                if copy {
+                    format!("r{first}-k%05d.m4s")
+                } else {
+                    format!("r{first}-seg%05d.m4s")
+                }
             } else {
                 push(&["-hls_segment_type", "mpegts"]);
-                "seg%05d.ts".to_owned()
+                if copy {
+                    format!("r{first}-k%05d.ts")
+                } else {
+                    "seg%05d.ts".to_owned()
+                }
             };
             push(&[
                 "-hls_segment_filename",
                 &segments,
-                &format!("run-{first}.m3u8"),
+                &run_playlist_name(*first),
             ]);
         }
     }
     a
+}
+
+/// Seconds for an ffmpeg option: whole numbers as they are, else to the millisecond.
+fn format_secs(secs: f64) -> String {
+    if secs.fract() == 0.0 {
+        format!("{secs:.0}")
+    } else {
+        format!("{secs:.3}")
+    }
+}
+
+/// ffmpeg's own playlist of the whole-film run from segment `first` (copied video:
+/// lists the run's key frame files and their lengths).
+pub fn run_playlist_name(first: u64) -> String {
+    format!("run-{first}.m3u8")
 }
 
 /// File name of segment `n` (`segNNNNN.ts`, or `.m4s` for fragmented MP4).
@@ -624,6 +758,7 @@ mod tests {
                     default: false,
                 })
                 .collect(),
+            keyframes: None,
         }
     }
 
@@ -815,10 +950,10 @@ mod tests {
         );
         let ss = args.iter().position(|a| a == "-ss").unwrap();
         assert_eq!(args[ss + 1], "1140");
-        assert!(args.windows(2).any(|w| w == ["-output_ts_offset", "1140"]));
+        assert!(args.windows(2).any(|w| w == ["-output_ts_offset", "1141"]));
         assert!(
             args.windows(2)
-                .any(|w| w == ["-avoid_negative_ts", "make_non_negative"])
+                .any(|w| w == ["-avoid_negative_ts", "disabled"])
         );
         assert!(args.windows(2).any(|w| w == ["-start_number", "285"]));
         assert!(
@@ -897,6 +1032,87 @@ mod tests {
         let args = ffmpeg_args(&dlna, "x.mkv", 0, VideoEncoder::Nvenc, &Output::Pipe);
         assert!(args.windows(2).any(|w| w == ["-c:v", "hevc_nvenc"]));
         assert!(!args.iter().any(|a| a == "hvc1"));
+    }
+
+    #[test]
+    fn copied_video_is_cut_at_its_own_key_frames() {
+        let mut file = info(MKV, ("h264", "yuv420p", 1080), &["eac3"]);
+        file.duration_secs = Some(30.0);
+        file.keyframes = Some(vec![0.0, 2.29, 4.58, 6.88, 9.17, 11.46, 25.0, 29.5]);
+        let cc = DeviceProfile::chromecast(Some("Chromecast"));
+        let p = plan(Level::Remux, Some(&file), &cc).unwrap();
+        assert_eq!(p.video, VideoAction::Copy);
+        assert!(p.whole_film() && p.copies_key_frames() && !p.hls_fmp4());
+        // At least 4 s apart, and not in the last second.
+        assert_eq!(p.cuts.as_deref(), Some(&[0.0, 4.58, 9.17, 25.0][..]));
+        assert_eq!(p.segment_count(), 4);
+        assert_eq!(
+            [0.0, 9.0, 9.17, 1140.0].map(|s| p.segment_at(s)),
+            [0, 1, 2, 3]
+        );
+        let playlist = p.whole_film_playlist().unwrap();
+        assert!(
+            playlist.contains(
+                "#EXT-X-TARGETDURATION:17
+"
+            ),
+            "{playlist}"
+        );
+        assert!(playlist.contains(
+            "#EXTINF:4.590,
+seg00001.ts
+#EXTINF:15.830,
+seg00002.ts
+"
+        ));
+        assert!(playlist.contains(
+            "#EXTINF:5.000,
+seg00003.ts
+#EXT-X-ENDLIST"
+        ));
+
+        // A run for segment 2 starts a key frame early, just past it; a file per key frame.
+        assert_eq!(p.run_key_frame(2), 4.58);
+        let args = ffmpeg_args(
+            &p,
+            "x.mkv",
+            0,
+            VideoEncoder::Amf,
+            &Output::HlsSegments { first: 2 },
+        );
+        let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+        assert!(has(["-ss", "4.780"]) && has(["-output_ts_offset", "5.780"]));
+        assert!(has(["-c:v", "copy"]) && has(["-hls_time", "0.001"]));
+        assert!(has(["-start_number", "0"]) && has(["-hls_segment_filename", "r2-k%05d.ts"]));
+        assert!(has(["-avoid_negative_ts", "disabled"]));
+        assert_eq!(args.last().map(String::as_str), Some("run-2.m3u8"));
+
+        // A Google TV gets copied HEVC in fragmented MP4, with the audio converted (its
+        // start must be exact), even AAC it would play.
+        let mut hevc = info(MKV, ("hevc", "yuv420p10le", 1080), &["aac"]);
+        hevc.keyframes = file.keyframes.clone();
+        hevc.duration_secs = Some(30.0);
+        let gtv = DeviceProfile::chromecast(Some("Chromecast with Google TV"));
+        let p = plan(Level::Remux, Some(&hevc), &gtv).unwrap();
+        assert!(p.copies_key_frames() && p.hls_fmp4());
+        assert_eq!(p.audio, AudioAction::Encode);
+        let args = ffmpeg_args(
+            &p,
+            "x.mkv",
+            0,
+            VideoEncoder::Amf,
+            &Output::HlsSegments { first: 0 },
+        );
+        assert!(!args.iter().any(|a| a == "-ss" || a == "-output_ts_offset"));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["-hls_segment_filename", "r0-k%05d.m4s"])
+        );
+        // Without the key frames: the growing playlist, audio copied.
+        hevc.keyframes = None;
+        let p = plan(Level::Remux, Some(&hevc), &gtv).unwrap();
+        assert!(!p.whole_film());
+        assert_eq!(p.audio, AudioAction::Copy);
     }
 
     #[test]
