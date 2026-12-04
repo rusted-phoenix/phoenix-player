@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Added
 
 - Casting works with videos your Chromecast or TV can't play by itself: Phoenix
