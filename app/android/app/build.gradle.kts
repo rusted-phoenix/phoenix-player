@@ -53,6 +53,21 @@ android {
         }
     }
 
+    // Cast conversion: ffmpeg and ffprobe, built by tools/build-ffmpeg-android.sh into the
+    // git-ignored third_party/ffmpeg/android/<abi>/ as libffmpeg.so / libffprobe.so.
+    // Without them the app casts the original file only. Android runs an app's programs
+    // only from its extracted native library folder, hence the legacy packaging.
+    sourceSets {
+        getByName("main") {
+            jniLibs.directories.add(rootProject.file("../../third_party/ffmpeg/android").path)
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // A stable release key lets a new APK install over the old one.

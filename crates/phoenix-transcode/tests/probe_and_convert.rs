@@ -38,7 +38,12 @@ fn tools() -> Option<FfmpegTools> {
 }
 
 /// Makes a 20 s HEVC 10-bit + AC3 MKV (test pattern) in a temp folder.
+/// `PHOENIX_TEST_SAMPLE` names one made elsewhere instead (Android's FFmpeg has no HEVC
+/// or AC3 encoder).
 async fn sample(tools: &FfmpegTools) -> PathBuf {
+    if let Some(made) = std::env::var_os("PHOENIX_TEST_SAMPLE") {
+        return PathBuf::from(made);
+    }
     let dir = std::env::temp_dir().join(format!("phoenix-transcode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("sample.mkv");

@@ -2090,24 +2090,32 @@ mod tests {
         let tools = phoenix_transcode::FfmpegTools::in_dir(&ffmpeg_dir)
             .or_else(phoenix_transcode::FfmpegTools::locate)
             .expect("FFmpeg: run tools/fetch-ffmpeg.ps1");
-        // A 20 s HEVC 10-bit + AC3 MKV (test pattern).
-        let sample = std::env::temp_dir().join(format!("phoenix-cast-{}.mkv", std::process::id()));
-        let made = tokio::process::Command::new(&tools.ffmpeg)
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
-            .args([
-                "-i",
-                "testsrc2=s=1280x720:r=24:d=20",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=d=20",
-            ])
-            .args(["-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params"])
-            .args(["log-level=error", "-c:a", "ac3"])
-            .arg(&sample)
-            .status()
-            .await
-            .expect("ffmpeg");
+        // A 20 s HEVC 10-bit + AC3 MKV (test pattern); `PHOENIX_TEST_SAMPLE` names one
+        // made elsewhere (Android's FFmpeg can't make it).
+        let given = std::env::var_os("PHOENIX_TEST_SAMPLE").map(std::path::PathBuf::from);
+        let sample = given.clone().unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("phoenix-cast-{}.mkv", std::process::id()))
+        });
+        let made = if given.is_some() {
+            std::process::ExitStatus::default()
+        } else {
+            tokio::process::Command::new(&tools.ffmpeg)
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+                .args([
+                    "-i",
+                    "testsrc2=s=1280x720:r=24:d=20",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=d=20",
+                ])
+                .args(["-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params"])
+                .args(["log-level=error", "-c:a", "ac3"])
+                .arg(&sample)
+                .status()
+                .await
+                .expect("ffmpeg")
+        };
         assert!(made.success());
 
         let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
@@ -2208,6 +2216,8 @@ mod tests {
         );
         manager.stop().await.expect("stop");
         assert_eq!(reqwest::get(&uris[2]).await.expect("get").status(), 404);
-        let _ = std::fs::remove_file(sample);
+        if given.is_none() {
+            let _ = std::fs::remove_file(sample);
+        }
     }
 }

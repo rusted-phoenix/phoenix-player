@@ -235,6 +235,20 @@ jobs:
             exit 1
           fi
           test -f "$SDK/ndk/$NDK_VERSION/package.xml"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      # Cast conversion on phones: ffmpeg + ffprobe built from pinned sources, packed into
+      # the APK as native libraries (cached by the build script's own pins).
+      - uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg/android
+          key: ffmpeg-android-${{ hashFiles('tools/build-ffmpeg-android.sh') }}-${{ hashFiles('app/android/app/build.gradle.kts') }}
+      - name: Build FFmpeg for Android
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm autoconf automake libtool pkg-config > /dev/null
+          bash tools/build-ffmpeg-android.sh arm64-v8a armeabi-v7a
+          test -f third_party/ffmpeg/android/arm64-v8a/libffmpeg.so
+          test -f third_party/ffmpeg/android/armeabi-v7a/libffmpeg.so
       - name: Release version
         run: bash tools/release-version.sh
       # A tagged release must use the stable release key (tools/new-android-keystore.ps1):

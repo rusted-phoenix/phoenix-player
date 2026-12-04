@@ -565,6 +565,11 @@ pub fn ffmpeg_args(
                     push(&["-quality", "balanced", "-b:v", "8M", "-forced_idr", "1"]);
                 }
                 VideoEncoder::VideoToolbox => push(&["-b:v", "8M", "-realtime", "1"]),
+                // MediaCodec ignores forced key frames: a key frame every second
+                // instead (`-g` frames / the frame rate, rounded: 1 s for 20-60 fps).
+                VideoEncoder::MediaCodec => {
+                    push(&["-b:v", "8M", "-bitrate_mode", "vbr", "-g", "30"]);
+                }
             }
             push(&["-maxrate", "12M", "-bufsize", "24M", "-profile:v", "high"]);
             // A key frame every 2 s keeps start-up, segments and fragments short.
@@ -584,6 +589,8 @@ pub fn ffmpeg_args(
                 VideoEncoder::Qsv => push(&["-preset", "faster", "-forced_idr", "1"]),
                 VideoEncoder::Amf => push(&["-quality", "balanced", "-forced_idr", "1"]),
                 VideoEncoder::VideoToolbox => push(&["-realtime", "1"]),
+                // Never planned: no 10-bit input (`VideoEncoder::hevc_name`).
+                VideoEncoder::MediaCodec => push(&["-bitrate_mode", "vbr", "-g", "30"]),
                 VideoEncoder::X264 => push(&["-preset", "veryfast"]),
             }
             push(&["-b:v", "20M", "-maxrate", "30M", "-bufsize", "60M"]);

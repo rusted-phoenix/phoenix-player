@@ -88,7 +88,13 @@ the load's start. FFmpeg (GPLv3 build, pinned by
 checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
 executable; on macOS a static build (`tools/fetch-ffmpeg-macos.sh`) sits in
 `Contents/Resources/ffmpeg`, signed to run inside the app's sandbox
-(`tools/bundle-ffmpeg-macos.sh`). Without it casts send the original file only.
+(`tools/bundle-ffmpeg-macos.sh`). On Android, `tools/build-ffmpeg-android.sh` builds
+static `ffmpeg`/`ffprobe` from pinned sources with the NDK (FFmpeg + x264 + zimg, only what
+casting uses); they ship in the APK as `libffmpeg.so`/`libffprobe.so`, since Android runs an
+app's programs only from its extracted native library folder, which the Rust side finds
+from `/proc/self/maps`. Phones encode with MediaCodec (8-bit input only, so no HEVC 10-bit
+conversions; a key frame every second, as it ignores forced key frames). Without FFmpeg
+casts send the original file only.
 
 Subtitles go as a separate file, never burned in: Chromecasts get a WebVTT text track in
 the LOAD request (`rust_cast` patched under `patches/rust_cast`), DLNA TVs every form TVs

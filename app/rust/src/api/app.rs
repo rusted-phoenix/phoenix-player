@@ -162,7 +162,14 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     // Casts the device can't play are converted with the bundled FFmpeg (ADR 0021).
     let transcoder = phoenix_transcode::FfmpegTools::locate().map(|tools| {
         tracing::info!(ffmpeg = %tools.ffmpeg.display(), "cast conversion available");
-        Arc::new(phoenix_transcode::Transcoder::new(tools))
+        let transcoder = phoenix_transcode::Transcoder::new(tools);
+        // Phones have no usable system temp folder: conversions go in the app's cache.
+        let transcoder = if cfg!(any(target_os = "android", target_os = "ios")) {
+            transcoder.with_work_dir(root.join("cast-conversion"))
+        } else {
+            transcoder
+        };
+        Arc::new(transcoder)
     });
     if transcoder.is_none() {
         tracing::info!("no FFmpeg found: casts send the original file only");
