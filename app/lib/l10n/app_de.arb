@@ -626,5 +626,14 @@
   "notEnoughSpace": "Nicht genug Speicher: Dieses Video braucht {needed}, frei sind nur {available}.",
   "stallNoSpace": "Nicht genug Speicher",
   "noSmallerSourceFits": "Keine kleinere Quelle passt. Leere den Cache in den Einstellungen, um Platz zu schaffen.",
-  "storageFree": "{size} frei"
+  "storageFree": "{size} frei",
+  "tvPlayerEndsAt": "Endet um {time}",
+  "tvPlayerBack10": "10 Sekunden zurück",
+  "tvPlayerForward10": "10 Sekunden vor",
+  "tvKeyLeftRight": "← →",
+  "tvHintSeek": "Spulen",
+  "tvHintHide": "Ausblenden",
+  "tvPlayerSubtitleLook": "Untertitel-Darstellung",
+  "tvPlayerSubtitleDelay": "Untertitel-Timing",
+  "tvPlayerStepHint": "← → ändern · OK setzt zurück"
 }

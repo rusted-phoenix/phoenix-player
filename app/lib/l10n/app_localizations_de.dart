@@ -2275,4 +2275,33 @@ class AppLocalizationsDe extends AppLocalizations {
   String storageFree(String size) {
     return '$size frei';
   }
+
+  @override
+  String tvPlayerEndsAt(String time) {
+    return 'Endet um $time';
+  }
+
+  @override
+  String get tvPlayerBack10 => '10 Sekunden zurück';
+
+  @override
+  String get tvPlayerForward10 => '10 Sekunden vor';
+
+  @override
+  String get tvKeyLeftRight => '← →';
+
+  @override
+  String get tvHintSeek => 'Spulen';
+
+  @override
+  String get tvHintHide => 'Ausblenden';
+
+  @override
+  String get tvPlayerSubtitleLook => 'Untertitel-Darstellung';
+
+  @override
+  String get tvPlayerSubtitleDelay => 'Untertitel-Timing';
+
+  @override
+  String get tvPlayerStepHint => '← → ändern · OK setzt zurück';
 }

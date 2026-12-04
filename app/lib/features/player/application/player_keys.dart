@@ -86,3 +86,11 @@ int? tvSeekSecs(LogicalKeyboardKey key) {
   if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.mediaRewind) return -10;
   return null;
 }
+
+/// Seconds one step of a held Left / Right moves on a TV: 10 s at first, 30 s
+/// after 1.5 s held, a minute after 4 s, so a long film can be crossed.
+int tvScanStepSecs(Duration held) {
+  if (held >= const Duration(seconds: 4)) return 60;
+  if (held >= const Duration(milliseconds: 1500)) return 30;
+  return 10;
+}

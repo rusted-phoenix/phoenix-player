@@ -1,0 +1,266 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/player/application/player_keys.dart';
+import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/ui/theme/phoenix_focus.dart';
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
+import 'package:phoenix/ui/tv/tv_player_chrome.dart';
+
+Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyEvent(key);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _pumpTv(WidgetTester tester, Widget child) async {
+  debugTvUiOverride = true;
+  tester.view.physicalSize = const Size(1920, 1080);
+  tester.view.devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      localizationsDelegates: phoenixLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: phoenixTheme(),
+      actions: tvAppActions,
+      home: Scaffold(backgroundColor: Colors.black, body: child),
+    ),
+  );
+  await tester.pump();
+}
+
+String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;
+
+void main() {
+  tearDown(() => debugTvUiOverride = null);
+
+  test('a held Left / Right takes bigger steps the longer it is held', () {
+    expect(tvScanStepSecs(Duration.zero), 10);
+    expect(tvScanStepSecs(const Duration(seconds: 1)), 10);
+    expect(tvScanStepSecs(const Duration(seconds: 2)), 30);
+    expect(tvScanStepSecs(const Duration(seconds: 5)), 60);
+  });
+
+  test('subtitle size and timing step like the panel shows them', () {
+    expect(tvStepSubtitleScale(1.0, 1), 1.1);
+    expect(tvStepSubtitleScale(1.0, -1), 0.9);
+    expect(tvStepSubtitleScale(2.0, 1), 2.0);
+    expect(tvStepSubtitleScale(0.5, -1), 0.5);
+    // A size set elsewhere (desktop slider) steps to the nearest preset.
+    expect(tvStepSubtitleScale(1.17, 1), 1.25);
+    expect(tvStepSubtitleDelay(0, 1), 0.25);
+    expect(tvStepSubtitleDelay(0.25, -1), 0);
+    expect(tvStepSubtitleDelay(-0.5, -1), -0.75);
+  });
+
+  test('clock labels', () {
+    expect(tvClockLabel(const Duration(seconds: 65)), '1:05');
+    expect(tvClockLabel(const Duration(hours: 1, minutes: 2, seconds: 3)), '1:02:03');
+  });
+
+  group('TV player controls', () {
+    late StreamController<Object?> ticks;
+    late List<String> calls;
+    var playing = true;
+
+    setUp(() {
+      ticks = StreamController<Object?>.broadcast();
+      calls = [];
+      playing = true;
+    });
+    tearDown(() => ticks.close());
+
+    Widget chrome({bool visible = true, Duration? pending, bool next = true, bool other = false}) => TvPlayerChrome(
+      visible: visible,
+      title: 'Sintel',
+      read: () => TvPlaybackClock(
+        position: const Duration(minutes: 3),
+        duration: const Duration(minutes: 15),
+        buffer: const Duration(minutes: 4),
+        playing: playing,
+      ),
+      ticks: ticks.stream,
+      pendingSeek: pending,
+      onPlayPause: () => calls.add('playPause'),
+      onScrub: (d, repeat) => calls.add('scrub $d${repeat ? ' held' : ''}'),
+      onSeekRelative: (s) => calls.add('seek $s'),
+      onOpenTracks: () => calls.add('tracks'),
+      onInteract: () {},
+      onNextEpisode: next ? () => calls.add('next') : null,
+      onOtherSource: other ? () => calls.add('other') : null,
+      playFocusNode: FocusNode(debugLabel: 'play'),
+    );
+
+    testWidgets('show the title, the times and big buttons for the remote (all fit on a TV)', (tester) async {
+      await _pumpTv(tester, chrome(other: true));
+      expect(find.text('Sintel'), findsOneWidget);
+      expect(find.text('3:00'), findsOneWidget);
+      expect(find.text('−12:00'), findsOneWidget);
+      expect(find.textContaining('Ends at'), findsOneWidget);
+      expect(find.text('Pause'), findsOneWidget);
+      // Secondary buttons are icons; each shows its name while focused.
+      expect(find.text('Audio & subtitles'), findsNothing);
+      expect(find.bySemanticsLabel('Audio & subtitles'), findsOneWidget);
+      expect(find.bySemanticsLabel('Next episode'), findsOneWidget);
+      expect(find.bySemanticsLabel('Switch source'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final chromeWidget = tester.widget<TvPlayerChrome>(find.byType(TvPlayerChrome));
+      chromeWidget.playFocusNode!.requestFocus();
+      await tester.pump();
+      for (final name in ['Audio & subtitles', 'Next episode', 'Switch source']) {
+        while (find.text(name).evaluate().isEmpty) {
+          await _press(tester, LogicalKeyboardKey.arrowRight);
+        }
+        expect(tester.takeException(), isNull, reason: '$name focused');
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Up from the buttons goes to the seek bar; there Left / Right scrub, OK plays / pauses, Down goes back',
+        (tester) async {
+      await _pumpTv(tester, chrome());
+      final play = find.byWidgetPredicate((w) => w is TvPlayerChrome).evaluate().single.widget as TvPlayerChrome;
+      play.playFocusNode!.requestFocus();
+      await tester.pump();
+      expect(_focused, 'play');
+
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      expect(_focused, 'tv-seek-bar');
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(calls, ['scrub -1', 'scrub 1', 'playPause']);
+      // Up on the top control stays there.
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      expect(_focused, 'tv-seek-bar');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focused, 'play');
+
+      // The buttons: Right walks along the row, OK presses.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.select);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.select);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(calls.sublist(3), ['seek -10', 'tracks', 'next']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a seek being chosen shows where it lands', (tester) async {
+      await _pumpTv(tester, chrome(pending: const Duration(minutes: 4, seconds: 30)));
+      expect(find.text('4:30'), findsOneWidget);
+      expect(find.text('+1:30'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('hidden controls can not take the focus', (tester) async {
+      await _pumpTv(tester, chrome(visible: false));
+      final play = find.byWidgetPredicate((w) => w is TvPlayerChrome).evaluate().single.widget as TvPlayerChrome;
+      play.playFocusNode!.requestFocus();
+      await tester.pump();
+      expect(_focused, isNot('play'));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the focus leaving the controls does not keep them up (they could never hide)', (tester) async {
+      var interactions = 0;
+      final play = FocusNode(debugLabel: 'play');
+      final other = FocusNode(debugLabel: 'player');
+      addTearDown(play.dispose);
+      addTearDown(other.dispose);
+      await _pumpTv(
+        tester,
+        Stack(
+          children: [
+            Focus(focusNode: other, child: const SizedBox.shrink()),
+            TvPlayerChrome(
+              visible: true,
+              title: 'Sintel',
+              read: () => const TvPlaybackClock(position: Duration.zero, duration: Duration(minutes: 1), playing: true),
+              ticks: ticks.stream,
+              onPlayPause: () {},
+              onScrub: (_, _) {},
+              onSeekRelative: (_) {},
+              onOpenTracks: () {},
+              onInteract: () => interactions++,
+              playFocusNode: play,
+            ),
+          ],
+        ),
+      );
+      play.requestFocus();
+      await tester.pump();
+      expect(interactions, 1);
+      other.requestFocus(); // what the player does when it hides the controls
+      await tester.pump();
+      expect(interactions, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('no Next episode button without a next episode', (tester) async {
+      await _pumpTv(tester, chrome(next: false));
+      expect(find.text('Next episode'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('TV subtitles & audio panel', () {
+    testWidgets('opens on the current subtitle; OK picks; Left / Right change size and timing', (tester) async {
+      final picked = <String>[];
+      final scales = <double>[];
+      final delays = <double>[];
+      await _pumpTv(
+        tester,
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: 400,
+            child: TvTracksPanel(
+              subtitles: [
+                TvTrackOption(title: 'Off', selected: false, onSelect: () => picked.add('off')),
+                TvTrackOption(title: '1 · English', selected: true, onSelect: () => picked.add('en')),
+                TvTrackOption(title: '2 · German', selected: false, onSelect: () => picked.add('de')),
+              ],
+              audio: [TvTrackOption(title: '1 · English · 5.1', selected: true, onSelect: () => picked.add('audio'))],
+              subScale: 1.0,
+              subDelaySecs: 0,
+              onChangeSubScale: scales.add,
+              onChangeSubDelay: delays.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Audio & subtitles'), findsOneWidget);
+      // The focus starts on the subtitle that is on.
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(picked, ['en']);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(picked, ['en', 'de']);
+
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitle size
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(scales, [1.1, 1.1]);
+      await _press(tester, LogicalKeyboardKey.select); // OK resets
+      expect(scales.last, 1.0);
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitle timing
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(delays, [-0.25]);
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Audio
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(picked.last, 'audio');
+      // The focus does not leave the panel.
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvTracksPanel>(), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

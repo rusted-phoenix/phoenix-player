@@ -93,10 +93,15 @@ class TvButton extends StatefulWidget {
     this.autofocus = false,
     this.focusNode,
     this.onLongPress,
+    this.labelOnFocus = false,
   });
 
   final IconData icon;
   final String? label;
+
+  /// Round icon button at rest that shows its [label] only while focused
+  /// (rows that would not fit with every label, like the player's).
+  final bool labelOnFocus;
 
   /// Spoken name of an icon-only button.
   final String? tooltip;
@@ -122,11 +127,11 @@ class _TvButtonState extends State<TvButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final fg = _focused ? PhoenixColors.ctaPrimaryOn : (enabled ? PhoenixColors.textPrimary : PhoenixColors.textMuted);
-    final label = widget.label;
+    final label = widget.labelOnFocus && !_focused ? null : widget.label;
     return Semantics(
       button: true,
       enabled: enabled,
-      label: label ?? widget.tooltip,
+      label: widget.label ?? widget.tooltip,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: widget.onPressed,
@@ -146,7 +151,10 @@ class _TvButtonState extends State<TvButton> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 140),
               height: TvButton.height,
-              width: label == null ? TvButton.height : null,
+              // A button that grows a label on focus has no fixed width to
+              // animate from (that tween squeezes the label mid-way).
+              width: label == null && !widget.labelOnFocus ? TvButton.height : null,
+              constraints: widget.labelOnFocus ? const BoxConstraints(minWidth: TvButton.height) : null,
               padding: label == null ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 18),
               decoration: BoxDecoration(
                 color: _focused ? Colors.white : TvColors.button,

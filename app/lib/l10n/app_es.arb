@@ -626,5 +626,14 @@
   "notEnoughSpace": "Espacio insuficiente: este vídeo necesita {needed} y solo quedan {available} libres.",
   "stallNoSpace": "Espacio insuficiente",
   "noSmallerSourceFits": "Ninguna fuente más pequeña cabe. Vacía la caché en Ajustes para liberar espacio.",
-  "storageFree": "{size} libres"
+  "storageFree": "{size} libres",
+  "tvPlayerEndsAt": "Termina a las {time}",
+  "tvPlayerBack10": "Retroceder 10 segundos",
+  "tvPlayerForward10": "Avanzar 10 segundos",
+  "tvKeyLeftRight": "← →",
+  "tvHintSeek": "Avanzar/retroceder",
+  "tvHintHide": "Ocultar",
+  "tvPlayerSubtitleLook": "Aspecto de los subtítulos",
+  "tvPlayerSubtitleDelay": "Sincronía de subtítulos",
+  "tvPlayerStepHint": "← → cambiar · OK restablece"
 }

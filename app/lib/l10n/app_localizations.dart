@@ -3865,6 +3865,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{size} free'**
   String storageFree(String size);
+
+  /// TV player: time of day when the video ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends at {time}'**
+  String tvPlayerEndsAt(String time);
+
+  /// No description provided for @tvPlayerBack10.
+  ///
+  /// In en, this message translates to:
+  /// **'Back 10 seconds'**
+  String get tvPlayerBack10;
+
+  /// No description provided for @tvPlayerForward10.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 10 seconds'**
+  String get tvPlayerForward10;
+
+  /// Remote key hint for the Left and Right keys.
+  ///
+  /// In en, this message translates to:
+  /// **'← →'**
+  String get tvKeyLeftRight;
+
+  /// No description provided for @tvHintSeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek'**
+  String get tvHintSeek;
+
+  /// No description provided for @tvHintHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get tvHintHide;
+
+  /// No description provided for @tvPlayerSubtitleLook.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle look'**
+  String get tvPlayerSubtitleLook;
+
+  /// No description provided for @tvPlayerSubtitleDelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle timing'**
+  String get tvPlayerSubtitleDelay;
+
+  /// Under a TV panel row whose value Left/Right change.
+  ///
+  /// In en, this message translates to:
+  /// **'← → change · OK resets'**
+  String get tvPlayerStepHint;
 }
 
 class _AppLocalizationsDelegate

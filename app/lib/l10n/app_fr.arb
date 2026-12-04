@@ -626,5 +626,14 @@
   "notEnoughSpace": "Espace insuffisant : cette vidéo nécessite {needed}, seulement {available} libres.",
   "stallNoSpace": "Espace insuffisant",
   "noSmallerSourceFits": "Aucune source plus petite ne tient. Videz le cache dans les Paramètres pour libérer de l'espace.",
-  "storageFree": "{size} libres"
+  "storageFree": "{size} libres",
+  "tvPlayerEndsAt": "Se termine à {time}",
+  "tvPlayerBack10": "Reculer de 10 secondes",
+  "tvPlayerForward10": "Avancer de 10 secondes",
+  "tvKeyLeftRight": "← →",
+  "tvHintSeek": "Avancer/reculer",
+  "tvHintHide": "Masquer",
+  "tvPlayerSubtitleLook": "Apparence des sous-titres",
+  "tvPlayerSubtitleDelay": "Décalage des sous-titres",
+  "tvPlayerStepHint": "← → modifier · OK réinitialise"
 }

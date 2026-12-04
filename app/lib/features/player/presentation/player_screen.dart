@@ -39,6 +39,7 @@ import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
 import '../application/storage_space.dart';
+import '../../../ui/tv/tv_player_chrome.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
@@ -165,6 +166,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// When a held remote key last seeked (TV), to scan at a steady pace.
   DateTime? _lastTvSeek;
+
+  /// TV: where a seek the viewer is still choosing will land, committed a
+  /// moment after the last Left / Right (a torrent re-prioritises on every
+  /// real seek, so a held key only moves this target).
+  Duration? _tvSeekTarget;
+  Timer? _tvSeekTimer;
+
+  /// TV: when the current Left / Right press started (held = faster steps).
+  DateTime? _tvSeekHeldSince;
+  final _tvPlayNode = FocusNode(debugLabel: 'tv-player-play');
   Timer? _osdTimer;
   Timer? _singleTapTimer;
   StreamSubscription<Duration>? _durationSub;
@@ -1599,19 +1610,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final controlFocused = !_focusNode.hasPrimaryFocus && _focusNode.hasFocus;
     switch (tvPlayerKeyAction(key, controlFocused: controlFocused, repeat: repeat)) {
       case TvPlayerKey.playPause:
+        if (_tvSeekTarget != null) {
+          // OK while choosing a seek: go there now.
+          _commitTvSeek();
+          _showControls();
+          return KeyEventResult.handled;
+        }
         unawaited(_player.playOrPause());
         _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
         _showControls();
         return KeyEventResult.handled;
       case TvPlayerKey.seek:
-        final now = DateTime.now();
-        final last = _lastTvSeek;
-        if (!repeat || last == null || now.difference(last) >= const Duration(milliseconds: 180)) {
-          _lastTvSeek = now;
-          final secs = tvSeekSecs(key);
-          if (secs != null) _seekRelative(secs);
-          _showControls();
-        }
+        final secs = tvSeekSecs(key);
+        if (secs != null) _tvScrub(secs.sign, repeat);
         return KeyEventResult.handled;
       case TvPlayerKey.showControls:
         _showControls();
@@ -1626,9 +1637,44 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
-  /// Puts the remote's focus on the bottom row's first control (play / pause).
+  /// TV: moves the seek target one step back (-1) or ahead (+1); a held key
+  /// takes bigger steps ([tvScanStepSecs]). The seek happens a moment after
+  /// the last step, or at once on OK.
+  void _tvScrub(int direction, bool repeat) {
+    final now = DateTime.now();
+    if (!repeat || _tvSeekHeldSince == null) _tvSeekHeldSince = now;
+    final last = _lastTvSeek;
+    if (repeat && last != null && now.difference(last) < const Duration(milliseconds: 180)) return;
+    _lastTvSeek = now;
+    final step = Duration(seconds: tvScanStepSecs(now.difference(_tvSeekHeldSince!)) * direction);
+    final max = _player.state.duration;
+    var target = (_tvSeekTarget ?? _player.state.position) + step;
+    if (target < Duration.zero) target = Duration.zero;
+    if (max > Duration.zero && target > max) target = max;
+    setState(() => _tvSeekTarget = target);
+    _tvSeekTimer?.cancel();
+    _tvSeekTimer = Timer(const Duration(milliseconds: 700), _commitTvSeek);
+    _showControls();
+  }
+
+  /// TV: seeks to the chosen target.
+  void _commitTvSeek() {
+    _tvSeekTimer?.cancel();
+    final target = _tvSeekTarget;
+    if (target == null || _disposed || !mounted) return;
+    unawaited(_player.seek(target));
+    setState(() => _tvSeekTarget = null);
+    _scheduleHideControls();
+  }
+
+  /// Puts the remote's focus on the TV controls' play / pause button, or the
+  /// bottom row's first control.
   void _focusFirstControl() {
     if (!mounted || !_controlsVisible) return;
+    if (_tvPlayNode.context != null && _tvPlayNode.canRequestFocus) {
+      _tvPlayNode.requestFocus();
+      return;
+    }
     final controls = tvFocusCandidates(_focusNode, except: _focusNode);
     if (controls.isEmpty) return;
     controls.sort((a, b) {
@@ -1642,10 +1688,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     row.first.requestFocus();
   }
 
-  /// Back on a TV closes the subtitle panel, then hides the controls, then
-  /// leaves (true = it was handled here).
+  /// Back on a TV drops a seek being chosen, closes the subtitle panel, then
+  /// hides the controls, then leaves (true = it was handled here).
   bool _tvBack() {
     if (!isTvUi) return false;
+    if (_tvSeekTarget != null) {
+      // Back while choosing a seek: stay where the video is.
+      _tvSeekTimer?.cancel();
+      setState(() => _tvSeekTarget = null);
+      _scheduleHideControls();
+      return true;
+    }
     if (_drawerOpen) {
       setState(() => _drawerOpen = false);
       _scheduleHideControls();
@@ -1659,6 +1712,106 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return true;
     }
     return false;
+  }
+
+  /// Height of the controls at the bottom while they show.
+  double get _chromeHeight => isTvUi ? kTvPlayerChromeHeight : 132;
+
+  /// TV chrome repaints: the position moved, play / pause or the length changed.
+  late final Stream<Object?> _tvTicks = mergeTicks([
+    _player.stream.position,
+    _player.stream.playing,
+    _player.stream.duration,
+    _player.stream.buffer,
+  ]);
+
+  /// The TV subtitles & audio panel, from the player's live tracks.
+  Widget _tvTracksPanel() {
+    final l = context.l10n;
+    return StreamBuilder<Tracks>(
+      stream: _player.stream.tracks,
+      initialData: _player.state.tracks,
+      builder: (context, tracksSnap) => StreamBuilder<Track>(
+        stream: _player.stream.track,
+        initialData: _player.state.track,
+        builder: (context, activeSnap) {
+          final tracks = tracksSnap.data ?? const Tracks();
+          final active = activeSnap.data ?? Track();
+          // media_kit says 'auto' until a manual pick; mpv knows what it chose.
+          final facts = _trackFacts;
+          final activeAudioId = active.audio.id == 'auto' ? facts.selectedAudioId : active.audio.id;
+          final activeSubId = active.subtitle.id == 'auto' ? (facts.selectedSubId ?? 'no') : active.subtitle.id;
+          final embedded = tracks.subtitle
+              .where((t) => t.id != 'auto' && t.id != 'no')
+              .where((t) => !facts.externalSubIds.contains(t.id))
+              .toList();
+          final audios = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+          void pickSub(SubtitleTrack track) {
+            _userPickedSubtitle = true;
+            if (track.id != 'no') {
+              _lastSubTrack = track;
+              _lastOnlineSub = null;
+            }
+            setState(() => _activeOnlineSubId = null);
+            unawaited(_player.setSubtitleTrack(track));
+          }
+
+          final hasImdb = _active.imdbId != null && _active.imdbId!.isNotEmpty;
+          return TvTracksPanel(
+            subtitles: [
+              TvTrackOption(
+                title: l.off,
+                selected: activeSubId == 'no' && _activeOnlineSubId == null,
+                onSelect: () => pickSub(SubtitleTrack.no()),
+              ),
+              for (final (i, t) in embedded.indexed)
+                TvTrackOption(
+                  title: describeTrack(number: i + 1, title: t.title, language: t.language, codec: t.codec, isAudio: false),
+                  selected: _activeOnlineSubId == null && activeSubId == t.id,
+                  onSelect: () => pickSub(t),
+                ),
+            ],
+            showOnline: hasImdb,
+            onlineLoading: _loadingOnlineSubs,
+            online: [
+              for (final sub in _onlineSubs)
+                TvTrackOption(
+                  title: sub.source == 'opensubtitles-com'
+                      ? '${languageLabel(l, sub.languageName)} · OpenSubtitles.com'
+                      : languageLabel(l, sub.languageName),
+                  subtitle: sub.releaseName ?? sub.filename,
+                  selected: _activeOnlineSubId == sub.id,
+                  loading: _downloadingSubId == sub.id,
+                  onSelect: () => _selectOnlineSubtitle(sub),
+                ),
+            ],
+            onlineNote: _onlineSubsError != null
+                ? l.couldNotLoadSubtitles('$_onlineSubsError')
+                : (_onlineSubs.isEmpty ? l.noOnlineSubtitles : null),
+            onRefreshOnline: hasImdb ? () => _fetchOnlineSubtitles(_active) : null,
+            audio: [
+              for (final (i, a) in audios.indexed)
+                TvTrackOption(
+                  title: describeTrack(
+                    number: i + 1,
+                    title: a.title,
+                    language: a.language,
+                    codec: a.codec,
+                    channels: a.channels,
+                    channelCount: a.channelscount,
+                  ),
+                  selected: activeAudioId == a.id,
+                  onSelect: () => unawaited(_player.setAudioTrack(a)),
+                ),
+            ],
+            subScale: _subScale,
+            subDelaySecs: _subDelaySecs,
+            onChangeSubScale: (v) => unawaited(_setSubScale(v)),
+            onChangeSubDelay: (v) => unawaited(_setSubDelay(v)),
+          );
+        },
+      ),
+    );
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -1786,6 +1939,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _closing = true;
     _poll?.cancel();
     _openingTimer?.cancel();
+    _tvSeekTimer?.cancel();
+    _tvPlayNode.dispose();
     _hideControlsTimer?.cancel();
     _osdTimer?.cancel();
     _singleTapTimer?.cancel();
@@ -1924,7 +2079,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               if (_stallReason != null && !_killSwitchTripped && _castSession == null)
                 Positioned(
                   left: 24 + MediaQuery.viewPaddingOf(context).left,
-                  bottom: (showChrome ? 132 : 28) + MediaQuery.viewPaddingOf(context).bottom,
+                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
                   child: _StallCard(
                     reason: _stallReason!,
                     opening: _info == null,
@@ -1992,7 +2147,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ),
 
-              // TOP CHROME BAR
+              // TOP CHROME BAR (TV: TvPlayerChrome below)
+              if (!isTvUi)
               Positioned(
                 top: 0,
                 left: 0,
@@ -2078,8 +2234,50 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
               ),
 
+              // TV: its own controls for the remote (ADR 0019)
+              if (isTvUi && _info != null && _error == null && _castSession == null)
+                Positioned.fill(
+                  child: TvPlayerChrome(
+                    visible: showChrome && !_drawerOpen,
+                    title: _active.title,
+                    read: () => TvPlaybackClock(
+                      position: _player.state.position,
+                      duration: _player.state.duration,
+                      buffer: _player.state.buffer,
+                      playing: _player.state.playing,
+                    ),
+                    ticks: _tvTicks,
+                    pendingSeek: _tvSeekTarget,
+                    status: ValueListenableBuilder<StreamProgress?>(
+                      valueListenable: _progressNotifier,
+                      builder: (_, p, _) =>
+                          p == null ? const SizedBox.shrink() : _ProgressBadge(progress: p, margin: false),
+                    ),
+                    playFocusNode: _tvPlayNode,
+                    onPlayPause: () {
+                      if (_tvSeekTarget != null) {
+                        _commitTvSeek();
+                      } else {
+                        unawaited(_player.playOrPause());
+                      }
+                      _showControls();
+                    },
+                    onScrub: _tvScrub,
+                    onSeekRelative: _seekRelative,
+                    onOpenTracks: () {
+                      _hideControlsTimer?.cancel();
+                      setState(() => _drawerOpen = true);
+                    },
+                    onInteract: _showControls,
+                    onNextEpisode: hasNext ? () => unawaited(_playNextEpisode()) : null,
+                    onOtherSource: _stallReason != null && _fallbackSource != null
+                        ? () => unawaited(_switchSource(_fallbackSource!))
+                        : null,
+                  ),
+                ),
+
               // BOTTOM CINEMA NOIR TRANSPORT BAR
-              if (_info != null && _error == null && _castSession == null)
+              if (!isTvUi && _info != null && _error == null && _castSession == null)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -2141,7 +2339,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   _castSession == null)
                 Positioned(
                   right: 24 + MediaQuery.viewPaddingOf(context).right,
-                  bottom: (showChrome ? 132 : 28) + MediaQuery.viewPaddingOf(context).bottom,
+                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
                   child: _UpNextCard(
                     title: nextReq.title,
                     downloadedPct: _preloadedNextInfo == null ? null : _nextDownloadedPct,
@@ -2153,8 +2351,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ),
 
+              // TV: subtitles & audio as a full-height panel for the remote
+              if (_drawerOpen && isTvUi)
+                Positioned(top: 0, right: 0, bottom: 0, width: 400, child: _tvTracksPanel()),
+
               // SUBTITLES & AUDIO SIDE PANEL
-              if (_drawerOpen)
+              if (_drawerOpen && !isTvUi)
                 Positioned(
                   top: 56 + MediaQuery.viewPaddingOf(context).top,
                   right: 16 + MediaQuery.viewPaddingOf(context).right,

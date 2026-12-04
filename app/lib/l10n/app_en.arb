@@ -1915,5 +1915,17 @@
         "type": "String"
       }
     }
-  }
+  },
+  "tvPlayerEndsAt": "Ends at {time}",
+  "@tvPlayerEndsAt": {"description": "TV player: time of day when the video ends.", "placeholders": {"time": {"type": "String"}}},
+  "tvPlayerBack10": "Back 10 seconds",
+  "tvPlayerForward10": "Forward 10 seconds",
+  "tvKeyLeftRight": "← →",
+  "@tvKeyLeftRight": {"description": "Remote key hint for the Left and Right keys."},
+  "tvHintSeek": "Seek",
+  "tvHintHide": "Hide",
+  "tvPlayerSubtitleLook": "Subtitle look",
+  "tvPlayerSubtitleDelay": "Subtitle timing",
+  "tvPlayerStepHint": "← → change · OK resets",
+  "@tvPlayerStepHint": {"description": "Under a TV panel row whose value Left/Right change."}
 }
