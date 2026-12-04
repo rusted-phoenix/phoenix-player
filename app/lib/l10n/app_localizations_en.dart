@@ -2250,6 +2250,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sourceTooBig => 'Won\'t fit';
 
   @override
+  String get sourceCantDecode => 'Won\'t play on this TV';
+
+  @override
   String get sourceTooBigHint => 'Too big for the free storage on this device';
 
   @override

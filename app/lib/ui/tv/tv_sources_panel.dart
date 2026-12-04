@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/player/application/device_decoders.dart';
 import '../../features/player/application/storage_space.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
@@ -73,6 +74,7 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final fits = ref.watch(sourceFitsProvider);
+    final decodes = ref.watch(sourceDecodesProvider);
     return ValueListenableBuilder<TvSourcesData>(
       valueListenable: widget.data,
       builder: (context, d, _) {
@@ -82,9 +84,9 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
           filter == null ? d.sources : d.sources.where((s) => s.quality == filter).toList(),
           d.progressByHash,
         );
-        // Focus starts on what Play would use, else on the first source that fits.
+        // Focus starts on what Play would use, else on the first source that plays.
         final focusIndex = d.selected == null
-            ? visible.indexWhere(fits)
+            ? visible.indexWhere((s) => fits(s) && decodes(s))
             : visible.indexWhere((s) => s.magnet == d.selected!.magnet);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,6 +133,7 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
                         progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
                         cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
                         tooBig: !fits(visible[i]),
+                        cantDecode: !decodes(visible[i]),
                         onPlay: () => widget.onPlay(visible[i]),
                       ),
                     ),
@@ -204,6 +207,7 @@ class _SourceRow extends StatelessWidget {
     required this.cached,
     required this.onPlay,
     this.tooBig = false,
+    this.cantDecode = false,
   });
 
   final SourceItem source;
@@ -214,6 +218,9 @@ class _SourceRow extends StatelessWidget {
 
   /// Doesn't fit on the device: greyed out, OK does nothing.
   final bool tooBig;
+
+  /// The TV has no hardware decoder for its video: greyed out, OK does nothing.
+  final bool cantDecode;
 
   @override
   Widget build(BuildContext context) {
@@ -230,13 +237,15 @@ class _SourceRow extends StatelessWidget {
       l.seedCount(s.seeds),
       if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
       if (provider.isNotEmpty) provider,
+      if (cantDecode) l.sourceCantDecode,
       if (tooBig) l.sourceTooBig,
     ].join(' · ');
+    final disabled = tooBig || cantDecode;
     final row = TvPanelRow(
       autofocus: autofocus,
       height: 54,
       title: title,
-      onPressed: tooBig ? null : onPlay,
+      onPressed: disabled ? null : onPlay,
       leading: (focused) => Container(
         width: 58,
         height: 26,
@@ -283,7 +292,7 @@ class _SourceRow extends StatelessWidget {
               ],
             ),
     );
-    return tooBig ? Opacity(opacity: 0.4, child: row) : row;
+    return disabled ? Opacity(opacity: 0.4, child: row) : row;
   }
 }
 

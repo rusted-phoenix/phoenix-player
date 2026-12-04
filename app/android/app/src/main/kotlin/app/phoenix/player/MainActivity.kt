@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.Intent
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -45,6 +47,7 @@ class MainActivity : FlutterActivity() {
                     "isEmulator" -> result.success(isEmulator())
                     "isTv" -> result.success(isTv())
                     "isKeyboardShown" -> result.success(isKeyboardShown())
+                    "videoDecoders" -> result.success(videoDecoders())
                     else -> result.notImplemented()
                 }
             }
@@ -115,6 +118,69 @@ class MainActivity : FlutterActivity() {
     private fun isKeyboardShown(): Boolean? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return window?.decorView?.rootWindowInsets?.isVisible(WindowInsets.Type.ime())
+    }
+
+    /**
+     * Hardware video decoders by format ("h264", "hevc", "vp9", "av1", "dolbyvision"):
+     * whether one decodes 10-bit, and the largest frame. A TV greys out sources it can't
+     * decode in hardware: TV boxes are far too slow to decode HEVC or AV1 in software.
+     */
+    private fun videoDecoders(): Map<String, Map<String, Any>> {
+        val mimes = mapOf(
+            "video/avc" to "h264",
+            "video/hevc" to "hevc",
+            "video/x-vnd.on2.vp9" to "vp9",
+            "video/av01" to "av1",
+            "video/dolby-vision" to "dolbyvision",
+        )
+        // MediaCodecInfo.CodecProfileLevel values (literals: some are newer than minSdk).
+        val tenBit = mapOf(
+            "h264" to setOf(0x10), // AVCProfileHigh10
+            "hevc" to setOf(0x2, 0x1000, 0x2000), // Main10, Main10HDR10, Main10HDR10Plus
+            "vp9" to setOf(0x4, 0x8, 0x1000, 0x2000, 0x4000, 0x8000), // Profile 2/3 (+HDR)
+            "av1" to setOf(0x2, 0x1000, 0x2000), // Main10, Main10HDR10, Main10HDR10Plus
+        )
+        val out = mutableMapOf<String, MutableMap<String, Any>>()
+        val infos = try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        } catch (_: RuntimeException) {
+            return out
+        }
+        for (info in infos) {
+            if (info.isEncoder || !isHardware(info)) continue
+            for (type in info.supportedTypes) {
+                val key = mimes[type.lowercase()] ?: continue
+                val caps = try {
+                    info.getCapabilitiesForType(type)
+                } catch (_: RuntimeException) {
+                    continue
+                }
+                val video = caps.videoCapabilities
+                val entry = out.getOrPut(key) {
+                    mutableMapOf("tenBit" to false, "maxWidth" to 0, "maxHeight" to 0, "uhd" to false)
+                }
+                val wanted = tenBit[key]
+                if (key == "dolbyvision" || (wanted != null && caps.profileLevels.any { it.profile in wanted })) {
+                    entry["tenBit"] = true
+                }
+                if (video != null) {
+                    entry["maxWidth"] = maxOf(entry["maxWidth"] as Int, video.supportedWidths.upper)
+                    entry["maxHeight"] = maxOf(entry["maxHeight"] as Int, video.supportedHeights.upper)
+                    if (video.isSizeSupported(3840, 2160)) entry["uhd"] = true
+                }
+            }
+        }
+        return out
+    }
+
+    /** Whether a decoder is hardware (Android 10+ says so; before, go by Google's naming). */
+    private fun isHardware(info: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return info.isHardwareAccelerated && !info.isAlias
+        }
+        val name = info.name.lowercase()
+        return !name.startsWith("omx.google.") && !name.startsWith("c2.android.") &&
+            !name.contains(".sw.") && !name.contains("ffmpeg")
     }
 
     /** Android Studio emulator (goldfish / ranchu) or another SDK image. */

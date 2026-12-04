@@ -15,6 +15,9 @@ also its release notes on GitHub.
   to the TV in the forms TVs look for, and a cast panel button lets you switch or turn
   off subtitles while casting. For subtitles built into the video, a downloaded
   subtitle in the same language is sent instead.
+- Android TV: sources whose video your TV box can't decode (for example 10-bit HEVC,
+  4K, AV1 or Dolby Vision on boxes without the matching decoder) are greyed out and
+  marked "Won't play on this TV", and are never picked automatically.
 
 ### Fixed
 

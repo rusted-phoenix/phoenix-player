@@ -624,6 +624,7 @@
   "tvSettingsChange": "Ändern",
   "tvSettingsSections": "Bereiche",
   "sourceTooBig": "Passt nicht",
+  "sourceCantDecode": "Läuft nicht auf diesem Fernseher",
   "sourceTooBigHint": "Zu groß für den freien Speicher dieses Geräts",
   "notEnoughSpace": "Nicht genug Speicher: Dieses Video braucht {needed}, frei sind nur {available}.",
   "stallNoSpace": "Nicht genug Speicher",

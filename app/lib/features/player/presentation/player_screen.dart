@@ -34,6 +34,7 @@ import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
 import '../application/cast_clock.dart';
+import '../application/device_decoders.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
 import '../application/source_fallback.dart';
@@ -505,9 +506,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   /// Best other torrent for what is playing, or `null`.
-  /// Only sources that fit on the device count.
+  /// Only sources that fit on the device (and that a TV decodes) count.
   SourceItem? get _fallbackSource {
-    final fits = ref.read(sourceFitsProvider);
+    final fits = ref.read(sourcePlayableProvider);
     return pickFallbackSource(
       current: _active.source,
       alternatives: _active.alternatives,
@@ -1255,7 +1256,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           ),
         ),
         stillWanted: stillWanted,
-        readFits: () => ref.read(sourceFitsProvider),
+        readFits: () => ref.read(sourcePlayableProvider),
         pick: safePickBestSource,
       );
       if (found == null || !stillWanted()) return;

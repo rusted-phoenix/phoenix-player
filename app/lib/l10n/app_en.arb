@@ -1896,6 +1896,10 @@
   "@sourceTooBig": {
     "description": "Tag on a source that is too big for the free storage."
   },
+  "sourceCantDecode": "Won't play on this TV",
+  "@sourceCantDecode": {
+    "description": "TV: tag on a source whose video format the TV box cannot decode in hardware (greyed out, not picked)."
+  },
   "sourceTooBigHint": "Too big for the free storage on this device",
   "@sourceTooBigHint": {
     "description": "Tooltip of a source that is too big for the free storage."

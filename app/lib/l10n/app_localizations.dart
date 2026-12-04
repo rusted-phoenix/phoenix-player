@@ -3848,6 +3848,12 @@ abstract class AppLocalizations {
   /// **'Won\'t fit'**
   String get sourceTooBig;
 
+  /// TV: tag on a source whose video format the TV box cannot decode in hardware (greyed out, not picked).
+  ///
+  /// In en, this message translates to:
+  /// **'Won\'t play on this TV'**
+  String get sourceCantDecode;
+
   /// Tooltip of a source that is too big for the free storage.
   ///
   /// In en, this message translates to:

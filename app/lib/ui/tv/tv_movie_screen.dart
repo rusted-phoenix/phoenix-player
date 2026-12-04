@@ -16,7 +16,7 @@ import '../theme/phoenix_theme.dart';
 import 'tv_sources_panel.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
-import '../../features/player/application/storage_space.dart';
+import '../../features/player/application/device_decoders.dart';
 
 /// Android TV movie page: a large hero (backdrop, title, meta, synopsis,
 /// credits), one row of buttons (Play / Resume, Start over, Sources, Trailer,
@@ -86,7 +86,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
       filterTouched: false,
       qualityFilter: null,
       maxHeight: maxH,
-    fits: ref.watch(sourceFitsProvider),
+    fits: ref.watch(sourcePlayableProvider),
     );
     final selected = selection.selected;
     final selectedHash = selected != null ? extractInfoHash(selected.magnet) : null;

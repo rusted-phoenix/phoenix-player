@@ -2265,6 +2265,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get sourceTooBig => 'Passt nicht';
 
   @override
+  String get sourceCantDecode => 'Läuft nicht auf diesem Fernseher';
+
+  @override
   String get sourceTooBigHint =>
       'Zu groß für den freien Speicher dieses Geräts';
 

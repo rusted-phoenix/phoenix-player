@@ -2271,6 +2271,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get sourceTooBig => 'No cabe';
 
   @override
+  String get sourceCantDecode => 'No se reproduce en esta TV';
+
+  @override
   String get sourceTooBigHint =>
       'Demasiado grande para el espacio libre de este dispositivo';
 

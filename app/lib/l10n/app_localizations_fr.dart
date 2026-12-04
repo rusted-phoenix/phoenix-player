@@ -2274,6 +2274,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get sourceTooBig => 'Trop volumineux';
 
   @override
+  String get sourceCantDecode => 'Illisible sur cette TV';
+
+  @override
   String get sourceTooBigHint =>
       'Trop volumineux pour l\'espace libre de cet appareil';
 

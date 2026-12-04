@@ -624,6 +624,7 @@
   "tvSettingsChange": "Modifica",
   "tvSettingsSections": "Sezioni",
   "sourceTooBig": "Non entra",
+  "sourceCantDecode": "Non riproducibile su questa TV",
   "sourceTooBigHint": "Troppo grande per lo spazio libero di questo dispositivo",
   "notEnoughSpace": "Spazio insufficiente: questo video richiede {needed}, liberi solo {available}.",
   "stallNoSpace": "Spazio insufficiente",
