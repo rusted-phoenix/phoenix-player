@@ -20,7 +20,9 @@ import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
+import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
+import 'package:phoenix/ui/tv/tv_search_screen.dart';
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
 import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow;
@@ -220,6 +222,48 @@ void main() {
     final primary = FocusManager.instance.primaryFocus;
     expect(primary, isNotNull);
     expect(primary!.debugLabel, isNot(startsWith('tv-rail')));
+    await _finish(tester);
+  });
+
+  testWidgets('TV search: OK opens the app keyboard, results follow the typing, Back keeps the search', (tester) async {
+    debugTvUiOverride = true;
+    final router = await _pumpApp(tester, UiMode.tv);
+    router.go('/home/search');
+    await tester.pumpAndSettle();
+    expect(find.byType(TvSearchScreen), findsOneWidget);
+    FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'tv-search-box').requestFocus();
+    await tester.pump();
+
+    await _press(tester, LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsOneWidget);
+    expect(find.text('Search'), findsWidgets); // The Done key reads Search.
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // The remote types "abo": OK on "a", Right + OK, Down + OK.
+    for (final key in [
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.select,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    expect(find.text('abo'), findsOneWidget); // In the field above the keyboard.
+    expect(find.byType(DesktopSearchScreen), findsNothing);
+    // Results show up once typing pauses, under the open keyboard.
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'abo');
+
+    // Back closes the keyboard and keeps the search (in the address too).
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsNothing);
+    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=abo');
+    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'abo');
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);
   });
 

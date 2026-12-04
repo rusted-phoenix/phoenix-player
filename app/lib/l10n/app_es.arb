@@ -637,5 +637,16 @@
   "tvHintHide": "Ocultar",
   "tvPlayerSubtitleLook": "Aspecto de los subtítulos",
   "tvPlayerSubtitleDelay": "Sincronía de subtítulos",
-  "tvPlayerStepHint": "← → cambiar · OK restablece"
+  "tvPlayerStepHint": "← → cambiar · OK restablece",
+  "tvKeyboardSpace": "Espacio",
+  "tvKeyboardDelete": "Borrar",
+  "tvKeyboardClear": "Borrar todo",
+  "tvKeyboardShift": "Mayúsculas",
+  "tvKeyboardSymbols": "Símbolos",
+  "tvKeyboardAccents": "Letras con acento",
+  "tvKeyboardLetters": "Letras",
+  "tvKeyboardSystem": "Teclado del TV",
+  "tvKeyboardDone": "Listo",
+  "tvKeyboardSearch": "Buscar",
+  "tvKeyboardHintSystem": "El teclado propio del televisor (voz, otros idiomas)"
 }

@@ -8,15 +8,16 @@ import '../../l10n/l10n.dart';
 import '../desktop/desktop_browse_screen.dart' show DesktopSearchScreen;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_keyboard.dart';
 import 'tv_theme.dart';
 
 /// Android TV search: a search field at the top over the movies + series
 /// results of the desktop search page.
 ///
-/// The remote moves over the field like any button; OK starts typing with the
-/// TV's own keyboard. The keyboard keeps the remote while it is up; once it is
-/// closed (search key, Done or Back) the focus is on the field again, so Down
-/// goes to the results (see [tvTypingKeyEvent]).
+/// The remote moves over the field like any button; OK opens the app's own
+/// keyboard ([showTvKeyboard]) at the bottom, with the results updating live
+/// above it. Search or Back closes it and keeps the search; its "TV keyboard"
+/// key types with the TV's own keyboard instead (see [tvTypingKeyEvent]).
 class TvSearchScreen extends StatefulWidget {
   const TvSearchScreen({super.key, required this.query});
 
@@ -42,6 +43,11 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
   /// Flutter applies the focus change).
   bool _typing = false;
 
+  /// What the results show while the app's keyboard is up (typed, not yet in
+  /// the page's address); null = [TvSearchScreen.query].
+  String? _liveQuery;
+  Timer? _liveTimer;
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +63,7 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     _boxNode.removeListener(_onFocus);
     _editNode.removeListener(_onFocus);
     _boxNode.dispose();
@@ -73,12 +80,40 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
     });
   }
 
-  void _startTyping() {
+  Future<void> _startTyping() async {
     if (_editNode.hasFocus) {
-      // OK in the field after Back hid the keyboard: bring it back.
+      // OK in the field after Back hid the TV's keyboard: bring it back.
       unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
       return;
     }
+    final result = await showTvKeyboard(
+      context,
+      controller: _controller,
+      preview: false,
+      search: true,
+      dimPage: false,
+      onChanged: _searchLive,
+    );
+    _liveTimer?.cancel();
+    if (!mounted) return;
+    if (result == TvKeyboardResult.system) {
+      _startSystemTyping();
+    } else {
+      // Done or Back: keep what was typed as the search.
+      _submit(_controller.text);
+    }
+  }
+
+  /// Shows results for [text] once typing pauses.
+  void _searchLive(String text) {
+    _liveTimer?.cancel();
+    _liveTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _liveQuery = text);
+    });
+  }
+
+  /// Types with the TV's own keyboard.
+  void _startSystemTyping() {
     setState(() => _typing = true);
     _editNode.canRequestFocus = true;
     _editNode.requestFocus();
@@ -97,12 +132,14 @@ class _TvSearchScreenState extends State<TvSearchScreen> {
   void _submit(String value) {
     _stopTyping();
     final q = value.trim();
+    setState(() => _liveQuery = null);
+    if (q == widget.query.trim()) return;
     context.go(q.isEmpty ? '/home/search' : Uri(path: '/home/search', queryParameters: {'q': q}).toString());
   }
 
   @override
   Widget build(BuildContext context) {
-    final q = widget.query.trim();
+    final q = (_liveQuery ?? widget.query).trim();
     return Stack(
       children: [
         if (q.isNotEmpty)

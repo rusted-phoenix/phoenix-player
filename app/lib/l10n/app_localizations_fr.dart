@@ -2322,4 +2322,38 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tvPlayerStepHint => '← → modifier · OK réinitialise';
+
+  @override
+  String get tvKeyboardSpace => 'Espace';
+
+  @override
+  String get tvKeyboardDelete => 'Effacer';
+
+  @override
+  String get tvKeyboardClear => 'Tout effacer';
+
+  @override
+  String get tvKeyboardShift => 'Majuscules';
+
+  @override
+  String get tvKeyboardSymbols => 'Symboles';
+
+  @override
+  String get tvKeyboardAccents => 'Lettres accentuées';
+
+  @override
+  String get tvKeyboardLetters => 'Lettres';
+
+  @override
+  String get tvKeyboardSystem => 'Clavier du téléviseur';
+
+  @override
+  String get tvKeyboardDone => 'OK';
+
+  @override
+  String get tvKeyboardSearch => 'Rechercher';
+
+  @override
+  String get tvKeyboardHintSystem =>
+      'Le clavier du téléviseur (voix, autres langues)';
 }

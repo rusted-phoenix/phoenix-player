@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tv/tv_keyboard.dart' show TvKeyboardResult, showTvKeyboard;
 import 'phoenix_focus.dart';
 
 /// Phoenix Player — Cinema Noir design tokens.
@@ -378,12 +379,33 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
     super.dispose();
   }
 
-  void _startTyping() {
+  /// TV: OK on the field opens the app's own keyboard ([showTvKeyboard]); its
+  /// "TV keyboard" key hands over to the TV's keyboard instead.
+  Future<void> _startTyping() async {
     if (_focus.hasFocus) {
-      // OK in the field after Back hid the keyboard: bring it back.
+      // OK in the field after Back hid the TV's keyboard: bring it back.
       unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
       return;
     }
+    final result = await showTvKeyboard(
+      context,
+      controller: widget.controller,
+      label: widget.hintText,
+      obscureText: widget.obscureText,
+    );
+    if (!mounted) return;
+    switch (result) {
+      case TvKeyboardResult.done:
+        widget.onSubmitted?.call(widget.controller.text);
+      case TvKeyboardResult.system:
+        _startSystemTyping();
+      case null:
+        break;
+    }
+  }
+
+  /// TV: types with the TV's own keyboard.
+  void _startSystemTyping() {
     setState(() => _typing = true);
     _focus.canRequestFocus = true;
     _focus.requestFocus();

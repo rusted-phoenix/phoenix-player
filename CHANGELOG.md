@@ -23,9 +23,10 @@ also its release notes on GitHub.
 
 ### Fixed
 
-- Android TV: moving around the on-screen keyboard with the remote no longer closes it
-  while you type, so search and other text fields work with TV keyboards that react when
-  a button is released.
+- Android TV: typing with the remote works on every TV. Search and the text fields in
+  Settings open the app's own on-screen keyboard, which the arrows move over; Search
+  shows results as you type. A key on it still opens the TV's own keyboard (for voice or
+  other languages).
 - Casting to a Chromecast no longer fails at once with a long technical error.
 - MKV files cast to a DLNA TV are now labelled with both MKV file types that TVs
   use, so TVs that rejected them may play them without conversion.

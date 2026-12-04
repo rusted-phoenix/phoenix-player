@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
+import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_search_screen.dart';
 
 void main() {
@@ -193,18 +194,26 @@ void main() {
     expect(candidates, isNot(contains(under)));
   });
 
-  testWidgets('on TV, moving onto a text field does not open the keyboard; OK does', (tester) async {
+  testWidgets('on TV, moving onto a text field opens no keyboard; OK opens the app keyboard and the remote types', (
+    tester,
+  ) async {
+    // TVs whose keyboard ignores the remote once a Flutter field opened it left no
+    // way to type: the TV types with the app's keyboard.
     debugTvUiOverride = true;
     addTearDown(() => debugTvUiOverride = null);
     final controller = TextEditingController();
     addTearDown(controller.dispose);
+    final submitted = <String>[];
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        actions: tvAppActions,
         home: Material(
           child: Column(
             children: [
               TvFocusable(autofocus: true, onActivate: () {}, child: const Text('above')),
-              PhoenixTextField(controller: controller, hintText: 'URL'),
+              PhoenixTextField(controller: controller, hintText: 'URL', onSubmitted: submitted.add),
             ],
           ),
         ),
@@ -214,11 +223,41 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
-    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.byType(TvKeyboard), findsNothing);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pump();
-    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // The remote starts on "a": OK, Right + OK ("b"), Down + OK ("o").
+    for (final key in [
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.select,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    expect(controller.text, 'abo');
+
+    // Back closes it, keeps the text and puts the remote back on the field.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsNothing);
+    expect(controller.text, 'abo');
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
+    expect(submitted, isEmpty);
+
+    // Done submits.
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsNothing);
+    expect(submitted, ['abo']);
   });
 
   group('on TV, typing with the remote', () {
@@ -246,11 +285,23 @@ void main() {
       await tester.pump();
     }
 
+    /// OK on the focused field, then the app keyboard's "TV keyboard" key.
+    Future<void> useTvKeyboard(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_alt_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvKeyboard), findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+    }
+
     Future<TextEditingController> pumpField(WidgetTester tester) async {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           actions: tvAppActions,
           home: Material(
             child: Column(
@@ -265,8 +316,7 @@ void main() {
       await tester.pump();
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
-      await press(tester, LogicalKeyboardKey.select);
-      expect(tester.testTextInput.isVisible, isTrue);
+      await useTvKeyboard(tester);
       return controller;
     }
 
@@ -325,7 +375,7 @@ void main() {
       await tester.pump();
       FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'tv-search-box').requestFocus();
       await tester.pump();
-      await press(tester, LogicalKeyboardKey.select);
+      await useTvKeyboard(tester);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-field');
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(tester.testTextInput.isVisible, isTrue);
@@ -356,10 +406,12 @@ void main() {
     expect(candidates.map((n) => n.debugLabel), isNot(contains('tv-search-field')));
     expect(tester.testTextInput.isVisible, isFalse);
 
+    // OK opens the app's keyboard, not the text field.
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pump();
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-field');
-    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(TvKeyboard), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('tv-search-field'));
+    expect(tester.testTextInput.isVisible, isFalse);
   });
 }
 

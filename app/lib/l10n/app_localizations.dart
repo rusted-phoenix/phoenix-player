@@ -3931,6 +3931,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'← → change · OK resets'**
   String get tvPlayerStepHint;
+
+  /// TV on-screen keyboard: the space key.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get tvKeyboardSpace;
+
+  /// TV on-screen keyboard: deletes the last character.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get tvKeyboardDelete;
+
+  /// TV on-screen keyboard: clears the whole text.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get tvKeyboardClear;
+
+  /// TV on-screen keyboard: switches between lower and upper case.
+  ///
+  /// In en, this message translates to:
+  /// **'Shift'**
+  String get tvKeyboardShift;
+
+  /// TV on-screen keyboard: shows the symbols page.
+  ///
+  /// In en, this message translates to:
+  /// **'Symbols'**
+  String get tvKeyboardSymbols;
+
+  /// TV on-screen keyboard: shows the accented letters page.
+  ///
+  /// In en, this message translates to:
+  /// **'Accented letters'**
+  String get tvKeyboardAccents;
+
+  /// TV on-screen keyboard: back to the letters page.
+  ///
+  /// In en, this message translates to:
+  /// **'Letters'**
+  String get tvKeyboardLetters;
+
+  /// TV on-screen keyboard: switches to the television's own keyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'TV keyboard'**
+  String get tvKeyboardSystem;
+
+  /// TV on-screen keyboard: finishes typing in a text field.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get tvKeyboardDone;
+
+  /// TV on-screen keyboard: finishes typing and searches.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get tvKeyboardSearch;
+
+  /// TV on-screen keyboard: hint for the key that opens the television's own keyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV\'s own keyboard (voice, other languages)'**
+  String get tvKeyboardHintSystem;
 }
 
 class _AppLocalizationsDelegate

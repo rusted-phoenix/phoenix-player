@@ -637,5 +637,16 @@
   "tvHintHide": "Ausblenden",
   "tvPlayerSubtitleLook": "Untertitel-Darstellung",
   "tvPlayerSubtitleDelay": "Untertitel-Timing",
-  "tvPlayerStepHint": "← → ändern · OK setzt zurück"
+  "tvPlayerStepHint": "← → ändern · OK setzt zurück",
+  "tvKeyboardSpace": "Leerzeichen",
+  "tvKeyboardDelete": "Löschen",
+  "tvKeyboardClear": "Alles löschen",
+  "tvKeyboardShift": "Umschalten",
+  "tvKeyboardSymbols": "Sonderzeichen",
+  "tvKeyboardAccents": "Buchstaben mit Akzent",
+  "tvKeyboardLetters": "Buchstaben",
+  "tvKeyboardSystem": "TV-Tastatur",
+  "tvKeyboardDone": "Fertig",
+  "tvKeyboardSearch": "Suchen",
+  "tvKeyboardHintSystem": "Die eigene Tastatur des Fernsehers (Sprache, andere Sprachen)"
 }

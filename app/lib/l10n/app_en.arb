@@ -1940,5 +1940,49 @@
   "tvPlayerSubtitleLook": "Subtitle look",
   "tvPlayerSubtitleDelay": "Subtitle timing",
   "tvPlayerStepHint": "← → change · OK resets",
-  "@tvPlayerStepHint": {"description": "Under a TV panel row whose value Left/Right change."}
+  "@tvPlayerStepHint": {"description": "Under a TV panel row whose value Left/Right change."},
+  "tvKeyboardSpace": "Space",
+  "@tvKeyboardSpace": {
+    "description": "TV on-screen keyboard: the space key."
+  },
+  "tvKeyboardDelete": "Delete",
+  "@tvKeyboardDelete": {
+    "description": "TV on-screen keyboard: deletes the last character."
+  },
+  "tvKeyboardClear": "Clear",
+  "@tvKeyboardClear": {
+    "description": "TV on-screen keyboard: clears the whole text."
+  },
+  "tvKeyboardShift": "Shift",
+  "@tvKeyboardShift": {
+    "description": "TV on-screen keyboard: switches between lower and upper case."
+  },
+  "tvKeyboardSymbols": "Symbols",
+  "@tvKeyboardSymbols": {
+    "description": "TV on-screen keyboard: shows the symbols page."
+  },
+  "tvKeyboardAccents": "Accented letters",
+  "@tvKeyboardAccents": {
+    "description": "TV on-screen keyboard: shows the accented letters page."
+  },
+  "tvKeyboardLetters": "Letters",
+  "@tvKeyboardLetters": {
+    "description": "TV on-screen keyboard: back to the letters page."
+  },
+  "tvKeyboardSystem": "TV keyboard",
+  "@tvKeyboardSystem": {
+    "description": "TV on-screen keyboard: switches to the television's own keyboard."
+  },
+  "tvKeyboardDone": "Done",
+  "@tvKeyboardDone": {
+    "description": "TV on-screen keyboard: finishes typing in a text field."
+  },
+  "tvKeyboardSearch": "Search",
+  "@tvKeyboardSearch": {
+    "description": "TV on-screen keyboard: finishes typing and searches."
+  },
+  "tvKeyboardHintSystem": "The TV's own keyboard (voice, other languages)",
+  "@tvKeyboardHintSystem": {
+    "description": "TV on-screen keyboard: hint for the key that opens the television's own keyboard."
+  }
 }
