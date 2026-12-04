@@ -47,6 +47,8 @@ pub fn list_external_players() -> Result<Vec<CastDeviceItem>> {
 ///
 /// Automatically rewrites `127.0.0.1` URLs to this machine's LAN IPv4 address for
 /// network devices and converts any local `.srt` subtitle to WebVTT hosted over HTTP.
+// A flat argument list keeps the generated Dart call readable.
+#[allow(clippy::too_many_arguments)]
 pub async fn cast_stream(
     device: CastDeviceItem,
     stream_url: String,
@@ -54,6 +56,7 @@ pub async fn cast_stream(
     title: String,
     poster_url: Option<String>,
     subtitle_path: Option<String>,
+    subtitle_language: Option<String>,
     start_position_secs: Option<i64>,
 ) -> Result<CastSessionItem> {
     let st = state()?;
@@ -76,28 +79,9 @@ pub async fn cast_stream(
             stream_url
         };
 
-        let subtitle_url = if needs_lan {
-            if let Some(path) = subtitle_path.as_deref() {
-                const MAX_SUB_BYTES: u64 = 8 * 1024 * 1024;
-                let within_limit = tokio::fs::metadata(path)
-                    .await
-                    .is_ok_and(|m| m.is_file() && m.len() <= MAX_SUB_BYTES);
-                if within_limit {
-                    if let Ok(raw) = tokio::fs::read_to_string(path).await {
-                        let vtt = srt_to_vtt(&raw);
-                        let local_sub = engine.register_subtitle(vtt);
-                        engine.lan_url_for(&local_sub)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
+        let subtitle_url = match subtitle_path.as_deref() {
+            Some(path) if needs_lan => lan_subtitle_url(engine.as_ref(), path).await,
+            _ => None,
         };
 
         let media = CastMedia {
@@ -108,11 +92,51 @@ pub async fn cast_stream(
             poster_url,
             subtitle_url,
             subtitle_path,
+            subtitle_language,
             start_position_secs: start_position_secs.and_then(|s| u64::try_from(s).ok()),
             duration_secs: None,
         };
         let session = cast.play(&target, &media).await?;
         Ok(session.into())
+    })
+    .await
+}
+
+/// Serves the subtitle file at `path` (SRT or WebVTT, any common encoding) to the LAN
+/// as WebVTT; `None` if it can't be read.
+async fn lan_subtitle_url(engine: &dyn TorrentEngine, path: &str) -> Option<String> {
+    const MAX_SUB_BYTES: u64 = 8 * 1024 * 1024;
+    let within_limit = tokio::fs::metadata(path)
+        .await
+        .is_ok_and(|m| m.is_file() && m.len() <= MAX_SUB_BYTES);
+    if !within_limit {
+        return None;
+    }
+    let raw = tokio::fs::read(path).await.ok()?;
+    let vtt = srt_to_vtt(&phoenix_core::subtitle::decode_subtitle_bytes(&raw));
+    let local_sub = engine.register_subtitle(vtt);
+    engine.lan_url_for(&local_sub)
+}
+
+/// Shows another subtitle on the TV or Chromecast being cast to (`None` = off); the
+/// device reloads at the current position.
+pub async fn cast_set_subtitle(
+    subtitle_path: Option<String>,
+    subtitle_language: Option<String>,
+) -> Result<()> {
+    let st = state()?;
+    let cast = st.cast.clone();
+    let engine = st.engine.clone();
+    run(async move {
+        let url = match subtitle_path.as_deref() {
+            Some(path) => Some(
+                lan_subtitle_url(engine.as_ref(), path)
+                    .await
+                    .context("could not read the subtitle file")?,
+            ),
+            None => None,
+        };
+        Ok(cast.set_subtitle(url, subtitle_language).await?)
     })
     .await
 }

@@ -126,3 +126,30 @@ List<SubtitleItem> pickOnlineSubtitleCandidates(
   }
   return (embedded: null, online: oscom.first);
 }
+
+/// What a TV or Chromecast should show for the subtitle on screen now: a subtitle
+/// [path] (a downloaded or dropped file, with its [language]), an [embedded] track
+/// (casting can't pull it out of the video, so the caller sends an online subtitle in
+/// its language instead), or nothing (all `null`).
+({String? path, String? language, SubtitleTrack? embedded}) castSubtitleSource({
+  required SubtitleTrack current,
+  required List<SubtitleTrack> allSubtitleTracks,
+  required Set<String> externalSubIds,
+  String? selectedSubId,
+  String? externalPath,
+  String? externalLanguage,
+}) {
+  const none = (path: null, language: null, embedded: null);
+  // A file loaded by path: media_kit keeps the path as the id until mpv renumbers it.
+  if (current.uri) return (path: current.id, language: current.language ?? externalLanguage, embedded: null);
+  // media_kit says 'auto' until a manual pick; mpv knows what it chose.
+  final id = current.id == 'auto' ? (selectedSubId ?? 'no') : current.id;
+  if (id == 'no' || id == 'auto') return none;
+  if (externalSubIds.contains(id)) {
+    return externalPath == null ? none : (path: externalPath, language: externalLanguage, embedded: null);
+  }
+  for (final t in allSubtitleTracks) {
+    if (t.id == id) return (path: null, language: t.language, embedded: t);
+  }
+  return none;
+}

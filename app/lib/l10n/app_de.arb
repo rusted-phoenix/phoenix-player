@@ -486,6 +486,7 @@
   "osdOpeningIn": "Wird in {player} geöffnet",
   "castingTo": "Streamt auf {device}",
   "castConvertingNote": "Für dieses Gerät umgewandelt · Spulen dauert ein paar Sekunden",
+  "castSubtitleUnavailable": "Untertitel am Fernseher: nichts gefunden für {language}",
   "osdCastFailed": "Streamen fehlgeschlagen: {error}",
   "osdRemoteError": "Fehler beim Gerät: {error}",
   "osdCastSeek": "Springe zu {time}",

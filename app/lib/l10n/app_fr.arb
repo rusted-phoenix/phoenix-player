@@ -486,6 +486,7 @@
   "osdOpeningIn": "Ouverture dans {player}",
   "castingTo": "Diffusion sur {device}",
   "castConvertingNote": "Converti pour cet appareil · un saut prend quelques secondes",
+  "castSubtitleUnavailable": "Sous-titres sur la TV : rien trouvé pour {language}",
   "osdCastFailed": "Échec de la diffusion : {error}",
   "osdRemoteError": "Erreur de l’appareil : {error}",
   "osdCastSeek": "Saut à {time}",

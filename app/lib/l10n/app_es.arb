@@ -486,6 +486,7 @@
   "osdOpeningIn": "Abriendo en {player}",
   "castingTo": "Enviando a {device}",
   "castConvertingNote": "Convertido para este dispositivo · saltar tarda unos segundos",
+  "castSubtitleUnavailable": "Subtítulos en la TV: no se encontró nada para {language}",
   "osdCastFailed": "Error al enviar: {error}",
   "osdRemoteError": "Error del dispositivo: {error}",
   "osdCastSeek": "Saltando a {time}",

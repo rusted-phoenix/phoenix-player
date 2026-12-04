@@ -107,3 +107,59 @@ async fn converts_for_an_old_chromecast_and_a_dlna_tv() {
     }
     println!("encoder: {:?}", tc.encoder().await.unwrap());
 }
+
+#[tokio::test]
+async fn serves_the_subtitle_as_vtt_and_srt_and_tells_a_samsung_tv() {
+    // No FFmpeg needed: subtitle routes and HEAD never start a conversion.
+    let tools = FfmpegTools {
+        ffmpeg: PathBuf::from("no-such-ffmpeg"),
+        ffprobe: PathBuf::from("no-such-ffprobe"),
+    };
+    let tc = Transcoder::new(tools);
+    let info = parse_ffprobe_json(FIXTURE).unwrap();
+    let p = plan(Level::Full, Some(&info), &DeviceProfile::dlna()).unwrap();
+    let vtt = "WEBVTT\n\n00:00:12.000 --> 00:00:14.000\nHello".to_owned();
+    let job = tc.register("file.mkv".into(), p, Some(vtt)).await.unwrap();
+    let host = "127.0.0.1".parse().unwrap();
+    let http = reqwest::Client::new();
+
+    let vtt_url = tc.subtitle_url(job, 10, host).await.unwrap();
+    let srt_url = vtt_url.replace("/sub.vtt", "/sub.srt");
+    let srt = http
+        .get(&srt_url)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(srt, "1\n00:00:02,000 --> 00:00:04,000\nHello\n\n");
+
+    let video = tc.stream_url(job, 10, host).await.unwrap();
+    let head = http
+        .head(&video)
+        .header("getCaptionInfo.sec", "1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        head.headers()
+            .get("captioninfo.sec")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        srt_url
+    );
+
+    // Subtitle switched off: no file, no header.
+    tc.set_subtitle(job, None);
+    assert_eq!(http.get(&srt_url).send().await.unwrap().status(), 404);
+    let head = http
+        .head(&video)
+        .header("getCaptionInfo.sec", "1")
+        .send()
+        .await
+        .unwrap();
+    assert!(head.headers().get("captioninfo.sec").is_none());
+    tc.release(job);
+}

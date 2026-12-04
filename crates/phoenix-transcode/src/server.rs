@@ -2,7 +2,9 @@
 //!
 //! - `GET`/`HEAD /t/{secret}/{job}/{start}/video.{mp4|ts}`: the converted stream from
 //!   `start` seconds (no length, not byte-seekable; a seek is a new URL).
-//! - `GET /t/{secret}/{job}/{start}/sub.vtt`: the job's subtitle, shifted to match.
+//! - `GET /t/{secret}/{job}/{start}/sub.vtt` (or `sub.srt`): the job's subtitle, shifted
+//!   to match. A TV that asks with `getCaptionInfo.sec` gets the SRT URL in the video
+//!   response's `CaptionInfo.sec` header (Samsung).
 //!
 //! Like the torrent stream server, every route sits under an unguessable per-run token.
 
@@ -99,6 +101,14 @@ fn base_headers(content_type: &'static str) -> HeaderMap {
     h
 }
 
+/// `CaptionInfo.sec` for a TV that asked (`getCaptionInfo.sec`): the job's SRT URL on
+/// the host the TV used.
+fn caption_info(request: &HeaderMap, secret: &str, job: u64, start: u64) -> Option<HeaderValue> {
+    request.get("getcaptioninfo.sec")?;
+    let host = request.get(header::HOST)?.to_str().ok()?;
+    HeaderValue::from_str(&format!("http://{host}/t/{secret}/{job}/{start}/sub.srt")).ok()
+}
+
 async fn preflight() -> Response {
     let mut h = HeaderMap::new();
     h.insert(
@@ -118,6 +128,7 @@ async fn preflight() -> Response {
 
 async fn serve_job(
     method: Method,
+    request: HeaderMap,
     State(shared): State<Shared>,
     Path((secret, job, start, file)): Path<(String, u64, u64, String)>,
 ) -> Response {
@@ -132,21 +143,24 @@ async fn serve_job(
         return StatusCode::NOT_FOUND.into_response();
     };
 
-    if file == "sub.vtt" {
+    if file == "sub.vtt" || file == "sub.srt" {
         let Some(vtt) = subtitle else {
             return StatusCode::NOT_FOUND.into_response();
         };
+        let srt = file == "sub.srt";
         let body = if method == Method::HEAD {
             String::new()
+        } else if srt {
+            phoenix_core::subtitle::vtt_to_srt(&shift_vtt(&vtt, start))
         } else {
             shift_vtt(&vtt, start)
         };
-        return (
-            StatusCode::OK,
-            base_headers("text/vtt; charset=utf-8"),
-            body,
-        )
-            .into_response();
+        let content_type = if srt {
+            "application/x-subrip; charset=utf-8"
+        } else {
+            "text/vtt; charset=utf-8"
+        };
+        return (StatusCode::OK, base_headers(content_type), body).into_response();
     }
     if file != format!("video.{}", plan.target.extension()) {
         return StatusCode::NOT_FOUND.into_response();
@@ -163,6 +177,11 @@ async fn serve_job(
             HeaderName::from_static("contentfeatures.dlna.org"),
             HeaderValue::from_static(DLNA_TRANSCODED_FEATURES),
         );
+        if subtitle.is_some()
+            && let Some(caption) = caption_info(&request, &secret, job, start)
+        {
+            headers.insert(HeaderName::from_static("captioninfo.sec"), caption);
+        }
     }
     // A probe only wants the headers; don't start a conversion for it.
     if method == Method::HEAD {

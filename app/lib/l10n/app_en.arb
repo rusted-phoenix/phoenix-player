@@ -1452,6 +1452,15 @@
   "@castConvertingNote": {
     "description": "Under 'Casting to …' when the TV gets a copy converted by the app (it couldn't play the original)."
   },
+  "castSubtitleUnavailable": "TV subtitles: nothing found for {language}",
+  "@castSubtitleUnavailable": {
+    "description": "OSD while casting: the chosen subtitle is inside the video and no online subtitle in its language was found to send to the TV.",
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "osdCastFailed": "Cast failed: {error}",
   "@osdCastFailed": {
     "placeholders": {

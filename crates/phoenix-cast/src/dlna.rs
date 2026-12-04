@@ -367,13 +367,7 @@ pub fn build_didl_metadata(media: &CastMedia) -> String {
     let sub_tag = media
         .subtitle_url
         .as_deref()
-        .map(|u| {
-            let escaped = xml_escape(u);
-            format!(
-                "<sec:CaptionInfoEx sec:type=\"vtt\">{escaped}</sec:CaptionInfoEx>\
-                 <res protocolInfo=\"http-get:*:text/vtt:*\">{escaped}</res>"
-            )
-        })
+        .map(subtitle_didl)
         .unwrap_or_default();
     let art_tag = media
         .poster_url
@@ -385,7 +379,8 @@ pub fn build_didl_metadata(media: &CastMedia) -> String {
         "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" \
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
          xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" \
-         xmlns:sec=\"http://www.sec.co.kr/\">\
+         xmlns:sec=\"http://www.sec.co.kr/\" \
+         xmlns:pv=\"http://www.pv.com/pvns/\">\
          <item id=\"0\" parentID=\"-1\" restricted=\"1\">\
          <dc:title>{title}</dc:title>\
          <upnp:class>object.item.videoItem</upnp:class>\
@@ -394,6 +389,31 @@ pub fn build_didl_metadata(media: &CastMedia) -> String {
          {sub_tag}\
          </item></DIDL-Lite>"
     )
+}
+
+/// The subtitle in every form TVs look for: SRT (most read only that) and WebVTT, as
+/// extra `<res>` entries, Samsung's `sec:CaptionInfo(Ex)` and LG's `pv:subtitleFileUri`.
+/// Both stream servers serve a `.vtt` subtitle URL as SRT under `.srt`.
+fn subtitle_didl(vtt_url: &str) -> String {
+    let vtt = xml_escape(vtt_url);
+    let srt = vtt_url
+        .strip_suffix(".vtt")
+        .map(|base| xml_escape(&format!("{base}.srt")));
+    match srt {
+        Some(srt) => format!(
+            "<res protocolInfo=\"http-get:*:text/srt:*\">{srt}</res>\
+             <res protocolInfo=\"http-get:*:application/x-subrip:*\">{srt}</res>\
+             <res protocolInfo=\"http-get:*:text/vtt:*\">{vtt}</res>\
+             <sec:CaptionInfoEx sec:type=\"srt\">{srt}</sec:CaptionInfoEx>\
+             <sec:CaptionInfo sec:type=\"srt\">{srt}</sec:CaptionInfo>\
+             <pv:subtitleFileUri>{srt}</pv:subtitleFileUri>\
+             <pv:subtitleFileType>SRT</pv:subtitleFileType>"
+        ),
+        None => format!(
+            "<res protocolInfo=\"http-get:*:text/vtt:*\">{vtt}</res>\
+             <sec:CaptionInfoEx sec:type=\"vtt\">{vtt}</sec:CaptionInfoEx>"
+        ),
+    }
 }
 
 async fn soap_action(
@@ -614,13 +634,22 @@ mod tests {
             poster_url: None,
             subtitle_url: Some("http://192.168.1.10:5000/subtitle/sub-1.vtt".into()),
             subtitle_path: None,
+            subtitle_language: None,
             start_position_secs: None,
             source_url: None,
             duration_secs: None,
         });
         assert!(didl.contains("Tom &amp; Jerry &lt;HD&gt;"));
         assert!(didl.contains("a=1&amp;b=2"));
-        assert!(didl.contains("sec:CaptionInfoEx"));
+        let srt = "http://192.168.1.10:5000/subtitle/sub-1.srt";
+        assert!(didl.contains(&format!("<sec:CaptionInfoEx sec:type=\"srt\">{srt}<")));
+        assert!(didl.contains(&format!("<sec:CaptionInfo sec:type=\"srt\">{srt}<")));
+        assert!(didl.contains(&format!("<pv:subtitleFileUri>{srt}<")));
+        assert!(didl.contains(&format!("http-get:*:text/srt:*\">{srt}<")));
+        assert!(
+            didl.contains("http-get:*:text/vtt:*\">http://192.168.1.10:5000/subtitle/sub-1.vtt<")
+        );
+        assert!(didl.contains("xmlns:pv="));
         assert_eq!(didl.matches("http-get:*:video/mp4:").count(), 1);
         assert!(didl.contains("DLNA.ORG_FLAGS=0170"));
     }
@@ -634,6 +663,7 @@ mod tests {
             poster_url: None,
             subtitle_url: None,
             subtitle_path: None,
+            subtitle_language: None,
             start_position_secs: None,
             source_url: None,
             duration_secs: None,

@@ -238,6 +238,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   List<SubtitleItem> _onlineSubs = const [];
   String? _activeOnlineSubId;
   String? _activeOnlineSubPath;
+  /// Language of [_activeOnlineSubPath], when known (told to the cast device).
+  String? _activeOnlineSubLang;
   String? _downloadingSubId;
   bool _userPickedSubtitle = false;
   bool _autoSubApplied = false;
@@ -277,6 +279,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   int? _externalPositionSecs;
   int? _externalDurationSecs;
   int? _pendingLocalSeekSecs;
+  /// The subtitle the TV / Chromecast last got (`path|language`), to send only changes.
+  String? _castSubtitleKey;
+  Timer? _castSubtitleSync;
 
   Future<void> _loadDroppedSubtitle(String path) async {
     if (_disposed || _closing || !mounted) return;
@@ -294,6 +299,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _lastOnlineSub = null;
           _activeOnlineSubId = null;
           _activeOnlineSubPath = clean;
+          _activeOnlineSubLang = null;
         });
         _showOsd(currentL10n.osdSubtitleLoaded(label));
       }
@@ -359,7 +365,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     });
     _tracksSub = _player.stream.tracks.listen((_) => unawaited(_refreshTrackFacts()));
-    _trackSub = _player.stream.track.listen((_) => unawaited(_refreshTrackFacts()));
+    _trackSub = _player.stream.track.listen((_) {
+      unawaited(_refreshTrackFacts());
+      _scheduleCastSubtitleSync();
+    });
     _errorSub = _player.stream.error.listen((msg) {
       if (!_disposed && mounted && msg.trim().isNotEmpty) {
         debugPrint('media_kit error: $msg');
@@ -392,6 +401,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _onlineSubsError = null;
     _activeOnlineSubId = null;
     _activeOnlineSubPath = null;
+    _activeOnlineSubLang = null;
     _userPickedSubtitle = false;
     _autoSubApplied = false;
     _autoSubInFlight = false;
@@ -735,6 +745,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _lastOnlineSub = item;
         _activeOnlineSubId = item.id;
         _activeOnlineSubPath = localPath;
+        _activeOnlineSubLang = item.langCode;
       });
       _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, item.languageName)));
       return true;
@@ -878,15 +889,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               : null);
       _castClock.start((resumeSecs ?? localPos).toDouble());
       await _player.pause();
+      // The subtitle the player shows goes to the TV too (external players get the file).
+      final sub = await _castSubtitle(toDevice: device.kind != 'external');
       final session = await cast_api.castStream(
         device: device,
         streamUrl: info.url,
         fileName: info.fileName,
         title: _active.title,
         posterUrl: _active.mediaSnapshot?.poster,
-        subtitlePath: _activeOnlineSubPath,
+        subtitlePath: sub.path,
+        subtitleLanguage: sub.language,
         startPositionSecs: resumeSecs,
       );
+      _castSubtitleKey = '${sub.path}|${sub.language}';
       if (!_disposed && mounted) {
         final isExternal = device.kind == 'external';
         _lastPlaybackWasExternal = isExternal;
@@ -913,6 +928,71 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() => _castBusy = false);
         _showOsd(currentL10n.osdCastFailed('$e'));
       }
+    }
+  }
+
+  /// The subtitle file and language a TV, Chromecast ([toDevice]) or external player
+  /// should show for what the player shows now. An embedded track can't be pulled out
+  /// of a video that is still downloading, so a TV gets an online subtitle in its
+  /// language instead; an external player reads embedded tracks itself.
+  Future<({String? path, String? language})> _castSubtitle({bool toDevice = true}) async {
+    final src = castSubtitleSource(
+      current: _player.state.track.subtitle,
+      allSubtitleTracks: _player.state.tracks.subtitle,
+      externalSubIds: _trackFacts.externalSubIds,
+      selectedSubId: _trackFacts.selectedSubId,
+      externalPath: _activeOnlineSubPath,
+      externalLanguage: _activeOnlineSubLang,
+    );
+    final embedded = src.embedded;
+    if (embedded == null) return (path: src.path, language: src.language);
+    if (!toDevice) return (path: null, language: null);
+    final lang = src.language?.trim() ?? '';
+    final candidates = lang.isEmpty ? const <SubtitleItem>[] : pickOnlineSubtitleCandidates(_onlineSubs, lang);
+    for (final sub in candidates.take(3)) {
+      try {
+        final path = await subs_api
+            .downloadSubtitle(id: sub.id, url: sub.url, langCode: sub.langCode)
+            .timeout(const Duration(seconds: 10));
+        return (path: path, language: sub.langCode);
+      } catch (_) {
+        // Try the next one.
+      }
+    }
+    final name = languageName(lang) ?? embedded.title ?? lang;
+    _showOsd(currentL10n.castSubtitleUnavailable(languageLabel(currentL10n, name)));
+    return (path: null, language: null);
+  }
+
+  /// A subtitle picked while casting to a TV or Chromecast is sent there, once the
+  /// player has settled on it.
+  void _scheduleCastSubtitleSync() {
+    final sess = _castSession;
+    if (sess == null || sess.device.kind == 'external' || _castBusy) return;
+    _castSubtitleSync?.cancel();
+    _castSubtitleSync = Timer(const Duration(milliseconds: 700), () => unawaited(_syncCastSubtitle()));
+  }
+
+  Future<void> _syncCastSubtitle() async {
+    final sess = _castSession;
+    if (_disposed || sess == null || sess.device.kind == 'external') return;
+    final sub = await _castSubtitle();
+    final key = '${sub.path}|${sub.language}';
+    if (_disposed || _castSession != sess || key == _castSubtitleKey) return;
+    _castSubtitleKey = key;
+    try {
+      await cast_api.castSetSubtitle(subtitlePath: sub.path, subtitleLanguage: sub.language);
+      final lang = languageName(sub.language);
+      _showOsd(
+        sub.path == null
+            ? currentL10n.osdSubtitlesOff
+            : lang == null
+                ? currentL10n.osdSubtitlesOn
+                : currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, lang)),
+      );
+    } catch (e) {
+      _castSubtitleKey = null;
+      _showOsd(currentL10n.osdRemoteError('$e'));
     }
   }
 
@@ -1957,6 +2037,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _closing = true;
     _poll?.cancel();
     _openingTimer?.cancel();
+    _castSubtitleSync?.cancel();
     _tvSeekTimer?.cancel();
     _tvPlayNode.dispose();
     _tvTracksNode.dispose();
@@ -2120,6 +2201,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   child: _CastRemoteOverlay(
                     session: _castSession!,
                     progressListenable: _progressNotifier,
+                    onOpenSubtitles: () => setState(() => _drawerOpen = true),
                     onTogglePlayPause: _toggleCastPlayPause,
                     onSeekRelative: _seekCastRelative,
                     onDisconnect: _stopCastingAndResumeLocal,
@@ -3812,10 +3894,13 @@ class _CastRemoteOverlay extends StatelessWidget {
     required this.onTogglePlayPause,
     required this.onSeekRelative,
     required this.onDisconnect,
+    required this.onOpenSubtitles,
   });
 
   final CastSessionItem session;
   final ValueListenable<StreamProgress?> progressListenable;
+  /// Opens the subtitles panel; a pick there is sent to the TV.
+  final VoidCallback onOpenSubtitles;
   final VoidCallback onTogglePlayPause;
   final ValueChanged<double> onSeekRelative;
   final VoidCallback onDisconnect;
@@ -3964,6 +4049,13 @@ class _CastRemoteOverlay extends StatelessWidget {
                       iconSize: 24,
                       tooltip: context.l10n.forward30s,
                       onTap: () => onSeekRelative(30),
+                    ),
+                    const SizedBox(width: 14),
+                    PhoenixIconButton(
+                      icon: Icons.subtitles_outlined,
+                      iconSize: 22,
+                      tooltip: context.l10n.audioAndSubtitles,
+                      onTap: onOpenSubtitles,
                     ),
                   ],
                 ),

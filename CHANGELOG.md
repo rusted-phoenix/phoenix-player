@@ -11,6 +11,10 @@ also its release notes on GitHub.
   converts them on the fly on Windows (using the graphics card when it can), and if a
   device still refuses a video it automatically tries a more compatible version. While a
   converted video is casting, jumping to another time takes a few seconds.
+- Subtitles show on Chromecasts and DLNA TVs: the subtitle you chose in the player goes
+  to the TV in the forms TVs look for, and a cast panel button lets you switch or turn
+  off subtitles while casting. For subtitles built into the video, a downloaded
+  subtitle in the same language is sent instead.
 
 ### Fixed
 
@@ -20,6 +24,8 @@ also its release notes on GitHub.
 - Casting to a Chromecast no longer fails at once with a long technical error.
 - MKV files cast to a DLNA TV are now labelled with both MKV file types that TVs
   use, so TVs that rejected them may play them without conversion.
+- Subtitle files saved in older text encodings (such as Windows-1252) are no longer
+  left out when casting.
 
 ## [1.0.0] - 2026-12-04
 

@@ -1769,6 +1769,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Für dieses Gerät umgewandelt · Spulen dauert ein paar Sekunden';
 
   @override
+  String castSubtitleUnavailable(String language) {
+    return 'Untertitel am Fernseher: nichts gefunden für $language';
+  }
+
+  @override
   String osdCastFailed(String error) {
     return 'Streamen fehlgeschlagen: $error';
   }

@@ -4,7 +4,7 @@ use crate::{CastDevice, CastDeviceKind, CastError, CastMedia, DevicePlaybackStat
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use rust_cast::channels::media::{
     GenericMediaMetadata, IdleReason, Image, LoadOptions, Media, Metadata, PlayerState,
-    StatusEntry, StreamType,
+    StatusEntry, StreamType, TextTrack,
 };
 use rust_cast::channels::receiver::CastDeviceApp;
 use std::collections::HashMap;
@@ -143,6 +143,7 @@ fn load(
     session_id: &str,
     media: CastMedia,
 ) -> Result<i32, CastError> {
+    let options = load_options(&media);
     let images = media
         .poster_url
         .map(|u| vec![Image::new(u)])
@@ -160,11 +161,6 @@ fn load(
         duration: media.duration_secs.map(|d| d as f32),
         metadata: Some(meta),
     };
-    // Start where the viewer was, not at 0:00.
-    let options = LoadOptions {
-        current_time: media.start_position_secs.unwrap_or(0) as f64,
-        autoplay: true,
-    };
     let status = device
         .media
         .load_with_opts(transport_id, session_id, &cast_media, options)
@@ -174,6 +170,27 @@ fn load(
         .first()
         .map(|e| e.media_session_id)
         .unwrap_or(1))
+}
+
+/// Start where the viewer was, not at 0:00, with the chosen subtitle on.
+fn load_options(media: &CastMedia) -> LoadOptions {
+    let text_tracks: Vec<TextTrack> = media
+        .subtitle_url
+        .clone()
+        .map(|url| TextTrack {
+            id: 1,
+            url,
+            name: media.subtitle_language.clone(),
+            language: media.subtitle_language.clone(),
+        })
+        .into_iter()
+        .collect();
+    LoadOptions {
+        current_time: media.start_position_secs.unwrap_or(0) as f64,
+        autoplay: true,
+        active_track_ids: text_tracks.iter().map(|t| t.id).collect(),
+        text_tracks,
+    }
 }
 
 /// A refused load ("Failed to load media", "invalid media request") means the receiver
@@ -357,6 +374,52 @@ pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), Cas
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_load_request_turns_the_chosen_subtitle_on() {
+        let media = CastMedia {
+            url: "http://192.168.1.10:5000/stream/0/0".into(),
+            content_type: "video/mp4".into(),
+            subtitle_url: Some("http://192.168.1.10:5000/s/t/subtitle/sub-1.vtt".into()),
+            subtitle_language: Some("en".into()),
+            start_position_secs: Some(90),
+            ..CastMedia::default()
+        };
+        let payload = rust_cast::channels::media::load_payload(
+            7,
+            "session".into(),
+            &Media {
+                content_id: media.url.clone(),
+                content_type: media.content_type.clone(),
+                stream_type: StreamType::Buffered,
+                duration: None,
+                metadata: None,
+            },
+            None,
+            &load_options(&media),
+        )
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(json["type"], "LOAD");
+        assert_eq!(json["currentTime"], 90.0);
+        assert_eq!(json["activeTrackIds"], serde_json::json!([1]));
+        assert_eq!(
+            json["media"]["tracks"],
+            serde_json::json!([{
+                "trackId": 1,
+                "type": "TEXT",
+                "subtype": "SUBTITLES",
+                "trackContentId": "http://192.168.1.10:5000/s/t/subtitle/sub-1.vtt",
+                "trackContentType": "text/vtt",
+                "name": "en",
+                "language": "en"
+            }])
+        );
+
+        // No subtitle: no tracks and no active ids (the receiver rejects an empty list).
+        let off = load_options(&CastMedia::default());
+        assert!(off.text_tracks.is_empty() && off.active_track_ids.is_empty());
+    }
 
     fn entry(state: PlayerState, time: Option<f32>, duration: Option<f32>) -> StatusEntry {
         StatusEntry {

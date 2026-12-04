@@ -3020,6 +3020,12 @@ abstract class AppLocalizations {
   /// **'Converted for this device · seeking takes a few seconds'**
   String get castConvertingNote;
 
+  /// OSD while casting: the chosen subtitle is inside the video and no online subtitle in its language was found to send to the TV.
+  ///
+  /// In en, this message translates to:
+  /// **'TV subtitles: nothing found for {language}'**
+  String castSubtitleUnavailable(String language);
+
   /// No description provided for @osdCastFailed.
   ///
   /// In en, this message translates to:

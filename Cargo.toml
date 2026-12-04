@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "app/rust"]
-exclude = ["patches/librqbit-dht"]
+exclude = ["patches/librqbit-dht", "patches/rust_cast"]
 
 [workspace.package]
 version = "1.0.0"
@@ -61,3 +61,5 @@ strip = "symbols"
 [patch.crates-io]
 # Windows UDP WSAECONNRESET (os error 10054) resilience for connectionless DHT.
 librqbit-dht = { path = "patches/librqbit-dht" }
+# Chromecast LOAD with side-loaded WebVTT subtitle tracks (see patches/rust_cast/PHOENIX-PATCH.md).
+rust_cast = { path = "patches/rust_cast" }

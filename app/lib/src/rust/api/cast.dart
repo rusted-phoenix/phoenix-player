@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `infer_mime`
+// These functions are ignored because they are not marked as `pub`: `infer_mime`, `lan_subtitle_url`
 
 /// Discovers network Cast targets only (Google Chromecasts and DLNA Smart TVs).
 Future<List<CastDeviceItem>> discoverCastDevices() =>
@@ -31,6 +31,7 @@ Future<CastSessionItem> castStream({
   required String title,
   String? posterUrl,
   String? subtitlePath,
+  String? subtitleLanguage,
   PlatformInt64? startPositionSecs,
 }) => RustLib.instance.api.crateApiCastCastStream(
   device: device,
@@ -39,7 +40,18 @@ Future<CastSessionItem> castStream({
   title: title,
   posterUrl: posterUrl,
   subtitlePath: subtitlePath,
+  subtitleLanguage: subtitleLanguage,
   startPositionSecs: startPositionSecs,
+);
+
+/// Shows another subtitle on the TV or Chromecast being cast to (`None` = off); the
+/// device reloads at the current position.
+Future<void> castSetSubtitle({
+  String? subtitlePath,
+  String? subtitleLanguage,
+}) => RustLib.instance.api.crateApiCastCastSetSubtitle(
+  subtitlePath: subtitlePath,
+  subtitleLanguage: subtitleLanguage,
 );
 
 /// Pauses playback on the active DLNA or Chromecast session.

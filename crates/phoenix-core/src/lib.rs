@@ -8,6 +8,7 @@
 pub mod files;
 pub mod model;
 pub mod quality;
+pub mod subtitle;
 
 pub use files::{FileEntry, FileHint, VIDEO_EXTENSIONS, is_video_file, pick_video_file};
 pub use model::{

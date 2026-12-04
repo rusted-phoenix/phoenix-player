@@ -14,7 +14,7 @@ pub mod external;
 
 use async_trait::async_trait;
 use phoenix_transcode::plan::{first_level, next_level, plan as conversion_plan};
-use phoenix_transcode::{DeviceProfile, JobId, Level, MediaInfo, Target, Transcoder};
+use phoenix_transcode::{DeviceProfile, JobId, Level, MediaInfo, Transcoder};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -95,6 +95,9 @@ pub struct CastMedia {
     pub subtitle_url: Option<String>,
     /// Optional local subtitle file path (for VLC/mpv `--sub-file`).
     pub subtitle_path: Option<String>,
+    /// Language of the subtitle (ISO 639 code), shown in the device's subtitle menu.
+    #[serde(default)]
+    pub subtitle_language: Option<String>,
     /// Optional start/resume timestamp in seconds (passed to VLC/mpv on launch).
     #[serde(default)]
     pub start_position_secs: Option<u64>,
@@ -279,14 +282,11 @@ impl Conversion {
             .stream_url(job, self.offset, self.host)
             .await
             .map_err(|e| CastError::Protocol(format!("conversion: {e}")))?;
-        // Chromecasts get no subtitles from this app (yet); DLNA TVs a shifted copy.
-        let subtitle_url = if target == Target::Dlna {
-            self.transcoder
-                .subtitle_url(job, self.offset, self.host)
-                .await
-        } else {
-            None
-        };
+        // The subtitle, shifted to match the converted stream's start.
+        let subtitle_url = self
+            .transcoder
+            .subtitle_url(job, self.offset, self.host)
+            .await;
         Ok(CastMedia {
             url,
             content_type: target.content_type().into(),
@@ -334,6 +334,34 @@ fn local_ip_towards(target: IpAddr) -> Option<IpAddr> {
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
+/// `media` with `?sub=<token>` on its URL when its subtitle is served by the same torrent
+/// stream server (`.../subtitle/<token>.vtt`): that server then answers a Samsung TV's
+/// `getCaptionInfo.sec` with the subtitle's address.
+fn with_caption_query(media: &CastMedia) -> CastMedia {
+    let mut out = media.clone();
+    let (Some(sub), Ok(mut video)) = (
+        media
+            .subtitle_url
+            .as_deref()
+            .and_then(|u| url::Url::parse(u).ok()),
+        url::Url::parse(&media.url),
+    ) else {
+        return out;
+    };
+    let token = sub
+        .path()
+        .rsplit_once("/subtitle/")
+        .and_then(|(_, file)| file.strip_suffix(".vtt"))
+        .filter(|t| !t.is_empty() && !t.contains('/'));
+    if let Some(token) = token
+        && sub.origin() == video.origin()
+    {
+        video.query_pairs_mut().append_pair("sub", token);
+        out.url = video.into();
+    }
+    out
+}
+
 /// The device's IP address, from its control URL (DLNA) or `host:port` (Chromecast).
 fn device_ip(device: &CastDevice) -> Option<IpAddr> {
     match device.kind {
@@ -362,6 +390,8 @@ struct ActiveState {
     pending_start: Option<u64>,
     /// Network casts while FFmpeg is available: conversion state and failure watch.
     conversion: Option<Conversion>,
+    /// The media as the caller asked for it (reloaded when the subtitle changes).
+    media: CastMedia,
 }
 
 type ExternalPlayersCache = Arc<Mutex<Option<(Instant, Vec<CastDevice>)>>>;
@@ -448,10 +478,7 @@ impl PhoenixCastManager {
             }
         };
         let subtitle_vtt = match media.subtitle_url.as_deref() {
-            Some(u) => match self.http.get(u).send().await {
-                Ok(r) if r.status().is_success() => r.text().await.ok(),
-                _ => None,
-            },
+            Some(u) => self.fetch_text(u).await,
             None => None,
         };
         let level = first_level(info.as_ref(), &profile);
@@ -485,7 +512,7 @@ impl PhoenixCastManager {
     ) -> Result<ActiveBackend, CastError> {
         match device.kind {
             CastDeviceKind::Dlna => {
-                dlna::play(&self.http, &device.address, media).await?;
+                dlna::play(&self.http, &device.address, &with_caption_query(media)).await?;
                 Ok(ActiveBackend::Dlna {
                     control_url: device.address.clone(),
                 })
@@ -622,9 +649,31 @@ impl PhoenixCastManager {
             conversion.transcoder.stop_runs(job);
         }
         let media = conversion.media().await?;
-        let backend = match state.backend {
+        let backend = self.reload(state.backend, media).await?;
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(st) = guard.as_mut()
+            && st.session == state.session
+        {
+            st.backend = backend;
+            st.conversion = Some(conversion);
+            st.media = state.media;
+            st.info.position_secs = Some(target);
+            st.info.playing = true;
+            st.commands += 1;
+            st.pending_start = None;
+        }
+        Ok(())
+    }
+
+    /// Loads `media` again on the device the cast is on (a new start or subtitle).
+    async fn reload(
+        &self,
+        backend: ActiveBackend,
+        media: CastMedia,
+    ) -> Result<ActiveBackend, CastError> {
+        Ok(match backend {
             ActiveBackend::Dlna { control_url } => {
-                dlna::play(&self.http, &control_url, &media).await?;
+                dlna::play(&self.http, &control_url, &with_caption_query(&media)).await?;
                 ActiveBackend::Dlna { control_url }
             }
             ActiveBackend::Chromecast {
@@ -655,19 +704,72 @@ impl PhoenixCastManager {
                     "external players are controlled in their own window".into(),
                 ));
             }
-        };
+        })
+    }
+
+    /// Shows another subtitle on the cast device (`subtitle_url` is WebVTT on the LAN,
+    /// `None` turns subtitles off): the device reloads where it is.
+    pub async fn set_subtitle(
+        &self,
+        subtitle_url: Option<String>,
+        language: Option<String>,
+    ) -> Result<(), CastError> {
+        let mut state = self.current()?;
+        if matches!(state.backend, ActiveBackend::External { .. }) {
+            return Err(CastError::NotSupported(
+                "external players are controlled in their own window".into(),
+            ));
+        }
+        let position = state.info.position_secs.unwrap_or(0);
+        state.media.subtitle_url = subtitle_url.clone();
+        state.media.subtitle_language = language.clone();
+        let mut conversion = state.conversion.clone();
+        if let Some(c) = conversion.as_mut() {
+            let vtt = match subtitle_url.as_deref() {
+                Some(u) => self.fetch_text(u).await,
+                None => None,
+            };
+            if let Some(job) = c.job {
+                c.transcoder.set_subtitle(job, vtt.clone());
+            }
+            c.subtitle_vtt = vtt;
+            c.original.subtitle_url = subtitle_url;
+            c.original.subtitle_language = language;
+            if c.converting() {
+                let c = c.clone();
+                return self.seek_converted(state, c, position as f32).await;
+            }
+            c.original.start_position_secs = Some(position);
+        }
+        let mut media = state.media.clone();
+        media.start_position_secs = Some(position);
+        let is_dlna = matches!(state.backend, ActiveBackend::Dlna { .. });
+        let backend = self.reload(state.backend, media).await?;
+        if let Some(c) = conversion.as_mut() {
+            c.watch_load();
+        }
         if let Ok(mut guard) = self.active.lock()
             && let Some(st) = guard.as_mut()
             && st.session == state.session
         {
             st.backend = backend;
-            st.conversion = Some(conversion);
-            st.info.position_secs = Some(target);
+            st.conversion = conversion;
+            st.media = state.media;
+            st.info.position_secs = Some(position);
             st.info.playing = true;
             st.commands += 1;
-            st.pending_start = None;
+            // DLNA has no start time: seek once the TV plays.
+            st.pending_start = (is_dlna && position > 0).then_some(position);
         }
         Ok(())
+    }
+
+    /// GETs a small text file (a subtitle) from one of our own stream servers.
+    async fn fetch_text(&self, url: &str) -> Option<String> {
+        match self.http.get(url).send().await {
+            Ok(r) if r.status().is_success() => r.text().await.ok(),
+            _ => None,
+        }
     }
 
     /// Resolves `device` against locally detected VLC/mpv binaries so arbitrary
@@ -828,6 +930,7 @@ impl CastController for PhoenixCastManager {
                 commands: 0,
                 pending_start,
                 conversion,
+                media: media.clone(),
             });
         }
         if polls_device {
@@ -1434,6 +1537,7 @@ mod tests {
             poster_url: None,
             subtitle_url: None,
             subtitle_path: None,
+            subtitle_language: None,
             start_position_secs: Some(600),
             source_url: None,
             duration_secs: None,
@@ -1469,6 +1573,52 @@ mod tests {
             manager.active_session().expect("session").position_secs,
             Some(1800)
         );
+        manager.stop().await.expect("stop");
+    }
+
+    #[tokio::test]
+    #[ignore = "binds a fake TV on this machine's LAN address and waits ~5 s"]
+    async fn a_new_subtitle_reloads_the_tv_where_it_was() {
+        let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let tv = Arc::new(Mutex::new(FakeRenderer::default()));
+        tokio::spawn(serve_fake_renderer(listener, tv.clone()));
+
+        let manager = PhoenixCastManager::new().expect("manager");
+        let device = CastDevice {
+            id: "dlna:test".into(),
+            name: "Test TV".into(),
+            kind: CastDeviceKind::Dlna,
+            address: format!("http://{ip}:{port}/upnp/control/avtransport"),
+            model: None,
+        };
+        let media = CastMedia {
+            url: format!("http://{ip}:5000/s/tok/stream/0/0"),
+            title: "Sintel".into(),
+            content_type: "video/mp4".into(),
+            ..CastMedia::default()
+        };
+        manager.play(&device, &media).await.expect("play");
+        manager.seek(900.0).await.expect("seek");
+
+        let sub = format!("http://{ip}:5000/s/tok/subtitle/sub-1-ab.vtt");
+        manager
+            .set_subtitle(Some(sub), Some("en".into()))
+            .await
+            .expect("subtitle");
+        {
+            let tv = tv.lock().expect("tv");
+            assert_eq!(tv.uris.len(), 2, "{:?}", tv.uris);
+            assert!(
+                tv.uris[1].ends_with("/stream/0/0?sub=sub-1-ab"),
+                "{:?}",
+                tv.uris
+            );
+        }
+        // Once the TV plays the reloaded stream it is sent back to 15:00.
+        tokio::time::sleep(Duration::from_millis(4600)).await;
+        assert!(tv.lock().expect("tv").position >= 900);
         manager.stop().await.expect("stop");
     }
 
@@ -1529,6 +1679,7 @@ mod tests {
             commands: 0,
             pending_start: None,
             conversion: None,
+            media: CastMedia::default(),
         });
 
         // Wait up to 2s for the short-lived process to finish; active_session() must clear it
@@ -1566,6 +1717,7 @@ mod tests {
             poster_url: None,
             subtitle_url: None,
             subtitle_path: None,
+            subtitle_language: None,
             start_position_secs: None,
             source_url: None,
             duration_secs: None,
@@ -1593,6 +1745,7 @@ mod tests {
                     poster_url: None,
                     subtitle_url: None,
                     subtitle_path: None,
+                    subtitle_language: None,
                     start_position_secs: Some(30),
                     source_url: None,
                     duration_secs: None,
@@ -1663,6 +1816,30 @@ mod tests {
         let mut st = status(DeviceState::Playing, Some(30), Some(5400));
         watch_conversion(&mut c, &mut st);
         assert_eq!(st.position_secs, Some(30));
+    }
+
+    #[test]
+    fn a_dlna_stream_tells_the_tv_which_subtitle_goes_with_it() {
+        let media = CastMedia {
+            url: "http://192.168.1.10:5000/s/tok/stream/0/0".into(),
+            subtitle_url: Some("http://192.168.1.10:5000/s/tok/subtitle/sub-1-ab.vtt".into()),
+            ..CastMedia::default()
+        };
+        assert_eq!(
+            with_caption_query(&media).url,
+            "http://192.168.1.10:5000/s/tok/stream/0/0?sub=sub-1-ab"
+        );
+        // Another server's subtitle (a conversion's) or none: the URL stays.
+        let other = CastMedia {
+            subtitle_url: Some("http://192.168.1.10:6000/t/x/1/0/sub.vtt".into()),
+            ..media.clone()
+        };
+        assert_eq!(with_caption_query(&other).url, media.url);
+        let none = CastMedia {
+            subtitle_url: None,
+            ..media.clone()
+        };
+        assert_eq!(with_caption_query(&none).url, media.url);
     }
 
     #[test]

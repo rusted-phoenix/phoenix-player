@@ -193,6 +193,16 @@ impl Transcoder {
         })
     }
 
+    /// Swaps the job's subtitle (`None` turns it off). The next load picks it up.
+    pub fn set_subtitle(&self, job: JobId, subtitle_vtt: Option<String>) {
+        if let Some(server) = self.server.get()
+            && let Ok(mut jobs) = server.shared.jobs.lock()
+            && let Some(entry) = jobs.get_mut(&job.0)
+        {
+            entry.subtitle = subtitle_vtt;
+        }
+    }
+
     /// Stops the job's running conversions but keeps it (before loading a new start).
     pub fn stop_runs(&self, job: JobId) {
         if let Some(server) = self.server.get()

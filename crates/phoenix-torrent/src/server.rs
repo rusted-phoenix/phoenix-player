@@ -5,7 +5,9 @@
 //! streams or subtitles, while Chromecast, DLNA, and local external players work seamlessly.
 //!
 //! - `GET`/`HEAD`/`OPTIONS /s/{secret}/stream/{torrent_id}/{file_index}` with `Range` + CORS + DLNA headers.
-//! - `GET`/`OPTIONS /s/{secret}/subtitle/{token}` serving registered UTF-8 WebVTT subtitles with CORS.
+//! - `GET`/`OPTIONS /s/{secret}/subtitle/{token}.vtt` (or `.srt`, converted) serving registered
+//!   subtitles with CORS. A stream URL with `?sub={token}` answers a TV's `getCaptionInfo.sec`
+//!   request header with `CaptionInfo.sec: <srt url>` (Samsung's way to find subtitles).
 //! - `GET /s/{secret}/health` health check.
 
 use crate::range::parse_range;
@@ -13,7 +15,7 @@ use crate::readahead::{DurationMap, ReadAheadStream};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, options};
 use axum::serve::ListenerExt;
@@ -169,7 +171,10 @@ async fn serve_subtitle(
     if !constant_time_eq(secret.as_bytes(), state.token.as_bytes()) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let key = token.strip_suffix(".vtt").unwrap_or(&token);
+    let (key, srt) = match token.strip_suffix(".srt") {
+        Some(k) => (k, true),
+        None => (token.strip_suffix(".vtt").unwrap_or(&token), false),
+    };
     let content = state
         .subtitles
         .read()
@@ -181,6 +186,18 @@ async fn serve_subtitle(
     let mut out = HeaderMap::new();
     add_cors_headers(&mut out);
     add_security_headers(&mut out);
+    if srt {
+        out.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-subrip; charset=utf-8"),
+        );
+        return (
+            StatusCode::OK,
+            out,
+            phoenix_core::subtitle::vtt_to_srt(&vtt),
+        )
+            .into_response();
+    }
     out.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/vtt; charset=utf-8"),
@@ -188,8 +205,25 @@ async fn serve_subtitle(
     (StatusCode::OK, out, vtt).into_response()
 }
 
+/// `CaptionInfo.sec` for a TV that asked (`getCaptionInfo.sec: 1`) about a stream URL
+/// carrying `?sub={token}`: the absolute SRT URL on the host the TV used.
+pub(crate) fn caption_info_header(
+    request: &HeaderMap,
+    query: Option<&str>,
+    secret: &str,
+) -> Option<HeaderValue> {
+    request.get("getcaptioninfo.sec")?;
+    let token = query?
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("sub="))
+        .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?;
+    let host = request.get(header::HOST)?.to_str().ok()?;
+    HeaderValue::from_str(&format!("http://{host}/s/{secret}/subtitle/{token}.srt")).ok()
+}
+
 async fn stream_file(
     method: Method,
+    uri: Uri,
     State(state): State<ServerState>,
     Path((secret, torrent, file)): Path<(String, usize, usize)>,
     headers: HeaderMap,
@@ -243,6 +277,9 @@ async fn stream_file(
             "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000",
         ),
     );
+    if let Some(caption) = caption_info_header(&headers, uri.query(), &state.token) {
+        out.insert(HeaderName::from_static("captioninfo.sec"), caption);
+    }
 
     let (status, start, count) = match headers
         .get(header::RANGE)
@@ -319,7 +356,24 @@ async fn stream_file(
 
 #[cfg(test)]
 mod tests {
-    use super::{constant_time_eq, mime_for};
+    use super::{caption_info_header, constant_time_eq, mime_for};
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    #[test]
+    fn tells_a_samsung_tv_where_the_subtitle_is() {
+        let mut asked = HeaderMap::new();
+        asked.insert("getcaptioninfo.sec", HeaderValue::from_static("1"));
+        asked.insert(header::HOST, HeaderValue::from_static("192.168.1.10:5000"));
+        let got = caption_info_header(&asked, Some("sub=sub-1-abcd"), "tok");
+        assert_eq!(
+            got.as_ref().and_then(|v| v.to_str().ok()),
+            Some("http://192.168.1.10:5000/s/tok/subtitle/sub-1-abcd.srt")
+        );
+        // Not asked, no subtitle, or a token that could break out of the path.
+        assert!(caption_info_header(&HeaderMap::new(), Some("sub=sub-1"), "tok").is_none());
+        assert!(caption_info_header(&asked, None, "tok").is_none());
+        assert!(caption_info_header(&asked, Some("sub=../x"), "tok").is_none());
+    }
 
     #[test]
     fn mime_types() {

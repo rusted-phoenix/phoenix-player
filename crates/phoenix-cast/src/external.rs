@@ -520,6 +520,7 @@ mod tests {
             poster_url: None,
             subtitle_url: None,
             subtitle_path: None,
+            subtitle_language: None,
             start_position_secs: start,
             source_url: None,
             duration_secs: None,

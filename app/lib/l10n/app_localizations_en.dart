@@ -1757,6 +1757,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Converted for this device · seeking takes a few seconds';
 
   @override
+  String castSubtitleUnavailable(String language) {
+    return 'TV subtitles: nothing found for $language';
+  }
+
+  @override
   String osdCastFailed(String error) {
     return 'Cast failed: $error';
   }
