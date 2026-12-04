@@ -934,6 +934,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             playing: !sess.playing,
             positionSecs: sess.positionSecs,
             durationSecs: sess.durationSecs,
+            converting: sess.converting,
           );
         });
       }
@@ -1067,11 +1068,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       playing: playing,
       positionSecs: _castClock.positionSecs.round(),
       durationSecs: live?.durationSecs ?? cast.durationSecs,
+      // Can flip on mid-cast: Rust moves to a converted copy when the TV fails.
+      converting: live?.converting ?? cast.converting,
     );
     if (mounted &&
         (next.playing != cast.playing ||
             next.positionSecs != cast.positionSecs ||
-            next.durationSecs != cast.durationSecs)) {
+            next.durationSecs != cast.durationSecs ||
+            next.converting != cast.converting)) {
       setState(() => _castSession = next);
     }
   }
@@ -3866,6 +3870,18 @@ class _CastRemoteOverlay extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
               ),
+              if (!isExternal && session.converting) ...[
+                const SizedBox(height: 8),
+                Text(
+                  context.l10n.castConvertingNote,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: PhoenixType.small,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Text(
                 isExternal

@@ -66,6 +66,8 @@ pub async fn cast_stream(
             CastDeviceKind::Dlna | CastDeviceKind::Chromecast
         );
 
+        // This machine reads the original over loopback to probe or convert it.
+        let source_url = needs_lan.then(|| stream_url.clone());
         let play_url = if needs_lan {
             engine
                 .lan_url_for(&stream_url)
@@ -99,6 +101,7 @@ pub async fn cast_stream(
         };
 
         let media = CastMedia {
+            source_url,
             url: play_url,
             title,
             content_type: infer_mime(&file_name),
@@ -106,6 +109,7 @@ pub async fn cast_stream(
             subtitle_url,
             subtitle_path,
             start_position_secs: start_position_secs.and_then(|s| u64::try_from(s).ok()),
+            duration_secs: None,
         };
         let session = cast.play(&target, &media).await?;
         Ok(session.into())

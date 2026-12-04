@@ -80,6 +80,9 @@ class CastSessionItem {
   /// Best-known total media duration in seconds (tracked live for external players).
   final PlatformInt64? durationSecs;
 
+  /// The TV gets a converted copy: a seek reloads it for a few seconds.
+  final bool converting;
+
   const CastSessionItem({
     required this.device,
     required this.mediaUrl,
@@ -87,6 +90,7 @@ class CastSessionItem {
     required this.playing,
     this.positionSecs,
     this.durationSecs,
+    required this.converting,
   });
 
   @override
@@ -96,7 +100,8 @@ class CastSessionItem {
       title.hashCode ^
       playing.hashCode ^
       positionSecs.hashCode ^
-      durationSecs.hashCode;
+      durationSecs.hashCode ^
+      converting.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -108,7 +113,8 @@ class CastSessionItem {
           title == other.title &&
           playing == other.playing &&
           positionSecs == other.positionSecs &&
-          durationSecs == other.durationSecs;
+          durationSecs == other.durationSecs &&
+          converting == other.converting;
 }
 
 /// One episode.

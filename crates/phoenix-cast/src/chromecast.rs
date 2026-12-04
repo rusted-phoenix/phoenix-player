@@ -124,48 +124,86 @@ pub async fn play(
             .connect(&app.transport_id)
             .map_err(|e| CastError::Protocol(e.to_string()))?;
 
-        let images = media
-            .poster_url
-            .map(|u| vec![Image::new(u)])
-            .unwrap_or_default();
-        let meta = Metadata::Generic(GenericMediaMetadata {
-            title: Some(media.title),
-            subtitle: None,
-            images,
-            release_date: None,
-        });
-        let cast_media = Media {
-            content_id: media.url,
-            content_type: media.content_type,
-            stream_type: StreamType::Buffered,
-            duration: None,
-            metadata: Some(meta),
-        };
-        // Start where the viewer was, not at 0:00.
-        let options = LoadOptions {
-            current_time: media.start_position_secs.unwrap_or(0) as f64,
-            autoplay: true,
-        };
-        let status = device
-            .media
-            .load_with_opts(
-                app.transport_id.as_str(),
-                app.session_id.as_str(),
-                &cast_media,
-                options,
-            )
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        let media_session_id = status
-            .entries
-            .first()
-            .map(|e| e.media_session_id)
-            .unwrap_or(1);
+        let media_session_id = load(&device, &app.transport_id, &app.session_id, media)?;
 
         Ok(ChromecastSession {
             session_id: app.session_id,
             transport_id: app.transport_id,
             media_session_id,
         })
+    })
+    .await
+    .map_err(|e| CastError::Protocol(e.to_string()))?
+}
+
+/// Loads `media` into a running Default Media Receiver; returns the media session id.
+fn load(
+    device: &rust_cast::CastDevice<'_>,
+    transport_id: &str,
+    session_id: &str,
+    media: CastMedia,
+) -> Result<i32, CastError> {
+    let images = media
+        .poster_url
+        .map(|u| vec![Image::new(u)])
+        .unwrap_or_default();
+    let meta = Metadata::Generic(GenericMediaMetadata {
+        title: Some(media.title),
+        subtitle: None,
+        images,
+        release_date: None,
+    });
+    let cast_media = Media {
+        content_id: media.url,
+        content_type: media.content_type,
+        stream_type: StreamType::Buffered,
+        duration: media.duration_secs.map(|d| d as f32),
+        metadata: Some(meta),
+    };
+    // Start where the viewer was, not at 0:00.
+    let options = LoadOptions {
+        current_time: media.start_position_secs.unwrap_or(0) as f64,
+        autoplay: true,
+    };
+    let status = device
+        .media
+        .load_with_opts(transport_id, session_id, &cast_media, options)
+        .map_err(load_error)?;
+    Ok(status
+        .entries
+        .first()
+        .map(|e| e.media_session_id)
+        .unwrap_or(1))
+}
+
+/// A refused load ("Failed to load media", "invalid media request") means the receiver
+/// can't play the format; anything else is a connection or protocol problem.
+fn load_error(e: rust_cast::errors::Error) -> CastError {
+    let msg = e.to_string();
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("failed to load media") || lower.contains("invalid media request") {
+        CastError::Unplayable(msg)
+    } else {
+        CastError::Protocol(msg)
+    }
+}
+
+/// Loads `media` into the receiver session that is already running (a seek in a
+/// converted stream is a new URL); returns the new media session id.
+pub async fn reload(
+    host: String,
+    port: u16,
+    transport_id: String,
+    session_id: String,
+    media: CastMedia,
+) -> Result<i32, CastError> {
+    tokio::task::spawn_blocking(move || {
+        let device = connect(host, port)?;
+        device
+            .connection
+            .connect(&transport_id)
+            .map_err(|e| CastError::Protocol(e.to_string()))?;
+        load(&device, &transport_id, &session_id, media)
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
@@ -293,6 +331,7 @@ pub fn status_from_entry(entry: &StatusEntry) -> DevicePlaybackStatus {
             .and_then(secs)
             .filter(|d| *d > 0),
         finished: matches!(entry.idle_reason, Some(IdleReason::Finished)),
+        failed: matches!(entry.idle_reason, Some(IdleReason::Error)),
     }
 }
 

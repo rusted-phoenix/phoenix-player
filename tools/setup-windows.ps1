@@ -145,6 +145,9 @@ if (-not $SkipAndroid) {
 Write-Step 'Tools for this repo'
 cargo install flutter_rust_bridge_codegen --locked
 
+Write-Step 'FFmpeg for cast conversion (pinned, checksum-verified)'
+& (Join-Path $PSScriptRoot 'fetch-ffmpeg.ps1')
+
 Write-Step 'flutter doctor'
 flutter doctor -v
 Write-Host "`nDone. Open a NEW terminal so PATH / JAVA_HOME / ANDROID_HOME apply." -ForegroundColor Green

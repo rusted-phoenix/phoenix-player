@@ -521,6 +521,8 @@ mod tests {
             subtitle_url: None,
             subtitle_path: None,
             start_position_secs: start,
+            source_url: None,
+            duration_secs: None,
         }
     }
 

@@ -13,7 +13,10 @@ pub mod dlna;
 pub mod external;
 
 use async_trait::async_trait;
+use phoenix_transcode::plan::{first_level, next_level, plan as conversion_plan};
+use phoenix_transcode::{DeviceProfile, JobId, Level, MediaInfo, Target, Transcoder};
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,6 +40,9 @@ pub enum CastError {
     /// No active cast session exists for the requested command.
     #[error("no active cast session")]
     NoActiveSession,
+    /// The device refused the media (format it can't play).
+    #[error("the device can't play this video: {0}")]
+    Unplayable(String),
     /// Operation isn't supported for this device kind (e.g. remote pause on VLC).
     #[error("operation not supported on this device: {0}")]
     NotSupported(String),
@@ -75,7 +81,7 @@ pub struct CastDevice {
 }
 
 /// Media payload to cast or hand off to an external player.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CastMedia {
     /// Stream URL reachable by the target (LAN IP for DLNA/Chromecast, loopback for local players).
     pub url: String,
@@ -92,6 +98,13 @@ pub struct CastMedia {
     /// Optional start/resume timestamp in seconds (passed to VLC/mpv on launch).
     #[serde(default)]
     pub start_position_secs: Option<u64>,
+    /// Where this machine reads the media from (loopback stream URL), for probing and
+    /// converting it; `None` = `url`.
+    #[serde(default)]
+    pub source_url: Option<String>,
+    /// Length in seconds, when known (told to devices that can't find it themselves).
+    #[serde(default)]
+    pub duration_secs: Option<u64>,
 }
 
 /// Snapshot of the currently active cast session.
@@ -111,6 +124,9 @@ pub struct CastSessionInfo {
     /// Best-known total media duration in seconds (polled live from TVs and external players).
     #[serde(default)]
     pub duration_secs: Option<u64>,
+    /// The device gets a converted copy (ADR 0021): seeking reloads the stream.
+    #[serde(default)]
+    pub converting: bool,
 }
 
 /// Whether a TV is playing, as it reports it.
@@ -140,10 +156,19 @@ pub struct DevicePlaybackStatus {
     pub duration_secs: Option<u64>,
     /// The device says the media played to its end.
     pub finished: bool,
+    /// The device says it could not play the media.
+    pub failed: bool,
 }
 
 /// How often a TV is asked where it has got to.
 const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How long a cast waits for ffprobe before casting the original as it is.
+const PROBE_WAIT: Duration = Duration::from_secs(20);
+
+/// A device that reports "stopped" this long after a load, without ever playing,
+/// could not play the stream.
+const FAILURE_GRACE: Duration = Duration::from_secs(5);
 
 /// Tells cast sessions apart, so a poll never writes into a newer session.
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
@@ -194,6 +219,135 @@ enum ActiveBackend {
     },
 }
 
+/// A network cast that may be converted (ADR 0021): what is known about the file and
+/// how far down the Direct → Remux → Full ladder it is.
+#[derive(Debug, Clone)]
+struct Conversion {
+    transcoder: Arc<Transcoder>,
+    profile: DeviceProfile,
+    info: Option<MediaInfo>,
+    level: Level,
+    job: Option<JobId>,
+    /// Where in the film the converted stream starts; the device counts from 0 there.
+    offset: u64,
+    /// This machine's address on the device's network.
+    host: IpAddr,
+    /// URL this machine reads the original from.
+    source: String,
+    subtitle_vtt: Option<String>,
+    /// The media as the caller asked for it.
+    original: CastMedia,
+    /// When the current load was sent (failure detection).
+    loaded_at: Instant,
+    ever_played: bool,
+    stopped_polls: u32,
+}
+
+impl Conversion {
+    fn converting(&self) -> bool {
+        self.level != Level::Direct
+    }
+
+    /// Length of the whole film, from the probe.
+    fn total_secs(&self) -> Option<u64> {
+        self.info
+            .as_ref()
+            .and_then(|i| i.duration_secs)
+            .map(|d| d.round() as u64)
+    }
+
+    /// The media to load on the device at the current level and offset.
+    async fn media(&mut self) -> Result<CastMedia, CastError> {
+        let Some(plan) = conversion_plan(self.level, self.info.as_ref(), &self.profile) else {
+            return Ok(self.original.clone());
+        };
+        let target = plan.target;
+        let job = match self.job {
+            Some(job) => job,
+            None => {
+                let job = self
+                    .transcoder
+                    .register(self.source.clone(), plan, self.subtitle_vtt.clone())
+                    .await
+                    .map_err(|e| CastError::Protocol(format!("conversion: {e}")))?;
+                self.job = Some(job);
+                job
+            }
+        };
+        let url = self
+            .transcoder
+            .stream_url(job, self.offset, self.host)
+            .await
+            .map_err(|e| CastError::Protocol(format!("conversion: {e}")))?;
+        // Chromecasts get no subtitles from this app (yet); DLNA TVs a shifted copy.
+        let subtitle_url = if target == Target::Dlna {
+            self.transcoder
+                .subtitle_url(job, self.offset, self.host)
+                .await
+        } else {
+            None
+        };
+        Ok(CastMedia {
+            url,
+            content_type: target.content_type().into(),
+            subtitle_url,
+            start_position_secs: None,
+            source_url: None,
+            duration_secs: self.total_secs().map(|t| t.saturating_sub(self.offset)),
+            ..self.original.clone()
+        })
+    }
+
+    /// Moves one step down the ladder; `false` when there is nowhere left to go.
+    fn escalate(&mut self) -> bool {
+        let Some(next) = next_level(self.level, self.info.as_ref(), &self.profile) else {
+            return false;
+        };
+        self.release();
+        if self.level == Level::Direct {
+            self.offset = self.original.start_position_secs.unwrap_or(0);
+        }
+        self.level = next;
+        true
+    }
+
+    /// Starts watching a fresh load for failure.
+    fn watch_load(&mut self) {
+        self.loaded_at = Instant::now();
+        self.ever_played = false;
+        self.stopped_polls = 0;
+    }
+
+    /// Stops the running conversion and forgets it.
+    fn release(&mut self) {
+        if let Some(job) = self.job.take() {
+            self.transcoder.release(job);
+        }
+    }
+}
+
+/// This machine's address on the route to `target` (the URL a TV can reach us at).
+fn local_ip_towards(target: IpAddr) -> Option<IpAddr> {
+    let sock = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    sock.connect((target, 9)).ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+/// The device's IP address, from its control URL (DLNA) or `host:port` (Chromecast).
+fn device_ip(device: &CastDevice) -> Option<IpAddr> {
+    match device.kind {
+        CastDeviceKind::Dlna => url::Url::parse(&device.address)
+            .ok()?
+            .host_str()?
+            .trim_matches(['[', ']'])
+            .parse()
+            .ok(),
+        CastDeviceKind::Chromecast => parse_host_port(&device.address).ok()?.0.parse().ok(),
+        CastDeviceKind::ExternalPlayer => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ActiveState {
     info: CastSessionInfo,
@@ -206,6 +360,8 @@ struct ActiveState {
     /// Where a DLNA TV still has to be sought to once it plays: DLNA has no
     /// start time, and most renderers refuse a seek while they load.
     pending_start: Option<u64>,
+    /// Network casts while FFmpeg is available: conversion state and failure watch.
+    conversion: Option<Conversion>,
 }
 
 type ExternalPlayersCache = Arc<Mutex<Option<(Instant, Vec<CastDevice>)>>>;
@@ -220,6 +376,8 @@ pub struct PhoenixCastManager {
     last_ended_external: Arc<Mutex<Option<CastSessionInfo>>>,
     /// Short-lived cache of installed VLC / mpv paths to avoid repeated `PATH` scans.
     external_players_cache: ExternalPlayersCache,
+    /// Converts what a device can't play (ADR 0021); `None` = originals only.
+    converter: Arc<Mutex<Option<Arc<Transcoder>>>>,
 }
 
 impl PhoenixCastManager {
@@ -238,7 +396,278 @@ impl PhoenixCastManager {
             active: Arc::new(Mutex::new(None)),
             last_ended_external: Arc::new(Mutex::new(None)),
             external_players_cache: Arc::new(Mutex::new(None)),
+            converter: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Turns on conversion for casts a device can't play (ADR 0021); `None` turns it off.
+    pub fn set_converter(&self, transcoder: Option<Arc<Transcoder>>) {
+        if let Ok(mut guard) = self.converter.lock() {
+            *guard = transcoder;
+        }
+    }
+
+    fn converter(&self) -> Option<Arc<Transcoder>> {
+        self.converter.lock().ok()?.clone()
+    }
+
+    /// Probes the file and picks the first ladder step for `device`; `None` when there
+    /// is no FFmpeg or no way to tell the device where to fetch a conversion.
+    async fn prepare_conversion(
+        &self,
+        device: &CastDevice,
+        media: &CastMedia,
+    ) -> Option<Conversion> {
+        let transcoder = self.converter()?;
+        let profile = match device.kind {
+            CastDeviceKind::Dlna => DeviceProfile::dlna(),
+            CastDeviceKind::Chromecast => DeviceProfile::chromecast(device.model.as_deref()),
+            CastDeviceKind::ExternalPlayer => return None,
+        };
+        let host = device_ip(device).and_then(local_ip_towards).or_else(|| {
+            url::Url::parse(&media.url)
+                .ok()?
+                .host_str()?
+                .parse::<IpAddr>()
+                .ok()
+                .filter(|ip| !ip.is_loopback())
+        })?;
+        let source = media
+            .source_url
+            .clone()
+            .unwrap_or_else(|| media.url.clone());
+        let info = match tokio::time::timeout(PROBE_WAIT, transcoder.probe(&source)).await {
+            Ok(Ok(info)) => Some(info),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not probe the video before casting");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("probing the video took too long; casting it as it is");
+                None
+            }
+        };
+        let subtitle_vtt = match media.subtitle_url.as_deref() {
+            Some(u) => match self.http.get(u).send().await {
+                Ok(r) if r.status().is_success() => r.text().await.ok(),
+                _ => None,
+            },
+            None => None,
+        };
+        let level = first_level(info.as_ref(), &profile);
+        tracing::info!(?level, model = ?device.model, "cast plan");
+        Some(Conversion {
+            transcoder,
+            profile,
+            info,
+            level,
+            job: None,
+            offset: if level == Level::Direct {
+                0
+            } else {
+                media.start_position_secs.unwrap_or(0)
+            },
+            host,
+            source,
+            subtitle_vtt,
+            original: media.clone(),
+            loaded_at: Instant::now(),
+            ever_played: false,
+            stopped_polls: 0,
+        })
+    }
+
+    /// Loads `media` on a TV or Chromecast; returns its control handle.
+    async fn load_backend(
+        &self,
+        device: &CastDevice,
+        media: &CastMedia,
+    ) -> Result<ActiveBackend, CastError> {
+        match device.kind {
+            CastDeviceKind::Dlna => {
+                dlna::play(&self.http, &device.address, media).await?;
+                Ok(ActiveBackend::Dlna {
+                    control_url: device.address.clone(),
+                })
+            }
+            CastDeviceKind::Chromecast => {
+                let (host, port) = parse_host_port(&device.address)?;
+                if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+                    if !dlna::is_safe_lan_ip(ip) {
+                        return Err(CastError::Protocol(
+                            "refusing non-LAN Chromecast address".into(),
+                        ));
+                    }
+                } else if host.eq_ignore_ascii_case("localhost")
+                    || host.to_ascii_lowercase().ends_with(".localhost")
+                {
+                    return Err(CastError::Protocol(
+                        "refusing loopback Chromecast address".into(),
+                    ));
+                }
+                let cc = chromecast::play(host.clone(), port, media.clone()).await?;
+                Ok(ActiveBackend::Chromecast {
+                    host,
+                    port,
+                    session_id: cc.session_id,
+                    transport_id: cc.transport_id,
+                    media_session_id: cc.media_session_id,
+                })
+            }
+            CastDeviceKind::ExternalPlayer => Err(CastError::NotSupported(
+                "external players are launched, not loaded".into(),
+            )),
+        }
+    }
+
+    /// Loads the cast, moving down the conversion ladder while the device refuses it.
+    async fn load_with_ladder(
+        &self,
+        device: &CastDevice,
+        media: &CastMedia,
+        conversion: &mut Option<Conversion>,
+    ) -> Result<ActiveBackend, CastError> {
+        loop {
+            let effective = match conversion.as_mut() {
+                Some(c) => c.media().await?,
+                None => media.clone(),
+            };
+            match self.load_backend(device, &effective).await {
+                Ok(backend) => {
+                    if let Some(c) = conversion.as_mut() {
+                        c.watch_load();
+                    }
+                    return Ok(backend);
+                }
+                Err(CastError::Unplayable(msg))
+                    if conversion.as_mut().is_some_and(Conversion::escalate) =>
+                {
+                    tracing::warn!(error = %msg, "device refused the video; trying a converted copy");
+                }
+                Err(e) => {
+                    if let Some(c) = conversion.as_mut() {
+                        c.release();
+                    }
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    /// The device of cast `session` couldn't play what it got: cast the next step of
+    /// the ladder. `false` when there is none or it failed too.
+    async fn retry_converted(&self, session: u64) -> bool {
+        let Some((device, conversion)) = self.active.lock().ok().and_then(|guard| {
+            let st = guard.as_ref().filter(|st| st.session == session)?;
+            Some((st.info.device.clone(), st.conversion.clone()?))
+        }) else {
+            return false;
+        };
+        let mut conversion = Some(conversion);
+        if !conversion.as_mut().is_some_and(Conversion::escalate) {
+            return false;
+        }
+        let original = conversion
+            .as_ref()
+            .map(|c| c.original.clone())
+            .unwrap_or_default();
+        tracing::warn!(
+            level = ?conversion.as_ref().map(|c| c.level),
+            "the device did not play the stream; casting a converted copy"
+        );
+        match self
+            .load_with_ladder(&device, &original, &mut conversion)
+            .await
+        {
+            Ok(backend) => {
+                if let Ok(mut guard) = self.active.lock()
+                    && let Some(st) = guard.as_mut()
+                    && st.session == session
+                {
+                    let offset = conversion.as_ref().map_or(0, |c| c.offset);
+                    st.backend = backend;
+                    st.info.converting = conversion.as_ref().is_some_and(Conversion::converting);
+                    st.info.position_secs = Some(offset);
+                    st.info.playing = true;
+                    st.pending_start = None;
+                    st.commands += 1;
+                    st.conversion = conversion;
+                    return true;
+                }
+                if let Some(c) = conversion.as_mut() {
+                    c.release();
+                }
+                false
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "the converted copy failed too");
+                false
+            }
+        }
+    }
+
+    /// Seeks a converted stream: restart the conversion at `position_secs` and reload.
+    async fn seek_converted(
+        &self,
+        state: ActiveState,
+        mut conversion: Conversion,
+        position_secs: f32,
+    ) -> Result<(), CastError> {
+        let mut target = position_secs.max(0.0).floor() as u64;
+        if let Some(total) = conversion.total_secs() {
+            target = target.min(total.saturating_sub(5));
+        }
+        conversion.offset = target;
+        if let Some(job) = conversion.job {
+            conversion.transcoder.stop_runs(job);
+        }
+        let media = conversion.media().await?;
+        let backend = match state.backend {
+            ActiveBackend::Dlna { control_url } => {
+                dlna::play(&self.http, &control_url, &media).await?;
+                ActiveBackend::Dlna { control_url }
+            }
+            ActiveBackend::Chromecast {
+                host,
+                port,
+                session_id,
+                transport_id,
+                ..
+            } => {
+                let media_session_id = chromecast::reload(
+                    host.clone(),
+                    port,
+                    transport_id.clone(),
+                    session_id.clone(),
+                    media,
+                )
+                .await?;
+                ActiveBackend::Chromecast {
+                    host,
+                    port,
+                    session_id,
+                    transport_id,
+                    media_session_id,
+                }
+            }
+            ActiveBackend::External { .. } => {
+                return Err(CastError::NotSupported(
+                    "external players are controlled in their own window".into(),
+                ));
+            }
+        };
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(st) = guard.as_mut()
+            && st.session == state.session
+        {
+            st.backend = backend;
+            st.conversion = Some(conversion);
+            st.info.position_secs = Some(target);
+            st.info.playing = true;
+            st.commands += 1;
+            st.pending_start = None;
+        }
+        Ok(())
     }
 
     /// Resolves `device` against locally detected VLC/mpv binaries so arbitrary
@@ -340,36 +769,18 @@ impl CastController for PhoenixCastManager {
         device: &CastDevice,
         media: &CastMedia,
     ) -> Result<CastSessionInfo, CastError> {
+        // A new cast ends the previous one's conversion.
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(c) = guard.as_mut().and_then(|st| st.conversion.as_mut())
+        {
+            c.release();
+        }
+        let mut conversion = None;
         let backend = match device.kind {
-            CastDeviceKind::Dlna => {
-                dlna::play(&self.http, &device.address, media).await?;
-                ActiveBackend::Dlna {
-                    control_url: device.address.clone(),
-                }
-            }
-            CastDeviceKind::Chromecast => {
-                let (host, port) = parse_host_port(&device.address)?;
-                if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-                    if !dlna::is_safe_lan_ip(ip) {
-                        return Err(CastError::Protocol(
-                            "refusing non-LAN Chromecast address".into(),
-                        ));
-                    }
-                } else if host.eq_ignore_ascii_case("localhost")
-                    || host.to_ascii_lowercase().ends_with(".localhost")
-                {
-                    return Err(CastError::Protocol(
-                        "refusing loopback Chromecast address".into(),
-                    ));
-                }
-                let cc = chromecast::play(host.clone(), port, media.clone()).await?;
-                ActiveBackend::Chromecast {
-                    host,
-                    port,
-                    session_id: cc.session_id,
-                    transport_id: cc.transport_id,
-                    media_session_id: cc.media_session_id,
-                }
+            CastDeviceKind::Dlna | CastDeviceKind::Chromecast => {
+                conversion = self.prepare_conversion(device, media).await;
+                self.load_with_ladder(device, media, &mut conversion)
+                    .await?
             }
             CastDeviceKind::ExternalPlayer => {
                 let allowed = self.resolve_allowed_external(device)?;
@@ -397,12 +808,16 @@ impl CastController for PhoenixCastManager {
             title: media.title.clone(),
             playing: true,
             position_secs: media.start_position_secs,
-            duration_secs: None,
+            duration_secs: conversion.as_ref().and_then(Conversion::total_secs),
+            converting: conversion.as_ref().is_some_and(Conversion::converting),
         };
         let session = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
         let polls_device = !matches!(backend, ActiveBackend::External { .. });
+        // A conversion starts where it should by itself; a DLNA original needs a seek.
         let pending_start = match backend {
-            ActiveBackend::Dlna { .. } => media.start_position_secs.filter(|s| *s > 0),
+            ActiveBackend::Dlna { .. } if !info.converting => {
+                media.start_position_secs.filter(|s| *s > 0)
+            }
             _ => None,
         };
         if let Ok(mut guard) = self.active.lock() {
@@ -412,14 +827,11 @@ impl CastController for PhoenixCastManager {
                 session,
                 commands: 0,
                 pending_start,
+                conversion,
             });
         }
         if polls_device {
-            tokio::spawn(poll_device_loop(
-                self.http.clone(),
-                self.active.clone(),
-                session,
-            ));
+            tokio::spawn(poll_device_loop(self.clone(), session));
         }
         Ok(info)
     }
@@ -476,6 +888,9 @@ impl CastController for PhoenixCastManager {
 
     async fn seek(&self, position_secs: f32) -> Result<(), CastError> {
         let state = self.current()?;
+        if let Some(conversion) = state.conversion.clone().filter(Conversion::converting) {
+            return self.seek_converted(state, conversion, position_secs).await;
+        }
         match state.backend {
             ActiveBackend::Dlna { control_url } => {
                 dlna::seek(&self.http, &control_url, position_secs).await?;
@@ -507,9 +922,12 @@ impl CastController for PhoenixCastManager {
                 .map_err(|_| CastError::Protocol("cast lock poisoned".into()))?;
             guard.take()
         };
-        let Some(state) = state else {
+        let Some(mut state) = state else {
             return Ok(());
         };
+        if let Some(c) = state.conversion.as_mut() {
+            c.release();
+        }
         match state.backend {
             ActiveBackend::Dlna { control_url } => {
                 let _ = dlna::stop(&self.http, &control_url).await;
@@ -621,12 +1039,11 @@ async fn poll_external_player_loop(
 }
 
 /// Asks the TV of cast `session` every [`DEVICE_POLL_INTERVAL`] where it has
-/// got to, until that session ends or is replaced.
-async fn poll_device_loop(
-    http: reqwest::Client,
-    active: Arc<Mutex<Option<ActiveState>>>,
-    session: u64,
-) {
+/// got to, until that session ends or is replaced. Also notices a device that never
+/// starts playing and moves the cast down the conversion ladder.
+async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
+    let http = manager.http.clone();
+    let active = manager.active.clone();
     let mut failures = 0u32;
     loop {
         tokio::time::sleep(DEVICE_POLL_INTERVAL).await;
@@ -653,8 +1070,20 @@ async fn poll_device_loop(
             ActiveBackend::External { .. } => break,
         };
         match result {
-            Ok(status) => {
+            Ok(mut status) => {
                 failures = 0;
+                let mut retry = false;
+                if let Ok(mut guard) = active.lock()
+                    && let Some(st) = guard.as_mut()
+                    && st.session == session
+                    && st.commands == commands
+                    && let Some(c) = st.conversion.as_mut()
+                {
+                    retry = watch_conversion(c, &mut status);
+                }
+                if retry && manager.retry_converted(session).await {
+                    continue;
+                }
                 let mut start_at = None;
                 if let Ok(mut guard) = active.lock()
                     && let Some(st) = guard.as_mut()
@@ -697,6 +1126,29 @@ async fn poll_device_loop(
             }
         }
     }
+}
+
+/// Puts a converted stream's device report on the film's clock (the device counts from
+/// the conversion's start) and watches a fresh load for failure. Returns `true` when
+/// the device gave up before it ever played: time for the next ladder step.
+fn watch_conversion(c: &mut Conversion, status: &mut DevicePlaybackStatus) -> bool {
+    if c.converting() {
+        status.position_secs = status.position_secs.map(|p| p + c.offset);
+        status.duration_secs = c
+            .total_secs()
+            .or(status.duration_secs.map(|d| d + c.offset));
+    }
+    match status.state {
+        DeviceState::Playing | DeviceState::Paused => {
+            c.ever_played = true;
+            c.stopped_polls = 0;
+        }
+        DeviceState::Stopped if !c.ever_played && c.loaded_at.elapsed() >= FAILURE_GRACE => {
+            c.stopped_polls += 1;
+        }
+        _ => {}
+    }
+    !c.ever_played && (status.failed || c.stopped_polls >= 2)
 }
 
 /// Folds one TV status report into the session snapshot.
@@ -773,6 +1225,7 @@ mod tests {
             playing: true,
             position_secs: None,
             duration_secs: None,
+            converting: false,
         }
     }
 
@@ -782,6 +1235,7 @@ mod tests {
             position_secs: pos,
             duration_secs: dur,
             finished: false,
+            failed: false,
         }
     }
 
@@ -855,6 +1309,10 @@ mod tests {
         actions: Vec<String>,
         polls: u32,
         position: u64,
+        /// Every `CurrentURI` it was given.
+        uris: Vec<String>,
+        /// Acts like a TV that can't play the first thing it gets: it stays stopped.
+        refuses_first: bool,
     }
 
     async fn serve_fake_renderer(listener: tokio::net::TcpListener, tv: Arc<Mutex<FakeRenderer>>) {
@@ -903,6 +1361,16 @@ mod tests {
                             let target = dlna::extract_xml_tag(&text, "Target").unwrap_or_default();
                             tv.position = dlna::parse_rel_time(&target).unwrap_or(0);
                             String::new()
+                        }
+                        "SetAVTransportURI" => {
+                            let uri =
+                                dlna::extract_xml_tag(&text, "CurrentURI").unwrap_or_default();
+                            tv.uris.push(uri);
+                            tv.polls = 0;
+                            String::new()
+                        }
+                        "GetTransportInfo" if tv.refuses_first && tv.uris.len() < 2 => {
+                            "<CurrentTransportState>STOPPED</CurrentTransportState>".to_owned()
                         }
                         "GetTransportInfo" => {
                             tv.polls += 1;
@@ -967,6 +1435,8 @@ mod tests {
             subtitle_url: None,
             subtitle_path: None,
             start_position_secs: Some(600),
+            source_url: None,
+            duration_secs: None,
         };
         let started = manager.play(&device, &media).await.expect("play");
         assert_eq!(started.position_secs, Some(600));
@@ -1058,6 +1528,7 @@ mod tests {
             session: 0,
             commands: 0,
             pending_start: None,
+            conversion: None,
         });
 
         // Wait up to 2s for the short-lived process to finish; active_session() must clear it
@@ -1096,6 +1567,8 @@ mod tests {
             subtitle_url: None,
             subtitle_path: None,
             start_position_secs: None,
+            source_url: None,
+            duration_secs: None,
         };
         assert!(manager.launch_external_player(&rogue, &media).is_err());
     }
@@ -1121,6 +1594,8 @@ mod tests {
                     subtitle_url: None,
                     subtitle_path: None,
                     start_position_secs: Some(30),
+                    source_url: None,
+                    duration_secs: None,
                 },
             )
             .await
@@ -1146,5 +1621,187 @@ mod tests {
         }
         let _ = manager.stop().await;
         assert!(saw_duration, "expected live VLC duration_secs > 0");
+    }
+
+    fn conversion_for_test(level: Level) -> Conversion {
+        Conversion {
+            transcoder: Arc::new(Transcoder::new(phoenix_transcode::FfmpegTools {
+                ffmpeg: "ffmpeg".into(),
+                ffprobe: "ffprobe".into(),
+            })),
+            profile: DeviceProfile::dlna(),
+            info: Some(MediaInfo {
+                format_name: "matroska,webm".into(),
+                duration_secs: Some(5400.4),
+                video: None,
+                audio: Vec::new(),
+            }),
+            level,
+            job: None,
+            offset: 600,
+            host: IpAddr::from([192, 168, 1, 10]),
+            source: "http://127.0.0.1:5000/stream/0/0".into(),
+            subtitle_vtt: None,
+            original: CastMedia::default(),
+            loaded_at: Instant::now() - FAILURE_GRACE,
+            ever_played: false,
+            stopped_polls: 0,
+        }
+    }
+
+    #[test]
+    fn converted_positions_count_from_the_conversion_start() {
+        let mut c = conversion_for_test(Level::Remux);
+        let mut st = status(DeviceState::Playing, Some(30), None);
+        assert!(!watch_conversion(&mut c, &mut st));
+        assert_eq!(
+            (st.position_secs, st.duration_secs),
+            (Some(630), Some(5400))
+        );
+        // The original plays on the device's own clock.
+        let mut c = conversion_for_test(Level::Direct);
+        let mut st = status(DeviceState::Playing, Some(30), Some(5400));
+        watch_conversion(&mut c, &mut st);
+        assert_eq!(st.position_secs, Some(30));
+    }
+
+    #[test]
+    fn a_device_that_never_plays_gets_the_next_step() {
+        // Stopped twice after the grace period, never played: retry.
+        let mut c = conversion_for_test(Level::Remux);
+        assert!(!watch_conversion(
+            &mut c,
+            &mut status(DeviceState::Stopped, None, None)
+        ));
+        assert!(watch_conversion(
+            &mut c,
+            &mut status(DeviceState::Stopped, None, None)
+        ));
+        // A Chromecast says so at once.
+        let mut c = conversion_for_test(Level::Remux);
+        let mut failed = status(DeviceState::Stopped, None, None);
+        failed.failed = true;
+        assert!(watch_conversion(&mut c, &mut failed));
+        // Loading is not failing, and once it played a stop is just a stop.
+        let mut c = conversion_for_test(Level::Remux);
+        assert!(!watch_conversion(
+            &mut c,
+            &mut status(DeviceState::Loading, None, None)
+        ));
+        assert!(!watch_conversion(
+            &mut c,
+            &mut status(DeviceState::Playing, Some(1), None)
+        ));
+        for _ in 0..3 {
+            assert!(!watch_conversion(
+                &mut c,
+                &mut status(DeviceState::Stopped, None, None)
+            ));
+        }
+        // Right after a load a TV may still say stopped.
+        let mut c = conversion_for_test(Level::Remux);
+        c.loaded_at = Instant::now();
+        for _ in 0..3 {
+            assert!(!watch_conversion(
+                &mut c,
+                &mut status(DeviceState::Stopped, None, None)
+            ));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "binds a fake TV on the LAN address and runs the bundled FFmpeg (~15 s)"]
+    async fn dlna_tv_that_cannot_play_the_copy_gets_a_full_conversion() {
+        let ffmpeg_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../third_party/ffmpeg/windows-x64");
+        let tools = phoenix_transcode::FfmpegTools::in_dir(&ffmpeg_dir)
+            .or_else(phoenix_transcode::FfmpegTools::locate)
+            .expect("FFmpeg: run tools/fetch-ffmpeg.ps1");
+        // A 20 s HEVC 10-bit + AC3 MKV (test pattern).
+        let sample = std::env::temp_dir().join(format!("phoenix-cast-{}.mkv", std::process::id()));
+        let made = tokio::process::Command::new(&tools.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+            .args([
+                "-i",
+                "testsrc2=s=1280x720:r=24:d=20",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=20",
+            ])
+            .args(["-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params"])
+            .args(["log-level=error", "-c:a", "ac3"])
+            .arg(&sample)
+            .status()
+            .await
+            .expect("ffmpeg");
+        assert!(made.success());
+
+        let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let tv = Arc::new(Mutex::new(FakeRenderer {
+            refuses_first: true,
+            ..FakeRenderer::default()
+        }));
+        tokio::spawn(serve_fake_renderer(listener, tv.clone()));
+
+        let manager = PhoenixCastManager::new().expect("manager");
+        manager.set_converter(Some(Arc::new(Transcoder::new(tools))));
+        let device = CastDevice {
+            id: "dlna:test".into(),
+            name: "Test TV".into(),
+            kind: CastDeviceKind::Dlna,
+            address: format!("http://{ip}:{port}/upnp/control/avtransport"),
+            model: None,
+        };
+        let media = CastMedia {
+            url: format!("http://{ip}:5000/stream/0/0"),
+            title: "Sintel".into(),
+            content_type: "video/x-matroska".into(),
+            start_position_secs: Some(5),
+            source_url: Some(sample.to_string_lossy().into_owned()),
+            ..CastMedia::default()
+        };
+        let started = manager.play(&device, &media).await.expect("play");
+        assert!(
+            started.converting,
+            "MKV with HEVC + AC3 goes to the TV repackaged"
+        );
+        assert_eq!(started.duration_secs, Some(20));
+
+        // Stopped at 2 s (grace), 4 s, 6 s, 8 s: the second stop after the grace retries.
+        tokio::time::sleep(Duration::from_millis(9000)).await;
+        let uris = tv.lock().expect("tv").uris.clone();
+        assert_eq!(uris.len(), 2, "{uris:?}");
+        assert!(uris.iter().all(|u| u.ends_with("/5/video.ts")), "{uris:?}");
+        assert_ne!(uris[0], uris[1], "a new conversion job");
+
+        // The full conversion really streams H.264 from 0:05.
+        let bytes = reqwest::get(&uris[1])
+            .await
+            .expect("get")
+            .bytes()
+            .await
+            .expect("body");
+        assert!(bytes.len() > 50_000, "{} bytes", bytes.len());
+
+        // The TV now plays; seeking reloads the conversion at the new point.
+        tokio::time::sleep(Duration::from_millis(4500)).await;
+        let live = manager.active_session().expect("session");
+        assert!(live.playing && live.converting, "{live:?}");
+        manager.seek(12.0).await.expect("seek");
+        let uris = tv.lock().expect("tv").uris.clone();
+        assert!(
+            uris.last().is_some_and(|u| u.ends_with("/12/video.ts")),
+            "{uris:?}"
+        );
+        assert_eq!(
+            manager.active_session().expect("session").position_secs,
+            Some(12)
+        );
+        manager.stop().await.expect("stop");
+        assert_eq!(reqwest::get(&uris[2]).await.expect("get").status(), 404);
+        let _ = std::fs::remove_file(sample);
     }
 }

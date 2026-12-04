@@ -104,6 +104,9 @@ jobs:
       - name: Release version
         shell: bash
         run: bash tools/release-version.sh
+      - name: Fetch bundled FFmpeg (cast conversion)
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
       - working-directory: app
         shell: pwsh
         run: |

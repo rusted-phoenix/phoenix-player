@@ -32,6 +32,10 @@ $release = Join-Path $root 'app\build\windows\x64\runner\Release'
 if (-not (Test-Path (Join-Path $release 'phoenix.exe'))) {
     throw "No Release build in $release. Run 'flutter build windows --release' in app\ first."
 }
+# Cast conversion needs the bundled FFmpeg (ADR 0021); never ship a build without it.
+if (-not (Test-Path (Join-Path $release 'ffmpeg\ffmpeg.exe'))) {
+    throw "No ffmpeg\ffmpeg.exe in $release. Run tools\fetch-ffmpeg.ps1, then build again."
+}
 
 # 1. Visual C++ runtime, app-local.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

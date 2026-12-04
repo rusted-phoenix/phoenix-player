@@ -2893,8 +2893,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CastSessionItem dco_decode_cast_session_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return CastSessionItem(
       device: dco_decode_cast_device_item(arr[0]),
       mediaUrl: dco_decode_String(arr[1]),
@@ -2902,6 +2902,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: dco_decode_bool(arr[3]),
       positionSecs: dco_decode_opt_box_autoadd_i_64(arr[4]),
       durationSecs: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      converting: dco_decode_bool(arr[6]),
     );
   }
 
@@ -3771,6 +3772,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_playing = sse_decode_bool(deserializer);
     var var_positionSecs = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_durationSecs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_converting = sse_decode_bool(deserializer);
     return CastSessionItem(
       device: var_device,
       mediaUrl: var_mediaUrl,
@@ -3778,6 +3780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: var_playing,
       positionSecs: var_positionSecs,
       durationSecs: var_durationSecs,
+      converting: var_converting,
     );
   }
 
@@ -4920,6 +4923,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.playing, serializer);
     sse_encode_opt_box_autoadd_i_64(self.positionSecs, serializer);
     sse_encode_opt_box_autoadd_i_64(self.durationSecs, serializer);
+    sse_encode_bool(self.converting, serializer);
   }
 
   @protected

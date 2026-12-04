@@ -1765,6 +1765,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get castConvertingNote =>
+      'Für dieses Gerät umgewandelt · Spulen dauert ein paar Sekunden';
+
+  @override
   String osdCastFailed(String error) {
     return 'Streamen fehlgeschlagen: $error';
   }

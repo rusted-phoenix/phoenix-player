@@ -326,12 +326,19 @@ pub fn format_rel_time(seconds: f32) -> String {
 const DLNA_VIDEO_FEATURES: &str =
     "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
 
+/// DLNA fourth field for a converted stream: no seeking, transcoded (matches the
+/// conversion server's `contentFeatures.dlna.org` header).
+const DLNA_CONVERTED_FEATURES: &str =
+    "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+
 /// MIME types to offer for one file. Matroska goes by two names: most renderers list
 /// `video/x-matroska`, but some (several Samsung models among them) only accept
 /// `video/x-mkv`, so an MKV gets one `<res>` per name and the TV takes the one it knows.
 fn didl_mime_types(content_type: &str) -> Vec<&str> {
     match content_type {
         "video/x-matroska" | "video/x-mkv" => vec!["video/x-matroska", "video/x-mkv"],
+        // Converted streams are MPEG-TS, which TVs list under either name.
+        "video/mpeg" => vec!["video/mpeg", "video/mp2t"],
         other => vec![other],
     }
 }
@@ -340,11 +347,21 @@ fn didl_mime_types(content_type: &str) -> Vec<&str> {
 pub fn build_didl_metadata(media: &CastMedia) -> String {
     let title = xml_escape(&media.title);
     let url = xml_escape(&media.url);
+    let duration = media
+        .duration_secs
+        .map(|d| format!(" duration=\"{}.000\"", format_rel_time(d as f32)))
+        .unwrap_or_default();
+    // Only conversions are cast as `video/mpeg` (MPEG-TS from ffmpeg's stdout).
+    let features = if media.content_type == "video/mpeg" {
+        DLNA_CONVERTED_FEATURES
+    } else {
+        DLNA_VIDEO_FEATURES
+    };
     let video_res: String = didl_mime_types(&media.content_type)
         .into_iter()
         .map(|mime| {
             let mime = xml_escape(mime);
-            format!("<res protocolInfo=\"http-get:*:{mime}:{DLNA_VIDEO_FEATURES}\">{url}</res>")
+            format!("<res protocolInfo=\"http-get:*:{mime}:{features}\"{duration}>{url}</res>")
         })
         .collect();
     let sub_tag = media
@@ -441,7 +458,14 @@ pub async fn play(
         xml_escape(&media.url),
         xml_escape(&didl),
     );
-    soap_action(http, control_url, "SetAVTransportURI", &set_uri_body).await?;
+    soap_action(http, control_url, "SetAVTransportURI", &set_uri_body)
+        .await
+        .map_err(|e| match e {
+            // A SOAP fault here (714 illegal MIME type, 716 resource not found…) means
+            // the TV won't take this media.
+            CastError::Protocol(msg) if msg.contains("(500") => CastError::Unplayable(msg),
+            other => other,
+        })?;
     resume(http, control_url).await
 }
 
@@ -512,6 +536,7 @@ pub fn parse_status(transport_xml: &str, position_xml: &str) -> DevicePlaybackSt
             .and_then(parse_rel_time)
             .filter(|d| *d > 0),
         finished: false,
+        failed: false,
     }
 }
 
@@ -590,6 +615,8 @@ mod tests {
             subtitle_url: Some("http://192.168.1.10:5000/subtitle/sub-1.vtt".into()),
             subtitle_path: None,
             start_position_secs: None,
+            source_url: None,
+            duration_secs: None,
         });
         assert!(didl.contains("Tom &amp; Jerry &lt;HD&gt;"));
         assert!(didl.contains("a=1&amp;b=2"));
@@ -608,6 +635,8 @@ mod tests {
             subtitle_url: None,
             subtitle_path: None,
             start_position_secs: None,
+            source_url: None,
+            duration_secs: None,
         });
         let matroska = didl.find("http-get:*:video/x-matroska:");
         let mkv = didl.find("http-get:*:video/x-mkv:");

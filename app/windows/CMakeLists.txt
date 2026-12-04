@@ -93,6 +93,17 @@ install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
 
+# FFmpeg for converting casts a TV can't play (ADR 0021), fetched by
+# tools/fetch-ffmpeg.ps1. Its own folder keeps its DLLs apart from the app's.
+set(PHOENIX_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ffmpeg/windows-x64")
+if(EXISTS "${PHOENIX_FFMPEG_DIR}/ffmpeg.exe")
+  install(DIRECTORY "${PHOENIX_FFMPEG_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/ffmpeg"
+    COMPONENT Runtime)
+else()
+  message(WARNING "No bundled FFmpeg: casts send original files only. Run tools/fetch-ffmpeg.ps1")
+endif()
+
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.
 set(FLUTTER_ASSET_DIR_NAME "flutter_assets")

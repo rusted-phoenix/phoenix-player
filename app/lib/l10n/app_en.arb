@@ -1448,6 +1448,10 @@
       }
     }
   },
+  "castConvertingNote": "Converted for this device · seeking takes a few seconds",
+  "@castConvertingNote": {
+    "description": "Under 'Casting to …' when the TV gets a copy converted by the app (it couldn't play the original)."
+  },
   "osdCastFailed": "Cast failed: {error}",
   "@osdCastFailed": {
     "placeholders": {

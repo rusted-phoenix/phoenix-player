@@ -41,6 +41,26 @@ Range request; the engine reprioritises pieces at that offset.
 This keeps the player and the torrent engine fully decoupled (either can be
 swapped) and works the same on mobile.
 
+### Casting formats
+
+A Chromecast or TV plays the stream with its own decoder, and most of them can't
+play what torrent releases usually are (MKV with HEVC 10-bit, DTS, TrueHD, AV1). So
+a cast first probes the file and climbs down a ladder until the device plays it:
+
+1. **Direct**: the original URL, only when the device surely plays container + codecs.
+2. **Remux**: copy what the device plays, convert only the rest (often just the audio
+   to AAC). Cheap.
+3. **Full**: H.264 8-bit ≤1080p + AAC stereo, HDR tone-mapped. Uses the GPU encoder
+   when there is one.
+
+A device that refuses the load (Chromecast `LOAD_FAILED`, DLNA SOAP fault) or stops
+without ever playing gets the next step automatically. Conversions are fragmented
+MP4 for Chromecast and MPEG-TS for DLNA, streamed live from `ffmpeg`'s output, so they
+can't be byte-seeked: a seek restarts `ffmpeg` at the new time (`-ss`) and reloads the
+device, and positions are counted from that start. FFmpeg (GPLv3 build, pinned by
+checksum in `tools/fetch-ffmpeg.ps1`) ships in an `ffmpeg\` folder next to the Windows
+executable; without it casts send the original file only.
+
 ### Rust crates
 
 | Crate | Responsibility | Depends on |
@@ -54,7 +74,8 @@ swapped) and works the same on mobile.
 | `phoenix-secrets` | `SecretStore` trait + `KeyringSecretStore` (OS keychain: Windows Credential Manager / Apple Keychain) for user-entered API keys, account tokens, and logins. | keyring |
 | `phoenix-trakt` | Trakt.tv: OAuth 2.0 Authorization Code + PKCE (`S256`, Client ID only, desktop `127.0.0.1` loopback listener + mobile `phoenix://trakt/callback`), token refresh, scrobble start/pause/stop, watchlist/history, additive two-way movie & per-episode sync (`plan_two_way`, `plan_two_way_episodes`). | secrets, axum, reqwest, tokio, sha2, base64, rand, url |
 | `phoenix-update` | Update check: anonymous `GET /repos/{owner}/{repo}/releases/latest` on the GitHub API (`ReleaseFeed` trait), `vMAJOR.MINOR.PATCH` tags only, drafts/pre-releases/non-github.com pages ignored, 404 = no release yet. The app only links to the release page; it never downloads or installs. | reqwest, serde_json |
-| `phoenix-cast` | `CastController` trait + `PhoenixCastManager`: pure-Rust DLNA/UPnP SSDP discovery & `AVTransport:1` SOAP control, Chromecast mDNS + Cast v2 (`rust_cast` over rustls), plus local external player launch (`VLC`, `mpv`) with `--no-one-instance`, resume timestamps (`--start-time`/`--start`), child exit detection, 500ms loopback HTTP/IPC playback polling, and `last_ended_external` snapshot preservation on close. | mdns-sd, rust_cast, reqwest, tokio |
+| `phoenix-cast` | `CastController` trait + `PhoenixCastManager`: pure-Rust DLNA/UPnP SSDP discovery & `AVTransport:1` SOAP control, Chromecast mDNS + Cast v2 (`rust_cast` over rustls), plus local external player launch (`VLC`, `mpv`) with `--no-one-instance`, resume timestamps (`--start-time`/`--start`), child exit detection, 500ms loopback HTTP/IPC playback polling, and `last_ended_external` snapshot preservation on close. Before a network cast it probes the file and, when the device can't play it, casts a conversion instead (see "Casting formats"). | mdns-sd, rust_cast, reqwest, tokio, phoenix-transcode |
+| `phoenix-transcode` | Converts videos for Chromecast and DLNA TVs with a bundled FFmpeg: `ffprobe` probe (`MediaInfo`), device profiles and the Direct → Remux → Full plan (`plan.rs`), hardware encoder pick (NVENC, Quick Sync, AMF, VideoToolbox, else x264), and a LAN HTTP server that runs one `ffmpeg` per request (`/t/{token}/{job}/{start}/video.{mp4,ts}` + shifted `sub.vtt`). | axum, tokio (process) |
 | `phoenix-torrent` | `TorrentEngine` trait + `RqbitEngine`. Add magnet or `.torrent` bytes, inspect files (multi-file picker), queue background downloads (`queue_download_input`, protected from playback exit cleanup), pause kept streams on exit, purge all managed torrents on cache clear (`clear_all_torrents`), verify cached files exist on disk (`has_cached_file_on_disk`) & auto-recover deleted-file handles, live rate limits, LAN-accessible HTTP (`0.0.0.0`, Range + CORS + DLNA headers), bitrate-sized read-ahead (`readahead.rs`: extra librqbit streams kept ahead of the reader widen its fixed 32 MiB priority window to ~15-45 s of video), and an optional VPN kill switch (`netguard.rs`: pauses every torrent while a chosen network interface is down). Before a stream or queued download starts it checks free space (`fs4`): the chosen file plus a 300 MiB reserve must fit next to what running torrents still have to download, else `NotEnoughSpace { needed, available }`; for a stream, when downloaded files aren't kept, it first deletes earlier streams of this run, oldest first (downloads never delete anything, and queued downloads are never deleted). `storage_space()` lets the UI grey out sources that won't fit. Patched `librqbit-dht` under `patches/librqbit-dht` fixes Windows `WSAECONNRESET` (10054). | core, librqbit, axum/tokio |
 | `phoenix-cli` | Developer tool for headless checks. | catalog, torrent |
 | `phoenix_bridge` (`app/rust`) | The Flutter-facing API. Thin: converts to bridge-friendly structs and owns a single global `AppState` (runtime, engine, catalog, personal `recommender`, sources, store, subtitles, cast, secrets, runtime-mutable `RwLock` Trakt & OpenSubtitles.com providers, plus OS helpers `open_external_url` / `open_cache_dir`). `build.rs` reads optional build-time defaults from git-ignored `secrets.json` / env vars. | all crates above, flutter_rust_bridge |
@@ -131,7 +152,7 @@ app/lib/
 
 | Platform | Rust build | libmpv | Notes |
 |---|---|---|---|
-| Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform. Inno Setup installer + portable zip via `tools/package-windows.ps1` (bundles the VC++ runtime); unsigned |
+| Windows | MSVC via cargokit (FRB) | `media_kit_libs_windows_video` bundles DLLs | Primary dev platform. Inno Setup installer + portable zip via `tools/package-windows.ps1` (bundles the VC++ runtime and FFmpeg for cast conversion); unsigned |
 | macOS | cargokit, Apple Silicon only (arm64) | `media_kit_libs_macos_video` | Needs a Mac/CI to build. `.dmg` from CI, ad-hoc signed, not notarized |
 | Android | cargokit + NDK 30, compile/target SDK 37 (arm64, armv7) | `media_kit_libs_android_video` | APK via `flutter build apk --split-per-abi`, signed with one stable release key (repo secrets) |
 | iOS | cargokit (aarch64-apple-ios) | `media_kit_libs_ios_video` | Unsigned IPA from CI; sideload (AltStore/Sideloadly re-sign) |

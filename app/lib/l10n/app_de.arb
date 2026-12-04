@@ -485,6 +485,7 @@
   "osdOpeningAt": "{player} wird bei {time} geöffnet",
   "osdOpeningIn": "Wird in {player} geöffnet",
   "castingTo": "Streamt auf {device}",
+  "castConvertingNote": "Für dieses Gerät umgewandelt · Spulen dauert ein paar Sekunden",
   "osdCastFailed": "Streamen fehlgeschlagen: {error}",
   "osdRemoteError": "Fehler beim Gerät: {error}",
   "osdCastSeek": "Springe zu {time}",

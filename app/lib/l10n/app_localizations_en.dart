@@ -1753,6 +1753,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get castConvertingNote =>
+      'Converted for this device · seeking takes a few seconds';
+
+  @override
   String osdCastFailed(String error) {
     return 'Cast failed: $error';
   }

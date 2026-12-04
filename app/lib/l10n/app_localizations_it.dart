@@ -1769,6 +1769,10 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get castConvertingNote =>
+      'Convertito per questo dispositivo · il salto richiede qualche secondo';
+
+  @override
   String osdCastFailed(String error) {
     return 'Trasmissione non riuscita: $error';
   }

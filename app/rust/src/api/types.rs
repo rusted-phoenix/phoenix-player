@@ -664,6 +664,8 @@ pub struct CastSessionItem {
     pub position_secs: Option<i64>,
     /// Best-known total media duration in seconds (tracked live for external players).
     pub duration_secs: Option<i64>,
+    /// The TV gets a converted copy: a seek reloads it for a few seconds.
+    pub converting: bool,
 }
 
 impl From<phoenix_cast::CastSessionInfo> for CastSessionItem {
@@ -675,6 +677,7 @@ impl From<phoenix_cast::CastSessionInfo> for CastSessionItem {
             playing: s.playing,
             position_secs: s.position_secs.and_then(|v| i64::try_from(v).ok()),
             duration_secs: s.duration_secs.and_then(|v| i64::try_from(v).ok()),
+            converting: s.converting,
         }
     }
 }

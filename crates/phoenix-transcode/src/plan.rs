@@ -1,0 +1,477 @@
+//! What to do with a file for one device: play it as it is, repackage it, or convert it,
+//! and the `ffmpeg` command line for that (ADR 0021).
+
+use crate::probe::{MediaInfo, VideoInfo};
+use crate::tools::VideoEncoder;
+
+/// Kind of device; decides the output container of a conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Chromecast Default Media Receiver: fragmented MP4.
+    Chromecast,
+    /// DLNA renderer: MPEG-TS.
+    Dlna,
+}
+
+impl Target {
+    /// MIME type of the converted stream.
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Self::Chromecast => "video/mp4",
+            Self::Dlna => "video/mpeg",
+        }
+    }
+
+    /// File extension used in the converted stream's URL.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Chromecast => "mp4",
+            Self::Dlna => "ts",
+        }
+    }
+}
+
+/// One video codec a device decodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoSupport {
+    /// ffprobe codec name.
+    pub codec: &'static str,
+    /// Also 10-bit 4:2:0 (else 8-bit only).
+    pub ten_bit: bool,
+    /// Tallest picture it plays.
+    pub max_height: u32,
+}
+
+/// What a device plays without help.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceProfile {
+    /// Device kind.
+    pub target: Target,
+    /// Video codecs it decodes.
+    pub video: Vec<VideoSupport>,
+    /// Audio codecs it decodes (ffprobe names).
+    pub audio: Vec<&'static str>,
+}
+
+const H264_1080: VideoSupport = VideoSupport {
+    codec: "h264",
+    ten_bit: false,
+    max_height: 1088,
+};
+
+impl DeviceProfile {
+    /// A Chromecast by its mDNS model name. Ultra and Google TV models also decode HEVC
+    /// and VP9 in 4K; older ones (and unknown models) H.264 up to 1080p.
+    pub fn chromecast(model: Option<&str>) -> Self {
+        let model = model.unwrap_or_default().to_ascii_lowercase();
+        let modern = ["ultra", "google tv", "streamer"]
+            .iter()
+            .any(|m| model.contains(m));
+        let mut video = vec![H264_1080];
+        if modern {
+            video = vec![
+                VideoSupport {
+                    codec: "h264",
+                    ten_bit: false,
+                    max_height: 2160,
+                },
+                VideoSupport {
+                    codec: "hevc",
+                    ten_bit: true,
+                    max_height: 2160,
+                },
+                VideoSupport {
+                    codec: "vp9",
+                    ten_bit: false,
+                    max_height: 2160,
+                },
+            ];
+        }
+        Self {
+            target: Target::Chromecast,
+            video,
+            audio: vec!["aac", "mp3", "opus", "vorbis", "flac"],
+        }
+    }
+
+    /// A DLNA TV. Models differ a lot; H.264 + AAC/MP3/AC3 plays almost everywhere,
+    /// HEVC on most TVs from the last years (tried by copying, converted if it fails).
+    pub fn dlna() -> Self {
+        Self {
+            target: Target::Dlna,
+            video: vec![
+                VideoSupport {
+                    codec: "h264",
+                    ten_bit: false,
+                    max_height: 2160,
+                },
+                VideoSupport {
+                    codec: "hevc",
+                    ten_bit: true,
+                    max_height: 2160,
+                },
+            ],
+            audio: vec!["aac", "mp3", "ac3"],
+        }
+    }
+
+    fn plays_video(&self, v: &VideoInfo) -> bool {
+        self.video.iter().any(|s| {
+            s.codec == v.codec
+                && (v.height == 0 || v.height <= s.max_height)
+                && (v.is_8bit_420() || (s.ten_bit && v.is_10bit_420()))
+        })
+    }
+
+    fn plays_audio(&self, codec: &str) -> bool {
+        self.audio.contains(&codec)
+    }
+
+    /// The device surely plays the original file: a container it knows plus codecs in
+    /// its lists.
+    pub fn plays_directly(&self, info: &MediaInfo) -> bool {
+        let container = match self.target {
+            Target::Chromecast => info.is_mp4(),
+            Target::Dlna => info.is_mp4() || info.is_mpegts(),
+        };
+        // HEVC on a DLNA TV is only "probably": tried as a cheap copy first (Remux).
+        let video = info.video.as_ref().is_none_or(|v| {
+            self.plays_video(v) && !(self.target == Target::Dlna && v.codec == "hevc")
+        });
+        let audio = info.main_audio().is_none_or(|a| self.plays_audio(&a.codec));
+        container && video && audio
+    }
+}
+
+/// How far a cast goes to make a file playable; each failure moves one step down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// The original file, as it is.
+    Direct,
+    /// Copy what the device plays, convert only the rest.
+    Remux,
+    /// Convert everything to H.264 8-bit ≤1080p + AAC stereo.
+    Full,
+}
+
+/// What happens to the video stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoAction {
+    /// Copied as it is.
+    Copy,
+    /// Converted to H.264 8-bit, at most 1080p.
+    Encode {
+        /// Tone-map HDR to SDR first.
+        tonemap: bool,
+    },
+}
+
+/// What happens to the audio stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioAction {
+    /// Copied as it is.
+    Copy,
+    /// Converted to AAC stereo.
+    Encode,
+}
+
+/// A conversion: output kind plus what happens to each stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// Device kind (output container).
+    pub target: Target,
+    /// Video stream handling.
+    pub video: VideoAction,
+    /// Copying an HEVC stream (MP4 then needs the `hvc1` tag).
+    pub hevc_copy: bool,
+    /// Absolute index of the audio stream to keep (`None`: the first audio, if any).
+    pub audio_index: Option<usize>,
+    /// Audio stream handling.
+    pub audio: AudioAction,
+}
+
+/// Where a cast starts: the original when the device surely plays it (or when nothing
+/// is known about the file), else a conversion.
+pub fn first_level(info: Option<&MediaInfo>, profile: &DeviceProfile) -> Level {
+    match info {
+        Some(i) if !profile.plays_directly(i) => Level::Remux,
+        _ => Level::Direct,
+    }
+}
+
+/// The next step after `level` failed, skipping a step that would run the same
+/// conversion again. `None` when even a full conversion failed.
+pub fn next_level(
+    level: Level,
+    info: Option<&MediaInfo>,
+    profile: &DeviceProfile,
+) -> Option<Level> {
+    let candidates: &[Level] = match level {
+        // Nothing known about the file: repackaging can't be planned.
+        Level::Direct if info.is_none() => &[Level::Full],
+        Level::Direct => &[Level::Remux, Level::Full],
+        Level::Remux => &[Level::Full],
+        Level::Full => &[],
+    };
+    let current = plan(level, info, profile);
+    candidates
+        .iter()
+        .copied()
+        .find(|&l| plan(l, info, profile) != current)
+}
+
+/// The conversion for `level`; `None` for [`Level::Direct`].
+pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> Option<Plan> {
+    let tonemap = info
+        .and_then(|i| i.video.as_ref())
+        .is_some_and(VideoInfo::is_hdr);
+    let audio = info.and_then(MediaInfo::main_audio);
+    match level {
+        Level::Direct => None,
+        Level::Remux => {
+            let Some(info) = info else {
+                // Nothing known about the file: only a full conversion is safe.
+                return plan(Level::Full, None, profile);
+            };
+            let video_copy = info.video.as_ref().is_some_and(|v| profile.plays_video(v));
+            Some(Plan {
+                target: profile.target,
+                video: if video_copy {
+                    VideoAction::Copy
+                } else {
+                    VideoAction::Encode { tonemap }
+                },
+                hevc_copy: video_copy && info.video.as_ref().is_some_and(|v| v.codec == "hevc"),
+                audio_index: audio.map(|a| a.index),
+                audio: if audio.is_some_and(|a| profile.plays_audio(&a.codec)) {
+                    AudioAction::Copy
+                } else {
+                    AudioAction::Encode
+                },
+            })
+        }
+        Level::Full => Some(Plan {
+            target: profile.target,
+            video: VideoAction::Encode { tonemap },
+            hevc_copy: false,
+            audio_index: audio.map(|a| a.index),
+            audio: AudioAction::Encode,
+        }),
+    }
+}
+
+/// HDR → SDR (BT.709) with the `hable` curve, after scaling down.
+const TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,\
+                       tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
+
+/// Full `ffmpeg` arguments that read `source_url` from `start_secs` and write the
+/// converted stream to stdout.
+pub fn ffmpeg_args(
+    plan: &Plan,
+    source_url: &str,
+    start_secs: u64,
+    encoder: VideoEncoder,
+) -> Vec<String> {
+    let mut a: Vec<String> = Vec::new();
+    let mut push = |items: &[&str]| a.extend(items.iter().map(|s| (*s).to_owned()));
+    push(&["-hide_banner", "-nostdin", "-loglevel", "error"]);
+    // HTTP-only options: ffmpeg refuses them for a file path.
+    if source_url.starts_with("http://") || source_url.starts_with("https://") {
+        push(&[
+            "-reconnect",
+            "1",
+            "-reconnect_on_network_error",
+            "1",
+            "-reconnect_delay_max",
+            "10",
+        ]);
+    }
+    if start_secs > 0 {
+        push(&["-ss", &start_secs.to_string()]);
+    }
+    push(&["-fflags", "+genpts", "-i", source_url]);
+    push(&["-map", "0:V:0?"]);
+    match plan.audio_index {
+        Some(i) => push(&["-map", &format!("0:{i}")]),
+        None => push(&["-map", "0:a:0?"]),
+    }
+    push(&["-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1"]);
+
+    match plan.video {
+        VideoAction::Copy => {
+            push(&["-c:v", "copy"]);
+            if plan.hevc_copy && plan.target == Target::Chromecast {
+                push(&["-tag:v", "hvc1"]);
+            }
+        }
+        VideoAction::Encode { tonemap } => {
+            let scale = "scale=w='min(1920,iw)':h='min(1080,ih)':\
+                         force_original_aspect_ratio=decrease:force_divisible_by=2";
+            let filter = if tonemap {
+                format!("{scale},{TONEMAP},format=nv12")
+            } else {
+                format!("{scale},format=nv12")
+            };
+            push(&["-vf", &filter, "-c:v", encoder.ffmpeg_name()]);
+            match encoder {
+                VideoEncoder::X264 => push(&["-preset", "veryfast", "-crf", "21"]),
+                VideoEncoder::Nvenc => push(&["-preset", "p4", "-b:v", "8M"]),
+                VideoEncoder::Qsv => push(&["-preset", "faster", "-b:v", "8M"]),
+                VideoEncoder::Amf => push(&["-quality", "balanced", "-b:v", "8M"]),
+                VideoEncoder::VideoToolbox => push(&["-b:v", "8M", "-realtime", "1"]),
+            }
+            push(&["-maxrate", "12M", "-bufsize", "24M", "-profile:v", "high"]);
+            // A key frame every 2 s keeps start-up and fragments short.
+            push(&["-force_key_frames", "expr:gte(t,n_forced*2)"]);
+        }
+    }
+    match plan.audio {
+        AudioAction::Copy => push(&["-c:a", "copy"]),
+        AudioAction::Encode => push(&["-c:a", "aac", "-ac", "2", "-b:a", "192k"]),
+    }
+    push(&[
+        "-avoid_negative_ts",
+        "make_zero",
+        "-max_muxing_queue_size",
+        "4096",
+    ]);
+    match plan.target {
+        Target::Chromecast => push(&[
+            "-f",
+            "mp4",
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+        ]),
+        Target::Dlna => push(&["-f", "mpegts"]),
+    }
+    push(&["pipe:1"]);
+    a
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::probe::AudioInfo;
+
+    fn info(format: &str, video: (&str, &str, u32), audio: &[&str]) -> MediaInfo {
+        MediaInfo {
+            format_name: format.into(),
+            duration_secs: Some(5400.0),
+            video: Some(VideoInfo {
+                index: 0,
+                codec: video.0.into(),
+                pix_fmt: Some(video.1.into()),
+                height: video.2,
+                color_transfer: None,
+            }),
+            audio: audio
+                .iter()
+                .enumerate()
+                .map(|(i, c)| AudioInfo {
+                    index: i + 1,
+                    codec: (*c).into(),
+                    default: false,
+                })
+                .collect(),
+        }
+    }
+
+    const MP4: &str = "mov,mp4,m4a,3gp,3g2,mj2";
+    const MKV: &str = "matroska,webm";
+
+    #[test]
+    fn plain_mp4_plays_directly_everywhere() {
+        let file = info(MP4, ("h264", "yuv420p", 1080), &["aac"]);
+        for p in [DeviceProfile::chromecast(None), DeviceProfile::dlna()] {
+            assert_eq!(first_level(Some(&file), &p), Level::Direct);
+            assert_eq!(plan(Level::Direct, Some(&file), &p), None);
+        }
+    }
+
+    #[test]
+    fn mkv_with_h264_is_only_repackaged() {
+        let file = info(MKV, ("h264", "yuv420p", 1080), &["aac"]);
+        let p = DeviceProfile::chromecast(Some("Chromecast"));
+        assert_eq!(first_level(Some(&file), &p), Level::Remux);
+        let plan = plan(Level::Remux, Some(&file), &p).unwrap();
+        assert_eq!(plan.video, VideoAction::Copy);
+        assert_eq!(plan.audio, AudioAction::Copy);
+    }
+
+    #[test]
+    fn dts_audio_is_converted_and_the_video_kept() {
+        let file = info(MKV, ("h264", "yuv420p", 1080), &["dts"]);
+        let plan = plan(Level::Remux, Some(&file), &DeviceProfile::dlna()).unwrap();
+        assert_eq!(plan.video, VideoAction::Copy);
+        assert_eq!(plan.audio, AudioAction::Encode);
+        assert_eq!(plan.audio_index, Some(1));
+    }
+
+    #[test]
+    fn hevc_10bit_depends_on_the_chromecast_model() {
+        let file = info(MKV, ("hevc", "yuv420p10le", 2160), &["eac3"]);
+        let old = plan(
+            Level::Remux,
+            Some(&file),
+            &DeviceProfile::chromecast(Some("Chromecast")),
+        )
+        .unwrap();
+        assert_eq!(old.video, VideoAction::Encode { tonemap: false });
+        let gtv = plan(
+            Level::Remux,
+            Some(&file),
+            &DeviceProfile::chromecast(Some("Chromecast with Google TV")),
+        )
+        .unwrap();
+        assert_eq!(gtv.video, VideoAction::Copy);
+        assert!(gtv.hevc_copy);
+        let args = ffmpeg_args(&gtv, "http://127.0.0.1:1/x", 0, VideoEncoder::X264);
+        assert!(args.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
+    }
+
+    #[test]
+    fn hevc_on_dlna_is_tried_as_a_copy_then_converted() {
+        let file = info(MKV, ("hevc", "yuv420p10le", 2160), &["aac"]);
+        let p = DeviceProfile::dlna();
+        assert_eq!(first_level(Some(&file), &p), Level::Remux);
+        assert_eq!(
+            plan(Level::Remux, Some(&file), &p).unwrap().video,
+            VideoAction::Copy
+        );
+        assert_eq!(next_level(Level::Remux, Some(&file), &p), Some(Level::Full));
+        assert_eq!(next_level(Level::Full, Some(&file), &p), None);
+    }
+
+    #[test]
+    fn ladder_skips_a_step_that_changes_nothing() {
+        // AV1 + TrueHD: the repackage step already converts everything.
+        let file = info(MKV, ("av1", "yuv420p", 1080), &["truehd"]);
+        let p = DeviceProfile::dlna();
+        assert_eq!(next_level(Level::Remux, Some(&file), &p), None);
+        // Unknown file: straight from the original to a full conversion.
+        assert_eq!(next_level(Level::Direct, None, &p), Some(Level::Full));
+    }
+
+    #[test]
+    fn hdr_is_tone_mapped_when_converted() {
+        let mut file = info(MKV, ("hevc", "yuv420p10le", 2160), &["aac"]);
+        if let Some(v) = file.video.as_mut() {
+            v.color_transfer = Some("smpte2084".into());
+        }
+        let full = plan(Level::Full, Some(&file), &DeviceProfile::dlna()).unwrap();
+        assert_eq!(full.video, VideoAction::Encode { tonemap: true });
+        let args = ffmpeg_args(&full, "http://127.0.0.1:1/x", 600, VideoEncoder::Amf);
+        let vf = args
+            .iter()
+            .position(|a| a == "-vf")
+            .map(|i| args[i + 1].clone());
+        assert!(vf.is_some_and(|f| f.contains("tonemap=hable") && f.ends_with("format=nv12")));
+        // Seeking is done on the input, before -i.
+        let ss = args.iter().position(|a| a == "-ss");
+        let input = args.iter().position(|a| a == "-i");
+        assert!(matches!((ss, input), (Some(s), Some(i)) if s < i));
+        assert_eq!(args.last().map(String::as_str), Some("pipe:1"));
+        assert!(args.windows(2).any(|w| w == ["-f", "mpegts"]));
+    }
+}

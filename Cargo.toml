@@ -21,6 +21,7 @@ phoenix-trakt = { path = "crates/phoenix-trakt" }
 phoenix-update = { path = "crates/phoenix-update" }
 phoenix-recommend = { path = "crates/phoenix-recommend" }
 phoenix-torrent = { path = "crates/phoenix-torrent" }
+phoenix-transcode = { path = "crates/phoenix-transcode" }
 
 anyhow = "1"
 async-trait = "0.1"

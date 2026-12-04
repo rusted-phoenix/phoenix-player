@@ -485,6 +485,7 @@
   "osdOpeningAt": "Apertura di {player} a {time}",
   "osdOpeningIn": "Apertura in {player}",
   "castingTo": "Trasmissione su {device}",
+  "castConvertingNote": "Convertito per questo dispositivo · il salto richiede qualche secondo",
   "osdCastFailed": "Trasmissione non riuscita: {error}",
   "osdRemoteError": "Errore del dispositivo: {error}",
   "osdCastSeek": "Salto a {time}",

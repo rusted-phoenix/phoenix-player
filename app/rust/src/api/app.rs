@@ -159,6 +159,15 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let subtitles = OpenSubtitlesV3Provider::new().context("can't start subtitle provider")?;
     let custom_subtitle_addons = build_custom_subtitle_providers(&settings.subtitle_addons);
     let cast = PhoenixCastManager::new().context("can't start cast manager")?;
+    // Casts the device can't play are converted with the bundled FFmpeg (ADR 0021).
+    let transcoder = phoenix_transcode::FfmpegTools::locate().map(|tools| {
+        tracing::info!(ffmpeg = %tools.ffmpeg.display(), "cast conversion available");
+        Arc::new(phoenix_transcode::Transcoder::new(tools))
+    });
+    if transcoder.is_none() {
+        tracing::info!("no FFmpeg found: casts send the original file only");
+    }
+    cast.set_converter(transcoder.clone());
     // Account API keys come from the OS keychain (set in Settings → Accounts)
     // with optional build-time defaults from secrets.json / CI env vars.
     let secrets = open_secret_store(&data_root);
@@ -185,6 +194,14 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let _ = state().map(|s| {
         s.engine.set_kill_switch(kill_switch_interface);
         s.engine.set_rate_limits(down_bps, up_bps);
+        // Pick the encoder and open the conversion server now, not on the first cast.
+        if let Some(tc) = transcoder {
+            s.runtime.spawn(async move {
+                if let Err(e) = tc.warm_up().await {
+                    tracing::warn!(error = %e, "cast conversion unavailable");
+                }
+            });
+        }
     });
     super::accounts::restore_opensubtitles_session();
     Ok(())

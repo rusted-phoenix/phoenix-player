@@ -3087,6 +3087,7 @@ impl SseDecode for crate::api::types::CastSessionItem {
         let mut var_playing = <bool>::sse_decode(deserializer);
         let mut var_positionSecs = <Option<i64>>::sse_decode(deserializer);
         let mut var_durationSecs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_converting = <bool>::sse_decode(deserializer);
         return crate::api::types::CastSessionItem {
             device: var_device,
             media_url: var_mediaUrl,
@@ -3094,6 +3095,7 @@ impl SseDecode for crate::api::types::CastSessionItem {
             playing: var_playing,
             position_secs: var_positionSecs,
             duration_secs: var_durationSecs,
+            converting: var_converting,
         };
     }
 }
@@ -4370,6 +4372,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::CastSessionItem {
             self.playing.into_into_dart().into_dart(),
             self.position_secs.into_into_dart().into_dart(),
             self.duration_secs.into_into_dart().into_dart(),
+            self.converting.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5199,6 +5202,7 @@ impl SseEncode for crate::api::types::CastSessionItem {
         <bool>::sse_encode(self.playing, serializer);
         <Option<i64>>::sse_encode(self.position_secs, serializer);
         <Option<i64>>::sse_encode(self.duration_secs, serializer);
+        <bool>::sse_encode(self.converting, serializer);
     }
 }
 

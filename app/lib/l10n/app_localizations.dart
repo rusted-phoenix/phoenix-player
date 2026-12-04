@@ -3014,6 +3014,12 @@ abstract class AppLocalizations {
   /// **'Casting to {device}'**
   String castingTo(String device);
 
+  /// Under 'Casting to …' when the TV gets a copy converted by the app (it couldn't play the original).
+  ///
+  /// In en, this message translates to:
+  /// **'Converted for this device · seeking takes a few seconds'**
+  String get castConvertingNote;
+
   /// No description provided for @osdCastFailed.
   ///
   /// In en, this message translates to:

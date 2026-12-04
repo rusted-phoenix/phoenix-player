@@ -1,0 +1,215 @@
+//! Converts videos for Chromecast and DLNA TVs with a bundled FFmpeg (ADR 0021).
+//!
+//! - [`probe`]: what is inside a file (`ffprobe`).
+//! - [`plan`]: what a device plays, the Direct → Remux → Full ladder, `ffmpeg` arguments.
+//! - [`Transcoder`]: runs conversions behind a small LAN HTTP server, one URL per start
+//!   time, so a seek is a reload at a new URL.
+//!
+//! Casting decides when to use it (`phoenix-cast`); without FFmpeg the app plays
+//! originals only.
+
+pub mod plan;
+pub mod probe;
+mod server;
+pub mod tools;
+pub mod vtt;
+
+pub use plan::{DeviceProfile, Level, Plan, Target};
+pub use probe::MediaInfo;
+pub use tools::{FfmpegTools, VideoEncoder};
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Conversions kept registered; older ones are stopped and forgotten.
+const MAX_JOBS: usize = 4;
+
+/// Errors from probing or converting.
+#[derive(Debug, thiserror::Error)]
+pub enum TranscodeError {
+    /// ffprobe failed or its output made no sense.
+    #[error("could not read the video: {0}")]
+    Probe(String),
+    /// The conversion server could not start.
+    #[error("conversion server: {0}")]
+    Server(String),
+    /// Running a program failed.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// A registered conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JobId(u64);
+
+/// Probes files and serves conversions.
+pub struct Transcoder {
+    tools: FfmpegTools,
+    server: tokio::sync::OnceCell<server::Server>,
+    next_job: AtomicU64,
+}
+
+impl std::fmt::Debug for Transcoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transcoder")
+            .field("tools", &self.tools)
+            .finish_non_exhaustive()
+    }
+}
+
+fn random_hex(bytes: usize) -> String {
+    use rand::RngCore;
+    use std::fmt::Write;
+    let mut buf = vec![0u8; bytes];
+    rand::rng().fill_bytes(&mut buf);
+    buf.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+impl Transcoder {
+    /// A transcoder using `tools`; nothing runs until the first probe or conversion.
+    pub fn new(tools: FfmpegTools) -> Self {
+        Self {
+            tools,
+            server: tokio::sync::OnceCell::new(),
+            next_job: AtomicU64::new(1),
+        }
+    }
+
+    /// The FFmpeg programs in use.
+    pub fn tools(&self) -> &FfmpegTools {
+        &self.tools
+    }
+
+    /// Picks the encoder and starts the server now, so the first cast doesn't wait.
+    pub async fn warm_up(&self) -> Result<(), TranscodeError> {
+        self.server().await.map(|_| ())
+    }
+
+    /// The encoder conversions use (picked on first use).
+    pub async fn encoder(&self) -> Result<VideoEncoder, TranscodeError> {
+        Ok(self.server().await?.shared.encoder)
+    }
+
+    async fn server(&self) -> Result<&server::Server, TranscodeError> {
+        self.server
+            .get_or_try_init(|| async {
+                let encoder = tools::detect_encoder(&self.tools.ffmpeg).await;
+                server::start(server::Shared {
+                    secret: Arc::from(random_hex(16)),
+                    jobs: Arc::new(Mutex::new(HashMap::new())),
+                    ffmpeg: Arc::new(self.tools.ffmpeg.clone()),
+                    encoder,
+                    next_run: Arc::new(AtomicU64::new(1)),
+                })
+                .await
+                .map_err(|e| TranscodeError::Server(e.to_string()))
+            })
+            .await
+    }
+
+    /// Reads what is inside the file at `url`.
+    pub async fn probe(&self, url: &str) -> Result<MediaInfo, TranscodeError> {
+        probe::probe(&self.tools, url).await
+    }
+
+    /// Registers a conversion of `source_url` (read by this machine) following `plan`,
+    /// with an optional WebVTT subtitle to serve in step with it.
+    pub async fn register(
+        &self,
+        source_url: String,
+        plan: Plan,
+        subtitle_vtt: Option<String>,
+    ) -> Result<JobId, TranscodeError> {
+        let server = self.server().await?;
+        let id = self.next_job.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut jobs) = server.shared.jobs.lock() {
+            while jobs.len() >= MAX_JOBS {
+                let Some(oldest) = jobs.keys().min().copied() else {
+                    break;
+                };
+                if let Some(mut old) = jobs.remove(&oldest) {
+                    old.stop_all();
+                }
+            }
+            jobs.insert(
+                id,
+                server::JobEntry {
+                    source_url,
+                    plan,
+                    subtitle: subtitle_vtt,
+                    running: Vec::new(),
+                },
+            );
+        }
+        Ok(JobId(id))
+    }
+
+    /// URL a device at the other end of `host` (this machine's address on the device's
+    /// network) plays the conversion from, starting at `start_secs`.
+    pub async fn stream_url(
+        &self,
+        job: JobId,
+        start_secs: u64,
+        host: IpAddr,
+    ) -> Result<String, TranscodeError> {
+        let server = self.server().await?;
+        let ext = server
+            .shared
+            .jobs
+            .lock()
+            .ok()
+            .and_then(|j| j.get(&job.0).map(|e| e.plan.target.extension()))
+            .ok_or_else(|| TranscodeError::Server("conversion no longer registered".into()))?;
+        Ok(format!(
+            "http://{}/t/{}/{}/{start_secs}/video.{ext}",
+            SocketAddr::new(host, server.port),
+            server.shared.secret,
+            job.0
+        ))
+    }
+
+    /// URL of the job's subtitle shifted to `start_secs`, if it has one.
+    pub async fn subtitle_url(&self, job: JobId, start_secs: u64, host: IpAddr) -> Option<String> {
+        let server = self.server().await.ok()?;
+        let has = server
+            .shared
+            .jobs
+            .lock()
+            .ok()?
+            .get(&job.0)
+            .is_some_and(|e| e.subtitle.is_some());
+        has.then(|| {
+            format!(
+                "http://{}/t/{}/{}/{start_secs}/sub.vtt",
+                SocketAddr::new(host, server.port),
+                server.shared.secret,
+                job.0
+            )
+        })
+    }
+
+    /// Stops the job's running conversions but keeps it (before loading a new start).
+    pub fn stop_runs(&self, job: JobId) {
+        if let Some(server) = self.server.get()
+            && let Ok(mut jobs) = server.shared.jobs.lock()
+            && let Some(entry) = jobs.get_mut(&job.0)
+        {
+            entry.stop_all();
+        }
+    }
+
+    /// Stops the job's conversions and forgets it.
+    pub fn release(&self, job: JobId) {
+        if let Some(server) = self.server.get()
+            && let Ok(mut jobs) = server.shared.jobs.lock()
+            && let Some(mut entry) = jobs.remove(&job.0)
+        {
+            entry.stop_all();
+        }
+    }
+}

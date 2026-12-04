@@ -41,3 +41,6 @@ key.properties
 
 # Release packages (tools/package-windows.ps1)
 /dist/
+
+# Bundled FFmpeg (tools/fetch-ffmpeg.ps1)
+/third_party/

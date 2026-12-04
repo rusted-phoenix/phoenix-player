@@ -2107,6 +2107,7 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "mdns-sd",
+ "phoenix-transcode",
  "rand 0.9.5",
  "reqwest",
  "rust_cast",
@@ -2253,6 +2254,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-transcode"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "phoenix-update"
 version = "1.0.0"
 dependencies = [
@@ -2282,6 +2298,7 @@ dependencies = [
  "phoenix-subtitles",
  "phoenix-torrent",
  "phoenix-trakt",
+ "phoenix-transcode",
  "phoenix-update",
  "serde",
  "serde_json",

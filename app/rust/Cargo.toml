@@ -20,6 +20,7 @@ phoenix-store.workspace = true
 phoenix-secrets.workspace = true
 phoenix-subtitles.workspace = true
 phoenix-torrent.workspace = true
+phoenix-transcode.workspace = true
 phoenix-trakt.workspace = true
 phoenix-update.workspace = true
 anyhow.workspace = true
