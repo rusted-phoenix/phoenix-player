@@ -91,6 +91,18 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<CastDevice>, CastError> {
     Ok(found.into_values().collect())
 }
 
+/// Opens a Cast v2 TLS connection (Chromecasts use self-signed certificates).
+///
+/// rust_cast builds its TLS config from rustls's process-wide crypto provider. Our
+/// dependencies switch on both of rustls's backends (`ring` via reqwest, `aws-lc-rs` via
+/// rust_cast's defaults), so rustls cannot pick one by itself and panics. Install `ring`
+/// first; `install_default` only fails when a provider is already installed, which is fine.
+fn connect(host: String, port: u16) -> Result<rust_cast::CastDevice<'static>, CastError> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    rust_cast::CastDevice::connect_without_host_verification(host, port)
+        .map_err(|e| CastError::Network(e.to_string()))
+}
+
 /// Connects to a Chromecast, launches Default Media Receiver, and loads `media`.
 pub async fn play(
     host: String,
@@ -98,8 +110,7 @@ pub async fn play(
     media: CastMedia,
 ) -> Result<ChromecastSession, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect("receiver-0")
@@ -168,8 +179,7 @@ pub async fn pause(
     media_session_id: i32,
 ) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect(&transport_id)
@@ -192,8 +202,7 @@ pub async fn resume(
     media_session_id: i32,
 ) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect(&transport_id)
@@ -217,8 +226,7 @@ pub async fn seek(
     position_secs: f32,
 ) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect(&transport_id)
@@ -241,8 +249,7 @@ pub async fn status(
     media_session_id: i32,
 ) -> Result<DevicePlaybackStatus, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect(&transport_id)
@@ -292,8 +299,7 @@ pub fn status_from_entry(entry: &StatusEntry) -> DevicePlaybackStatus {
 /// Stops the active Default Media Receiver app on a Chromecast.
 pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = rust_cast::CastDevice::connect_without_host_verification(host, port)
-            .map_err(|e| CastError::Network(e.to_string()))?;
+        let device = connect(host, port)?;
         device
             .connection
             .connect("receiver-0")
@@ -309,6 +315,7 @@ pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), Cas
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -332,6 +339,18 @@ mod tests {
             current_time: time,
             supported_media_commands: 15,
         }
+    }
+
+    #[test]
+    fn connecting_reports_an_error_instead_of_panicking_on_tls_setup() {
+        // A port nobody listens on: the TLS config is built before the TCP connect, so
+        // without a chosen crypto provider this panicked instead of failing to connect.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .map(|a| a.port())
+            .unwrap();
+        let err = connect("127.0.0.1".into(), port).err();
+        assert!(matches!(err, Some(CastError::Network(_))), "{err:?}");
     }
 
     #[test]

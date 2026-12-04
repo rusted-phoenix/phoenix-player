@@ -2110,6 +2110,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "rust_cast",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -320,11 +320,33 @@ pub fn format_rel_time(seconds: f32) -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
+/// DLNA fourth field for the video `<res>`: byte seeking, not transcoded, streaming
+/// transfer. Matches the `contentFeatures.dlna.org` header the stream server sends; some
+/// TVs refuse an item whose metadata and HTTP answer disagree.
+const DLNA_VIDEO_FEATURES: &str =
+    "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+
+/// MIME types to offer for one file. Matroska goes by two names: most renderers list
+/// `video/x-matroska`, but some (several Samsung models among them) only accept
+/// `video/x-mkv`, so an MKV gets one `<res>` per name and the TV takes the one it knows.
+fn didl_mime_types(content_type: &str) -> Vec<&str> {
+    match content_type {
+        "video/x-matroska" | "video/x-mkv" => vec!["video/x-matroska", "video/x-mkv"],
+        other => vec![other],
+    }
+}
+
 /// Builds a DIDL-Lite XML metadata document for `SetAVTransportURI`.
 pub fn build_didl_metadata(media: &CastMedia) -> String {
     let title = xml_escape(&media.title);
     let url = xml_escape(&media.url);
-    let mime = xml_escape(&media.content_type);
+    let video_res: String = didl_mime_types(&media.content_type)
+        .into_iter()
+        .map(|mime| {
+            let mime = xml_escape(mime);
+            format!("<res protocolInfo=\"http-get:*:{mime}:{DLNA_VIDEO_FEATURES}\">{url}</res>")
+        })
+        .collect();
     let sub_tag = media
         .subtitle_url
         .as_deref()
@@ -351,7 +373,7 @@ pub fn build_didl_metadata(media: &CastMedia) -> String {
          <dc:title>{title}</dc:title>\
          <upnp:class>object.item.videoItem</upnp:class>\
          {art_tag}\
-         <res protocolInfo=\"http-get:*:{mime}:DLNA.ORG_OP=01;DLNA.ORG_CI=0\">{url}</res>\
+         {video_res}\
          {sub_tag}\
          </item></DIDL-Lite>"
     )
@@ -572,6 +594,27 @@ mod tests {
         assert!(didl.contains("Tom &amp; Jerry &lt;HD&gt;"));
         assert!(didl.contains("a=1&amp;b=2"));
         assert!(didl.contains("sec:CaptionInfoEx"));
+        assert_eq!(didl.matches("http-get:*:video/mp4:").count(), 1);
+        assert!(didl.contains("DLNA.ORG_FLAGS=0170"));
+    }
+
+    #[test]
+    fn mkv_is_offered_under_both_mime_names() {
+        let didl = build_didl_metadata(&CastMedia {
+            url: "http://192.168.1.10:5000/stream/0/0".into(),
+            title: "Sintel".into(),
+            content_type: "video/x-matroska".into(),
+            poster_url: None,
+            subtitle_url: None,
+            subtitle_path: None,
+            start_position_secs: None,
+        });
+        let matroska = didl.find("http-get:*:video/x-matroska:");
+        let mkv = didl.find("http-get:*:video/x-mkv:");
+        assert!(
+            matches!((matroska, mkv), (Some(a), Some(b)) if a < b),
+            "{didl}"
+        );
     }
 
     #[test]
