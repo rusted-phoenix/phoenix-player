@@ -1151,26 +1151,32 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final season = req.season;
     final episode = req.episode;
     if (imdb == null || imdb.isEmpty || season == null || episode == null) return;
+    // The page may close or move on while the lookups run; `ref` must not be
+    // read after that.
+    bool stillWanted() => !_disposed && !_closing && req == _active && mounted;
     try {
-      final detail = await catalog.showDetail(imdbId: imdb);
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final next = nextEpisodeAfter(detail.episodes, season, episode, nowUnixSecs: now);
-      if (next == null || _disposed || req != _active) return;
-      final fetched = await catalog.fetchEpisodeSources(
-        imdbId: imdb,
-        season: next.season,
-        episode: next.episode,
-      );
-      final sources = mergeAndSortSources(next.sources, fetched);
-      final fits = ref.read(sourceFitsProvider);
-      final source = pickNextEpisodeSource(
-        sources: sources,
+      ShowDetail? detail;
+      final found = await lookUpNextEpisode(
+        season: season,
+        episode: episode,
         current: req.source,
-        // The next episode must fit too (counting what this one frees once done).
-        pick: (pool, maxHeight) => safePickBestSource(pool.where(fits).toList(), maxHeight),
+        nowUnixSecs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        loadEpisodes: () async => (detail = await catalog.showDetail(imdbId: imdb)).episodes,
+        loadSources: (next) async => mergeAndSortSources(
+          next.sources,
+          await catalog.fetchEpisodeSources(
+            imdbId: imdb,
+            season: next.season,
+            episode: next.episode,
+          ),
+        ),
+        stillWanted: stillWanted,
+        readFits: () => ref.read(sourceFitsProvider),
+        pick: safePickBestSource,
       );
-      if (source == null || _disposed || _closing || req != _active || !mounted) return;
-      final showTitle = req.mediaSnapshot?.title ?? detail.show_.title;
+      if (found == null || !stillWanted()) return;
+      final (episode: next, :source, :sources) = found;
+      final showTitle = req.mediaSnapshot?.title ?? detail?.show_.title ?? req.title;
       final code = episodeLabel(next.season, next.episode);
       setState(() {
         _nextRequest = PlayRequest(

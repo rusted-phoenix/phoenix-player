@@ -54,3 +54,41 @@ SourceItem? pickNextEpisodeSource({
   }
   return pick(sources, current.height > 0 ? current.height : 1080);
 }
+
+/// The next episode found by [lookUpNextEpisode]: the episode, the torrent to play it
+/// from and every torrent offered for it (stall fallbacks).
+typedef NextEpisodePick = ({EpisodeItem episode, SourceItem source, List<SourceItem> sources});
+
+/// Looks up the episode after `season`/`episode` and picks its torrent.
+///
+/// The lookups take a while, and the player may close or move on meanwhile, so
+/// [stillWanted] is asked after each one; once it says no, nothing else runs.
+/// [readFits] (the free-space check) is read only then, because reading a closed
+/// page's providers throws.
+Future<NextEpisodePick?> lookUpNextEpisode({
+  required int season,
+  required int episode,
+  required SourceItem current,
+  required int nowUnixSecs,
+  required Future<List<EpisodeItem>> Function() loadEpisodes,
+  required Future<List<SourceItem>> Function(EpisodeItem next) loadSources,
+  required bool Function() stillWanted,
+  required bool Function(SourceItem) Function() readFits,
+  required SourceItem? Function(List<SourceItem> pool, int maxHeight) pick,
+}) async {
+  final episodes = await loadEpisodes();
+  if (!stillWanted()) return null;
+  final next = nextEpisodeAfter(episodes, season, episode, nowUnixSecs: nowUnixSecs);
+  if (next == null) return null;
+  final sources = await loadSources(next);
+  if (!stillWanted()) return null;
+  final fits = readFits();
+  final source = pickNextEpisodeSource(
+    sources: sources,
+    current: current,
+    // The next episode must fit too (counting what this one frees once done).
+    pick: (pool, maxHeight) => pick(pool.where(fits).toList(), maxHeight),
+  );
+  if (source == null) return null;
+  return (episode: next, source: source, sources: sources);
+}

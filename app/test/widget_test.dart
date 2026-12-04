@@ -328,6 +328,59 @@ void main() {
       expect(pickNextEpisodeSource(sources: const [], current: _sampleSource720, pick: pick), isNull);
     });
 
+    group('lookUpNextEpisode', () {
+      const e1 = EpisodeItem(season: 1, episode: 1, title: '', overview: '', sources: []);
+      const e2 = EpisodeItem(season: 1, episode: 2, title: '', overview: '', sources: []);
+      SourceItem? first(List<SourceItem> pool, int maxHeight) => pool.firstOrNull;
+
+      Future<NextEpisodePick?> lookUp({
+        required bool Function() stillWanted,
+        required bool Function(SourceItem) Function() readFits,
+        void Function()? whileLoadingSources,
+      }) =>
+          lookUpNextEpisode(
+            season: 1,
+            episode: 1,
+            current: _sampleSource720,
+            nowUnixSecs: 0,
+            loadEpisodes: () async => const [e1, e2],
+            loadSources: (next) async {
+              whileLoadingSources?.call();
+              return const [_sampleSource1080, _sampleSource720];
+            },
+            stillWanted: stillWanted,
+            readFits: readFits,
+            pick: first,
+          );
+
+      test('picks the next episode and a torrent that fits', () async {
+        final found = await lookUp(
+          stillWanted: () => true,
+          readFits: () => (s) => s.height <= 720,
+        );
+        expect(found?.episode, e2);
+        expect(found?.source, _sampleSource720);
+        expect(found?.sources, [_sampleSource1080, _sampleSource720]);
+      });
+
+      test('the player closing mid-lookup stops it before the space check is read', () async {
+        // Reading a closed page's providers throws ("Using ref when a widget ...
+        // unmounted"); the lookup must stop instead.
+        var open = true;
+        var fitsRead = false;
+        final found = await lookUp(
+          stillWanted: () => open,
+          whileLoadingSources: () => open = false,
+          readFits: () {
+            fitsRead = true;
+            throw StateError('ref read after the page closed');
+          },
+        );
+        expect(found, isNull);
+        expect(fitsRead, isFalse);
+      });
+    });
+
     test('formatTimestamp and PlayRequest.progressKey scope movie & episode keys per torrent', () {
       expect(formatTimestamp(65), '1:05');
       expect(formatTimestamp(3661), '1:01:01');
