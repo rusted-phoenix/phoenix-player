@@ -18,6 +18,8 @@ also its release notes on GitHub.
   built-in player.
 - On phones and TVs, subtitles use the color, size and background from Settings.
 - Player messages such as "+10s" no longer cover the loading spinner.
+- On Mac, iPhone, iPad and Android, frosted glass (dialogs, menus, sheets, the top bar,
+  the player controls) no longer looks blocky or pixelated.
 
 ## [1.1.0] - 2026-12-04
 

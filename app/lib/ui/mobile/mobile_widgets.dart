@@ -1,9 +1,8 @@
-import 'dart:ui';
-
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
@@ -396,22 +395,16 @@ class MobileGlassSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    return PhoenixFrostBackdrop(
+      sigma: 36,
+      colorMatrix: PhoenixFrost.saturate,
       borderRadius: _radius,
-      child: BackdropFilter(
-        filter: ImageFilter.compose(
-          outer: const ColorFilter.matrix(PhoenixFrost.saturate),
-          inner: ImageFilter.blur(sigmaX: 36, sigmaY: 36, tileMode: TileMode.clamp),
-        ),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: Color(0xB8100E13),
-            borderRadius: _radius,
-            border: Border(top: BorderSide(color: PhoenixGlass.rim)),
-          ),
-          child: child,
-        ),
+      decoration: const BoxDecoration(
+        color: Color(0xB8100E13),
+        borderRadius: _radius,
+        border: Border(top: BorderSide(color: PhoenixGlass.rim)),
       ),
+      child: child,
     );
   }
 }

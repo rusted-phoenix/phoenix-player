@@ -1,9 +1,8 @@
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import 'phoenix_baked_blur.dart';
 import 'phoenix_controls.dart';
+import 'phoenix_frost_backdrop.dart';
 import 'phoenix_theme.dart';
 
 /// How a [PhoenixGlass] surface is tinted.
@@ -22,10 +21,10 @@ enum GlassTone {
 ///
 /// The frost is mostly an illusion: every screen paints one blurred
 /// [PhoenixWallpaper] behind it, so a translucent fill with a light rim already
-/// reads as glass. A real [BackdropFilter] costs a full re-blur of what is
+/// reads as glass. A real backdrop blur costs a full re-blur of what is
 /// behind the surface on every frame it repaints, which is expensive in
 /// Flutter on Windows; set [blur] only for small surfaces over sharp artwork
-/// (ADR 0015).
+/// (ADR 0015). The blur is a [PhoenixFrostBackdrop] (smooth under Impeller).
 class PhoenixGlass extends StatelessWidget {
   const PhoenixGlass({
     super.key,
@@ -74,25 +73,17 @@ class PhoenixGlass extends StatelessWidget {
           ? const [BoxShadow(color: Color(0x47000000), blurRadius: 36, offset: Offset(0, 12))]
           : null,
     );
-    Widget body = DecoratedBox(
+    final content = padding == null ? child : Padding(padding: padding!, child: child);
+    if (!blur) return DecoratedBox(decoration: decoration, child: content);
+    // Real glass: what is behind, blurred and a little more saturated, so
+    // its colour comes through the light tint.
+    return PhoenixFrostBackdrop(
+      sigma: 24,
+      colorMatrix: _WallpaperArt._saturate,
+      borderRadius: r,
       decoration: decoration,
-      child: padding == null ? child : Padding(padding: padding!, child: child),
+      child: content,
     );
-    if (blur) {
-      // Real glass: what is behind, blurred and a little more saturated, so
-      // its colour comes through the light tint.
-      body = ClipRRect(
-        borderRadius: r,
-        child: BackdropFilter(
-          filter: ImageFilter.compose(
-            outer: const ColorFilter.matrix(_WallpaperArt._saturate),
-            inner: ImageFilter.blur(sigmaX: 24, sigmaY: 24, tileMode: TileMode.clamp),
-          ),
-          child: body,
-        ),
-      );
-    }
-    return body;
   }
 }
 
@@ -120,7 +111,9 @@ BoxDecoration phoenixInsetDecoration({double radius = PhoenixRadius.lg}) => BoxD
 /// floats over content: dialogs, menus, the player controls.
 ///
 /// It costs one backdrop blur each frame its area repaints, so keep it to
-/// floating surfaces, not to cards in a scrolling page (ADR 0015).
+/// floating surfaces, not to cards in a scrolling page (ADR 0015). Under
+/// Impeller a popup's frost is a still, CPU-blurred snapshot and any other is
+/// a capped live blur ([PhoenixFrostBackdrop]).
 class PhoenixFrost extends StatelessWidget {
   const PhoenixFrost({
     super.key,
@@ -151,30 +144,22 @@ class PhoenixFrost extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
-    Widget body = ClipRRect(
+    Widget body = PhoenixFrostBackdrop(
+      sigma: sigma,
+      // Blur, then lift saturation, so colours glow through the frost
+      // instead of turning to grey mud.
+      colorMatrix: backdropDim == 1.0
+          ? saturate
+          : [for (var i = 0; i < 20; i++) i < 15 && i % 5 != 4 ? saturate[i] * backdropDim : saturate[i]],
       borderRadius: r,
-      child: BackdropFilter(
-        // Blur, then lift saturation, so colours glow through the frost
-        // instead of turning to grey mud.
-        filter: ImageFilter.compose(
-          outer: ColorFilter.matrix(
-            backdropDim == 1.0
-                ? saturate
-                : [for (var i = 0; i < 20; i++) i < 15 && i % 5 != 4 ? saturate[i] * backdropDim : saturate[i]],
-          ),
-          inner: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: r,
-            border: Border.all(color: PhoenixGlass.rim),
-            // Neutral dark tint, never a white wash: the blurred colours of
-            // what is behind carry the glass.
-            color: dark ? const Color(0x99100E13) : const Color(0x5C121116),
-          ),
-          child: child,
-        ),
+      decoration: BoxDecoration(
+        borderRadius: r,
+        border: Border.all(color: PhoenixGlass.rim),
+        // Neutral dark tint, never a white wash: the blurred colours of
+        // what is behind carry the glass.
+        color: dark ? const Color(0x99100E13) : const Color(0x5C121116),
       ),
+      child: child,
     );
     if (shadow) {
       body = DecoratedBox(

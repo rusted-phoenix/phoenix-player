@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -651,54 +650,6 @@ class PhoenixBackdropCanvas extends StatelessWidget {
           ),
           child,
         ],
-      ),
-    );
-  }
-}
-
-/// Frosted Liquid Glass surface for floating chrome, overlays, and mobile dock.
-/// Uses capped blur + [RepaintBoundary] for 120fps Impeller performance.
-class GlassSurface extends StatelessWidget {
-  const GlassSurface({
-    super.key,
-    required this.child,
-    this.borderRadius = 14,
-    this.blur = 18,
-    this.padding,
-    this.color = const Color(0x4D12141C),
-    this.borderColor = const Color(0x2EFFFFFF),
-    this.specularTop = false,
-  });
-
-  final Widget child;
-  final double borderRadius;
-  final double blur;
-  final EdgeInsetsGeometry? padding;
-  final Color color;
-  final Color borderColor;
-  final bool specularTop;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(borderRadius);
-    final sigma = blur.clamp(0.0, 24.0);
-    return RepaintBoundary(
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: radius,
-              border: Border.all(
-                color: specularTop ? const Color(0x36FFFFFF) : borderColor,
-                width: 1,
-              ),
-            ),
-            child: padding == null ? child : Padding(padding: padding!, child: child),
-          ),
-        ),
       ),
     );
   }

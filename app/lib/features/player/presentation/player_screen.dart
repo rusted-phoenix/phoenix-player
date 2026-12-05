@@ -26,6 +26,7 @@ import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_focus.dart';
+import '../../../ui/theme/phoenix_frost_backdrop.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../accounts/application/accounts_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -2192,8 +2193,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     super.dispose();
   }
 
+  // Video moves under the player's popups: they keep a live blur.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PhoenixLiveBackdrop(child: _buildPlayer(context));
+
+  Widget _buildPlayer(BuildContext context) {
     final nextReq = _nextRequest;
     final hasNext = nextReq != null;
     final showChrome = _controlsVisible || _info == null || _error != null || _drawerOpen;

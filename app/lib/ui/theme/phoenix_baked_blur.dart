@@ -154,16 +154,11 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
     // Upsample first when one source pixel spans much of the blur radius on
     // screen (> sigma / 6), so the GPU's bilinear stretch of the result shows
     // no grid. Independent of the pixel ratio: both sides scale with it.
-    final scale = (6 * cover / widget.sigma).ceil().clamp(1, 4);
+    final scale = bakeUpscale(cover, widget.sigma);
     final last = _bakedFor;
     if (last != null && last.scale == scale && (last.sigma - sigmaSrc).abs() <= last.sigma * 0.08) return;
     final gen = ++_generation;
-    final out = await compute(
-      _bakeIsolate,
-      (pixels: pixels, w: _w, h: _h, scale: scale, sigma: sigmaSrc * scale, matrix: widget.colorMatrix),
-    );
-    if (!mounted || gen != _generation) return;
-    final image = await _decode(out, _w * scale, _h * scale);
+    final image = await bakeBlur(pixels, _w, _h, sigma: sigmaSrc, scale: scale, colorMatrix: widget.colorMatrix);
     if (!mounted || gen != _generation) {
       image.dispose();
       return;
@@ -204,6 +199,30 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
       },
     );
   }
+}
+
+/// How many times to enlarge a blur source before blurring it: enough that
+/// one source pixel spans at most sigma / 6 on screen, so the GPU's bilinear
+/// stretch of the result shows no grid. [span] is the logical pixels one
+/// source pixel covers on screen, [sigma] the blur in logical pixels.
+int bakeUpscale(double span, double sigma) => (6 * span / sigma).ceil().clamp(1, 4);
+
+/// [pixels] (premultiplied RGBA, [width] x [height]) enlarged [scale] times,
+/// blurred with [sigma] source pixels and passed through [colorMatrix], on a
+/// background isolate; returned as an image ([width] * [scale] wide).
+Future<ui.Image> bakeBlur(
+  Uint8List pixels,
+  int width,
+  int height, {
+  required double sigma,
+  int scale = 1,
+  List<double>? colorMatrix,
+}) async {
+  final out = await compute(
+    _bakeIsolate,
+    (pixels: pixels, w: width, h: height, scale: scale, sigma: sigma * scale, matrix: colorMatrix),
+  );
+  return _decode(out, width * scale, height * scale);
 }
 
 Future<ui.Image> _decode(Uint8List rgba, int w, int h) {

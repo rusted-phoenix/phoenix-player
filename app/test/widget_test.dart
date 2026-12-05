@@ -2578,7 +2578,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(GlassSurface), findsNothing);
       expect(find.text('Sintel'), findsOneWidget);
       expect(find.text('Mini Series'), findsNothing);
 

@@ -25,6 +25,7 @@ import '../ui/mobile/mobile_details_screens.dart';
 import '../ui/mobile/mobile_home_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
+import '../ui/theme/phoenix_frost_backdrop.dart';
 import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_home_screen.dart';
 import '../ui/tv/tv_movie_screen.dart';
@@ -360,12 +361,15 @@ class PhoenixApp extends ConsumerWidget {
       // TV: the D-pad moves to the nearest control across the top bar and the page.
       actions: isTvUi ? tvAppActions : null,
       scaffoldMessengerKey: appMessengerKey,
-      builder: (_, child) => UpdateNoticeHost(
-        messengerKey: appMessengerKey,
-        router: router,
-        child: DesktopDropHost(
+      // The screen frosted popups snapshot under Impeller (PhoenixFrostBackdrop).
+      builder: (_, child) => PhoenixBackdropRoot(
+        child: UpdateNoticeHost(
+          messengerKey: appMessengerKey,
           router: router,
-          child: child ?? const SizedBox.shrink(),
+          child: DesktopDropHost(
+            router: router,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );

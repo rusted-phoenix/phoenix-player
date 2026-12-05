@@ -1,8 +1,7 @@
-import 'dart:ui';
-
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
 
 /// A phone tab page whose list scrolls under its header (title, search,
@@ -124,7 +123,15 @@ class _HeaderFrost extends StatelessWidget {
         child: Column(
           children: [
             const Expanded(
-              child: _FrostBand(sigma: 28, child: ColoredBox(color: _tint)),
+              child: SizedBox(
+                width: double.infinity,
+                child: PhoenixFrostBackdrop(
+                  sigma: 28,
+                  colorMatrix: PhoenixFrost.saturate,
+                  decoration: BoxDecoration(color: _tint),
+                  child: SizedBox.expand(),
+                ),
+              ),
             ),
             // Below the header only the tint goes on, fading out, so the frost
             // has no edge line. (A mask over a backdrop blur is not drawn by
@@ -143,30 +150,6 @@ class _HeaderFrost extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One full-width strip of saturated backdrop blur.
-class _FrostBand extends StatelessWidget {
-  const _FrostBand({required this.sigma, required this.child});
-
-  final double sigma;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.compose(
-            outer: const ColorFilter.matrix(PhoenixFrost.saturate),
-            inner: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
-          ),
-          child: child,
         ),
       ),
     );
