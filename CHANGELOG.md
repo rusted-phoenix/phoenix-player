@@ -5,23 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Fixed
-
-- iPhone and iPad find Chromecasts and TVs with Chromecast built in, through the
-  system's own device search (allow Phoenix to find devices on your local network when
-  asked).
-- Seeking in 4K videos is faster, and pressing skip forward or back several times in a
-  row adds up instead of losing presses while the picture catches up.
-- Subtitles move up above the controls while they show, and sit a little higher
-  otherwise.
-- On Windows and Mac, the subtitle color, size and background settings now apply in the
-  built-in player.
-- On phones and TVs, subtitles use the color, size and background from Settings.
-- Player messages such as "+10s" no longer cover the loading spinner.
-- On Mac, iPhone, iPad and Android, frosted glass (dialogs, menus, sheets, the top bar,
-  the player controls) no longer looks blocky or pixelated.
-
-## [1.1.0] - 2026-12-04
+## [1.1.0] - 2026-12-05
 
 ### Added
 
@@ -49,10 +33,21 @@ also its release notes on GitHub.
   4K, AV1 or Dolby Vision on boxes without the matching decoder) are greyed out and
   marked "Won't play on this TV", and are never picked automatically.
 - Chromecasts and TVs are also found on networks that block the usual discovery
-  messages, and on iPhone and iPad, which don't let apps send them.
+  messages, and on iPhone and iPad, through the system's own device search (allow
+  Phoenix to find devices on your local network when asked).
 
 ### Fixed
 
+- Seeking in 4K videos is faster, and pressing skip forward or back several times in a
+  row adds up instead of losing presses while the picture catches up.
+- Subtitles move up above the controls while they show, and sit a little higher
+  otherwise.
+- On Windows and Mac, the subtitle color, size and background settings now apply in the
+  built-in player.
+- On phones and TVs, subtitles use the color, size and background from Settings.
+- Player messages such as "+10s" no longer cover the loading spinner.
+- On Mac, iPhone, iPad and Android, frosted glass (dialogs, menus, sheets, the top bar,
+  the player controls) no longer looks blocky or pixelated.
 - Android TV: typing with the remote works on every TV. Search and the text fields in
   Settings open the app's own on-screen keyboard, which the arrows move over; Search
   shows results as you type. A key on it still opens the TV's own keyboard (for voice or
