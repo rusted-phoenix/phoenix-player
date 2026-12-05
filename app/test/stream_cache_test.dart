@@ -21,4 +21,10 @@ void main() {
     expect(phone['demuxer-max-bytes'], '200MiB');
     expect(phone['cache-on-disk'], 'no');
   });
+
+  test('precise seeks may drop the frames before the target (fast 4K seeks)', () {
+    // media_kit sets hr-seek-framedrop=no; the player must turn it back on.
+    expect(seekProperties['hr-seek-framedrop'], 'yes');
+    expect(seekProperties['hr-seek'], 'yes');
+  });
 }

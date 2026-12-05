@@ -10,6 +10,14 @@ also its release notes on GitHub.
 - iPhone and iPad find Chromecasts and TVs with Chromecast built in, through the
   system's own device search (allow Phoenix to find devices on your local network when
   asked).
+- Seeking in 4K videos is faster, and pressing skip forward or back several times in a
+  row adds up instead of losing presses while the picture catches up.
+- Subtitles move up above the controls while they show, and sit a little higher
+  otherwise.
+- On Windows and Mac, the subtitle color, size and background settings now apply in the
+  built-in player.
+- On phones and TVs, subtitles use the color, size and background from Settings.
+- Player messages such as "+10s" no longer cover the loading spinner.
 
 ## [1.1.0] - 2026-12-04
 

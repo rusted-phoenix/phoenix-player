@@ -44,6 +44,7 @@ import '../application/stream_cache.dart';
 import '../application/storage_space.dart';
 import '../../../ui/tv/tv_player_chrome.dart';
 import '../application/stream_ids.dart';
+import '../application/subtitle_layout.dart';
 import '../application/subtitle_selection.dart';
 import '../application/track_labels.dart';
 import '../../../l10n/l10n.dart';
@@ -128,11 +129,39 @@ class PlayerScreen extends ConsumerStatefulWidget {
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   late final Player _player = Player(
     // Warnings and errors from mpv itself (video output / decoder failures).
-    configuration: const PlayerConfiguration(
+    configuration: PlayerConfiguration(
       title: 'Phoenix Player',
       logLevel: MPVLogLevel.warn,
+      // Desktops: mpv draws subtitles (styled ASS, picture subtitles such as
+      // PGS, the color / size / background settings). Phones and TVs keep
+      // media_kit's Flutter text subtitles: libass there needs a bundled font.
+      libass: isDesktopHost,
     ),
   );
+  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
+
+  /// The subtitle lift (logical px above the player's bottom) last applied
+  /// (Flutter subtitles), and mpv's `sub-margin-y` last set (desktops).
+  double? _appliedSubtitleLift;
+  int? _appliedSubMarginY;
+
+  /// Flutter subtitles' look (phones, TVs), rebuilt only when a setting changes:
+  /// a new one makes media_kit rebuild its whole video view.
+  SubtitleViewConfiguration? _subViewConfig;
+  (String, double, String)? _subViewConfigKey;
+
+  SubtitleViewConfiguration _subtitleViewConfig() {
+    if (isDesktopHost) return const SubtitleViewConfiguration(visible: false);
+    final key = (_subtitleColor, _subScale, _subtitleBackground);
+    if (_subViewConfig == null || _subViewConfigKey != key) {
+      _subViewConfigKey = key;
+      _subViewConfig = SubtitleViewConfiguration(
+        style: subtitleTextStyle(hexColor: key.$1, scale: key.$2, background: key.$3),
+        padding: EdgeInsets.fromLTRB(16, 0, 16, _appliedSubtitleLift ?? 24),
+      );
+    }
+    return _subViewConfig!;
+  }
   // H/W rendering (GPU texture) by default: verified on Windows with 1080p SDR
   // and 2160p 10-bit HDR10 HEVC at full 3840x2160 with ~40% less CPU than S/W
   // media_kit falls back to S/W by itself if H/W setup fails;
@@ -378,6 +407,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     });
     _tracksSub = _player.stream.tracks.listen((_) => unawaited(_refreshTrackFacts()));
+    // The picture's size places desktop subtitles (mpvSubMarginY): rebuild once known.
+    _player.stream.height.listen((_) {
+      if (!_disposed && mounted) setState(() {});
+    });
     _trackSub = _player.stream.track.listen((_) {
       unawaited(_refreshTrackFacts());
       _scheduleCastSubtitleSync();
@@ -1408,6 +1441,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         // memory; smaller on TVs, which have little of it.
         for (final p in streamCacheProperties(tv: isTvUi, diskCache: isDesktopHost).entries)
           platform.setProperty(p.key, p.value),
+        for (final p in seekProperties.entries) platform.setProperty(p.key, p.value),
         platform.setProperty('network-timeout', '120'),
         platform.setProperty('alang', _mpvLangCodes(_preferredLanguage)),
         platform.setProperty('sub-scale', _subScale.toStringAsFixed(2)),
@@ -1674,12 +1708,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _seekRelative(int seconds) {
-    final target = _player.state.position + Duration(seconds: seconds);
-    final max = _player.state.duration;
-    final clamped = target < Duration.zero
-        ? Duration.zero
-        : (max > Duration.zero && target > max ? max : target);
-    unawaited(_player.seek(clamped));
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      // mpv adds a relative seek to one still running, so quick presses add up
+      // (+10 +10 +10 = +30) even while a slow 4K seek hasn't landed; the
+      // position media_kit last reported lags behind until it has.
+      unawaited(platform.command(['seek', '$seconds', 'relative+exact']));
+    } else {
+      final target = _player.state.position + Duration(seconds: seconds);
+      final max = _player.state.duration;
+      final clamped = target < Duration.zero
+          ? Duration.zero
+          : (max > Duration.zero && target > max ? max : target);
+      unawaited(_player.seek(clamped));
+    }
     final abs = seconds.abs();
     final sign = seconds > 0 ? '+' : '-';
     final label = abs >= 60 && abs % 60 == 0 ? '$sign${abs ~/ 60}m' : '$sign${abs}s';
@@ -1827,6 +1869,45 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Height of the controls at the bottom while they show.
   double get _chromeHeight => isTvUi ? kTvPlayerChromeHeight : 132;
+
+  /// Keeps subtitles above the controls while they show (applied after this
+  /// frame: called from build).
+  void _syncSubtitleLift(bool controlsVisible) {
+    final player = MediaQuery.sizeOf(context);
+    final lift = subtitleLift(
+      controlsVisible: controlsVisible,
+      chromeHeight: _chromeHeight,
+      playerHeight: player.height,
+      bottomInset: MediaQuery.viewPaddingOf(context).bottom,
+    );
+    final platform = _player.platform;
+    if (isDesktopHost && platform is NativePlayer) {
+      final w = _player.state.width ?? 0;
+      final h = _player.state.height ?? 0;
+      final margin = mpvSubMarginY(
+        lift: lift,
+        player: player,
+        video: Size(w.toDouble(), h.toDouble()),
+        cover: _cropToFill,
+      );
+      if (margin == _appliedSubMarginY) return;
+      _appliedSubMarginY = margin;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposed || !mounted || _appliedSubMarginY != margin) return;
+        unawaited(platform.setProperty('sub-margin-y', '$margin').catchError((Object _) {}));
+      });
+      return;
+    }
+    if (lift == _appliedSubtitleLift) return;
+    _appliedSubtitleLift = lift;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed || !mounted || _appliedSubtitleLift != lift) return;
+      _videoKey.currentState?.setSubtitleViewPadding(
+        EdgeInsets.fromLTRB(16, 0, 16, lift),
+        duration: const Duration(milliseconds: 200),
+      );
+    });
+  }
 
   /// TV chrome repaints: the position moved, play / pause or the length changed.
   late final Stream<Object?> _tvTicks = mergeTicks([
@@ -2116,6 +2197,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final nextReq = _nextRequest;
     final hasNext = nextReq != null;
     final showChrome = _controlsVisible || _info == null || _error != null || _drawerOpen;
+    _syncSubtitleLift(showChrome);
 
     return PopScope(
       canPop: false,
@@ -2153,7 +2235,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       onDoubleTap: isDesktopHost ? null : _handleTouchDoubleTap,
                       child: RepaintBoundary(
                         child: Video(
+                          key: _videoKey,
                           controller: _video,
+                          subtitleViewConfiguration: _subtitleViewConfig(),
                           // [KeepAwake] owns it: media_kit's lets the screen sleep
                           // when a cast pauses the local player.
                           wakelock: false,
@@ -2254,9 +2338,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ),
 
-              // Transient center OSD pill
+              // Transient OSD pill, above the centered buffering spinner
               if (_osdMessage != null)
-                Center(
+                Align(
+                  alignment: const Alignment(0, -0.45),
                   child: IgnorePointer(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -2848,7 +2933,9 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
           onExit: (_) => setState(() => _hoverFraction = null),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (d) {
+            // On release, not press: a press that turns into a drag would seek
+            // twice (here and at the drag's end), and a 4K seek isn't free.
+            onTapUp: (d) {
               final f = fractionFor(d.localPosition.dx);
               commitSeek(f);
               widget.onInteract();
