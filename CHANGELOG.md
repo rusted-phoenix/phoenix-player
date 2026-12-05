@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- iPhone and iPad find Chromecasts and TVs with Chromecast built in, through the
+  system's own device search (allow Phoenix to find devices on your local network when
+  asked).
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

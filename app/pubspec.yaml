@@ -37,6 +37,7 @@ dependencies:
   package_info_plus: ^10.2.2
   # Native restart prompt when the GPU context is lost (app/render_watchdog.dart).
   ffi: ^2.1.0
+  nsd: 5.0.1
 
 dev_dependencies:
   flutter_test:
