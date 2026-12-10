@@ -1,8 +1,40 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// DWM attribute ids and values from the Windows 11 SDK, spelled out so the
+// runner also builds with older SDKs. Windows 10 ignores both attributes.
+constexpr DWORD kDwmWindowCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+constexpr DWORD kDwmBorderColor = 34;             // DWMWA_BORDER_COLOR
+constexpr int kDwmCornerDoNotRound = 1;           // DWMWCP_DONOTROUND
+constexpr int kDwmCornerRound = 2;                // DWMWCP_ROUND
+constexpr COLORREF kDwmColorNone = 0xFFFFFFFE;    // DWMWA_COLOR_NONE
+constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
+
+// Whether |hwnd| is in full screen: not maximized or minimized, and its
+// window rect is exactly its monitor's rect.
+bool CoversItsMonitor(HWND hwnd) {
+  if (IsZoomed(hwnd) || IsIconic(hwnd)) {
+    return false;
+  }
+  RECT window;
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetWindowRect(hwnd, &window) ||
+      !GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                      &info)) {
+    return false;
+  }
+  return EqualRect(&window, &info.rcMonitor) != FALSE;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -47,10 +79,34 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+void FlutterWindow::UpdateFullScreenFrame(HWND hwnd) {
+  const bool full_screen = CoversItsMonitor(hwnd);
+  if (full_screen == frame_hidden_) {
+    return;
+  }
+  frame_hidden_ = full_screen;
+  // The app asks for rounded corners (`configureDesktopWindow`), and Windows 11
+  // then draws its 1 px window border and rounds the corners even when the
+  // window fills the screen: a thin grey line along the screen edges in full
+  // screen. Drop both while the window covers its monitor and restore them
+  // when it leaves full screen.
+  const int corner = full_screen ? kDwmCornerDoNotRound : kDwmCornerRound;
+  const COLORREF border = full_screen ? kDwmColorNone : kDwmColorDefault;
+  DwmSetWindowAttribute(hwnd, kDwmWindowCornerPreference, &corner,
+                        sizeof(corner));
+  DwmSetWindowAttribute(hwnd, kDwmBorderColor, &border, sizeof(border));
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Watched before Flutter sees the message, because a plugin that handles it
+  // ends the dispatch below.
+  if (message == WM_WINDOWPOSCHANGED || message == WM_SIZE) {
+    UpdateFullScreenFrame(hwnd);
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

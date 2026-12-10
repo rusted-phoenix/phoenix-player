@@ -23,6 +23,13 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Hides the Windows 11 window border and rounded corners while the window
+  // fills its monitor (full screen) and brings them back afterwards.
+  void UpdateFullScreenFrame(HWND hwnd);
+
+  // Whether UpdateFullScreenFrame last hid the border and corners.
+  bool frame_hidden_ = false;
+
   // The project to run.
   flutter::DartProject project_;
 

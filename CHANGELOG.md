@@ -5,6 +5,10 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Full screen on Windows 11 no longer leaves a thin grey line along the screen edges.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
