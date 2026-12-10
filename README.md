@@ -195,6 +195,12 @@ depend downward, and the Flutter side never talks to the network or to torrents
 itself; everything goes through `phoenix_bridge`. Run `tools\check.ps1` before you
 open a pull request. Protocol details are in [docs/API_NOTES.md](docs/API_NOTES.md).
 
+On Windows, `tools\pre-push-check.ps1` runs what the CI and Release workflows run (tests,
+changelog, Windows, Android and, if you have one, macOS and iOS) and stops at the first
+failure, so a push doesn't come back red. The macOS and iOS builds can be checked from
+Windows too, in a local macOS virtual machine:
+[docs/APPLE_BUILDS_ON_WINDOWS.md](docs/APPLE_BUILDS_ON_WINDOWS.md).
+
 Please don't post links to addons, trackers or torrents in issues or pull
 requests. They'll be removed.
 
