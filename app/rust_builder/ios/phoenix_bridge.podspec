@@ -40,13 +40,14 @@ A new Flutter FFI plugin project.
   # library; the system frameworks and libraries it needs are listed in its link.txt.
   ffmpeg_link = File.join(File.dirname(File.realpath(__FILE__)), '..', '..', '..',
                           'third_party', 'ffmpeg', 'ios', 'aarch64-apple-ios', 'link.txt')
-  ffmpeg_system_libs = !File.exist?(ffmpeg_link) ? [] : File.readlines(ffmpeg_link).map(&:strip).filter_map do |line|
+  # map + compact, not filter_map: macOS's own Ruby is 2.6, which lacks it.
+  ffmpeg_system_libs = !File.exist?(ffmpeg_link) ? [] : File.readlines(ffmpeg_link).map(&:strip).map do |line|
     if line.start_with?('framework=')
       "-framework #{line.delete_prefix('framework=')}"
     elsif !line.empty? && !line.start_with?('static=', '#')
       "-l#{line.delete_prefix('dylib=')}"
     end
-  end
+  end.compact
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
