@@ -143,6 +143,38 @@ and run:
 powershell -ExecutionPolicy Bypass -File tools\package-windows.ps1 -Version 0.1.0
 ```
 
+### Android
+
+**What you need:** a JDK 21 or newer, the Android SDK and NDK (the NDK version is pinned
+as `ndkVersion` in `app/android/app/build.gradle.kts`). `tools\setup-windows.ps1` installs
+Microsoft OpenJDK 21 and the SDK command-line tools for you.
+
+**Why JDK 21:** the Android Gradle Plugin's lint step, which runs on every release build,
+uses Java 21 APIs. On an older JDK, `flutter build apk --release` fails in
+`lintVitalAnalyzeRelease` with `NoSuchMethodError: ... List.removeLast()`. Debug builds
+skip that step, so they still work on JDK 17, which makes the problem easy to miss until
+release time. The app itself still targets Java 17; only the build tools need 21.
+
+**How:** if you already had an older JDK, install 21 and point Flutter at it:
+
+```powershell
+winget install --exact Microsoft.OpenJDK.21
+flutter config --jdk-dir "C:\Program Files\Microsoft\jdk-21.<version>-hotspot"
+flutter doctor          # Android toolchain should be green
+```
+
+Set `JAVA_HOME` to the same folder too, so Gradle runs started outside Flutter use it.
+Then build the release APKs (one per CPU type; unsigned builds fall back to the debug key):
+
+```powershell
+cd app
+flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+```
+
+Casting conversion on Android uses FFmpeg programs built by
+`tools/build-ffmpeg-android.sh`, which runs on Linux or WSL. Without them the app still
+builds; casts then send the original file without converting it.
+
 Pushing a `v0.1.0`-style tag builds every platform and creates a draft release.
 
 There is also a small command-line tool for poking at the catalog or streaming a
