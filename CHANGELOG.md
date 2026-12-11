@@ -5,18 +5,6 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Added
-
-- Settings → Network → "Keep sharing downloaded files" (off by default): films and
-  episodes that are fully downloaded keep uploading to other people after you stop
-  watching and after Phoenix restarts, within your upload limit. The VPN kill switch
-  still pauses them. Only offered while "Allow seeding while streaming" is on.
-
-### Fixed
-
-- A background download that has finished no longer keeps uploading until you quit
-  Phoenix; it now stops like a film you've finished watching (unless you turn on sharing).
-
 ## [1.1.0] - 2026-12-11
 
 ### Added
@@ -51,6 +39,10 @@ also its release notes on GitHub.
   remove it from the row.
 - Settings → Subtitles shows a preview of how subtitles will look in the player, and it
   changes right away as you pick a size, color or style.
+- Settings → Network → "Keep sharing downloaded files" (off by default): films and
+  episodes that are fully downloaded keep uploading to other people after you stop
+  watching and after Phoenix restarts, within your upload limit. The VPN kill switch
+  still pauses them. Only offered while "Allow seeding while streaming" is on.
 
 ### Fixed
 
@@ -86,6 +78,8 @@ also its release notes on GitHub.
   With "Keep downloaded files" off, videos you only streamed are cleaned up at the next start.
 - On phones, the sources list shows the site a torrent comes from and no longer shows
   "0 peers" for sources that only report seeds, as on Windows and Mac.
+- A background download that has finished no longer keeps uploading until you quit
+  Phoenix; it now stops like a film you've finished watching (unless you turn on sharing).
 
 ### Removed
 
