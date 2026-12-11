@@ -17,10 +17,12 @@ constexpr int kDwmCornerRound = 2;                // DWMWCP_ROUND
 constexpr COLORREF kDwmColorNone = 0xFFFFFFFE;    // DWMWA_COLOR_NONE
 constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
 
-// Whether |hwnd| is in full screen: not maximized or minimized, and its
-// window rect is exactly its monitor's rect.
+// Whether |hwnd| is in full screen: its window rect is exactly its monitor's
+// rect. Not IsZoomed: a window made full screen while maximized keeps
+// WS_MAXIMIZE, and a plain maximized window overhangs its monitor by the
+// resize border, so it never matches here.
 bool CoversItsMonitor(HWND hwnd) {
-  if (IsZoomed(hwnd) || IsIconic(hwnd)) {
+  if (IsIconic(hwnd)) {
     return false;
   }
   RECT window;
