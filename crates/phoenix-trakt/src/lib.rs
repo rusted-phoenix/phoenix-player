@@ -650,7 +650,60 @@ impl TraktClient {
     }
 
     async fn send_json(&self, rb: reqwest::RequestBuilder) -> Result<Value, TraktError> {
+        self.send_json_paged(rb).await.map(|(v, _)| v)
+    }
+
+    /// Like [`Self::send_json`], plus the `X-Pagination-Page-Count` header if Trakt sent one.
+    async fn send_json_paged(
+        &self,
+        rb: reqwest::RequestBuilder,
+    ) -> Result<(Value, Option<u32>), TraktError> {
         let resp = rb.send().await?;
+        let page_count = resp
+            .headers()
+            .get("x-pagination-page-count")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        Ok((Self::read_json(resp).await?, page_count))
+    }
+
+    /// Every item of a paginated GET list, page after page. Trakt returns only a
+    /// first page (e.g. 100 items) when no page is asked for, so lists longer than
+    /// that were cut short. Endpoints that don't paginate send no page count and
+    /// are read once.
+    async fn get_all_pages(&self, token: &str, path: &str) -> Result<Value, TraktError> {
+        /// Items asked for per page; Trakt clamps this to its own maximum.
+        const PAGE_LIMIT: u32 = 1000;
+        /// Hard stop against a misbehaving server.
+        const MAX_PAGES: u32 = 200;
+        let mut all = Vec::new();
+        let mut page = 1;
+        loop {
+            let rb = self
+                .request(reqwest::Method::GET, path, Some(token))
+                .query(&[("page", page), ("limit", PAGE_LIMIT)]);
+            let (v, page_count) = self.send_json_paged(rb).await?;
+            match v {
+                Value::Array(items) => {
+                    let empty = items.is_empty();
+                    all.extend(items);
+                    if empty {
+                        break;
+                    }
+                }
+                // Not a list: hand it back as is (callers treat it as empty).
+                other if page == 1 => return Ok(other),
+                _ => break,
+            }
+            if page >= page_count.unwrap_or(1).min(MAX_PAGES) {
+                break;
+            }
+            page += 1;
+        }
+        Ok(Value::Array(all))
+    }
+
+    async fn read_json(resp: reqwest::Response) -> Result<Value, TraktError> {
         let status = resp.status();
         let bytes = Self::read_bounded(resp).await?;
         if !status.is_success() {
@@ -757,9 +810,7 @@ impl TraktClient {
         path: &str,
         kind: TraktKind,
     ) -> Result<Vec<TraktMedia>, TraktError> {
-        let v = self
-            .send_json(self.request(reqwest::Method::GET, path, Some(token)))
-            .await?;
+        let v = self.get_all_pages(token, path).await?;
         Ok(parse_media_list(&v, kind))
     }
 
@@ -771,9 +822,7 @@ impl TraktClient {
 
     /// Every watched episode across the user's TV history.
     pub async fn watched_episodes(&self, token: &str) -> Result<Vec<TraktEpisode>, TraktError> {
-        let v = self
-            .send_json(self.request(reqwest::Method::GET, "/sync/watched/shows", Some(token)))
-            .await?;
+        let v = self.get_all_pages(token, "/sync/watched/shows").await?;
         Ok(parse_watched_shows(&v))
     }
 

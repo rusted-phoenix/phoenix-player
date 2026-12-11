@@ -5,6 +5,11 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Trakt sync with more than 100 watched movies, shows or watchlist titles no longer sends the
+  same titles again on every sync, and now brings in everything from Trakt, not just the first 100.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

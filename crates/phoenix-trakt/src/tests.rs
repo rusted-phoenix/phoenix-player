@@ -95,6 +95,44 @@ async fn serve() -> (String, Mock) {
             ),
         )
         .route(
+            "/sync/watched/movies",
+            get(
+                |State(m): State<Mock>, h: HeaderMap, uri: axum::http::Uri| async move {
+                    let q: std::collections::HashMap<String, String> = uri
+                        .query()
+                        .unwrap_or_default()
+                        .split('&')
+                        .filter_map(|kv| kv.split_once('='))
+                        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect();
+                    record(&m, "/sync/watched/movies", &h, json!(q));
+                    // Like Trakt: 5 watched movies, at most 2 per page whatever
+                    // limit is asked for, and only page 1 when no page is given.
+                    const PER_PAGE: usize = 2;
+                    let all: Vec<Value> = (1..=5)
+                        .map(|i| json!({ "plays": 1, "movie": { "title": format!("Film {i}"), "ids": { "imdb": format!("tt000000{i}") } } }))
+                        .collect();
+                    let page: usize = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
+                    let items: Vec<Value> = all
+                        .iter()
+                        .skip((page - 1) * PER_PAGE)
+                        .take(PER_PAGE)
+                        .cloned()
+                        .collect();
+                    let pages = all.len().div_ceil(PER_PAGE);
+                    (
+                        [
+                            ("x-pagination-page", page.to_string()),
+                            ("x-pagination-limit", PER_PAGE.to_string()),
+                            ("x-pagination-page-count", pages.to_string()),
+                            ("x-pagination-item-count", all.len().to_string()),
+                        ],
+                        axum::Json(Value::Array(items)),
+                    )
+                },
+            ),
+        )
+        .route(
             "/sync/history",
             post(
                 |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
@@ -431,6 +469,32 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
         client.add_to_history("tok", &[]).await.unwrap(),
         TraktAdded::default()
     );
+}
+
+#[tokio::test]
+async fn watched_movies_reads_every_page_not_just_the_first() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let movies = client.watched_movies("tok").await.unwrap();
+    let ids: Vec<&str> = movies.iter().map(|m| m.imdb_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "tt0000001",
+            "tt0000002",
+            "tt0000003",
+            "tt0000004",
+            "tt0000005"
+        ]
+    );
+    // Three pages asked for, each with an explicit page number.
+    let seen = mock.seen.lock().unwrap();
+    let pages: Vec<&str> = seen
+        .iter()
+        .filter(|(p, ..)| p == "/sync/watched/movies")
+        .map(|(.., q)| q["page"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(pages, ["1", "2", "3"]);
 }
 
 #[test]
