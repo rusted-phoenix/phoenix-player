@@ -604,7 +604,18 @@ pub fn ffmpeg_args(
     }
     match plan.audio {
         AudioAction::Copy => push(&["-c:a", "copy"]),
-        AudioAction::Encode => push(&["-c:a", "aac", "-ac", "2", "-b:a", "192k"]),
+        AudioAction::Encode => {
+            push(&["-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
+            // The AAC encoder opens with a frame of start-up silence (its "priming"),
+            // stamped one frame (21 ms) before the run's start. Where a device plays on
+            // from one run's segments into another's, that frame took the place of the
+            // earlier run's last real one: 21 ms of silence and a repeated timestamp at
+            // every such join (and, in fMP4, all of a run's sound 21 ms late). Each run
+            // drops it, so its sound starts at its start.
+            if matches!(output, Output::HlsSegments { .. }) {
+                push(&["-bsf:a", "noise=drop=not(n)"]);
+            }
+        }
     }
     // Streams start at 0, except MPEG-TS whole-film segments: they keep the film's
     // clock exactly (make_zero would undo -output_ts_offset; make_non_negative would
@@ -1038,6 +1049,29 @@ mod tests {
                 .any(|w| w == ["-hls_segment_filename", "seg%05d.ts"])
         );
         assert_eq!(args.last().map(String::as_str), Some("run-285.m3u8"));
+    }
+
+    #[test]
+    fn whole_film_runs_drop_the_aac_encoder_s_start_up_frame() {
+        // AC3 -> AAC for an H.264-only Chromecast: the film in runs that a device plays
+        // on from one into the next.
+        let mut file = info(MKV, ("hevc", "yuv420p10le", 2160), &["ac3"]);
+        file.duration_secs = Some(30.0);
+        let cc = DeviceProfile::chromecast(Some("Chromecast"));
+        let p = plan(Level::Full, Some(&file), &cc).unwrap();
+        assert!(p.whole_film());
+        assert_eq!(p.audio, AudioAction::Encode);
+        let drops = |output: &Output| {
+            ffmpeg_args(&p, "x.mkv", 0, VideoEncoder::Amf, output)
+                .windows(2)
+                .any(|w| w == ["-bsf:a", "noise=drop=not(n)"])
+        };
+        // Every run, the first one too: all runs then keep the same timing.
+        assert!(drops(&Output::HlsSegments { first: 0 }));
+        assert!(drops(&Output::HlsSegments { first: 3 }));
+        // A single run (growing playlist, DLNA pipe) joins nothing: left as it is.
+        assert!(!drops(&Output::Hls));
+        assert!(!drops(&Output::Pipe { seek_ms: 4000 }));
     }
 
     #[test]

@@ -10,6 +10,12 @@ also its release notes on GitHub.
 - Casting 4K HDR videos to a Chromecast or TV that needs them converted is faster, so playback
   and seeking keep up better on slower computers.
 
+### Fixed
+
+- Casting a video that needs converting no longer drops a split second of sound where playback
+  runs on into a part converted earlier (for example after seeking back), and the sound is no
+  longer a hair behind the picture.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

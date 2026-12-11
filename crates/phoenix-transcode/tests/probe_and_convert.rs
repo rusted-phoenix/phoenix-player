@@ -340,6 +340,54 @@ async fn start_time(tools: &FfmpegTools, path: &Path) -> f64 {
     String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
 }
 
+/// Loudness (RMS, dBFS) of the first 1024 audio samples of `path`: the samples' own
+/// sound, or about -100 for the silent frame an AAC encoder starts with.
+async fn first_audio_frame_db(tools: &FfmpegTools, path: &Path) -> f64 {
+    let out = tokio::process::Command::new(program(&tools.ffmpeg))
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(path)
+        .args(["-map", "0:a:0", "-af"])
+        .arg("atrim=end_sample=1024,astats=measure_overall=RMS_level:measure_perchannel=none")
+        .args(["-f", "null", "-"])
+        .output()
+        .await
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    log.lines()
+        .find_map(|l| l.split("RMS level dB:").nth(1))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(f64::NEG_INFINITY)
+}
+
+/// Audio packet times (seconds) of `path`, in file order.
+async fn audio_packet_times(tools: &FfmpegTools, path: &Path) -> Vec<f64> {
+    let out = tokio::process::Command::new(program(&tools.ffprobe))
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "packet=pts_time",
+        ])
+        .args(["-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .await
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect()
+}
+
+/// ffmpeg complained about timestamps going backwards ("Non-monotonic DTS" from the
+/// tool, "non monotonically increasing dts" from a muxer) or a jump.
+fn timestamp_trouble(log: &str) -> bool {
+    let log = log.to_lowercase();
+    log.contains("monoton") || log.contains("discontinuity")
+}
+
 #[tokio::test]
 #[ignore = "runs the bundled FFmpeg (tools/fetch-ffmpeg.ps1) for a few seconds"]
 async fn a_converted_film_is_one_playlist_the_device_seeks_in() {
@@ -386,6 +434,28 @@ async fn a_converted_film_is_one_playlist_the_device_seeks_in() {
             "segment {n} starts at {start}"
         );
     }
+    // The first segment of each run (3, then 0) opens with the film's sound, not the
+    // AAC encoder's silent start-up frame (the sample is a steady tone).
+    for n in [3_u64, 0] {
+        let db =
+            first_audio_frame_db(&tools, &file.with_file_name(format!("film-seg{n}.ts"))).await;
+        assert!(db > -40.0, "segment {n} opens with {db} dB");
+    }
+    // Played on from segment 2 (the run from 0) into 3 (the run from 3): the sound runs
+    // straight through, no frame repeated.
+    let joined = file.with_file_name("film-join.ts");
+    let bytes = [
+        std::fs::read(file.with_file_name("film-seg2.ts")).unwrap(),
+        std::fs::read(file.with_file_name("film-seg3.ts")).unwrap(),
+    ]
+    .concat();
+    std::fs::write(&joined, bytes).unwrap();
+    let times = audio_packet_times(&tools, &joined).await;
+    assert!(times.len() > 100, "{times:?}");
+    assert!(
+        times.windows(2).all(|w| w[1] > w[0]),
+        "audio goes back where the runs meet: {times:?}"
+    );
     // Past the end.
     let past = http
         .get(format!("{base}/seg00005.ts"))
@@ -513,6 +583,11 @@ async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock()
             (audio_start - expected).abs() < 0.2,
             "segment {n} audio starts at {audio_start}"
         );
+        // Segments 2 and 0 start runs: they open with sound, not the encoder's silence.
+        if n != 1 {
+            let db = first_audio_frame_db(&tools, &out).await;
+            assert!(db > -40.0, "segment {n} opens with {db} dB");
+        }
     }
 
     // An HLS player (ffmpeg's) through the whole film: one clock, no jumps.
@@ -524,10 +599,7 @@ async fn a_4k_hdr_conversion_is_one_playlist_of_mp4_segments_on_the_film_clock()
         .unwrap();
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{log}");
-    assert!(
-        !log.contains("Non-monoton") && !log.contains("discontinuity"),
-        "{log}"
-    );
+    assert!(!timestamp_trouble(&log), "{log}");
     tc.release(job);
 }
 
@@ -666,10 +738,15 @@ async fn copied_video_is_one_playlist_cut_at_the_film_s_own_key_frames() {
             .unwrap();
         let log = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{log}");
-        assert!(
-            !log.contains("Non-monoton") && !log.contains("discontinuity"),
-            "{codec}: {log}"
-        );
+        // Copied video: ffmpeg guesses each run's decode times (Matroska stores none),
+        // so where runs meet two video frames can share one (stream 0; see the
+        // real-film test). Everything else, the sound too, runs on one clock.
+        let not_video: String = log
+            .lines()
+            .filter(|l| !l.contains("in stream 0"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!timestamp_trouble(&not_video), "{codec}: {log}");
         tc.release(job);
     }
 }
@@ -795,7 +872,11 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
     // frames apart between runs; where runs meet at a key frame, players start over
     // from it. Shown times line up.
     assert!(
-        !log.contains("Non-monoton") && (copied || !log.contains("discontinuity")),
+        if copied {
+            !log.to_lowercase().contains("monoton")
+        } else {
+            !timestamp_trouble(&log)
+        },
         "{log}"
     );
     tc.release(job);
