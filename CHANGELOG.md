@@ -5,17 +5,6 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Changed
-
-- Casting 4K HDR videos to a Chromecast or TV that needs them converted is faster, so playback
-  and seeking keep up better on slower computers.
-
-### Fixed
-
-- Casting a video that needs converting no longer drops a split second of sound where playback
-  runs on into a part converted earlier (for example after seeking back), and the sound is no
-  longer a hair behind the picture.
-
 ## [1.1.0] - 2026-12-11
 
 ### Added
@@ -55,6 +44,11 @@ also its release notes on GitHub.
   watching and after Phoenix restarts, within your upload limit. The VPN kill switch
   still pauses them. Only offered while "Allow seeding while streaming" is on.
 
+### Changed
+
+- Casting 4K HDR videos to a Chromecast or TV that needs them converted is faster, so playback
+  and seeking keep up better on slower computers.
+
 ### Fixed
 
 - Seeking in 4K videos is faster, and pressing skip forward or back several times in a
@@ -91,6 +85,9 @@ also its release notes on GitHub.
   "0 peers" for sources that only report seeds, as on Windows and Mac.
 - A background download that has finished no longer keeps uploading until you quit
   Phoenix; it now stops like a film you've finished watching (unless you turn on sharing).
+- Casting a video that needs converting no longer drops a split second of sound where playback
+  runs on into a part converted earlier (for example after seeking back), and the sound is no
+  longer a hair behind the picture.
 
 ### Removed
 
