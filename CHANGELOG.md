@@ -5,6 +5,11 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Trakt sync now shows how many items Trakt actually added, says when Trakt couldn't find a
+  title, and writes "1 episode" instead of "1 episodes".
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

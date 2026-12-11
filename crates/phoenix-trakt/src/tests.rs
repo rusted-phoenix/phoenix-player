@@ -94,6 +94,25 @@ async fn serve() -> (String, Mock) {
                 },
             ),
         )
+        .route(
+            "/sync/history",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/sync/history", &h, b);
+                    // Trakt's documented shape: one of the two movies is unknown.
+                    (
+                        StatusCode::CREATED,
+                        axum::Json(json!({
+                            "added": { "movies": 1, "episodes": 0 },
+                            "not_found": {
+                                "movies": [{ "ids": { "imdb": "tt0000111" } }],
+                                "shows": [], "seasons": [], "episodes": [], "ids": []
+                            }
+                        })),
+                    )
+                },
+            ),
+        )
         .with_state(mock.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -384,6 +403,53 @@ async fn scrobble_sends_episode_shape_and_treats_409_as_ok() {
     assert_eq!(start["episode"]["season"], 3);
     assert_eq!(start["episode"]["number"], 1);
     assert_eq!(start["progress"], 12.35);
+}
+
+#[tokio::test]
+async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
+    let (base, _mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let movie = |id: &str| TraktMedia {
+        kind: TraktKind::Movie,
+        imdb_id: id.into(),
+        title: String::new(),
+        year: None,
+    };
+    let sent = [movie("tt1727587"), movie("tt0000111")];
+    let added = client.add_to_history("tok", &sent).await.unwrap();
+    assert_eq!(
+        added,
+        TraktAdded {
+            movies: 1,
+            shows: 0,
+            episodes: 0,
+            not_found: 1
+        }
+    );
+    // Nothing to send: no request, nothing added.
+    assert_eq!(
+        client.add_to_history("tok", &[]).await.unwrap(),
+        TraktAdded::default()
+    );
+}
+
+#[test]
+fn parse_added_reads_watchlist_counts_and_tolerates_empty_bodies() {
+    let v = json!({
+        "added": { "movies": 2, "shows": 1, "seasons": 0, "episodes": 0 },
+        "existing": { "movies": 3, "shows": 0, "seasons": 0, "episodes": 0 },
+        "not_found": { "movies": [], "shows": [{ "ids": { "imdb": "tt0000222" } }] }
+    });
+    assert_eq!(
+        parse_added(&v),
+        TraktAdded {
+            movies: 2,
+            shows: 1,
+            episodes: 0,
+            not_found: 1
+        }
+    );
+    assert_eq!(parse_added(&Value::Null), TraktAdded::default());
 }
 
 #[tokio::test]

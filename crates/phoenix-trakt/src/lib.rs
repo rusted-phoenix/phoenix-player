@@ -777,19 +777,19 @@ impl TraktClient {
         Ok(parse_watched_shows(&v))
     }
 
-    /// Adds individual episodes to watch history.
+    /// Adds individual episodes to watch history; returns what Trakt reports it added.
     pub async fn add_episodes_to_history(
         &self,
         token: &str,
         items: &[TraktEpisode],
-    ) -> Result<(), TraktError> {
+    ) -> Result<TraktAdded, TraktError> {
         if items.is_empty() {
-            return Ok(());
+            return Ok(TraktAdded::default());
         }
         let rb = self
             .request(reqwest::Method::POST, "/sync/history", Some(token))
             .json(&episodes_body(items));
-        self.send_json(rb).await.map(|_| ())
+        Ok(parse_added(&self.send_json(rb).await?))
     }
 
     /// Removes individual episodes from watch history.
@@ -822,22 +822,22 @@ impl TraktClient {
         token: &str,
         path: &str,
         items: &[TraktMedia],
-    ) -> Result<(), TraktError> {
+    ) -> Result<TraktAdded, TraktError> {
         if items.is_empty() {
-            return Ok(());
+            return Ok(TraktAdded::default());
         }
         let rb = self
             .request(reqwest::Method::POST, path, Some(token))
             .json(&items_body(items));
-        self.send_json(rb).await.map(|_| ())
+        Ok(parse_added(&self.send_json(rb).await?))
     }
 
-    /// Adds titles to the watchlist.
+    /// Adds titles to the watchlist; returns what Trakt reports it added.
     pub async fn add_to_watchlist(
         &self,
         token: &str,
         items: &[TraktMedia],
-    ) -> Result<(), TraktError> {
+    ) -> Result<TraktAdded, TraktError> {
         self.post_items(token, "/sync/watchlist", items).await
     }
 
@@ -849,14 +849,16 @@ impl TraktClient {
     ) -> Result<(), TraktError> {
         self.post_items(token, "/sync/watchlist/remove", items)
             .await
+            .map(|_| ())
     }
 
-    /// Adds titles to watch history (a show = all its episodes).
+    /// Adds titles to watch history (a show = all its episodes); returns what
+    /// Trakt reports it added.
     pub async fn add_to_history(
         &self,
         token: &str,
         items: &[TraktMedia],
-    ) -> Result<(), TraktError> {
+    ) -> Result<TraktAdded, TraktError> {
         self.post_items(token, "/sync/history", items).await
     }
 
@@ -866,7 +868,46 @@ impl TraktClient {
         token: &str,
         items: &[TraktMedia],
     ) -> Result<(), TraktError> {
-        self.post_items(token, "/sync/history/remove", items).await
+        self.post_items(token, "/sync/history/remove", items)
+            .await
+            .map(|_| ())
+    }
+}
+
+/// What Trakt says an add to the watchlist or history did (its `added` and
+/// `not_found` response fields).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TraktAdded {
+    /// Movies Trakt added.
+    pub movies: u32,
+    /// Shows Trakt added (watchlist only; history counts their episodes).
+    pub shows: u32,
+    /// Episodes Trakt added.
+    pub episodes: u32,
+    /// Items Trakt could not match to a title (by any id), across all kinds.
+    pub not_found: u32,
+}
+
+/// Parses the response of `POST /sync/watchlist` or `POST /sync/history`.
+/// Missing fields count as zero.
+pub fn parse_added(v: &Value) -> TraktAdded {
+    let n = |k: &str| {
+        v["added"][k]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .unwrap_or(0)
+    };
+    let not_found = v["not_found"].as_object().map_or(0, |o| {
+        o.values()
+            .filter_map(Value::as_array)
+            .map(Vec::len)
+            .sum::<usize>()
+    });
+    TraktAdded {
+        movies: n("movies"),
+        shows: n("shows"),
+        episodes: n("episodes"),
+        not_found: u32::try_from(not_found).unwrap_or(u32::MAX),
     }
 }
 

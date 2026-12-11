@@ -780,7 +780,7 @@
       }
     }
   },
-  "syncFavoritesImported": "{count} favorites imported",
+  "syncFavoritesImported": "{count, plural, =1{1 favorite imported} other{{count} favorites imported}}",
   "@syncFavoritesImported": {
     "placeholders": {
       "count": {
@@ -788,7 +788,7 @@
       }
     }
   },
-  "syncMoviesImported": "{count} movies imported",
+  "syncMoviesImported": "{count, plural, =1{1 movie imported} other{{count} movies imported}}",
   "@syncMoviesImported": {
     "placeholders": {
       "count": {
@@ -796,7 +796,7 @@
       }
     }
   },
-  "syncEpisodesImported": "{count} episodes imported",
+  "syncEpisodesImported": "{count, plural, =1{1 episode imported} other{{count} episodes imported}}",
   "@syncEpisodesImported": {
     "placeholders": {
       "count": {
@@ -804,7 +804,7 @@
       }
     }
   },
-  "syncFavoritesSent": "{count} favorites sent",
+  "syncFavoritesSent": "{count, plural, =1{1 favorite sent} other{{count} favorites sent}}",
   "@syncFavoritesSent": {
     "placeholders": {
       "count": {
@@ -812,7 +812,7 @@
       }
     }
   },
-  "syncMoviesSent": "{count} movies sent",
+  "syncMoviesSent": "{count, plural, =1{1 movie sent} other{{count} movies sent}}",
   "@syncMoviesSent": {
     "placeholders": {
       "count": {
@@ -820,8 +820,16 @@
       }
     }
   },
-  "syncEpisodesSent": "{count} episodes sent",
+  "syncEpisodesSent": "{count, plural, =1{1 episode sent} other{{count} episodes sent}}",
   "@syncEpisodesSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncNotFound": "{count} not found on Trakt",
+  "@syncNotFound": {
     "placeholders": {
       "count": {
         "type": "int"

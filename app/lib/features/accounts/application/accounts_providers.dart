@@ -47,6 +47,7 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
     if (r.pushedBookmarks > 0) l.syncFavoritesSent(r.pushedBookmarks),
     if (r.pushedWatched > 0) l.syncMoviesSent(r.pushedWatched),
     if (r.pushedEpisodes > 0) l.syncEpisodesSent(r.pushedEpisodes),
+    if (r.notFound > 0) l.syncNotFound(r.notFound),
   ];
   return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
 }

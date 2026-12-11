@@ -267,14 +267,17 @@ class TraktSyncReportItem {
   /// Trakt watched episodes added to local per-episode watched state.
   final int importedEpisodes;
 
-  /// Local Bookmarks added to the Trakt watchlist.
+  /// Local Bookmarks Trakt confirmed it added to the watchlist.
   final int pushedBookmarks;
 
-  /// Local watched movies added to Trakt history.
+  /// Local watched movies Trakt confirmed it added to history.
   final int pushedWatched;
 
-  /// Local watched episodes added to Trakt history.
+  /// Local watched episodes Trakt confirmed it added to history.
   final int pushedEpisodes;
+
+  /// Local items Trakt could not match to a title (sent again on every sync).
+  final int notFound;
 
   const TraktSyncReportItem({
     required this.importedBookmarks,
@@ -283,6 +286,7 @@ class TraktSyncReportItem {
     required this.pushedBookmarks,
     required this.pushedWatched,
     required this.pushedEpisodes,
+    required this.notFound,
   });
 
   static Future<TraktSyncReportItem> default_() =>
@@ -295,7 +299,8 @@ class TraktSyncReportItem {
       importedEpisodes.hashCode ^
       pushedBookmarks.hashCode ^
       pushedWatched.hashCode ^
-      pushedEpisodes.hashCode;
+      pushedEpisodes.hashCode ^
+      notFound.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -307,5 +312,6 @@ class TraktSyncReportItem {
           importedEpisodes == other.importedEpisodes &&
           pushedBookmarks == other.pushedBookmarks &&
           pushedWatched == other.pushedWatched &&
-          pushedEpisodes == other.pushedEpisodes;
+          pushedEpisodes == other.pushedEpisodes &&
+          notFound == other.notFound;
 }

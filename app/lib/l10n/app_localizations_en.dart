@@ -1012,32 +1012,73 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String syncFavoritesImported(int count) {
-    return '$count favorites imported';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favorites imported',
+      one: '1 favorite imported',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesImported(int count) {
-    return '$count movies imported';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count movies imported',
+      one: '1 movie imported',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesImported(int count) {
-    return '$count episodes imported';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodes imported',
+      one: '1 episode imported',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncFavoritesSent(int count) {
-    return '$count favorites sent';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favorites sent',
+      one: '1 favorite sent',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesSent(int count) {
-    return '$count movies sent';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count movies sent',
+      one: '1 movie sent',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesSent(int count) {
-    return '$count episodes sent';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodes sent',
+      one: '1 episode sent',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNotFound(int count) {
+    return '$count not found on Trakt';
   }
 
   @override

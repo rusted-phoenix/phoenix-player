@@ -1022,32 +1022,79 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String syncFavoritesImported(int count) {
-    return '$count favoritos importados';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favoritos importados',
+      one: '1 favorito importado',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesImported(int count) {
-    return '$count películas importadas';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count películas importadas',
+      one: '1 película importada',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesImported(int count) {
-    return '$count episodios importados';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodios importados',
+      one: '1 episodio importado',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncFavoritesSent(int count) {
-    return '$count favoritos enviados';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favoritos enviados',
+      one: '1 favorito enviado',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesSent(int count) {
-    return '$count películas enviadas';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count películas enviadas',
+      one: '1 película enviada',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesSent(int count) {
-    return '$count episodios enviados';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodios enviados',
+      one: '1 episodio enviado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNotFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count no encontrados en Trakt',
+      one: '1 no encontrado en Trakt',
+    );
+    return '$_temp0';
   }
 
   @override

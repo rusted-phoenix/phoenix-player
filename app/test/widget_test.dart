@@ -2779,6 +2779,31 @@ void main() {
       expect(describeTrack(number: 1, language: 'fre', title: 'French'), 'Französisch');
     });
 
+    test('Trakt sync summary uses singular for one item and lists titles Trakt did not find', () {
+      accounts_api.TraktSyncReportItem report({
+        int movies = 0,
+        int episodes = 0,
+        int notFound = 0,
+      }) =>
+          accounts_api.TraktSyncReportItem(
+            importedBookmarks: 0,
+            importedWatched: 0,
+            importedEpisodes: 0,
+            pushedBookmarks: 0,
+            pushedWatched: movies,
+            pushedEpisodes: episodes,
+            notFound: notFound,
+          );
+      expect(describeTraktSync(report(movies: 38, episodes: 1)),
+          'Synced: 38 movies sent, 1 episode sent');
+      expect(describeTraktSync(report(movies: 1, notFound: 2)),
+          'Synced: 1 movie sent, 2 not found on Trakt');
+      expect(describeTraktSync(report()), 'Already in sync');
+      currentL10n = lookupAppLocalizations(const Locale('de'));
+      expect(describeTraktSync(report(movies: 1, episodes: 3)),
+          'Synchronisiert: 1 Film gesendet, 3 Folgen gesendet');
+    });
+
     testWidgets('widgets render the selected locale', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

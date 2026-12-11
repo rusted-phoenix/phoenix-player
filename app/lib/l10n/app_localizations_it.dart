@@ -1019,32 +1019,79 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String syncFavoritesImported(int count) {
-    return '$count preferiti importati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count preferiti importati',
+      one: '1 preferito importato',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesImported(int count) {
-    return '$count film importati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count film importati',
+      one: '1 film importato',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesImported(int count) {
-    return '$count episodi importati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodi importati',
+      one: '1 episodio importato',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncFavoritesSent(int count) {
-    return '$count preferiti inviati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count preferiti inviati',
+      one: '1 preferito inviato',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesSent(int count) {
-    return '$count film inviati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count film inviati',
+      one: '1 film inviato',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesSent(int count) {
-    return '$count episodi inviati';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodi inviati',
+      one: '1 episodio inviato',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNotFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count non trovati su Trakt',
+      one: '1 non trovato su Trakt',
+    );
+    return '$_temp0';
   }
 
   @override

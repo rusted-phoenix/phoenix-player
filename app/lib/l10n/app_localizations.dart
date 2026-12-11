@@ -1763,38 +1763,44 @@ abstract class AppLocalizations {
   /// No description provided for @syncFavoritesImported.
   ///
   /// In en, this message translates to:
-  /// **'{count} favorites imported'**
+  /// **'{count, plural, =1{1 favorite imported} other{{count} favorites imported}}'**
   String syncFavoritesImported(int count);
 
   /// No description provided for @syncMoviesImported.
   ///
   /// In en, this message translates to:
-  /// **'{count} movies imported'**
+  /// **'{count, plural, =1{1 movie imported} other{{count} movies imported}}'**
   String syncMoviesImported(int count);
 
   /// No description provided for @syncEpisodesImported.
   ///
   /// In en, this message translates to:
-  /// **'{count} episodes imported'**
+  /// **'{count, plural, =1{1 episode imported} other{{count} episodes imported}}'**
   String syncEpisodesImported(int count);
 
   /// No description provided for @syncFavoritesSent.
   ///
   /// In en, this message translates to:
-  /// **'{count} favorites sent'**
+  /// **'{count, plural, =1{1 favorite sent} other{{count} favorites sent}}'**
   String syncFavoritesSent(int count);
 
   /// No description provided for @syncMoviesSent.
   ///
   /// In en, this message translates to:
-  /// **'{count} movies sent'**
+  /// **'{count, plural, =1{1 movie sent} other{{count} movies sent}}'**
   String syncMoviesSent(int count);
 
   /// No description provided for @syncEpisodesSent.
   ///
   /// In en, this message translates to:
-  /// **'{count} episodes sent'**
+  /// **'{count, plural, =1{1 episode sent} other{{count} episodes sent}}'**
   String syncEpisodesSent(int count);
+
+  /// No description provided for @syncNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} not found on Trakt'**
+  String syncNotFound(int count);
 
   /// No description provided for @syncAlreadyInSync.
   ///

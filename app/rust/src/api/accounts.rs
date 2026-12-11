@@ -172,12 +172,14 @@ pub struct TraktSyncReportItem {
     pub imported_watched: u32,
     /// Trakt watched episodes added to local per-episode watched state.
     pub imported_episodes: u32,
-    /// Local Bookmarks added to the Trakt watchlist.
+    /// Local Bookmarks Trakt confirmed it added to the watchlist.
     pub pushed_bookmarks: u32,
-    /// Local watched movies added to Trakt history.
+    /// Local watched movies Trakt confirmed it added to history.
     pub pushed_watched: u32,
-    /// Local watched episodes added to Trakt history.
+    /// Local watched episodes Trakt confirmed it added to history.
     pub pushed_episodes: u32,
+    /// Local items Trakt could not match to a title (sent again on every sync).
+    pub not_found: u32,
 }
 
 /// OpenSubtitles.com sign-in state for Settings.
@@ -543,14 +545,20 @@ pub async fn trakt_sync_now() -> Result<TraktSyncReportItem> {
         };
 
         // Push all local-only deltas to Trakt concurrently.
-        tokio::try_join!(
+        // Count what Trakt says it added, not what was sent: an id Trakt
+        // doesn't know is reported as not found instead of "sent".
+        let (favs, watched, eps) = tokio::try_join!(
             client.add_to_watchlist(&token, &push_favs),
             client.add_to_history(&token, &push_watched),
             client.add_episodes_to_history(&token, &push_eps),
         )?;
-        report.pushed_bookmarks = u32::try_from(push_favs.len()).unwrap_or(0);
-        report.pushed_watched = u32::try_from(push_watched.len()).unwrap_or(0);
-        report.pushed_episodes = u32::try_from(push_eps.len()).unwrap_or(0);
+        report.pushed_bookmarks = favs.movies.saturating_add(favs.shows);
+        report.pushed_watched = watched.movies;
+        report.pushed_episodes = eps.episodes;
+        report.not_found = favs
+            .not_found
+            .saturating_add(watched.not_found)
+            .saturating_add(eps.not_found);
         Ok(report)
     })
     .await
@@ -610,9 +618,11 @@ pub(crate) fn push_toggle_in_background(item: StoredMedia, list: TraktList, adde
             let items = [to_trakt(&item)];
             let c = acct.client();
             match (list, added) {
-                (TraktList::Watchlist, true) => c.add_to_watchlist(&token, &items).await,
+                (TraktList::Watchlist, true) => {
+                    c.add_to_watchlist(&token, &items).await.map(|_| ())
+                }
                 (TraktList::Watchlist, false) => c.remove_from_watchlist(&token, &items).await,
-                (TraktList::History, true) => c.add_to_history(&token, &items).await,
+                (TraktList::History, true) => c.add_to_history(&token, &items).await.map(|_| ()),
                 (TraktList::History, false) => c.remove_from_history(&token, &items).await,
             }
         }
@@ -650,7 +660,7 @@ pub(crate) fn push_episodes_in_background(
             let token = acct.access_token().await?;
             let c = acct.client();
             if added {
-                c.add_episodes_to_history(&token, &items).await
+                c.add_episodes_to_history(&token, &items).await.map(|_| ())
             } else {
                 c.remove_episodes_from_history(&token, &items).await
             }

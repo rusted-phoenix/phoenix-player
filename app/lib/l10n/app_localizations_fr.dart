@@ -1022,32 +1022,79 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String syncFavoritesImported(int count) {
-    return '$count favoris importés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favoris importés',
+      one: '1 favori importé',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesImported(int count) {
-    return '$count films importés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count films importés',
+      one: '1 film importé',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesImported(int count) {
-    return '$count épisodes importés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count épisodes importés',
+      one: '1 épisode importé',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncFavoritesSent(int count) {
-    return '$count favoris envoyés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favoris envoyés',
+      one: '1 favori envoyé',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncMoviesSent(int count) {
-    return '$count films envoyés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count films envoyés',
+      one: '1 film envoyé',
+    );
+    return '$_temp0';
   }
 
   @override
   String syncEpisodesSent(int count) {
-    return '$count épisodes envoyés';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count épisodes envoyés',
+      one: '1 épisode envoyé',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncNotFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count introuvables sur Trakt',
+      one: '1 introuvable sur Trakt',
+    );
+    return '$_temp0';
   }
 
   @override
