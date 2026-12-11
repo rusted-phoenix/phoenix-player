@@ -1456,10 +1456,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         platform.setProperty('sub-shadow-offset', shadowOffset),
         if (_audioPassthrough) platform.setProperty('audio-spdif', 'ac3,eac3,dts,dts-hd,truehd'),
       ]);
-      // `PHOENIX_MPV_OPTS=key=value,key=value` (testing, desktop): extra mpv
-      // properties set last, e.g. to compare decoders (docs/TESTING.md).
+      // `PHOENIX_MPV_OPTS=key=value;key=value` (testing, desktop): extra mpv
+      // properties set last, e.g. to compare decoders (docs/TESTING.md). `;`
+      // between them: mpv values often hold commas (`audio-spdif=ac3,eac3`).
       final extra = isDesktopHost ? Platform.environment['PHOENIX_MPV_OPTS'] : null;
-      for (final kv in extra?.split(',') ?? const <String>[]) {
+      for (final kv in extra?.split(';') ?? const <String>[]) {
         final i = kv.indexOf('=');
         if (i > 0) await platform.setProperty(kv.substring(0, i).trim(), kv.substring(i + 1).trim());
       }
@@ -1493,8 +1494,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final out = StringBuffer('mpv');
       for (final p in _perfProps) {
         final v = await platform.getProperty(p, waitForInitialization: false);
-        final num = double.tryParse(v);
-        out.write(' $p=${num != null && v.contains('.') ? num.toStringAsFixed(2) : v}');
+        final n = double.tryParse(v);
+        out.write(' $p=${n != null && v.contains('.') ? n.toStringAsFixed(2) : v}');
       }
       return out.toString();
     }
