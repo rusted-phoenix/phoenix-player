@@ -8,7 +8,7 @@ import '../../features/player/application/device_decoders.dart';
 import '../../features/player/application/storage_space.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
-import '../desktop/details_common.dart' show pinResumableSources, qualitiesFor;
+import '../desktop/details_common.dart' show pinResumableSources, qualitiesFor, sourceProviderLabel;
 import '../theme/phoenix_theme.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
@@ -229,9 +229,7 @@ class _SourceRow extends StatelessWidget {
     final title = (s.title != null && s.title!.trim().isNotEmpty)
         ? s.title!.trim()
         : '${s.quality} ${s.language?.toUpperCase() ?? ''}'.trim();
-    final rawProvider = s.provider ?? '';
-    final dot = rawProvider.indexOf(' · ');
-    final provider = dot >= 0 ? rawProvider.substring(dot + 3) : rawProvider;
+    final provider = sourceProviderLabel(s);
     final resume = progress != null && progress!.positionSecs >= kMinResumeSecs ? progress!.positionSecs : null;
     final details = [
       l.seedCount(s.seeds),

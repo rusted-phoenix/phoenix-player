@@ -15,7 +15,9 @@ import '../desktop/details_common.dart'
         findResumedSource,
         mergeAndSortSources,
         qualitiesFor,
-        resolveSourceSelection;
+        resolveSourceSelection,
+        sourceProviderLabel,
+        sourceSwarmParts;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
@@ -1008,11 +1010,10 @@ class _SourceTile extends StatelessWidget {
     final headline = [
       s.quality,
       if (s.language != null && s.language!.isNotEmpty) s.language!.toUpperCase(),
-      if (s.provider != null && s.provider!.isNotEmpty) s.provider!,
+      if (sourceProviderLabel(s).isNotEmpty) sourceProviderLabel(s),
     ].join('  ·  ');
     final stats = [
-      context.l10n.seedCount(s.seeds),
-      context.l10n.peerCount(s.peers),
+      ...sourceSwarmParts(context.l10n, s),
       if (s.sizeBytes != null && s.sizeBytes! > 0) formatBytes(s.sizeBytes!.toDouble()),
       if (tooBig) context.l10n.sourceTooBig,
     ].join('  ·  ');

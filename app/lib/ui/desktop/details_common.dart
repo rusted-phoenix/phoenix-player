@@ -188,6 +188,22 @@ List<SourceItem> pinResumableSources(
   return [...pinned, ...rest];
 }
 
+/// The site a source comes from, for its row: a stream addon reports
+/// "Addon · Indexer", and the indexer is the part people recognise. Empty when
+/// the source names none.
+String sourceProviderLabel(SourceItem s) {
+  final raw = s.provider ?? '';
+  final dot = raw.indexOf(' · ');
+  return dot >= 0 ? raw.substring(dot + 3) : raw;
+}
+
+/// Swarm counts for a source row: seeds, plus peers only when the source
+/// reports them (stream addons give seeds alone, so "0 peers" would be wrong).
+List<String> sourceSwarmParts(AppLocalizations l, SourceItem s) => [
+  l.seedCount(s.seeds),
+  if (s.peers > 0) l.peerCount(s.peers),
+];
+
 /// The quality chip the sources list opens on for a preferred max height:
 /// the chip at exactly that height, else the highest available below it,
 /// else `null` (All) when everything is above the preference.
@@ -1215,9 +1231,8 @@ class _TorrentRowState extends State<_TorrentRow> {
         ? s.title!
         : '${s.quality} ${s.language?.toUpperCase() ?? ''}'.trim();
     final health = torrentHealthColor(s.seeds);
-    final rawProvider = s.provider ?? 'Torrent';
-    final dotIdx = rawProvider.indexOf(' · ');
-    final providerLabel = dotIdx >= 0 ? rawProvider.substring(dotIdx + 3) : rawProvider;
+    final named = sourceProviderLabel(s);
+    final providerLabel = named.isEmpty ? 'Torrent' : named;
 
     // TV remote: OK plays this source at once (a remote has no double-click,
     // and walking back up to Watch Now after picking would be a detour).

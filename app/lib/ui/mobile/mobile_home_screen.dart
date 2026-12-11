@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
+import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
@@ -197,9 +199,86 @@ class _MobileContinueWatchingSection extends ConsumerWidget {
     return _ContinueWatchingRail(
       items: items,
       onTap: (p) => unawaited(openLibraryEntry(context, LibraryEntry.fromStored(p.media))),
+      onLongPress: (p) => unawaited(_showContinueWatchingActions(context, ref, p)),
     );
   }
 }
+
+/// Long press on a Continue Watching tile (phones have no hover buttons):
+/// resume where it stopped, open the details, or drop it from the row.
+Future<void> _showContinueWatchingActions(
+  BuildContext context,
+  WidgetRef ref,
+  WatchProgressItem p,
+) async {
+  unawaited(HapticFeedback.mediumImpact());
+  final l = context.l10n;
+  final code = continueWatchingEpisodeCode(p);
+  final action = await showModalBottomSheet<_CwAction>(
+    context: context,
+    // Root navigator: the floating dock would cover the bottom of the sheet.
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    builder: (sheetContext) {
+      Widget row(_CwAction a, IconData icon, String label, {Color color = PhoenixColors.textPrimary}) =>
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            leading: Icon(icon, color: color),
+            title: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+            onTap: () => Navigator.of(sheetContext).pop(a),
+          );
+      return MobileGlassSheet(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
+                child: MobileSectionTitle(code == null ? p.media.title : '${p.media.title} · $code'),
+              ),
+              row(
+                _CwAction.resume,
+                Icons.play_arrow_rounded,
+                p.positionSecs > 0 ? l.resumeTime(formatTimestamp(p.positionSecs)) : l.resume,
+              ),
+              row(_CwAction.details, Icons.info_outline_rounded, l.details),
+              row(
+                _CwAction.remove,
+                Icons.close_rounded,
+                l.removeFromContinueWatching,
+                color: PhoenixColors.textSecondary,
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  if (!context.mounted) return;
+  switch (action) {
+    case _CwAction.resume:
+      resumeWatchProgress(context, ref, p);
+    case _CwAction.details:
+      unawaited(openLibraryEntry(context, LibraryEntry.fromStored(p.media)));
+    case _CwAction.remove:
+      ref.read(continueWatchingProvider.notifier).removeCard(p);
+    case null:
+      break;
+  }
+}
+
+enum _CwAction { resume, details, remove }
+
+/// `S01E02` for an episode's progress, `null` for a movie.
+String? continueWatchingEpisodeCode(WatchProgressItem p) => p.season != null && p.episode != null
+    ? 'S${p.season.toString().padLeft(2, '0')}E${p.episode.toString().padLeft(2, '0')}'
+    : null;
 
 class _MobileForYouMoviesSection extends ConsumerWidget {
   const _MobileForYouMoviesSection();
@@ -578,10 +657,13 @@ class _MobileShowRail extends StatelessWidget {
 /// "Continue Watching": what the user started, newest first, with progress.
 /// Tapping opens the title's details, whose main button resumes playback.
 class _ContinueWatchingRail extends StatelessWidget {
-  const _ContinueWatchingRail({required this.items, required this.onTap});
+  const _ContinueWatchingRail({required this.items, required this.onTap, required this.onLongPress});
 
   final List<WatchProgressItem> items;
   final ValueChanged<WatchProgressItem> onTap;
+
+  /// Opens the tile's actions (resume, details, remove).
+  final ValueChanged<WatchProgressItem> onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -607,10 +689,7 @@ class _ContinueWatchingRail extends StatelessWidget {
                 final fraction = p.durationSecs > 0
                     ? (p.positionSecs / p.durationSecs).clamp(0.0, 1.0)
                     : 0.0;
-                final code = p.season != null && p.episode != null
-                    ? 'S${p.season.toString().padLeft(2, '0')}'
-                          'E${p.episode.toString().padLeft(2, '0')}'
-                    : null;
+                final code = continueWatchingEpisodeCode(p);
                 return MobilePosterTile(
                   width: 126,
                   title: code == null ? p.media.title : '${p.media.title} · $code',
@@ -618,6 +697,7 @@ class _ContinueWatchingRail extends StatelessWidget {
                   rating: null,
                   progress: fraction,
                   onTap: () => onTap(p),
+                  onLongPress: () => onLongPress(p),
                 );
               },
             ),
@@ -639,12 +719,16 @@ class MobilePosterTile extends StatelessWidget {
     this.width,
     this.progress,
     this.subtitle,
+    this.onLongPress,
   });
 
   final String title;
   final String? poster;
   final double? rating;
   final VoidCallback onTap;
+
+  /// Optional long-press action (e.g. the Continue Watching actions sheet).
+  final VoidCallback? onLongPress;
   final double? width;
 
   /// Watched fraction (0..1) drawn as a bar along the poster's bottom edge.
@@ -657,6 +741,7 @@ class MobilePosterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: SizedBox(
         width: width,
         child: Column(

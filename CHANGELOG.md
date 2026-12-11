@@ -5,6 +5,16 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- On phones, press and hold a Continue Watching poster to resume it, open its details or
+  remove it from the row.
+
+### Fixed
+
+- On phones, the sources list shows the site a torrent comes from and no longer shows
+  "0 peers" for sources that only report seeds, as on Windows and Mac.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added
