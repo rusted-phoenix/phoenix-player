@@ -2,7 +2,7 @@
 //! and torrent cache inspection/cleanup exposed to Flutter.
 
 use super::accounts::{push_episodes_in_background, push_toggle_in_background, TraktList};
-use super::app::{apply_sources_settings, compute_rate_limits, run, state};
+use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, state};
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
 use phoenix_store::{dir_size_bytes, remove_dir_contents_except, AppStore, StoredSettings};
@@ -25,6 +25,11 @@ pub fn save_settings(settings: StoredSettingsItem) -> Result<()> {
     st.engine.set_rate_limits(down_bps, up_bps);
     st.engine
         .set_kill_switch(stored.kill_switch_interface.clone());
+    // Starting or pausing finished torrents is async; nothing happens if unchanged.
+    let engine = std::sync::Arc::clone(&st.engine);
+    let share = sharing_on(&stored);
+    st.runtime
+        .spawn(async move { engine.set_sharing(share).await });
     apply_sources_settings(st, &stored);
     Ok(())
 }

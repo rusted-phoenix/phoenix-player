@@ -1788,6 +1788,51 @@ void main() {
       expect(find.text('Audio language'), findsOneWidget);
     });
 
+    testWidgets('Sharing downloaded files is off by default and only offered while seeding', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      expect(const AppSettings().shareDownloads, isFalse);
+
+      final container = ProviderContainer(
+        overrides: [settingsProvider.overrideWith(() => _FixedSettings(const AppSettings()))],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const DesktopSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Network').first);
+      await tester.pumpAndSettle();
+
+      Finder switchOf(String label) => find.descendant(
+        of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+        matching: find.byType(Switch),
+      );
+      expect(find.text('Keep sharing downloaded files'), findsOneWidget);
+      expect(tester.widget<Switch>(switchOf('Keep sharing downloaded files')).value, isFalse);
+
+      await tester.tap(switchOf('Keep sharing downloaded files'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).shareDownloads, isTrue);
+
+      // No uploading at all: nothing to share, so the row goes away.
+      await tester.tap(switchOf('Allow seeding while streaming'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).seedingEnabled, isFalse);
+      expect(find.text('Keep sharing downloaded files'), findsNothing);
+    });
+
     testWidgets('Clear Cache invalidates both cacheStatsProvider and cachedTorrentHashesProvider',
         (tester) async {
       tester.view.physicalSize = const Size(1440, 1400);

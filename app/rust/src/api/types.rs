@@ -270,6 +270,8 @@ pub struct StoredSettingsItem {
     pub download_limit_kbps: u32,
     pub upload_limit_kbps: u32,
     pub seeding_enabled: bool,
+    /// Keep sharing finished downloads and kept films (needs `seeding_enabled`).
+    pub share_downloads: bool,
     pub custom_cache_dir: Option<String>,
     /// Compatibility video mode (S/W rendering) instead of the GPU texture.
     pub software_video_rendering: bool,
@@ -375,6 +377,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             download_limit_kbps: s.download_limit_kbps,
             upload_limit_kbps: s.upload_limit_kbps,
             seeding_enabled: s.seeding_enabled,
+            share_downloads: s.share_downloads,
             custom_cache_dir: s.custom_cache_dir,
             software_video_rendering: s.software_video_rendering,
             default_subtitle_language: s.default_subtitle_language,
@@ -408,6 +411,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             download_limit_kbps: s.download_limit_kbps,
             upload_limit_kbps: s.upload_limit_kbps,
             seeding_enabled: s.seeding_enabled,
+            share_downloads: s.share_downloads,
             custom_cache_dir: s.custom_cache_dir,
             software_video_rendering: s.software_video_rendering,
             default_subtitle_language: s.default_subtitle_language,

@@ -5,6 +5,18 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Network → "Keep sharing downloaded files" (off by default): films and
+  episodes that are fully downloaded keep uploading to other people after you stop
+  watching and after Phoenix restarts, within your upload limit. The VPN kill switch
+  still pauses them. Only offered while "Allow seeding while streaming" is on.
+
+### Fixed
+
+- A background download that has finished no longer keeps uploading until you quit
+  Phoenix; it now stops like a film you've finished watching (unless you turn on sharing).
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

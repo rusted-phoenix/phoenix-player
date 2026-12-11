@@ -8,6 +8,7 @@ use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_netwo
 use crate::persist;
 use crate::readahead::DurationMap;
 use crate::server::{self, ServerState};
+use crate::share::{self, Sharing};
 use async_trait::async_trait;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
@@ -184,6 +185,10 @@ pub struct EngineConfig {
     pub keep_restored_streams: bool,
     /// VPN kill switch interface, known before saved downloads resume.
     pub kill_switch_interface: Option<String>,
+    /// Keep sharing finished torrents after the player closes and after a restart
+    /// (see [`TorrentEngine::set_sharing`]). Off: finished torrents nobody watches
+    /// are paused.
+    pub share_finished: bool,
 }
 
 impl EngineConfig {
@@ -201,6 +206,7 @@ impl EngineConfig {
             persist_session: true,
             keep_restored_streams: true,
             kill_switch_interface: None,
+            share_finished: false,
         }
     }
 }
@@ -222,6 +228,8 @@ pub struct RqbitEngine {
     durations: DurationMap,
     /// VPN kill switch.
     kill_switch: Arc<KillSwitch>,
+    /// Sharing of finished torrents and which torrents a player has open.
+    sharing: Arc<Sharing>,
     next_sub_id: AtomicU64,
     cancel: CancellationToken,
     metadata_timeout: Duration,
@@ -388,6 +396,13 @@ impl RqbitEngine {
             Arc::clone(&kill_switch),
             cancel.clone(),
         ));
+        let sharing = Arc::new(Sharing::new(config.share_finished));
+        tokio::spawn(pause_idle_finished(
+            session.clone(),
+            Arc::clone(&kill_switch),
+            Arc::clone(&sharing),
+            cancel.clone(),
+        ));
         tokio::spawn({
             let state = ServerState {
                 session: session.clone(),
@@ -414,6 +429,7 @@ impl RqbitEngine {
             session_dir,
             durations,
             kill_switch,
+            sharing,
             next_sub_id: AtomicU64::new(1),
             cancel,
             metadata_timeout: config.metadata_timeout,
@@ -428,7 +444,8 @@ impl RqbitEngine {
     /// Sorts the torrents restored from the last run: saved downloads are marked as
     /// downloads again and resume if they were running (now, or once the kill switch
     /// interface is back); other restored torrents are earlier streams, deleted with
-    /// their files unless the user keeps downloaded files.
+    /// their files unless the user keeps downloaded files. Finished torrents that
+    /// were running start again only when sharing is on ([`share::resume_restored`]).
     async fn adopt_restored(
         &self,
         saved_downloads: &HashSet<String>,
@@ -445,16 +462,20 @@ impl RqbitEngine {
         let mut resume = Vec::new();
         for (id, handle) in restored {
             let hash = handle.info_hash().as_string().to_ascii_lowercase();
+            let running = was_running.contains(&hash);
             if saved_downloads.contains(&hash) {
                 downloads.insert(id);
-                if was_running.contains(&hash) {
-                    resume.push((id, handle));
+                if running {
+                    resume.push((id, handle, true));
                 }
             } else if !keep_streams {
                 tracing::info!(torrent_id = id, "deleting a stream kept from the last run");
                 if let Err(e) = self.session.delete(TorrentIdOrHash::Id(id), true).await {
                     tracing::warn!(torrent_id = id, error = %e, "couldn't delete a restored stream");
                 }
+            } else if running && self.sharing.is_on() {
+                // A kept stream that was shared: shared again once it checks as finished.
+                resume.push((id, handle, false));
             }
         }
         tracing::info!(
@@ -473,13 +494,18 @@ impl RqbitEngine {
         // Unpausing has to wait for the restore check of each torrent.
         let session = Arc::clone(&self.session);
         let ks = Arc::clone(&self.kill_switch);
+        let sharing = Arc::clone(&self.sharing);
         tokio::spawn(async move {
-            for (id, handle) in resume {
+            for (id, handle, is_download) in resume {
                 if tokio::time::timeout(INIT_TIMEOUT, handle.wait_until_initialized())
                     .await
                     .is_err()
-                    || handle.stats().finished
-                    || !matches!(handle.stats().state, TorrentStatsState::Paused)
+                {
+                    continue;
+                }
+                let stats = handle.stats();
+                if !matches!(stats.state, TorrentStatsState::Paused)
+                    || !share::resume_restored(true, is_download, stats.finished, sharing.is_on())
                 {
                     continue;
                 }
@@ -693,118 +719,11 @@ impl RqbitEngine {
             Err(_) => Err(TorrentError::MetadataTimeout),
         }
     }
-}
 
-/// Polls the kill switch interface; pauses everything while it is down and resumes
-/// what it paused once it is back (or the kill switch is turned off).
-async fn watch_kill_switch(session: Arc<Session>, ks: Arc<KillSwitch>, cancel: CancellationToken) {
-    let mut tick = tokio::time::interval(KILL_SWITCH_POLL);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => return,
-            _ = tick.tick() => {}
-        }
-        let down = match ks.interface() {
-            Some(name) => {
-                let ifaces = tokio::task::spawn_blocking(list_network_interfaces)
-                    .await
-                    .unwrap_or_default();
-                (!interface_online(&ifaces, &name)).then_some(name)
-            }
-            None => None,
-        };
-        match down {
-            Some(name) => {
-                if !ks.is_tripped() {
-                    tracing::warn!(interface = %name, "VPN kill switch: interface down, pausing all torrents");
-                    ks.set_tripped(true);
-                }
-                let handles: Vec<(usize, Arc<ManagedTorrent>)> =
-                    session.with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
-                for (id, h) in handles {
-                    if matches!(h.stats().state, TorrentStatsState::Paused) {
-                        continue;
-                    }
-                    match session.pause(&h).await {
-                        Ok(()) => ks.remember_paused(id),
-                        Err(e) => {
-                            tracing::debug!(torrent_id = id, error = %e, "kill switch couldn't pause yet");
-                        }
-                    }
-                }
-            }
-            None if ks.is_tripped() => {
-                ks.set_tripped(false);
-                let ids = ks.take_paused();
-                tracing::warn!(
-                    resumed = ids.len(),
-                    "VPN kill switch: interface back, resuming torrents"
-                );
-                for id in ids {
-                    if let Some(h) = session.get(TorrentIdOrHash::Id(id))
-                        && matches!(h.stats().state, TorrentStatsState::Paused)
-                        && let Err(e) = session.unpause(&h).await
-                    {
-                        tracing::warn!(torrent_id = id, error = %e, "kill switch couldn't resume torrent");
-                    }
-                }
-            }
-            None => {}
-        }
-    }
-}
-
-impl Drop for RqbitEngine {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
-}
-
-#[async_trait]
-impl TorrentEngine for RqbitEngine {
-    async fn list_files(&self, input: &TorrentInput) -> Result<TorrentListing, TorrentError> {
-        validate_input(input)?;
-        self.ensure_network()?;
-        if let Some((_, h)) = self.existing_for_input(input)
-            && let Ok(files) = h.with_metadata(|m| file_list(&m.info))
-        {
-            return Ok(TorrentListing {
-                name: h.name(),
-                files,
-            });
-        }
-
-        let listed = self
-            .with_timeout(self.session.add_torrent(
-                Self::make_add_torrent(input),
-                Some(AddTorrentOptions {
-                    list_only: true,
-                    ..Default::default()
-                }),
-            ))
-            .await?;
-
-        match listed {
-            AddTorrentResponse::ListOnly(list) => Ok(TorrentListing {
-                name: list
-                    .info
-                    .name
-                    .as_ref()
-                    .map(|n| String::from_utf8_lossy(n.as_ref()).into_owned()),
-                files: file_list(&list.info),
-            }),
-            AddTorrentResponse::AlreadyManaged(_, h) | AddTorrentResponse::Added(_, h) => {
-                let files = h.with_metadata(|m| file_list(&m.info))?;
-                Ok(TorrentListing {
-                    name: h.name(),
-                    files,
-                })
-            }
-        }
-    }
-
-    async fn start_stream_input(
+    /// Adds or reuses the torrent, picks the file (`file_index`, else the best
+    /// video), makes room for it and starts downloading it. Shared by streams and
+    /// background downloads.
+    async fn open_file(
         &self,
         input: &TorrentInput,
         hint: &FileHint,
@@ -956,6 +875,176 @@ impl TorrentEngine for RqbitEngine {
             files,
         })
     }
+}
+
+/// Polls the kill switch interface; pauses everything while it is down and resumes
+/// what it paused once it is back (or the kill switch is turned off).
+async fn watch_kill_switch(session: Arc<Session>, ks: Arc<KillSwitch>, cancel: CancellationToken) {
+    let mut tick = tokio::time::interval(KILL_SWITCH_POLL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        let down = match ks.interface() {
+            Some(name) => {
+                let ifaces = tokio::task::spawn_blocking(list_network_interfaces)
+                    .await
+                    .unwrap_or_default();
+                (!interface_online(&ifaces, &name)).then_some(name)
+            }
+            None => None,
+        };
+        match down {
+            Some(name) => {
+                if !ks.is_tripped() {
+                    tracing::warn!(interface = %name, "VPN kill switch: interface down, pausing all torrents");
+                    ks.set_tripped(true);
+                }
+                let handles: Vec<(usize, Arc<ManagedTorrent>)> =
+                    session.with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
+                for (id, h) in handles {
+                    if matches!(h.stats().state, TorrentStatsState::Paused) {
+                        continue;
+                    }
+                    match session.pause(&h).await {
+                        Ok(()) => ks.remember_paused(id),
+                        Err(e) => {
+                            tracing::debug!(torrent_id = id, error = %e, "kill switch couldn't pause yet");
+                        }
+                    }
+                }
+            }
+            None if ks.is_tripped() => {
+                ks.set_tripped(false);
+                let ids = ks.take_paused();
+                tracing::warn!(
+                    resumed = ids.len(),
+                    "VPN kill switch: interface back, resuming torrents"
+                );
+                for id in ids {
+                    if let Some(h) = session.get(TorrentIdOrHash::Id(id))
+                        && matches!(h.stats().state, TorrentStatsState::Paused)
+                        && let Err(e) = session.unpause(&h).await
+                    {
+                        tracing::warn!(torrent_id = id, error = %e, "kill switch couldn't resume torrent");
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+/// With sharing off, pauses finished torrents that no player has open (a background
+/// download that just finished, mostly), so they stop uploading.
+async fn pause_idle_finished(
+    session: Arc<Session>,
+    ks: Arc<KillSwitch>,
+    sharing: Arc<Sharing>,
+    cancel: CancellationToken,
+) {
+    let mut tick = tokio::time::interval(share::IDLE_CHECK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        // The kill switch holds everything paused already.
+        if sharing.is_on() || ks.is_tripped() {
+            continue;
+        }
+        pause_finished_unwatched(&session, &sharing).await;
+    }
+}
+
+/// Pauses every running, finished torrent no player has open (sharing off).
+async fn pause_finished_unwatched(session: &Session, sharing: &Sharing) {
+    let handles: Vec<(usize, Arc<ManagedTorrent>)> =
+        session.with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
+    for (id, h) in handles {
+        let stats = h.stats();
+        let running = matches!(stats.state, TorrentStatsState::Live);
+        if !share::pause_when_idle(
+            running,
+            stats.finished,
+            sharing.is_open(id),
+            sharing.is_on(),
+        ) {
+            continue;
+        }
+        tracing::info!(torrent_id = id, "finished and not shared: pausing");
+        if let Err(e) = session.pause(&h).await {
+            tracing::debug!(torrent_id = id, error = %e, "couldn't pause a finished torrent");
+        }
+    }
+}
+
+impl Drop for RqbitEngine {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+#[async_trait]
+impl TorrentEngine for RqbitEngine {
+    async fn list_files(&self, input: &TorrentInput) -> Result<TorrentListing, TorrentError> {
+        validate_input(input)?;
+        self.ensure_network()?;
+        if let Some((_, h)) = self.existing_for_input(input)
+            && let Ok(files) = h.with_metadata(|m| file_list(&m.info))
+        {
+            return Ok(TorrentListing {
+                name: h.name(),
+                files,
+            });
+        }
+
+        let listed = self
+            .with_timeout(self.session.add_torrent(
+                Self::make_add_torrent(input),
+                Some(AddTorrentOptions {
+                    list_only: true,
+                    ..Default::default()
+                }),
+            ))
+            .await?;
+
+        match listed {
+            AddTorrentResponse::ListOnly(list) => Ok(TorrentListing {
+                name: list
+                    .info
+                    .name
+                    .as_ref()
+                    .map(|n| String::from_utf8_lossy(n.as_ref()).into_owned()),
+                files: file_list(&list.info),
+            }),
+            AddTorrentResponse::AlreadyManaged(_, h) | AddTorrentResponse::Added(_, h) => {
+                let files = h.with_metadata(|m| file_list(&m.info))?;
+                Ok(TorrentListing {
+                    name: h.name(),
+                    files,
+                })
+            }
+        }
+    }
+
+    async fn start_stream_input(
+        &self,
+        input: &TorrentInput,
+        hint: &FileHint,
+        file_index: Option<usize>,
+        free_space: bool,
+    ) -> Result<StreamHandle, TorrentError> {
+        let handle = self.open_file(input, hint, file_index, free_space).await?;
+        // A player has it open until `stop_stream`: never paused as idle meanwhile.
+        if let Ok((torrent, _)) = Self::parse_id(&handle.id) {
+            self.sharing.opened(torrent);
+        }
+        Ok(handle)
+    }
 
     async fn queue_download_input(
         &self,
@@ -963,9 +1052,7 @@ impl TorrentEngine for RqbitEngine {
         hint: &FileHint,
         file_index: Option<usize>,
     ) -> Result<String, TorrentError> {
-        let h = self
-            .start_stream_input(input, hint, file_index, false)
-            .await?;
+        let h = self.open_file(input, hint, file_index, false).await?;
         if let Ok((torrent_id, _)) = Self::parse_id(&h.id)
             && let Ok(mut queued) = self.queued_downloads.write()
         {
@@ -1019,6 +1106,10 @@ impl TorrentEngine for RqbitEngine {
 
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError> {
         let (torrent, _) = Self::parse_id(id)?;
+        if self.sharing.closed(torrent) > 0 {
+            // Another player stream (the next episode of a pack) still reads it.
+            return Ok(());
+        }
         let is_queued = self
             .queued_downloads
             .read()
@@ -1031,9 +1122,16 @@ impl TorrentEngine for RqbitEngine {
         if delete_files {
             self.delete_torrent(torrent, true).await
         } else {
-            // Keep downloaded files on disk and keep the torrent visible in Downloads (paused)
-            // so `Cached` badges stay accurate, re-playing is instant, and Clear Cache cleans it.
-            let _ = self.pause_torrent(torrent).await;
+            // Keep downloaded files on disk and keep the torrent visible in Downloads
+            // so `Cached` badges stay accurate, re-playing is instant, and Clear Cache
+            // cleans it. Paused, unless it is finished and shared.
+            let finished = self
+                .session
+                .get(TorrentIdOrHash::Id(torrent))
+                .is_some_and(|h| h.stats().finished);
+            if !share::keep_running_after_close(finished, self.sharing.is_on()) {
+                let _ = self.pause_torrent(torrent).await;
+            }
             Ok(())
         }
     }
@@ -1120,6 +1218,7 @@ impl TorrentEngine for RqbitEngine {
             queued.remove(&torrent_id);
         }
         self.kill_switch.forget(torrent_id);
+        self.sharing.forget(torrent_id);
         if let Ok(mut d) = self.durations.write() {
             d.retain(|(t, _), _| *t != torrent_id);
         }
@@ -1137,6 +1236,7 @@ impl TorrentEngine for RqbitEngine {
             queued.clear();
         }
         let _ = self.kill_switch.take_paused();
+        self.sharing.forget_all();
         if let Ok(mut d) = self.durations.write() {
             d.clear();
         }
@@ -1218,6 +1318,35 @@ impl TorrentEngine for RqbitEngine {
 
     fn kill_switch_status(&self) -> KillSwitchStatus {
         self.kill_switch.status()
+    }
+
+    async fn set_sharing(&self, on: bool) {
+        if !self.sharing.set(on) {
+            return;
+        }
+        tracing::info!(on, "sharing finished torrents");
+        if !on {
+            pause_finished_unwatched(&self.session, &self.sharing).await;
+            return;
+        }
+        let handles: Vec<(usize, Arc<ManagedTorrent>)> = self
+            .session
+            .with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
+        for (id, h) in handles {
+            let stats = h.stats();
+            if !stats.finished || !matches!(stats.state, TorrentStatsState::Paused) {
+                continue;
+            }
+            if self.kill_switch.check_now().is_err() {
+                // Started by the kill switch watcher once the interface is back.
+                self.kill_switch.set_tripped(true);
+                self.kill_switch.remember_paused(id);
+                continue;
+            }
+            if let Err(e) = self.session.unpause(&h).await {
+                tracing::warn!(torrent_id = id, error = %e, "couldn't start sharing a torrent");
+            }
+        }
     }
 }
 

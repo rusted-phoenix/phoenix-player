@@ -276,6 +276,12 @@ pub trait TorrentEngine: Send + Sync {
 
     /// Current kill switch state.
     fn kill_switch_status(&self) -> KillSwitchStatus;
+
+    /// Keeps sharing finished torrents (`on`) or uploads only while a torrent
+    /// downloads or a player has it open (`off`). Turning it on starts every
+    /// finished torrent again; turning it off pauses those nobody watches.
+    /// Nothing happens when the value doesn't change.
+    async fn set_sharing(&self, on: bool);
 }
 
 #[cfg(test)]

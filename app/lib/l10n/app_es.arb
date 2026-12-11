@@ -403,6 +403,8 @@
   "settingsBandwidth": "Red",
   "allowSeeding": "Permitir seeding durante la reproducción",
   "allowSeedingSubtitle": "Comparte lo descargado con otras personas mientras ves. Si está desactivado, casi no se sube nada.",
+  "shareDownloads": "Seguir compartiendo lo descargado",
+  "shareDownloadsSubtitle": "Las películas y episodios descargados por completo se siguen subiendo a otras personas después de verlos, también tras reiniciar. Si está desactivado, solo se suben mientras ves.",
   "downloadSpeedLimit": "Límite de descarga",
   "downloadSpeedLimitSubtitle": "Se aplica de inmediato a la sesión de torrents activa",
   "unlimited": "Sin límite",

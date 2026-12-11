@@ -403,6 +403,8 @@
   "settingsBandwidth": "Netzwerk",
   "allowSeeding": "Seeding beim Streamen erlauben",
   "allowSeedingSubtitle": "Teile Heruntergeladenes beim Schauen mit anderen. Ausgeschaltet wird fast nichts hochgeladen.",
+  "shareDownloads": "Heruntergeladenes weiter teilen",
+  "shareDownloadsSubtitle": "Vollständig heruntergeladene Filme und Folgen werden auch nach dem Schauen und nach einem Neustart weiter hochgeladen. Ausgeschaltet nur, während du schaust.",
   "downloadSpeedLimit": "Download-Limit",
   "downloadSpeedLimitSubtitle": "Wird sofort auf die aktive Torrent-Sitzung angewendet",
   "unlimited": "Unbegrenzt",

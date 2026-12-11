@@ -15,6 +15,7 @@ mod range;
 mod readahead;
 mod rqbit;
 mod server;
+mod share;
 
 pub use engine::{
     ManagedTorrentSummary, STORAGE_RESERVE_BYTES, StorageSpace, StreamHandle, StreamState,

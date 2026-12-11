@@ -1531,6 +1531,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Condividi con altri ciò che hai scaricato mentre guardi. Se disattivato, non viene caricato quasi nulla.';
 
   @override
+  String get shareDownloads => 'Continua a condividere i download';
+
+  @override
+  String get shareDownloadsSubtitle =>
+      'Film ed episodi scaricati per intero continuano a essere caricati per altri anche dopo la visione e dopo un riavvio. Se disattivato, solo mentre guardi.';
+
+  @override
   String get downloadSpeedLimit => 'Limite di download';
 
   @override

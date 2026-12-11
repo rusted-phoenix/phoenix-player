@@ -746,6 +746,7 @@ class AppSettings {
     this.downloadLimitKbps = 0,
     this.uploadLimitKbps = 0,
     this.seedingEnabled = true,
+    this.shareDownloads = false,
     this.customCacheDir,
     this.softwareVideoRendering = false,
     this.defaultSubtitleLanguage,
@@ -775,6 +776,9 @@ class AppSettings {
   final int downloadLimitKbps;
   final int uploadLimitKbps;
   final bool seedingEnabled;
+
+  /// Keep sharing finished downloads and kept films (only with [seedingEnabled]).
+  final bool shareDownloads;
   final String? customCacheDir;
 
   /// Compatibility video mode: libmpv S/W rendering instead of the GPU texture.
@@ -831,6 +835,7 @@ class AppSettings {
     int? downloadLimitKbps,
     int? uploadLimitKbps,
     bool? seedingEnabled,
+    bool? shareDownloads,
     String? Function()? customCacheDir,
     bool? softwareVideoRendering,
     String? Function()? defaultSubtitleLanguage,
@@ -859,6 +864,7 @@ class AppSettings {
       downloadLimitKbps: downloadLimitKbps ?? this.downloadLimitKbps,
       uploadLimitKbps: uploadLimitKbps ?? this.uploadLimitKbps,
       seedingEnabled: seedingEnabled ?? this.seedingEnabled,
+      shareDownloads: shareDownloads ?? this.shareDownloads,
       customCacheDir: customCacheDir != null ? customCacheDir() : this.customCacheDir,
       softwareVideoRendering: softwareVideoRendering ?? this.softwareVideoRendering,
       defaultSubtitleLanguage: defaultSubtitleLanguage != null
@@ -893,6 +899,7 @@ class AppSettings {
         downloadLimitKbps: downloadLimitKbps,
         uploadLimitKbps: uploadLimitKbps,
         seedingEnabled: seedingEnabled,
+        shareDownloads: shareDownloads,
         customCacheDir: customCacheDir,
         softwareVideoRendering: softwareVideoRendering,
         defaultSubtitleLanguage: defaultSubtitleLanguage,
@@ -922,6 +929,7 @@ class AppSettings {
         downloadLimitKbps: s.downloadLimitKbps,
         uploadLimitKbps: s.uploadLimitKbps,
         seedingEnabled: s.seedingEnabled,
+        shareDownloads: s.shareDownloads,
         customCacheDir: s.customCacheDir,
         softwareVideoRendering: s.softwareVideoRendering,
         defaultSubtitleLanguage: s.defaultSubtitleLanguage,
@@ -996,6 +1004,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setDownloadLimitKbps(int kbps) => _update(state.copyWith(downloadLimitKbps: kbps));
   void setUploadLimitKbps(int kbps) => _update(state.copyWith(uploadLimitKbps: kbps));
   void setSeedingEnabled(bool v) => _update(state.copyWith(seedingEnabled: v));
+  void setShareDownloads(bool v) => _update(state.copyWith(shareDownloads: v));
   void setSoftwareVideoRendering(bool v) => _update(state.copyWith(softwareVideoRendering: v));
   void setDefaultSubtitleLanguage(String? code) =>
       _update(state.copyWith(defaultSubtitleLanguage: () => code));

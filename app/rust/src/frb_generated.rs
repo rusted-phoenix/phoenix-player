@@ -3874,6 +3874,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
         let mut var_downloadLimitKbps = <u32>::sse_decode(deserializer);
         let mut var_uploadLimitKbps = <u32>::sse_decode(deserializer);
         let mut var_seedingEnabled = <bool>::sse_decode(deserializer);
+        let mut var_shareDownloads = <bool>::sse_decode(deserializer);
         let mut var_customCacheDir = <Option<String>>::sse_decode(deserializer);
         let mut var_softwareVideoRendering = <bool>::sse_decode(deserializer);
         let mut var_defaultSubtitleLanguage = <Option<String>>::sse_decode(deserializer);
@@ -3901,6 +3902,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
             download_limit_kbps: var_downloadLimitKbps,
             upload_limit_kbps: var_uploadLimitKbps,
             seeding_enabled: var_seedingEnabled,
+            share_downloads: var_shareDownloads,
             custom_cache_dir: var_customCacheDir,
             software_video_rendering: var_softwareVideoRendering,
             default_subtitle_language: var_defaultSubtitleLanguage,
@@ -4890,6 +4892,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::StoredSettingsItem {
             self.download_limit_kbps.into_into_dart().into_dart(),
             self.upload_limit_kbps.into_into_dart().into_dart(),
             self.seeding_enabled.into_into_dart().into_dart(),
+            self.share_downloads.into_into_dart().into_dart(),
             self.custom_cache_dir.into_into_dart().into_dart(),
             self.software_video_rendering.into_into_dart().into_dart(),
             self.default_subtitle_language.into_into_dart().into_dart(),
@@ -5783,6 +5786,7 @@ impl SseEncode for crate::api::types::StoredSettingsItem {
         <u32>::sse_encode(self.download_limit_kbps, serializer);
         <u32>::sse_encode(self.upload_limit_kbps, serializer);
         <bool>::sse_encode(self.seeding_enabled, serializer);
+        <bool>::sse_encode(self.share_downloads, serializer);
         <Option<String>>::sse_encode(self.custom_cache_dir, serializer);
         <bool>::sse_encode(self.software_video_rendering, serializer);
         <Option<String>>::sse_encode(self.default_subtitle_language, serializer);

@@ -52,6 +52,9 @@ pub struct StoredSettings {
     pub upload_limit_kbps: u32,
     /// Allow seeding/uploading while streaming.
     pub seeding_enabled: bool,
+    /// Keep sharing finished downloads and kept films after the player closes and
+    /// after a restart (only with [`Self::seeding_enabled`]). Off by default.
+    pub share_downloads: bool,
     /// Optional user-chosen directory for torrent cache files (applied on startup).
     pub custom_cache_dir: Option<String>,
     /// Compatibility video mode: render video through libmpv's software (CPU
@@ -106,6 +109,7 @@ impl Default for StoredSettings {
             download_limit_kbps: 0,
             upload_limit_kbps: 0,
             seeding_enabled: true,
+            share_downloads: false,
             custom_cache_dir: None,
             software_video_rendering: false,
             default_subtitle_language: None,
@@ -1076,6 +1080,7 @@ mod tests {
                 download_limit_kbps: 5120,
                 upload_limit_kbps: 512,
                 seeding_enabled: false,
+                share_downloads: true,
                 custom_cache_dir: Some("D:\\Temp\\PhoenixCache".into()),
                 software_video_rendering: true,
                 default_subtitle_language: Some("en".into()),
@@ -1119,6 +1124,7 @@ mod tests {
         assert_eq!(loaded.subtitle_color, "#F5D76E");
         assert_eq!(loaded.subtitle_background, "box");
         assert!(loaded.audio_passthrough);
+        assert!(loaded.share_downloads);
         assert_eq!(loaded.window_width, Some(1440));
         assert!(loaded.window_maximized);
         assert_eq!(loaded.language, "Spanish");
@@ -1442,6 +1448,10 @@ mod tests {
         assert!(
             parsed.check_for_updates,
             "update check is on for existing users"
+        );
+        assert!(
+            !parsed.share_downloads,
+            "existing users don't start sharing finished downloads"
         );
 
         // State files from older versions carried source kinds that were removed;

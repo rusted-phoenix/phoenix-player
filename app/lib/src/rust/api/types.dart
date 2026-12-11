@@ -730,6 +730,9 @@ class StoredSettingsItem {
   final int downloadLimitKbps;
   final int uploadLimitKbps;
   final bool seedingEnabled;
+
+  /// Keep sharing finished downloads and kept films (needs `seeding_enabled`).
+  final bool shareDownloads;
   final String? customCacheDir;
 
   /// Compatibility video mode (S/W rendering) instead of the GPU texture.
@@ -792,6 +795,7 @@ class StoredSettingsItem {
     required this.downloadLimitKbps,
     required this.uploadLimitKbps,
     required this.seedingEnabled,
+    required this.shareDownloads,
     this.customCacheDir,
     required this.softwareVideoRendering,
     this.defaultSubtitleLanguage,
@@ -822,6 +826,7 @@ class StoredSettingsItem {
       downloadLimitKbps.hashCode ^
       uploadLimitKbps.hashCode ^
       seedingEnabled.hashCode ^
+      shareDownloads.hashCode ^
       customCacheDir.hashCode ^
       softwareVideoRendering.hashCode ^
       defaultSubtitleLanguage.hashCode ^
@@ -854,6 +859,7 @@ class StoredSettingsItem {
           downloadLimitKbps == other.downloadLimitKbps &&
           uploadLimitKbps == other.uploadLimitKbps &&
           seedingEnabled == other.seedingEnabled &&
+          shareDownloads == other.shareDownloads &&
           customCacheDir == other.customCacheDir &&
           softwareVideoRendering == other.softwareVideoRendering &&
           defaultSubtitleLanguage == other.defaultSubtitleLanguage &&

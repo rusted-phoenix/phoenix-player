@@ -1523,6 +1523,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Teile Heruntergeladenes beim Schauen mit anderen. Ausgeschaltet wird fast nichts hochgeladen.';
 
   @override
+  String get shareDownloads => 'Heruntergeladenes weiter teilen';
+
+  @override
+  String get shareDownloadsSubtitle =>
+      'Vollständig heruntergeladene Filme und Folgen werden auch nach dem Schauen und nach einem Neustart weiter hochgeladen. Ausgeschaltet nur, während du schaust.';
+
+  @override
   String get downloadSpeedLimit => 'Download-Limit';
 
   @override

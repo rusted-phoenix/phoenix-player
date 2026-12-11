@@ -2522,6 +2522,18 @@ abstract class AppLocalizations {
   /// **'Share what you\'ve downloaded with other people while you watch. When off, almost nothing is uploaded.'**
   String get allowSeedingSubtitle;
 
+  /// No description provided for @shareDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep sharing downloaded files'**
+  String get shareDownloads;
+
+  /// No description provided for @shareDownloadsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fully downloaded films and episodes keep uploading to other people after you stop watching, also after a restart. When off, they only upload while you watch.'**
+  String get shareDownloadsSubtitle;
+
   /// No description provided for @downloadSpeedLimit.
   ///
   /// In en, this message translates to:

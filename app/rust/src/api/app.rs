@@ -29,6 +29,12 @@ pub(crate) fn compute_rate_limits(settings: &StoredSettings) -> (Option<u32>, Op
     (down, up)
 }
 
+/// Whether finished torrents are shared: the user's choice, and only while
+/// uploading is allowed at all.
+pub(crate) fn sharing_on(settings: &StoredSettings) -> bool {
+    settings.share_downloads && settings.seeding_enabled
+}
+
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct AppState {
     /// All async work runs here so tasks spawned by the engine outlive a call.
@@ -122,6 +128,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         // downloaded files. The kill switch must be known before saved downloads resume.
         cfg.keep_restored_streams = settings.keep_cache_after_playback;
         cfg.kill_switch_interface = kill_switch_interface.clone();
+        cfg.share_finished = sharing_on(&settings);
         cfg
     };
     let (torrent_cache_dir, engine) = match custom_dir {

@@ -403,6 +403,8 @@
   "settingsBandwidth": "Réseau",
   "allowSeeding": "Autoriser le partage pendant la lecture",
   "allowSeedingSubtitle": "Partage ce que vous avez téléchargé avec d’autres pendant que vous regardez. Désactivé, presque rien n’est envoyé.",
+  "shareDownloads": "Continuer à partager les téléchargements",
+  "shareDownloadsSubtitle": "Les films et épisodes entièrement téléchargés restent partagés avec d’autres après le visionnage, même après un redémarrage. Désactivé, ils ne sont envoyés que pendant que vous regardez.",
   "downloadSpeedLimit": "Limite de téléchargement",
   "downloadSpeedLimitSubtitle": "Appliquée immédiatement à la session torrent active",
   "unlimited": "Illimité",

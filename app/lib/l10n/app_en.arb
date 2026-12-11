@@ -1149,6 +1149,8 @@
   "settingsBandwidth": "Network",
   "allowSeeding": "Allow seeding while streaming",
   "allowSeedingSubtitle": "Share what you've downloaded with other people while you watch. When off, almost nothing is uploaded.",
+  "shareDownloads": "Keep sharing downloaded files",
+  "shareDownloadsSubtitle": "Fully downloaded films and episodes keep uploading to other people after you stop watching, also after a restart. When off, they only upload while you watch.",
   "downloadSpeedLimit": "Download speed limit",
   "downloadSpeedLimitSubtitle": "Applied immediately to the active torrent session",
   "unlimited": "Unlimited",

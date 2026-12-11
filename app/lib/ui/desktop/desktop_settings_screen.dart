@@ -490,6 +490,15 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                       value: settings.seedingEnabled,
                       onChanged: notifier.setSeedingEnabled,
                     ),
+                    if (settings.seedingEnabled) ...[
+                      const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                      _SettingToggleRow(
+                        label: l.shareDownloads,
+                        subtitle: l.shareDownloadsSubtitle,
+                        value: settings.shareDownloads,
+                        onChanged: notifier.setShareDownloads,
+                      ),
+                    ],
                     const Divider(height: 1, color: PhoenixColors.borderSubtle),
                     _SettingDropdownRow<int>(
                       label: l.downloadSpeedLimit,

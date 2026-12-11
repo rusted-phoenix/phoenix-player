@@ -325,6 +325,13 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             value: settings.seedingEnabled,
             onChanged: notifier.setSeedingEnabled,
           ),
+          if (settings.seedingEnabled)
+            TvToggleRow(
+              title: l.shareDownloads,
+              subtitle: l.shareDownloadsSubtitle,
+              value: settings.shareDownloads,
+              onChanged: notifier.setShareDownloads,
+            ),
           TvChoiceRow<int>(
             title: l.downloadSpeedLimit,
             subtitle: l.downloadSpeedLimitSubtitle,

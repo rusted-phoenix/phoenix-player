@@ -1535,6 +1535,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Partage ce que vous avez téléchargé avec d’autres pendant que vous regardez. Désactivé, presque rien n’est envoyé.';
 
   @override
+  String get shareDownloads => 'Continuer à partager les téléchargements';
+
+  @override
+  String get shareDownloadsSubtitle =>
+      'Les films et épisodes entièrement téléchargés restent partagés avec d’autres après le visionnage, même après un redémarrage. Désactivé, ils ne sont envoyés que pendant que vous regardez.';
+
+  @override
   String get downloadSpeedLimit => 'Limite de téléchargement';
 
   @override

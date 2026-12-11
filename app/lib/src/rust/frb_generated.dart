@@ -3437,8 +3437,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StoredSettingsItem dco_decode_stored_settings_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 26)
-      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
+    if (arr.length != 27)
+      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
     return StoredSettingsItem(
       defaultQualityHeight: dco_decode_u_32(arr[0]),
       startFullscreen: dco_decode_bool(arr[1]),
@@ -3448,24 +3448,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       downloadLimitKbps: dco_decode_u_32(arr[5]),
       uploadLimitKbps: dco_decode_u_32(arr[6]),
       seedingEnabled: dco_decode_bool(arr[7]),
-      customCacheDir: dco_decode_opt_String(arr[8]),
-      softwareVideoRendering: dco_decode_bool(arr[9]),
-      defaultSubtitleLanguage: dco_decode_opt_String(arr[10]),
-      subtitleScalePct: dco_decode_u_32(arr[11]),
-      subtitleColor: dco_decode_String(arr[12]),
-      subtitleBackground: dco_decode_String(arr[13]),
-      audioPassthrough: dco_decode_bool(arr[14]),
-      windowX: dco_decode_opt_box_autoadd_i_32(arr[15]),
-      windowY: dco_decode_opt_box_autoadd_i_32(arr[16]),
-      windowWidth: dco_decode_opt_box_autoadd_u_32(arr[17]),
-      windowHeight: dco_decode_opt_box_autoadd_u_32(arr[18]),
-      windowMaximized: dco_decode_bool(arr[19]),
-      streamAddons: dco_decode_list_String(arr[20]),
-      subtitleAddons: dco_decode_list_String(arr[21]),
-      customCatalogAddon: dco_decode_opt_String(arr[22]),
-      killSwitchInterface: dco_decode_opt_String(arr[23]),
-      uiLanguage: dco_decode_opt_String(arr[24]),
-      checkForUpdates: dco_decode_bool(arr[25]),
+      shareDownloads: dco_decode_bool(arr[8]),
+      customCacheDir: dco_decode_opt_String(arr[9]),
+      softwareVideoRendering: dco_decode_bool(arr[10]),
+      defaultSubtitleLanguage: dco_decode_opt_String(arr[11]),
+      subtitleScalePct: dco_decode_u_32(arr[12]),
+      subtitleColor: dco_decode_String(arr[13]),
+      subtitleBackground: dco_decode_String(arr[14]),
+      audioPassthrough: dco_decode_bool(arr[15]),
+      windowX: dco_decode_opt_box_autoadd_i_32(arr[16]),
+      windowY: dco_decode_opt_box_autoadd_i_32(arr[17]),
+      windowWidth: dco_decode_opt_box_autoadd_u_32(arr[18]),
+      windowHeight: dco_decode_opt_box_autoadd_u_32(arr[19]),
+      windowMaximized: dco_decode_bool(arr[20]),
+      streamAddons: dco_decode_list_String(arr[21]),
+      subtitleAddons: dco_decode_list_String(arr[22]),
+      customCatalogAddon: dco_decode_opt_String(arr[23]),
+      killSwitchInterface: dco_decode_opt_String(arr[24]),
+      uiLanguage: dco_decode_opt_String(arr[25]),
+      checkForUpdates: dco_decode_bool(arr[26]),
     );
   }
 
@@ -4536,6 +4537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_downloadLimitKbps = sse_decode_u_32(deserializer);
     var var_uploadLimitKbps = sse_decode_u_32(deserializer);
     var var_seedingEnabled = sse_decode_bool(deserializer);
+    var var_shareDownloads = sse_decode_bool(deserializer);
     var var_customCacheDir = sse_decode_opt_String(deserializer);
     var var_softwareVideoRendering = sse_decode_bool(deserializer);
     var var_defaultSubtitleLanguage = sse_decode_opt_String(deserializer);
@@ -4563,6 +4565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       downloadLimitKbps: var_downloadLimitKbps,
       uploadLimitKbps: var_uploadLimitKbps,
       seedingEnabled: var_seedingEnabled,
+      shareDownloads: var_shareDownloads,
       customCacheDir: var_customCacheDir,
       softwareVideoRendering: var_softwareVideoRendering,
       defaultSubtitleLanguage: var_defaultSubtitleLanguage,
@@ -5555,6 +5558,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.downloadLimitKbps, serializer);
     sse_encode_u_32(self.uploadLimitKbps, serializer);
     sse_encode_bool(self.seedingEnabled, serializer);
+    sse_encode_bool(self.shareDownloads, serializer);
     sse_encode_opt_String(self.customCacheDir, serializer);
     sse_encode_bool(self.softwareVideoRendering, serializer);
     sse_encode_opt_String(self.defaultSubtitleLanguage, serializer);

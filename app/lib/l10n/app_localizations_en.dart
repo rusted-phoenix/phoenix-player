@@ -1513,6 +1513,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Share what you\'ve downloaded with other people while you watch. When off, almost nothing is uploaded.';
 
   @override
+  String get shareDownloads => 'Keep sharing downloaded files';
+
+  @override
+  String get shareDownloadsSubtitle =>
+      'Fully downloaded films and episodes keep uploading to other people after you stop watching, also after a restart. When off, they only upload while you watch.';
+
+  @override
   String get downloadSpeedLimit => 'Download speed limit';
 
   @override
