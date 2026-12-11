@@ -5,11 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Fixed
-
-- Full screen on Windows 11 no longer leaves a thin grey line along the screen edges.
-
-## [1.1.0] - 2026-12-05
+## [1.1.0] - 2026-12-11
 
 ### Added
 
@@ -61,6 +57,7 @@ also its release notes on GitHub.
   use, so TVs that rejected them may play them without conversion.
 - Subtitle files saved in older text encodings (such as Windows-1252) are no longer
   left out when casting.
+- Full screen on Windows 11 no longer leaves a thin grey line along the screen edges.
 
 ### Removed
 
