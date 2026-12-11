@@ -24,7 +24,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -822,8 +822,64 @@ impl TraktClient {
 
     /// Every watched episode across the user's TV history.
     pub async fn watched_episodes(&self, token: &str) -> Result<Vec<TraktEpisode>, TraktError> {
+        self.watched_episodes_for(token, &[]).await
+    }
+
+    /// Like [`Self::watched_episodes`], but makes sure the shows in `local_show_ids`
+    /// (IMDb ids) are recognised. The show object inside Trakt's watched list is a
+    /// cached snapshot whose IMDb id can be missing or differ from the one Trakt
+    /// resolves on add; such a show's episodes would look unwatched and be added
+    /// again on every sync. So each local show not found by IMDb id is looked up
+    /// once (`/search/imdb`) and matched by its Trakt id instead.
+    pub async fn watched_episodes_for(
+        &self,
+        token: &str,
+        local_show_ids: &[String],
+    ) -> Result<Vec<TraktEpisode>, TraktError> {
+        /// Lookups per sync at most (each is one request).
+        const MAX_LOOKUPS: usize = 50;
         let v = self.get_all_pages(token, "/sync/watched/shows").await?;
-        Ok(parse_watched_shows(&v))
+        let listed: HashSet<&str> = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["show"]["ids"]["imdb"].as_str().map(str::trim))
+            .collect();
+        let mut wanted: Vec<&str> = local_show_ids
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| s.starts_with("tt") && !listed.contains(s))
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let mut by_trakt_id = HashMap::new();
+        for imdb in wanted.into_iter().take(MAX_LOOKUPS) {
+            match self.show_trakt_id(token, imdb).await {
+                Ok(Some(id)) => {
+                    by_trakt_id.insert(id, imdb.to_owned());
+                }
+                Ok(None) => {}
+                // A failed lookup only costs a re-send; the sync goes on.
+                Err(e) => tracing::warn!(error = %e, imdb, "trakt show lookup failed"),
+            }
+        }
+        Ok(parse_watched_shows_with(&v, &by_trakt_id))
+    }
+
+    /// Trakt id of the show with this IMDb id, if Trakt knows it.
+    async fn show_trakt_id(&self, token: &str, imdb: &str) -> Result<Option<u64>, TraktError> {
+        let rb = self
+            .request(
+                reqwest::Method::GET,
+                &format!("/search/imdb/{imdb}"),
+                Some(token),
+            )
+            .query(&[("type", "show")]);
+        let v = self.send_json(rb).await?;
+        Ok(v.as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|r| r["show"]["ids"]["trakt"].as_u64()))
     }
 
     /// Adds individual episodes to watch history; returns what Trakt reports it added.
@@ -1022,12 +1078,27 @@ fn episodes_body(items: &[TraktEpisode]) -> Value {
 /// Parses `/sync/watched/shows` into individual watched episodes (skipping shows
 /// without an IMDb id).
 pub fn parse_watched_shows(v: &Value) -> Vec<TraktEpisode> {
+    parse_watched_shows_with(v, &HashMap::new())
+}
+
+/// [`parse_watched_shows`], with shows in `imdb_by_trakt_id` keyed by our IMDb id
+/// whatever IMDb id (or none) the list's show snapshot carries.
+pub fn parse_watched_shows_with(
+    v: &Value,
+    imdb_by_trakt_id: &HashMap<u64, String>,
+) -> Vec<TraktEpisode> {
     let mut out = Vec::new();
     let Some(shows) = v.as_array() else {
         return out;
     };
     for entry in shows {
-        let Some(imdb) = entry["show"]["ids"]["imdb"].as_str().map(str::trim) else {
+        let ids = &entry["show"]["ids"];
+        let Some(imdb) = ids["trakt"]
+            .as_u64()
+            .and_then(|id| imdb_by_trakt_id.get(&id))
+            .map(String::as_str)
+            .or_else(|| ids["imdb"].as_str().map(str::trim))
+        else {
             continue;
         };
         if !imdb.starts_with("tt") {

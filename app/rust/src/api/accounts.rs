@@ -512,11 +512,14 @@ pub async fn trakt_sync_now() -> Result<TraktSyncReportItem> {
             })
             .collect();
 
+        // Shows with locally watched episodes, so Trakt can match them by its own id.
+        let local_shows: Vec<String> = local_eps.iter().map(|e| e.show_imdb_id.clone()).collect();
+
         // Fetch all remote Trakt lists concurrently.
         let (remote_watchlist, remote_watched, remote_eps) = tokio::try_join!(
             client.watchlist(&token),
             client.watched_movies(&token),
-            client.watched_episodes(&token),
+            client.watched_episodes_for(&token, &local_shows),
         )?;
 
         let (import_favs, push_favs) = plan_two_way(&local_favs, &remote_watchlist);

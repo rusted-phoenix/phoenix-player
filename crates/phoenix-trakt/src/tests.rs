@@ -133,6 +133,35 @@ async fn serve() -> (String, Mock) {
             ),
         )
         .route(
+            "/sync/watched/shows",
+            get(|State(m): State<Mock>, h: HeaderMap| async move {
+                record(&m, "/sync/watched/shows", &h, Value::Null);
+                // Show snapshots: one without an IMDb id (Trakt id 42), one with.
+                axum::Json(json!([
+                    { "show": { "title": "Snapshot Show", "ids": { "trakt": 42, "imdb": null } },
+                      "seasons": [{ "number": 1, "episodes": [{ "number": 1 }] }] },
+                    { "show": { "title": "Listed Show", "ids": { "trakt": 7, "imdb": "tt0000555" } },
+                      "seasons": [{ "number": 2, "episodes": [{ "number": 3 }] }] }
+                ]))
+            }),
+        )
+        .route(
+            "/search/imdb/{id}",
+            get(
+                |State(m): State<Mock>,
+                 h: HeaderMap,
+                 axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    record(&m, "/search/imdb", &h, json!(id));
+                    let hits = if id == "tt0000777" {
+                        json!([{ "type": "show", "show": { "title": "Snapshot Show", "ids": { "trakt": 42, "imdb": "tt0000777" } } }])
+                    } else {
+                        json!([])
+                    };
+                    axum::Json(hits)
+                },
+            ),
+        )
+        .route(
             "/sync/history",
             post(
                 |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
@@ -495,6 +524,50 @@ async fn watched_movies_reads_every_page_not_just_the_first() {
         .map(|(.., q)| q["page"].as_str().unwrap_or_default())
         .collect();
     assert_eq!(pages, ["1", "2", "3"]);
+}
+
+#[tokio::test]
+async fn watched_episodes_match_a_show_listed_without_its_imdb_id_by_trakt_id() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let local = vec![TraktEpisode {
+        show_imdb_id: "tt0000777".into(),
+        season: 1,
+        episode: 1,
+    }];
+    let local_shows = vec![
+        "tt0000777".to_owned(),
+        "tt0000777".to_owned(),
+        "tt0000555".to_owned(),
+        "tt0000888".to_owned(),
+    ];
+    let remote = client
+        .watched_episodes_for("tok", &local_shows)
+        .await
+        .unwrap();
+    assert!(remote.contains(&local[0]), "{remote:?}");
+    assert!(remote.contains(&TraktEpisode {
+        show_imdb_id: "tt0000555".into(),
+        season: 2,
+        episode: 3,
+    }));
+    // Already on Trakt, so nothing is sent again.
+    let (_, push) = plan_two_way_episodes(&local, &remote);
+    assert!(push.is_empty(), "{push:?}");
+    // Only shows missing from the list are looked up, each once.
+    let mut looked_up: Vec<String> = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, ..)| p == "/search/imdb")
+        .filter_map(|(.., id)| id.as_str().map(str::to_owned))
+        .collect();
+    looked_up.sort_unstable();
+    assert_eq!(looked_up, ["tt0000777", "tt0000888"]);
+    // Without the lookup the snapshot show's episode is lost.
+    let plain = client.watched_episodes("tok").await.unwrap();
+    assert!(!plain.contains(&local[0]));
 }
 
 #[test]
