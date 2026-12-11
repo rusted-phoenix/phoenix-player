@@ -5,6 +5,11 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Subtitles shows a preview of how subtitles will look in the player, and it
+  changes right away as you pick a size, color or style.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

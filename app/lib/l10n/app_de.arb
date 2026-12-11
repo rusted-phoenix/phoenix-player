@@ -358,6 +358,8 @@
   "subtitleStyleOutline": "Klare Kontur",
   "subtitleStyleBox": "Deckender Kasten",
   "subtitleStyleShadow": "Leichter Schatten",
+  "subtitlePreviewLabel": "Vorschau",
+  "subtitlePreviewSample": "Hast du das gehört?\nEs kam vom alten Leuchtturm.",
   "off": "Aus",
   "selectCacheFolder": "Cache-Ordner wählen",
   "cacheDirSaved": "Gespeichert – App neu starten, um den Cache-Ordner zu wechseln",

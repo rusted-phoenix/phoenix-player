@@ -1049,6 +1049,14 @@
   "subtitleStyleOutline": "Crisp outline",
   "subtitleStyleBox": "Opaque box",
   "subtitleStyleShadow": "Minimal shadow",
+  "subtitlePreviewLabel": "Preview",
+  "@subtitlePreviewLabel": {
+    "description": "Tag on the sample screen in Settings > Subtitles that shows how subtitles will look"
+  },
+  "subtitlePreviewSample": "Did you hear that?\nIt came from the old lighthouse.",
+  "@subtitlePreviewSample": {
+    "description": "Two short sample subtitle lines (keep the line break) drawn on the Settings subtitle preview"
+  },
   "off": "Off",
   "selectCacheFolder": "Select cache folder",
   "cacheDirSaved": "Saved — restart app to switch cache folder",

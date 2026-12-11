@@ -358,6 +358,8 @@
   "subtitleStyleOutline": "Contour net",
   "subtitleStyleBox": "Fond opaque",
   "subtitleStyleShadow": "Ombre légère",
+  "subtitlePreviewLabel": "Aperçu",
+  "subtitlePreviewSample": "Tu as entendu ça ?\nÇa venait du vieux phare.",
   "off": "Désactivé",
   "selectCacheFolder": "Choisir le dossier du cache",
   "cacheDirSaved": "Enregistré : redémarrez l’app pour changer de dossier de cache",

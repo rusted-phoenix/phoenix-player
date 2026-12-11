@@ -1371,6 +1371,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get subtitleStyleShadow => 'Ombre légère';
 
   @override
+  String get subtitlePreviewLabel => 'Aperçu';
+
+  @override
+  String get subtitlePreviewSample =>
+      'Tu as entendu ça ?\nÇa venait du vieux phare.';
+
+  @override
   String get off => 'Désactivé';
 
   @override

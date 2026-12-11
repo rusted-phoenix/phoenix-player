@@ -8,6 +8,7 @@ import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
+import '../../features/player/presentation/subtitle_preview.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../l10n/l10n.dart';
@@ -242,6 +243,11 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
         title: l.settingsSubtitles,
         description: l.settingsDescSubtitles,
         children: [
+          SubtitlePreview(
+            hexColor: settings.subtitleColor,
+            scalePct: settings.subtitleScalePct,
+            background: settings.subtitleBackground,
+          ),
           TvChoiceRow<String>(
             title: l.defaultSubtitleLanguage,
             subtitle: l.defaultSubtitleLanguageSubtitle,

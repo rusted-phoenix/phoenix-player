@@ -358,6 +358,8 @@
   "subtitleStyleOutline": "Contorno nítido",
   "subtitleStyleBox": "Caja opaca",
   "subtitleStyleShadow": "Sombra mínima",
+  "subtitlePreviewLabel": "Vista previa",
+  "subtitlePreviewSample": "¿Has oído eso?\nVenía del viejo faro.",
   "off": "Desactivado",
   "selectCacheFolder": "Seleccionar carpeta de caché",
   "cacheDirSaved": "Guardado: reinicia la app para cambiar la carpeta de caché",

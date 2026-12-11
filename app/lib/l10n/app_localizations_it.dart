@@ -1368,6 +1368,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get subtitleStyleShadow => 'Ombra leggera';
 
   @override
+  String get subtitlePreviewLabel => 'Anteprima';
+
+  @override
+  String get subtitlePreviewSample => 'Hai sentito?\nVeniva dal vecchio faro.';
+
+  @override
   String get off => 'Disattivati';
 
   @override

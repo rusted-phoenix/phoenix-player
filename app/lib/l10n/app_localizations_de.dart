@@ -1361,6 +1361,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get subtitleStyleShadow => 'Leichter Schatten';
 
   @override
+  String get subtitlePreviewLabel => 'Vorschau';
+
+  @override
+  String get subtitlePreviewSample =>
+      'Hast du das gehört?\nEs kam vom alten Leuchtturm.';
+
+  @override
   String get off => 'Aus';
 
   @override

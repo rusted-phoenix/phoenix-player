@@ -358,6 +358,8 @@
   "subtitleStyleOutline": "Contorno nitido",
   "subtitleStyleBox": "Riquadro opaco",
   "subtitleStyleShadow": "Ombra leggera",
+  "subtitlePreviewLabel": "Anteprima",
+  "subtitlePreviewSample": "Hai sentito?\nVeniva dal vecchio faro.",
   "off": "Disattivati",
   "selectCacheFolder": "Scegli cartella cache",
   "cacheDirSaved": "Salvato: riavvia l'app per cambiare la cartella della cache",

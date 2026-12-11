@@ -2252,6 +2252,18 @@ abstract class AppLocalizations {
   /// **'Minimal shadow'**
   String get subtitleStyleShadow;
 
+  /// Tag on the sample screen in Settings > Subtitles that shows how subtitles will look
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get subtitlePreviewLabel;
+
+  /// Two short sample subtitle lines (keep the line break) drawn on the Settings subtitle preview
+  ///
+  /// In en, this message translates to:
+  /// **'Did you hear that?\nIt came from the old lighthouse.'**
+  String get subtitlePreviewSample;
+
   /// No description provided for @off.
   ///
   /// In en, this message translates to:

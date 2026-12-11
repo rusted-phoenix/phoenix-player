@@ -1351,6 +1351,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get subtitleStyleShadow => 'Minimal shadow';
 
   @override
+  String get subtitlePreviewLabel => 'Preview';
+
+  @override
+  String get subtitlePreviewSample =>
+      'Did you hear that?\nIt came from the old lighthouse.';
+
+  @override
   String get off => 'Off';
 
   @override
