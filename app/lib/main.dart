@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,11 +92,16 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
     }
     try {
       await RustLib.init();
-      final cache = await getApplicationCacheDirectory();
+      // `PHOENIX_DATA_DIR` (testing, desktop): a second instance with its own
+      // settings, library and torrents, next to the user's own app.
+      final testDir = isMobileHost ? null : Platform.environment['PHOENIX_DATA_DIR'];
+      final cache = testDir != null && testDir.isNotEmpty
+          ? testDir
+          : (await getApplicationCacheDirectory()).path;
       // Phones may purge the cache dir (Android "Clear cache", iOS low
       // storage): keep settings, library and resume points in app support.
       final data = isMobileHost ? (await getApplicationSupportDirectory()).path : null;
-      await rust_app.initApp(cacheDir: cache.path, dataDir: data);
+      await rust_app.initApp(cacheDir: cache, dataDir: data);
       restoreDesktopWindowBounds();
       if (mounted) {
         setState(() => _ready = true);

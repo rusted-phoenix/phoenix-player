@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
@@ -1455,6 +1456,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         platform.setProperty('sub-shadow-offset', shadowOffset),
         if (_audioPassthrough) platform.setProperty('audio-spdif', 'ac3,eac3,dts,dts-hd,truehd'),
       ]);
+      // `PHOENIX_MPV_OPTS=key=value,key=value` (testing, desktop): extra mpv
+      // properties set last, e.g. to compare decoders (docs/TESTING.md).
+      final extra = isDesktopHost ? Platform.environment['PHOENIX_MPV_OPTS'] : null;
+      for (final kv in extra?.split(',') ?? const <String>[]) {
+        final i = kv.indexOf('=');
+        if (i > 0) await platform.setProperty(kv.substring(0, i).trim(), kv.substring(i + 1).trim());
+      }
     }
   }
 
