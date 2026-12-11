@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../app/perf_probe.dart';
 import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
@@ -495,6 +496,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       await _video.platform.future;
       if (_disposed || _closing || req != _active) return;
       await _tuneForStreaming();
+      _attachPerfStats();
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
       if (req.initialCastDevice != null) {
@@ -1456,6 +1458,55 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  /// mpv's counters added to each perf log line while this player plays.
+  static const _perfProps = [
+    'hwdec-current',
+    'video-params/w',
+    'video-params/h',
+    'video-params/pixelformat',
+    'container-fps',
+    'estimated-vf-fps',
+    'frame-drop-count',
+    'decoder-frame-drop-count',
+    'vo-delayed-frame-count',
+    'mistimed-frame-count',
+    'demuxer-cache-duration',
+    'paused-for-cache',
+  ];
+  Future<String> Function()? _perfStats;
+  DateTime? _perfSeekStart;
+
+  /// `PHOENIX_PERF_LOG` (docs/TESTING.md): mpv's decoder, dropped and late
+  /// frames on every perf log line, and a line with each seek's time.
+  void _attachPerfStats() {
+    final platform = _player.platform;
+    if (!PerfProbe.enabled || platform is! NativePlayer || _perfStats != null) return;
+    Future<String> stats() async {
+      final out = StringBuffer('mpv');
+      for (final p in _perfProps) {
+        final v = await platform.getProperty(p, waitForInitialization: false);
+        final num = double.tryParse(v);
+        out.write(' $p=${num != null && v.contains('.') ? num.toStringAsFixed(2) : v}');
+      }
+      return out.toString();
+    }
+
+    _perfStats = stats;
+    PerfProbe.mediaStats = stats;
+    unawaited(platform.observeProperty('seeking', (v) async {
+      if (v == 'yes') {
+        _perfSeekStart ??= DateTime.now();
+      } else if (v == 'no') {
+        final start = _perfSeekStart;
+        _perfSeekStart = null;
+        if (start == null) return;
+        final ms = DateTime.now().difference(start).inMilliseconds;
+        final pos = await platform.getProperty('time-pos', waitForInitialization: false);
+        PerfProbe.event('seek ${ms}ms to=$pos');
+      }
+    }));
+  }
+
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
@@ -2144,6 +2195,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _disposed = true;
     _closing = true;
+    if (_perfStats != null && identical(PerfProbe.mediaStats, _perfStats)) {
+      PerfProbe.mediaStats = null;
+    }
     _poll?.cancel();
     _openingTimer?.cancel();
     _castSubtitleSync?.cancel();

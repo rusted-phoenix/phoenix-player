@@ -5,6 +5,11 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- Casting 4K HDR videos to a Chromecast or TV that needs them converted is faster, so playback
+  and seeking keep up better on slower computers.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

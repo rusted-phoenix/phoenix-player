@@ -692,10 +692,10 @@ async fn time_segment(http: &reqwest::Client, base: &str, n: u64, ext: &str) -> 
 
 /// `$env:PHOENIX_TEST_FILE = "<a long film>"`, cast to the Chromecast model in
 /// `PHOENIX_TEST_MODEL` (default an H.264-only one, so usually re-encoded; a
-/// "Chromecast with Google TV" gets HEVC copied): resume at 19:00, play on, seek back
-/// to the start and near the end, printing how long each segment takes. A torrent that
-/// isn't complete has holes when read as a file: `PHOENIX_TEST_UPTO=<secs>` keeps the
-/// test before them.
+/// "Chromecast with Google TV" gets HEVC copied): resume at 19:00 (or
+/// `PHOENIX_TEST_RESUME=<secs>`, for short clips), play on, seek back to the start and
+/// near the end, printing how long each segment takes. A torrent that isn't complete has
+/// holes when read as a file: `PHOENIX_TEST_UPTO=<secs>` keeps the test before them.
 #[tokio::test]
 #[ignore = "converts PHOENIX_TEST_FILE with the bundled FFmpeg"]
 async fn a_real_film_is_served_from_wherever_the_device_seeks() {
@@ -725,13 +725,17 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
         .map_or(last, |upto| p.segment_at(upto));
+    let resume_secs = std::env::var("PHOENIX_TEST_RESUME")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(1140);
     let resume = (0..=last)
         .rev()
-        .find(|&n| p.segment_start(n) <= 1140.0)
+        .find(|&n| p.segment_start(n) <= resume_secs as f64)
         .unwrap();
     let job = tc.register(file, p, None).await.unwrap();
     let url = tc
-        .stream_url(job, 1140, "127.0.0.1".parse().unwrap())
+        .stream_url(job, resume_secs, "127.0.0.1".parse().unwrap())
         .await
         .unwrap();
     let http = reqwest::Client::new();
@@ -751,7 +755,7 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
         println!("init segment: {:.2} s", at.elapsed().as_secs_f64());
     }
     for (what, n) in [
-        ("resume at 19:00", resume),
+        ("resume", resume),
         ("next", resume + 1),
         ("next", resume + 2),
         ("seek back to 0:00", 0),
@@ -766,15 +770,17 @@ async fn a_real_film_is_served_from_wherever_the_device_seeks() {
         );
     }
 
-    // An HLS player (ffmpeg's) from 18:52: segments 283-284 from a new run, 285-287
-    // from the first one, then on. The film's clock runs straight through.
+    // An HLS player (ffmpeg's) from 8 s before the resume point (18:52: segments
+    // 283-284 from a new run, 285-287 from the first one), then on. The film's clock
+    // runs straight through.
+    let from = resume_secs.saturating_sub(8).to_string();
     let out = tokio::process::Command::new(program(&tc.tools().ffmpeg))
         .args([
             "-hide_banner",
             "-loglevel",
             "warning",
             "-ss",
-            "1132",
+            &from,
             "-i",
             &url,
         ])

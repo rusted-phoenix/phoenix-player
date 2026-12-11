@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,12 +11,28 @@ import 'package:flutter/widgets.dart';
 /// the log file path, or `1` for `phoenix_perf.log` in the system temp folder.
 /// Every [interval] one line is appended with frame build/raster percentiles,
 /// janky frame counts against the display's frame budget, resident memory and
-/// the decoded image cache size. Costs nothing when disabled.
+/// the decoded image cache size. While a video plays, the player adds mpv's
+/// own counters ([mediaStats]) and a line per seek ([event]). Costs nothing
+/// when disabled.
 class PerfProbe {
   PerfProbe._(this._sink, this._budgetMicros);
 
   /// How often a summary line is written.
   static const interval = Duration(seconds: 5);
+
+  static PerfProbe? _active;
+
+  /// Whether the log is being written.
+  static bool get enabled => _active != null;
+
+  /// Extra fields for each summary line from the screen playing a video
+  /// (decoder, dropped and late frames), or null when nothing plays.
+  static Future<String> Function()? mediaStats;
+
+  /// Writes [text] as its own timestamped line at once (e.g. a seek's time).
+  static void event(String text) => _active?._sink.writeln('${_clock()} $text');
+
+  static String _clock() => DateTime.now().toIso8601String().substring(11, 23);
 
   final IOSink _sink;
   final int _budgetMicros;
@@ -43,11 +60,12 @@ class PerfProbe {
     final hz = views.isEmpty ? 60.0 : views.first.display.refreshRate;
     final budget = (1e6 / (hz <= 0 ? 60 : hz)).round();
     final probe = PerfProbe._(sink, budget);
+    _active = probe;
     sink.writeln('# ${DateTime.now().toIso8601String()} start '
         '${Platform.operatingSystem} ${hz.toStringAsFixed(0)}Hz budget=${budget}us '
         'mode=${kReleaseMode ? 'release' : kProfileMode ? 'profile' : 'debug'}');
     SchedulerBinding.instance.addTimingsCallback(probe._onTimings);
-    Stream<void>.periodic(interval).listen((_) => probe._flush());
+    Stream<void>.periodic(interval).listen((_) => unawaited(probe._flush()));
   }
 
   void _onTimings(List<FrameTiming> timings) {
@@ -61,7 +79,7 @@ class PerfProbe {
     _sinceLastFrames += timings.length;
   }
 
-  void _flush() {
+  Future<void> _flush() async {
     final cache = PaintingBinding.instance.imageCache;
     final rssMb = ProcessInfo.currentRss >> 20;
     final maxRssMb = ProcessInfo.maxRss >> 20;
@@ -72,11 +90,19 @@ class PerfProbe {
       ..write(' rss=${rssMb}MB maxRss=${maxRssMb}MB')
       ..write(' img=${cache.currentSize}/${cache.currentSizeBytes >> 20}MB'
           ' live=${cache.liveImageCount} pending=${cache.pendingImageCount}');
-    _sink.writeln(line);
     _build.clear();
     _raster.clear();
     _janky = 0;
     _sinceLastFrames = 0;
+    final media = mediaStats;
+    if (media != null) {
+      try {
+        line.write(' ${await media()}');
+      } catch (_) {
+        // The player went away meanwhile: this line goes without.
+      }
+    }
+    _sink.writeln(line);
   }
 
   /// `p50/p90/p99/max` in milliseconds, or `-` without frames.
