@@ -118,6 +118,10 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         let mut cfg = EngineConfig::new(dir);
         cfg.download_limit_bps = down_bps;
         cfg.upload_limit_bps = up_bps;
+        // Torrents are kept between runs; streams only if the user keeps
+        // downloaded files. The kill switch must be known before saved downloads resume.
+        cfg.keep_restored_streams = settings.keep_cache_after_playback;
+        cfg.kill_switch_interface = kill_switch_interface.clone();
         cfg
     };
     let (torrent_cache_dir, engine) = match custom_dir {

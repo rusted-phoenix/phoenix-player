@@ -5,6 +5,7 @@ use crate::engine::{
     StreamStats, TorrentEngine, TorrentError, TorrentInput, TorrentListing, fits_in_free_space,
 };
 use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_network_interfaces};
+use crate::persist;
 use crate::readahead::DurationMap;
 use crate::server::{self, ServerState};
 use async_trait::async_trait;
@@ -12,7 +13,7 @@ use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet, ManagedTorrent, Session,
-    SessionOptions, TorrentStats, TorrentStatsState, torrent_from_bytes,
+    SessionOptions, SessionPersistenceConfig, TorrentStats, TorrentStatsState, torrent_from_bytes,
 };
 use phoenix_core::{FileEntry, FileHint, pick_video_file};
 use rand::RngCore;
@@ -173,6 +174,16 @@ pub struct EngineConfig {
     /// Bytes always left free on the download drive (a stream that would go
     /// below is refused).
     pub storage_reserve_bytes: u64,
+    /// Keep torrents between app runs (metadata, selected files, which pieces are on
+    /// disk) in [`crate::SESSION_DIR_NAME`] inside `download_dir`, so a downloaded
+    /// file opens again without peers or a full re-check.
+    pub persist_session: bool,
+    /// Whether streams saved from the last run stay (the user keeps downloaded files).
+    /// When `false` they are deleted with their files at startup; background
+    /// downloads always stay.
+    pub keep_restored_streams: bool,
+    /// VPN kill switch interface, known before saved downloads resume.
+    pub kill_switch_interface: Option<String>,
 }
 
 impl EngineConfig {
@@ -187,6 +198,9 @@ impl EngineConfig {
             download_limit_bps: None,
             upload_limit_bps: None,
             storage_reserve_bytes: STORAGE_RESERVE_BYTES,
+            persist_session: true,
+            keep_restored_streams: true,
+            kill_switch_interface: None,
         }
     }
 }
@@ -201,6 +215,9 @@ pub struct RqbitEngine {
     /// Numeric torrent IDs explicitly added via [`TorrentEngine::queue_download_input`],
     /// so closing playback never deletes a user's background download.
     queued_downloads: RwLock<HashSet<usize>>,
+    /// Session folder when [`EngineConfig::persist_session`] is on (the downloads
+    /// list is saved there).
+    session_dir: Option<PathBuf>,
     /// Video durations reported by the player (read-ahead sizing).
     durations: DurationMap,
     /// VPN kill switch.
@@ -322,14 +339,30 @@ impl RqbitEngine {
     pub async fn start(config: EngineConfig) -> Result<Self, TorrentError> {
         std::fs::create_dir_all(&config.download_dir)
             .map_err(|e| TorrentError::Engine(format!("can't create download dir: {e}")))?;
+        let session_dir = config
+            .persist_session
+            .then(|| persist::session_dir(&config.download_dir));
+        // Everything saved comes back paused (no network before the kill switch is
+        // set up); downloads that were running are resumed below.
+        let (was_running, saved_downloads) = match &session_dir {
+            Some(dir) => (
+                persist::pause_saved_torrents(dir),
+                persist::load_downloads(dir),
+            ),
+            None => Default::default(),
+        };
         let mut opts = SessionOptions {
             listen_port_range: config.listen_port_range.clone(),
             enable_upnp_port_forwarding: config.enable_upnp,
             // Avoid colliding on a persisted UDP port (e.g. 61444, os error 10048)
             // across quick restarts or multiple instances while keeping DHT active.
             disable_dht_persistence: true,
-            persistence: None,
-            fastresume: false,
+            persistence: session_dir
+                .clone()
+                .map(|folder| SessionPersistenceConfig::Json {
+                    folder: Some(folder),
+                }),
+            fastresume: session_dir.is_some(),
             ..Default::default()
         };
         opts.ratelimits.download_bps = config.download_limit_bps.and_then(NonZeroU32::new);
@@ -349,6 +382,7 @@ impl RqbitEngine {
         let cancel = CancellationToken::new();
         let durations = DurationMap::default();
         let kill_switch = Arc::new(KillSwitch::default());
+        kill_switch.set_interface(config.kill_switch_interface.clone());
         tokio::spawn(watch_kill_switch(
             session.clone(),
             Arc::clone(&kill_switch),
@@ -370,20 +404,114 @@ impl RqbitEngine {
         });
         let server_url = format!("http://127.0.0.1:{port}");
         tracing::info!(%server_url, dir = %config.download_dir.display(), "torrent engine started");
-        Ok(Self {
+        let engine = Self {
             session,
             download_dir: config.download_dir,
             server_url,
             session_token,
             subtitles,
             queued_downloads: RwLock::new(HashSet::new()),
+            session_dir,
             durations,
             kill_switch,
             next_sub_id: AtomicU64::new(1),
             cancel,
             metadata_timeout: config.metadata_timeout,
             storage_reserve: config.storage_reserve_bytes,
-        })
+        };
+        engine
+            .adopt_restored(&saved_downloads, &was_running, config.keep_restored_streams)
+            .await;
+        Ok(engine)
+    }
+
+    /// Sorts the torrents restored from the last run: saved downloads are marked as
+    /// downloads again and resume if they were running (now, or once the kill switch
+    /// interface is back); other restored torrents are earlier streams, deleted with
+    /// their files unless the user keeps downloaded files.
+    async fn adopt_restored(
+        &self,
+        saved_downloads: &HashSet<String>,
+        was_running: &HashSet<String>,
+        keep_streams: bool,
+    ) {
+        let restored: Vec<(usize, Arc<ManagedTorrent>)> = self
+            .session
+            .with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
+        if restored.is_empty() {
+            return;
+        }
+        let mut downloads = HashSet::new();
+        let mut resume = Vec::new();
+        for (id, handle) in restored {
+            let hash = handle.info_hash().as_string().to_ascii_lowercase();
+            if saved_downloads.contains(&hash) {
+                downloads.insert(id);
+                if was_running.contains(&hash) {
+                    resume.push((id, handle));
+                }
+            } else if !keep_streams {
+                tracing::info!(torrent_id = id, "deleting a stream kept from the last run");
+                if let Err(e) = self.session.delete(TorrentIdOrHash::Id(id), true).await {
+                    tracing::warn!(torrent_id = id, error = %e, "couldn't delete a restored stream");
+                }
+            }
+        }
+        tracing::info!(
+            downloads = downloads.len(),
+            resuming = resume.len(),
+            "restored torrents from the last run"
+        );
+        if let Ok(mut q) = self.queued_downloads.write() {
+            *q = downloads;
+        }
+        // Rewrite the list so downloads deleted outside the app drop out of it.
+        self.save_downloads();
+        if resume.is_empty() {
+            return;
+        }
+        // Unpausing has to wait for the restore check of each torrent.
+        let session = Arc::clone(&self.session);
+        let ks = Arc::clone(&self.kill_switch);
+        tokio::spawn(async move {
+            for (id, handle) in resume {
+                if tokio::time::timeout(INIT_TIMEOUT, handle.wait_until_initialized())
+                    .await
+                    .is_err()
+                    || handle.stats().finished
+                    || !matches!(handle.stats().state, TorrentStatsState::Paused)
+                {
+                    continue;
+                }
+                if ks.check_now().is_err() {
+                    // Resumed by the kill switch watcher once the interface is back.
+                    ks.set_tripped(true);
+                    ks.remember_paused(id);
+                    continue;
+                }
+                if let Err(e) = session.unpause(&handle).await {
+                    tracing::warn!(torrent_id = id, error = %e, "couldn't resume a saved download");
+                }
+            }
+        });
+    }
+
+    /// Saves the info-hashes of background downloads, when the session is kept.
+    fn save_downloads(&self) {
+        let Some(dir) = &self.session_dir else {
+            return;
+        };
+        let ids: HashSet<usize> = self
+            .queued_downloads
+            .read()
+            .map(|q| q.clone())
+            .unwrap_or_default();
+        let hashes: HashSet<String> = ids
+            .into_iter()
+            .filter_map(|id| self.session.get(TorrentIdOrHash::Id(id)))
+            .map(|h| h.info_hash().as_string().to_ascii_lowercase())
+            .collect();
+        persist::save_downloads(dir, &hashes);
     }
 
     fn torrent_has_disk_data(&self, handle: &ManagedTorrent, file_progress: &[u64]) -> bool {
@@ -843,6 +971,7 @@ impl TorrentEngine for RqbitEngine {
         {
             queued.insert(torrent_id);
         }
+        self.save_downloads();
         Ok(h.torrent_name.unwrap_or(h.file.path))
     }
 
@@ -994,9 +1123,12 @@ impl TorrentEngine for RqbitEngine {
         if let Ok(mut d) = self.durations.write() {
             d.retain(|(t, _), _| *t != torrent_id);
         }
-        self.session
+        let result = self
+            .session
             .delete(TorrentIdOrHash::Id(torrent_id), delete_files)
-            .await?;
+            .await;
+        self.save_downloads();
+        result?;
         Ok(())
     }
 
@@ -1024,6 +1156,7 @@ impl TorrentEngine for RqbitEngine {
             });
         }
         while set.join_next().await.is_some() {}
+        self.save_downloads();
         Ok(())
     }
 

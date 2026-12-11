@@ -912,6 +912,12 @@ pub fn dir_size_bytes(dir: &Path) -> u64 {
 /// Removes all files and subdirectories inside `dir` (keeping `dir` itself)
 /// without walking the directory tree to compute sizes or following symlinks.
 pub fn remove_dir_contents(dir: &Path) -> Result<(), StoreError> {
+    remove_dir_contents_except(dir, &[])
+}
+
+/// Like [`remove_dir_contents`], but leaves the entries named in `keep` (direct
+/// children of `dir`, e.g. the torrent engine's saved session folder).
+pub fn remove_dir_contents_except(dir: &Path, keep: &[&str]) -> Result<(), StoreError> {
     if !dir.exists() {
         return Ok(());
     }
@@ -930,6 +936,12 @@ pub fn remove_dir_contents(dir: &Path) -> Result<(), StoreError> {
                 continue;
             }
         };
+        if keep
+            .iter()
+            .any(|k| entry.file_name() == std::ffi::OsStr::new(k))
+        {
+            continue;
+        }
         let path = entry.path();
         let res = match entry.file_type() {
             Ok(ft) if ft.is_symlink() => {
@@ -1397,6 +1409,24 @@ mod tests {
         }
         let normal = std::env::temp_dir().join("phoenix-safe-cache-test");
         assert!(is_safe_cache_dir(&normal));
+    }
+
+    #[test]
+    fn remove_dir_contents_except_keeps_named_entries() {
+        let dir = std::env::temp_dir().join(format!("phoenix-keep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".session")).unwrap();
+        std::fs::write(dir.join(".session").join("session.json"), b"{}").unwrap();
+        std::fs::create_dir_all(dir.join("Movie")).unwrap();
+        std::fs::write(dir.join("Movie").join("movie.mkv"), b"data").unwrap();
+        std::fs::write(dir.join("loose.mp4"), b"data").unwrap();
+
+        remove_dir_contents_except(&dir, &[".session"]).unwrap();
+
+        assert!(dir.join(".session").join("session.json").exists());
+        assert!(!dir.join("Movie").exists());
+        assert!(!dir.join("loose.mp4").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

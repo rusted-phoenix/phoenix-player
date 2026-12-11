@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -705,9 +707,16 @@ List<WatchProgressItem> continueWatchingCards(List<WatchProgressItem> items) {
 }
 
 /// Lowercase info-hashes of torrents currently cached/retained in Downloads.
+///
+/// Torrents kept from the last run are checked once at startup ("initializing",
+/// nothing counted yet): look again shortly so their Cached badge shows up.
 final cachedTorrentHashesProvider = FutureProvider<Set<String>>((ref) async {
   try {
     final managed = await stream_api.listActiveTorrents();
+    if (managed.any((t) => t.state == 'initializing')) {
+      final timer = Timer(const Duration(seconds: 2), ref.invalidateSelf);
+      ref.onDispose(timer.cancel);
+    }
     return {
       for (final t in managed)
         if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),

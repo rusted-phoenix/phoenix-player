@@ -5,7 +5,7 @@ use super::accounts::{push_episodes_in_background, push_toggle_in_background, Tr
 use super::app::{apply_sources_settings, compute_rate_limits, run, state};
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
-use phoenix_store::{dir_size_bytes, remove_dir_contents, AppStore, StoredSettings};
+use phoenix_store::{dir_size_bytes, remove_dir_contents_except, AppStore, StoredSettings};
 use phoenix_torrent::TorrentEngine;
 
 /// Returns persisted settings.
@@ -158,7 +158,11 @@ pub async fn clear_torrent_cache() -> Result<i64> {
         .await?;
         engine.clear_all_torrents(true).await?;
         let dir_after = dir.clone();
-        tokio::task::spawn_blocking(move || remove_dir_contents(&dir)).await??;
+        // The engine's saved session (now empty) stays: librqbit keeps writing to it.
+        tokio::task::spawn_blocking(move || {
+            remove_dir_contents_except(&dir, &[phoenix_torrent::SESSION_DIR_NAME])
+        })
+        .await??;
         let after = tokio::task::spawn_blocking(move || dir_size_bytes(&dir_after)).await?;
         let freed = before.saturating_sub(after);
         Ok(i64::try_from(freed).unwrap_or(i64::MAX))

@@ -9,6 +9,10 @@ also its release notes on GitHub.
 
 - Trakt sync with more than 100 watched movies, shows or watchlist titles no longer sends the
   same titles again on every sync, and now brings in everything from Trakt, not just the first 100.
+- Downloaded movies and episodes are remembered when you close Phoenix: Continue Watching opens
+  them straight away instead of looking for peers first, their Cached badge stays, and they
+  still show in Downloads. Downloads that were running carry on when you start Phoenix again.
+  With "Keep downloaded files" off, videos you only streamed are cleaned up at the next start.
 
 ## [1.1.0] - 2026-12-11
 
