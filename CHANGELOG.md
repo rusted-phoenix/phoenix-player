@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-12
+
 ### Added
 
 - Android TV: sources and addons can be set up from your phone too. The phone page from
