@@ -5,6 +5,16 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Casting: when the TV stops the video by itself (Back or Home on the TV remote, another
+  app cast to it, standby, or the film ended), the app now shows it as paused, and Play
+  or a jump starts the video on the TV again where you were, instead of showing an
+  error.
+- Casting: the app no longer hangs on pause, play or jump when the Chromecast stops
+  answering (switched off or gone from the Wi-Fi); it gives up after a short wait.
+- Casting: quick repeated jumps no longer interrupt each other on the TV.
+
 ## [1.1.1] - 2026-12-12
 
 ### Added

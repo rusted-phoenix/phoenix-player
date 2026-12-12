@@ -110,30 +110,56 @@ pub async fn play(
     media: CastMedia,
 ) -> Result<ChromecastSession, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
-        device
-            .connection
-            .connect("receiver-0")
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        let app = device
-            .receiver
-            .launch_app(&CastDeviceApp::DefaultMediaReceiver)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        device
-            .connection
-            .connect(&app.transport_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-
-        let media_session_id = load(&device, &app.transport_id, &app.session_id, media)?;
-
-        Ok(ChromecastSession {
-            session_id: app.session_id,
-            transport_id: app.transport_id,
-            media_session_id,
-        })
+        let device = connect_receiver(host, port)?;
+        launch_and_load(&device, media)
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
+}
+
+/// Connects and opens the receiver's own channel (`receiver-0`).
+fn connect_receiver(host: String, port: u16) -> Result<rust_cast::CastDevice<'static>, CastError> {
+    let device = connect(host, port)?;
+    device
+        .connection
+        .connect("receiver-0")
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    Ok(device)
+}
+
+/// Launches the Default Media Receiver and loads `media` in it.
+fn launch_and_load(
+    device: &rust_cast::CastDevice<'_>,
+    media: CastMedia,
+) -> Result<ChromecastSession, CastError> {
+    let app = device
+        .receiver
+        .launch_app(&CastDeviceApp::DefaultMediaReceiver)
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    device
+        .connection
+        .connect(&app.transport_id)
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    let media_session_id = load(device, &app.transport_id, &app.session_id, media)?;
+    Ok(ChromecastSession {
+        session_id: app.session_id,
+        transport_id: app.transport_id,
+        media_session_id,
+    })
+}
+
+/// `true` while our receiver app (`session_id`) still runs on the device. It closes when
+/// someone presses Back/Home on the TV, casts another app or the TV goes to standby;
+/// requests to its channel then get no answer at all.
+fn app_running(device: &rust_cast::CastDevice<'_>, session_id: &str) -> Result<bool, CastError> {
+    let status = device
+        .receiver
+        .get_status()
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    Ok(status
+        .applications
+        .iter()
+        .any(|app| app.session_id == session_id))
 }
 
 /// Loads `media` into a running Default Media Receiver; returns the media session id.
@@ -216,21 +242,30 @@ fn load_error(e: rust_cast::errors::Error) -> CastError {
 }
 
 /// Loads `media` into the receiver session that is already running (a seek in a
-/// converted stream is a new URL); returns the new media session id.
+/// converted stream is a new URL), or into a new one when the TV closed ours.
 pub async fn reload(
     host: String,
     port: u16,
     transport_id: String,
     session_id: String,
     media: CastMedia,
-) -> Result<i32, CastError> {
+) -> Result<ChromecastSession, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
+        let device = connect_receiver(host, port)?;
+        if !app_running(&device, &session_id)? {
+            tracing::debug!("the TV closed the cast app; launching it again");
+            return launch_and_load(&device, media);
+        }
         device
             .connection
             .connect(&transport_id)
             .map_err(|e| CastError::Protocol(e.to_string()))?;
-        load(&device, &transport_id, &session_id, media)
+        let media_session_id = load(&device, &transport_id, &session_id, media)?;
+        Ok(ChromecastSession {
+            session_id,
+            transport_id,
+            media_session_id,
+        })
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
@@ -239,9 +274,11 @@ pub async fn reload(
 /// The receiver's answer when a command names a media session it no longer has.
 const STALE_MEDIA_SESSION: &str = "INVALID_MEDIA_SESSION_ID";
 
-/// `true` when the receiver refused a command because the media session id is stale.
+/// `true` when the receiver refused a command because the media session id is stale,
+/// or because the media can't take it (finished or stopped on the TV).
 fn is_stale_media_session(e: &rust_cast::errors::Error) -> bool {
-    e.to_string().contains(STALE_MEDIA_SESSION)
+    let msg = e.to_string();
+    msg.contains(STALE_MEDIA_SESSION) || msg.contains("invalid player state")
 }
 
 /// The media session the receiver plays now: the newest one that is not idle (ids only
@@ -267,7 +304,7 @@ fn live_media_session(entries: &[StatusEntry], content_id: Option<&str>) -> Opti
         .or_else(|| entries.iter().map(|e| e.media_session_id).max())
 }
 
-/// Asks the receiver for every media session it has and picks the live one.
+/// Asks the receiver for every media session it has and picks the live (not idle) one.
 fn ask_live_media_session(
     device: &rust_cast::CastDevice<'_>,
     transport_id: &str,
@@ -276,21 +313,37 @@ fn ask_live_media_session(
         .media
         .get_status(transport_id, None)
         .map_err(|e| CastError::Protocol(e.to_string()))?;
-    Ok(live_media_session(&status.entries, None))
+    let live: Vec<StatusEntry> = status
+        .entries
+        .into_iter()
+        .filter(|e| e.player_state != PlayerState::Idle)
+        .collect();
+    Ok(live_media_session(&live, None))
 }
 
 /// Connects to the app and runs `command` with `media_session_id`. The receiver starts a
 /// new media session on its own now and then (a load from elsewhere, a restart after a
 /// stream problem), so when it calls the id stale the command is sent once more with the
 /// live one. Returns the id that worked, for the caller to keep.
+///
+/// [`CastError::NoActiveSession`] when nothing plays on the device any more: our app was
+/// closed, or it has no live media.
 fn with_media_session(
-    host: String,
-    port: u16,
-    transport_id: &str,
-    media_session_id: i32,
+    target: &Target,
     command: impl Fn(&rust_cast::CastDevice<'_>, i32) -> Result<(), rust_cast::errors::Error>,
 ) -> Result<i32, CastError> {
-    let device = connect(host, port)?;
+    let Target {
+        host,
+        port,
+        session_id,
+        transport_id,
+        media_session_id,
+    } = target;
+    let (transport_id, media_session_id) = (transport_id.as_str(), *media_session_id);
+    let device = connect_receiver(host.clone(), *port)?;
+    if !app_running(&device, session_id)? {
+        return Err(CastError::NoActiveSession);
+    }
     device
         .connection
         .connect(transport_id)
@@ -298,9 +351,11 @@ fn with_media_session(
     match command(&device, media_session_id) {
         Ok(()) => Ok(media_session_id),
         Err(e) if is_stale_media_session(&e) => {
-            let live = ask_live_media_session(&device, transport_id)?
-                .filter(|live| *live != media_session_id)
-                .ok_or(CastError::NoActiveSession)?;
+            let live =
+                ask_live_media_session(&device, transport_id)?.ok_or(CastError::NoActiveSession)?;
+            if live == media_session_id {
+                return Err(CastError::Protocol(e.to_string()));
+            }
             tracing::debug!(
                 stale = media_session_id,
                 live,
@@ -313,16 +368,29 @@ fn with_media_session(
     }
 }
 
+/// Where an active Chromecast cast is: device, receiver app and media session.
+#[derive(Debug, Clone)]
+pub struct Target {
+    /// Device host (IP).
+    pub host: String,
+    /// Cast v2 port (8009).
+    pub port: u16,
+    /// Receiver application session ID.
+    pub session_id: String,
+    /// Application transport ID.
+    pub transport_id: String,
+    /// Media session ID last known to play.
+    pub media_session_id: i32,
+}
+
 /// Pauses playback on an active Chromecast session; returns the media session id in use.
-pub async fn pause(
-    host: String,
-    port: u16,
-    transport_id: String,
-    media_session_id: i32,
-) -> Result<i32, CastError> {
+pub async fn pause(target: Target) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
-            device.media.pause(transport_id.as_str(), id).map(drop)
+        with_media_session(&target, |device, id| {
+            device
+                .media
+                .pause(target.transport_id.as_str(), id)
+                .map(drop)
         })
     })
     .await
@@ -330,15 +398,13 @@ pub async fn pause(
 }
 
 /// Resumes playback on an active Chromecast session; returns the media session id in use.
-pub async fn resume(
-    host: String,
-    port: u16,
-    transport_id: String,
-    media_session_id: i32,
-) -> Result<i32, CastError> {
+pub async fn resume(target: Target) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
-            device.media.play(transport_id.as_str(), id).map(drop)
+        with_media_session(&target, |device, id| {
+            device
+                .media
+                .play(target.transport_id.as_str(), id)
+                .map(drop)
         })
     })
     .await
@@ -347,18 +413,12 @@ pub async fn resume(
 
 /// Seeks an active Chromecast session to `position_secs`; returns the media session id
 /// in use.
-pub async fn seek(
-    host: String,
-    port: u16,
-    transport_id: String,
-    media_session_id: i32,
-    position_secs: f32,
-) -> Result<i32, CastError> {
+pub async fn seek(target: Target, position_secs: f32) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
+        with_media_session(&target, |device, id| {
             device
                 .media
-                .seek(transport_id.as_str(), id, Some(position_secs), None)
+                .seek(target.transport_id.as_str(), id, Some(position_secs), None)
                 .map(drop)
         })
     })
@@ -368,24 +428,29 @@ pub async fn seek(
 
 /// Asks an active Chromecast session where it is and whether it plays. Returns the
 /// status and the media session id it belongs to (the live one when ours is gone).
-pub async fn status(
-    host: String,
-    port: u16,
-    transport_id: String,
-    media_session_id: i32,
-) -> Result<(DevicePlaybackStatus, Option<i32>), CastError> {
+/// `Stopped` when the TV closed our app.
+pub async fn status(target: Target) -> Result<(DevicePlaybackStatus, Option<i32>), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
+        let device = connect_receiver(target.host, target.port)?;
+        if !app_running(&device, &target.session_id)? {
+            return Ok((
+                DevicePlaybackStatus {
+                    state: DeviceState::Stopped,
+                    ..DevicePlaybackStatus::default()
+                },
+                None,
+            ));
+        }
         device
             .connection
-            .connect(&transport_id)
+            .connect(target.transport_id.as_str())
             .map_err(|e| CastError::Protocol(e.to_string()))?;
         // All sessions, not ours by id: the receiver refuses a stale id outright.
         let status = device
             .media
-            .get_status(&transport_id, None)
+            .get_status(target.transport_id.as_str(), None)
             .map_err(|e| CastError::Protocol(e.to_string()))?;
-        Ok(status_for_session(&status.entries, media_session_id))
+        Ok(status_for_session(&status.entries, target.media_session_id))
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
@@ -441,11 +506,11 @@ pub fn status_from_entry(entry: &StatusEntry) -> DevicePlaybackStatus {
 /// Stops the active Default Media Receiver app on a Chromecast.
 pub async fn stop(host: String, port: u16, session_id: String) -> Result<(), CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
-        device
-            .connection
-            .connect("receiver-0")
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
+        let device = connect_receiver(host, port)?;
+        // Already closed on the TV: stopping it would wait for an answer that never comes.
+        if !app_running(&device, &session_id)? {
+            return Ok(());
+        }
         device
             .receiver
             .stop_app(session_id)
@@ -621,6 +686,11 @@ mod tests {
             "Invalid request (INVALID_MEDIA_SESSION_ID).".into(),
         );
         assert!(is_stale_media_session(&stale));
+        // Finished or stopped on the TV: the media can't take commands any more.
+        let idle = rust_cast::errors::Error::Internal(
+            "Request failed because of invalid player state.".into(),
+        );
+        assert!(is_stale_media_session(&idle));
         let other = rust_cast::errors::Error::Internal("Invalid request (Unknown).".into());
         assert!(!is_stale_media_session(&other));
     }

@@ -1634,6 +1634,27 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_never_answers_times_out() {
+        let url = "http://192.168.1.10:5000/stream/0/0";
+        let mut stream = MockTcpStream::new();
+        // Only broadcasts that answer nothing we asked; the stream then ends.
+        for _ in 0..3 {
+            stream.add_message(media_status(0, 3, "PLAYING", url));
+        }
+        let channel = MediaChannel {
+            sender: Cow::from(DEFAULT_SENDER_ID),
+            message_manager: Lrc::new(MessageManager::with_response_timeout(
+                stream,
+                std::time::Duration::ZERO,
+            )),
+        };
+
+        let err = channel.get_status("web-1", None).unwrap_err();
+
+        assert!(err.to_string().contains("no answer"), "{err}");
+    }
+
+    #[test]
     fn reloading_the_same_url_waits_past_the_replaced_idle_session() {
         let url = "http://192.168.1.10:5000/stream/0/0";
         let mut stream = MockTcpStream::new();

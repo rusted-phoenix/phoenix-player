@@ -91,17 +91,30 @@ where
     message_buffer: Lock<Vec<CastMessage>>,
     stream: Lock<S>,
     request_counter: Lock<NonZeroU32>,
+    /// [PHOENIX] How long `receive_find_map` waits for the answer it looks for.
+    response_timeout: std::time::Duration,
 }
+
+/// [PHOENIX] How long a request waits for its answer. A device that keeps sending other
+/// messages (heartbeats, broadcasts) but never the answer made callers wait forever.
+pub const RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl<S> MessageManager<S>
 where
     S: Write + Read,
 {
     pub fn new(stream: S) -> Self {
+        Self::with_response_timeout(stream, RESPONSE_TIMEOUT)
+    }
+
+    /// [PHOENIX] Like [`MessageManager::new`], waiting at most `response_timeout` for an
+    /// answer in `receive_find_map`.
+    pub fn with_response_timeout(stream: S, response_timeout: std::time::Duration) -> Self {
         MessageManager {
             stream: Lock::new(stream),
             message_buffer: Lock::new(vec![]),
             request_counter: Lock::new(NonZeroU32::MIN),
+            response_timeout,
         }
     }
 
@@ -209,7 +222,13 @@ where
     where
         F: Fn(&CastMessage) -> Result<Option<B>, Error>,
     {
+        let deadline = std::time::Instant::now() + self.response_timeout;
         loop {
+            if std::time::Instant::now() >= deadline {
+                return Err(Error::Internal(
+                    "no answer from the cast device in time".to_string(),
+                ));
+            }
             let message = self.read()?;
 
             // If message is found, just return mapped result, otherwise keep unprocessed message

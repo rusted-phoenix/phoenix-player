@@ -260,3 +260,93 @@ async fn a_media_session_the_tv_replaced_is_followed() {
     watch("after seek", 15).await;
     manager.stop().await.unwrap();
 }
+
+/// Closes whatever app runs on the Chromecast at `addr`, as Back/Home on the TV remote does.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+fn close_the_app_on_the_tv(addr: &str) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (host, port) = addr.rsplit_once(':').unwrap();
+    let device =
+        rust_cast::CastDevice::connect_without_host_verification(host, port.parse().unwrap())
+            .expect("connect");
+    device.connection.connect("receiver-0").unwrap();
+    let app = device
+        .receiver
+        .get_status()
+        .unwrap()
+        .applications
+        .into_iter()
+        .next()
+        .expect("an app runs on the TV");
+    device.receiver.stop_app(app.session_id.as_str()).expect("close the app");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "casts PHOENIX_TEST_FILE to the Chromecast in PHOENIX_TEST_DEVICE for ~1.5 minutes"]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+async fn play_after_the_tv_closed_the_cast_starts_it_there_again() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "phoenix_cast=debug".into()),
+        )
+        .try_init();
+    let spec = std::env::var("PHOENIX_TEST_DEVICE").expect("PHOENIX_TEST_DEVICE");
+    let mut parts = spec.splitn(3, '|');
+    let _kind = parts.next();
+    let address = parts.next().unwrap().to_owned();
+    let device = CastDevice {
+        id: "test".into(),
+        name: "Test device".into(),
+        kind: CastDeviceKind::Chromecast,
+        address: address.clone(),
+        model: parts.next().map(str::to_owned),
+    };
+    let manager = PhoenixCastManager::new().unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/ffmpeg/windows-x64");
+    let tools = FfmpegTools::in_dir(&repo)
+        .or_else(FfmpegTools::locate)
+        .expect("FFmpeg");
+    manager.set_converter(Some(Arc::new(Transcoder::new(tools))));
+    let media = CastMedia {
+        url: "http://127.0.0.1:9/original".into(),
+        source_url: Some(std::env::var("PHOENIX_TEST_FILE").expect("PHOENIX_TEST_FILE")),
+        title: "Phoenix test".into(),
+        content_type: "video/x-matroska".into(),
+        start_position_secs: Some(60),
+        ..CastMedia::default()
+    };
+    manager.play(&device, &media).await.expect("play");
+    let state = |m: &PhoenixCastManager| m.active_session().map(|s| (s.playing, s.position_secs));
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if state(&manager).and_then(|s| s.1).unwrap_or(0) > 66 {
+            break;
+        }
+    }
+    println!("playing: {:?}", state(&manager));
+
+    tokio::task::spawn_blocking(move || close_the_app_on_the_tv(&address))
+        .await
+        .unwrap();
+    println!("closed the cast app on the TV");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let closed = state(&manager);
+    println!("after closing: {closed:?}");
+    assert_eq!(closed.map(|s| s.0), Some(false), "the app should see the TV stopped");
+
+    let t = std::time::Instant::now();
+    manager.pause().await.expect("pause with nothing on the TV");
+    println!("pause took {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    manager.resume().await.expect("play starts it on the TV again");
+    println!("play took {:?}", t.elapsed());
+    for second in 0..25 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        println!("again {second:>2}s {:?}", state(&manager));
+    }
+    let again = state(&manager);
+    assert_eq!(again.map(|s| s.0), Some(true));
+    assert!(again.and_then(|s| s.1).unwrap_or(0) > closed.and_then(|s| s.1).unwrap_or(0));
+    manager.stop().await.unwrap();
+}

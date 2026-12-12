@@ -432,6 +432,11 @@ struct ActiveState {
     conversion: Option<Conversion>,
     /// The media as the caller asked for it (reloaded when the subtitle changes).
     media: CastMedia,
+    /// The device has played this cast (a later `Stopped` is not a load still starting).
+    ever_played: bool,
+    /// The device stopped after playing (finished, stopped or closed on the TV): play
+    /// and seek load the video there again instead of commanding media that is gone.
+    device_stopped: bool,
 }
 
 type ExternalPlayersCache = Arc<Mutex<Option<(Instant, Vec<CastDevice>)>>>;
@@ -448,6 +453,10 @@ pub struct PhoenixCastManager {
     external_players_cache: ExternalPlayersCache,
     /// Converts what a device can't play (ADR 0021); `None` = originals only.
     converter: Arc<Mutex<Option<Arc<Transcoder>>>>,
+    /// One pause/resume/seek/subtitle change at a time: two at once (quick ±10 s presses)
+    /// made two loads race on the device ("Load cancelled by another request") and could
+    /// store the older load's ids last.
+    commands: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl PhoenixCastManager {
@@ -467,6 +476,7 @@ impl PhoenixCastManager {
             last_ended_external: Arc::new(Mutex::new(None)),
             external_players_cache: Arc::new(Mutex::new(None)),
             converter: Arc::new(Mutex::new(None)),
+            commands: Arc::new(tokio::sync::Mutex::new(())),
         })
     }
 
@@ -662,6 +672,8 @@ impl PhoenixCastManager {
                     st.info.playing = true;
                     st.pending_start = None;
                     st.commands += 1;
+                    st.ever_played = false;
+                    st.device_stopped = false;
                     st.conversion = conversion;
                     return true;
                 }
@@ -735,6 +747,8 @@ impl PhoenixCastManager {
             st.info.playing = true;
             st.commands += 1;
             st.pending_start = None;
+            st.ever_played = false;
+            st.device_stopped = false;
         }
         Ok(())
     }
@@ -757,20 +771,14 @@ impl PhoenixCastManager {
                 transport_id,
                 ..
             } => {
-                let media_session_id = chromecast::reload(
-                    host.clone(),
-                    port,
-                    transport_id.clone(),
-                    session_id.clone(),
-                    media,
-                )
-                .await?;
+                let cc =
+                    chromecast::reload(host.clone(), port, transport_id, session_id, media).await?;
                 ActiveBackend::Chromecast {
                     host,
                     port,
-                    session_id,
-                    transport_id,
-                    media_session_id,
+                    session_id: cc.session_id,
+                    transport_id: cc.transport_id,
+                    media_session_id: cc.media_session_id,
                 }
             }
             ActiveBackend::External { .. } => {
@@ -788,6 +796,7 @@ impl PhoenixCastManager {
         subtitle_url: Option<String>,
         language: Option<String>,
     ) -> Result<(), CastError> {
+        let _one_at_a_time = self.commands.lock().await;
         let mut state = self.current()?;
         if matches!(state.backend, ActiveBackend::External { .. }) {
             return Err(CastError::NotSupported(
@@ -809,6 +818,16 @@ impl PhoenixCastManager {
             c.subtitle_vtt = vtt;
             c.original.subtitle_url = subtitle_url;
             c.original.subtitle_language = language;
+        }
+        state.conversion = conversion;
+        self.restart_at(state, position).await
+    }
+
+    /// Loads the cast on its device again at `position` (a new subtitle, or the device
+    /// stopped and the user plays or seeks).
+    async fn restart_at(&self, state: ActiveState, position: u64) -> Result<(), CastError> {
+        let mut conversion = state.conversion.clone();
+        if let Some(c) = conversion.as_mut() {
             if c.converting() {
                 let c = c.clone();
                 return self.seek_converted(state, c, position as f32).await;
@@ -832,6 +851,8 @@ impl PhoenixCastManager {
             st.info.position_secs = Some(position);
             st.info.playing = true;
             st.commands += 1;
+            st.ever_played = false;
+            st.device_stopped = false;
             // DLNA has no start time: seek once the TV plays.
             st.pending_start = (is_dlna && position > 0).then_some(position);
         }
@@ -873,6 +894,17 @@ impl PhoenixCastManager {
             .map_err(|_| CastError::Protocol("cast lock poisoned".into()))?
             .clone()
             .ok_or(CastError::NoActiveSession)
+    }
+
+    /// Notes that nothing plays on the device of cast `session` any more.
+    fn mark_device_stopped(&self, session: u64) {
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(st) = guard.as_mut()
+            && st.session == session
+        {
+            st.device_stopped = true;
+            st.info.playing = false;
+        }
     }
 
     /// Keeps the media session id a Chromecast uses now (it may start a new one by itself).
@@ -1025,6 +1057,8 @@ impl CastController for PhoenixCastManager {
                 pending_start,
                 conversion,
                 media: media.clone(),
+                ever_played: false,
+                device_stopped: false,
             });
         }
         if polls_device {
@@ -1034,25 +1068,28 @@ impl CastController for PhoenixCastManager {
     }
 
     async fn pause(&self) -> Result<(), CastError> {
+        let _one_at_a_time = self.commands.lock().await;
         let state = self.current()?;
-        match state.backend {
-            ActiveBackend::Dlna { control_url } => {
-                dlna::pause(&self.http, &control_url).await?;
-            }
-            ActiveBackend::Chromecast {
-                host,
-                port,
-                transport_id,
-                media_session_id,
-                ..
-            } => {
-                let id = chromecast::pause(host, port, transport_id, media_session_id).await?;
-                self.adopt_media_session(state.session, id);
-            }
-            ActiveBackend::External { .. } => {
-                return Err(CastError::NotSupported(
-                    "external players are controlled in their own window".into(),
-                ));
+        // Nothing plays on the device: there is nothing to pause.
+        if !state.device_stopped {
+            match &state.backend {
+                ActiveBackend::Dlna { control_url } => {
+                    dlna::pause(&self.http, control_url).await?;
+                }
+                ActiveBackend::Chromecast { .. } => {
+                    match chromecast::pause(chromecast_target(&state.backend)?).await {
+                        Ok(id) => self.adopt_media_session(state.session, id),
+                        Err(CastError::NoActiveSession) => {
+                            self.mark_device_stopped(state.session);
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                ActiveBackend::External { .. } => {
+                    return Err(CastError::NotSupported(
+                        "external players are controlled in their own window".into(),
+                    ));
+                }
             }
         }
         self.set_playing(false);
@@ -1060,20 +1097,26 @@ impl CastController for PhoenixCastManager {
     }
 
     async fn resume(&self) -> Result<(), CastError> {
+        let _one_at_a_time = self.commands.lock().await;
         let state = self.current()?;
-        match state.backend {
+        if state.device_stopped {
+            let at = restart_position(&state.info);
+            return self.restart_at(state, at).await;
+        }
+        match &state.backend {
             ActiveBackend::Dlna { control_url } => {
-                dlna::resume(&self.http, &control_url).await?;
+                dlna::resume(&self.http, control_url).await?;
             }
-            ActiveBackend::Chromecast {
-                host,
-                port,
-                transport_id,
-                media_session_id,
-                ..
-            } => {
-                let id = chromecast::resume(host, port, transport_id, media_session_id).await?;
-                self.adopt_media_session(state.session, id);
+            ActiveBackend::Chromecast { .. } => {
+                match chromecast::resume(chromecast_target(&state.backend)?).await {
+                    Ok(id) => self.adopt_media_session(state.session, id),
+                    // Closed or finished on the TV: load it there again.
+                    Err(CastError::NoActiveSession) => {
+                        let at = restart_position(&state.info);
+                        return self.restart_at(state, at).await;
+                    }
+                    Err(e) => return Err(e),
+                }
             }
             ActiveBackend::External { .. } => {
                 return Err(CastError::NotSupported(
@@ -1086,7 +1129,13 @@ impl CastController for PhoenixCastManager {
     }
 
     async fn seek(&self, position_secs: f32) -> Result<(), CastError> {
+        let _one_at_a_time = self.commands.lock().await;
         let state = self.current()?;
+        if state.device_stopped {
+            return self
+                .restart_at(state, position_secs.max(0.0).floor() as u64)
+                .await;
+        }
         if let Some(mut conversion) = state.conversion.clone().filter(Conversion::seeks_by_reload) {
             // A DLNA TV asks the conversion for the new time by itself (time seek);
             // else, or before the stream's start, the conversion restarts there.
@@ -1116,21 +1165,19 @@ impl CastController for PhoenixCastManager {
             }
             return self.seek_converted(state, conversion, position_secs).await;
         }
-        match state.backend {
+        match &state.backend {
             ActiveBackend::Dlna { control_url } => {
-                dlna::seek(&self.http, &control_url, position_secs).await?;
+                dlna::seek(&self.http, control_url, position_secs).await?;
             }
-            ActiveBackend::Chromecast {
-                host,
-                port,
-                transport_id,
-                media_session_id,
-                ..
-            } => {
-                let id =
-                    chromecast::seek(host, port, transport_id, media_session_id, position_secs)
-                        .await?;
-                self.adopt_media_session(state.session, id);
+            ActiveBackend::Chromecast { .. } => {
+                match chromecast::seek(chromecast_target(&state.backend)?, position_secs).await {
+                    Ok(id) => self.adopt_media_session(state.session, id),
+                    Err(CastError::NoActiveSession) => {
+                        let at = position_secs.max(0.0).floor() as u64;
+                        return self.restart_at(state, at).await;
+                    }
+                    Err(e) => return Err(e),
+                }
             }
             ActiveBackend::External { .. } => {
                 return Err(CastError::NotSupported(
@@ -1287,16 +1334,10 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
             ActiveBackend::Dlna { control_url } => {
                 dlna::status(&http, control_url).await.map(|s| (s, None))
             }
-            ActiveBackend::Chromecast {
-                host,
-                port,
-                transport_id,
-                media_session_id,
-                ..
-            } => {
-                chromecast::status(host.clone(), *port, transport_id.clone(), *media_session_id)
-                    .await
-            }
+            ActiveBackend::Chromecast { .. } => match chromecast_target(&backend) {
+                Ok(target) => chromecast::status(target).await,
+                Err(e) => Err(e),
+            },
             ActiveBackend::External { .. } => break,
         };
         match result {
@@ -1326,6 +1367,10 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
                 {
                     if matches!(status.state, DeviceState::Playing | DeviceState::Paused) {
                         start_at = st.pending_start.take();
+                        st.ever_played = true;
+                        st.device_stopped = false;
+                    } else if status.state == DeviceState::Stopped && st.ever_played {
+                        st.device_stopped = true;
                     }
                     if start_at.is_none() {
                         apply_device_status(&mut st.info, status);
@@ -1383,6 +1428,36 @@ fn watch_conversion(c: &mut Conversion, status: &mut DevicePlaybackStatus) -> bo
         _ => {}
     }
     !c.ever_played && (status.failed || c.stopped_polls >= 2)
+}
+
+/// The ids a Chromecast backend needs for a media command.
+fn chromecast_target(backend: &ActiveBackend) -> Result<chromecast::Target, CastError> {
+    match backend {
+        ActiveBackend::Chromecast {
+            host,
+            port,
+            session_id,
+            transport_id,
+            media_session_id,
+        } => Ok(chromecast::Target {
+            host: host.clone(),
+            port: *port,
+            session_id: session_id.clone(),
+            transport_id: transport_id.clone(),
+            media_session_id: *media_session_id,
+        }),
+        _ => Err(CastError::NotSupported("not a Chromecast cast".into())),
+    }
+}
+
+/// Where to load a cast again after the device stopped: where it was, or from the start
+/// when it had played to the end.
+fn restart_position(info: &CastSessionInfo) -> u64 {
+    let pos = info.position_secs.unwrap_or(0);
+    match info.duration_secs {
+        Some(dur) if dur > 0 && pos.saturating_add(10) >= dur => 0,
+        _ => pos,
+    }
 }
 
 /// Folds one TV status report into the session snapshot.
@@ -1551,6 +1626,8 @@ mod tests {
         time_seeks: bool,
         /// `TimeSeekRange.dlna.org` answers and body sizes the stream gave it.
         time_seek_answers: Vec<(String, usize)>,
+        /// Stopped with the TV's own remote: reports STOPPED until it gets a new URI.
+        stopped_on_tv: bool,
     }
 
     /// The fake TV asks `uri` for the stream from `at` seconds, like a TV that seeks.
@@ -1632,7 +1709,11 @@ mod tests {
                                 dlna::extract_xml_tag(&text, "CurrentURI").unwrap_or_default();
                             tv.uris.push(uri);
                             tv.polls = 0;
+                            tv.stopped_on_tv = false;
                             String::new()
+                        }
+                        "GetTransportInfo" if tv.stopped_on_tv => {
+                            "<CurrentTransportState>STOPPED</CurrentTransportState>".to_owned()
                         }
                         "GetTransportInfo" if tv.refuses_first && tv.uris.len() < 2 => {
                             "<CurrentTransportState>STOPPED</CurrentTransportState>".to_owned()
@@ -1788,6 +1869,67 @@ mod tests {
         manager.stop().await.expect("stop");
     }
 
+    #[tokio::test]
+    #[ignore = "binds a fake TV on this machine's LAN address and waits ~12 s"]
+    async fn play_after_the_tv_stopped_loads_the_video_there_again() {
+        let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let tv = Arc::new(Mutex::new(FakeRenderer::default()));
+        tokio::spawn(serve_fake_renderer(listener, tv.clone()));
+        let manager = PhoenixCastManager::new().expect("manager");
+        let device = CastDevice {
+            id: "dlna:test".into(),
+            name: "Test TV".into(),
+            kind: CastDeviceKind::Dlna,
+            address: format!("http://{ip}:{port}/upnp/control/avtransport"),
+            model: None,
+        };
+        let media = CastMedia {
+            url: format!("http://{ip}:5000/s/tok/stream/0/0"),
+            title: "Sintel".into(),
+            content_type: "video/mp4".into(),
+            ..CastMedia::default()
+        };
+        manager.play(&device, &media).await.expect("play");
+        tokio::time::sleep(Duration::from_millis(4500)).await;
+        manager.seek(600.0).await.expect("seek");
+
+        // Stopped with the TV's remote: the app shows it paused.
+        tv.lock().expect("tv").stopped_on_tv = true;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert!(!manager.active_session().expect("cast").playing);
+        // Pause has nothing to pause on the TV; play loads the video there again.
+        manager.pause().await.expect("pause");
+        manager.resume().await.expect("play again");
+        {
+            let tv = tv.lock().expect("tv");
+            assert!(
+                !tv.actions.contains(&"Pause".to_owned()),
+                "{:?}",
+                tv.actions
+            );
+            assert_eq!(tv.uris.len(), 2, "{:?}", tv.actions);
+        }
+        // ... and sends it back to 10:00 once it plays.
+        tokio::time::sleep(Duration::from_millis(4600)).await;
+        assert!(tv.lock().expect("tv").position >= 600);
+        assert!(manager.active_session().expect("cast").playing);
+        manager.stop().await.expect("stop");
+    }
+
+    #[test]
+    fn a_stopped_cast_starts_again_where_it_was_or_from_the_start_at_the_end() {
+        let mut info = sample_external_info();
+        info.position_secs = Some(600);
+        info.duration_secs = Some(5400);
+        assert_eq!(restart_position(&info), 600);
+        info.position_secs = Some(5395);
+        assert_eq!(restart_position(&info), 0);
+        info.duration_secs = None;
+        assert_eq!(restart_position(&info), 5395);
+    }
+
     #[test]
     fn apply_external_status_preserves_progress_on_vlc_eof_stop() {
         let mut info = sample_external_info();
@@ -1846,6 +1988,8 @@ mod tests {
             pending_start: None,
             conversion: None,
             media: CastMedia::default(),
+            ever_played: false,
+            device_stopped: false,
         });
 
         // Wait up to 2s for the short-lived process to finish; active_session() must clear it

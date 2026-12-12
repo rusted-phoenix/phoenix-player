@@ -1,6 +1,37 @@
 #![deny(warnings)]
 
-use std::{borrow::Cow, net::TcpStream, sync::Arc};
+use std::{
+    borrow::Cow,
+    net::{TcpStream, ToSocketAddrs},
+    sync::Arc,
+    time::Duration,
+};
+
+/// [PHOENIX] How long to try to reach a device. Without it, a TV that is off or gone from
+/// the network kept a connect waiting for the OS timeout (about 21 s on Windows).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// [PHOENIX] How long one read or write may stall: a device that went silent (Wi-Fi gone,
+/// switched off mid-request) otherwise blocked the calling thread forever.
+const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// [PHOENIX] Connects with [`CONNECT_TIMEOUT`] and sets [`IO_TIMEOUT`] on the socket.
+fn tcp_connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
+    let mut last = None;
+    for addr in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
+            Ok(stream) => {
+                stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                stream.set_write_timeout(Some(IO_TIMEOUT))?;
+                return Ok(stream);
+            }
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "no address for the cast device")
+    }))
+}
 
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, StreamOwned,
@@ -122,7 +153,7 @@ impl<'a> CastDevice<'a> {
             config.into(),
             ServerName::try_from(host.as_ref())?.to_owned(),
         )?;
-        let stream = StreamOwned::new(conn, TcpStream::connect((host.as_ref(), port))?);
+        let stream = StreamOwned::new(conn, tcp_connect(host.as_ref(), port)?);
 
         log::debug!("Connection with {host}:{port} successfully established.");
 
@@ -172,7 +203,7 @@ impl<'a> CastDevice<'a> {
                 Arc::new(config),
                 ServerName::try_from(host.as_ref())?.to_owned(),
             )?,
-            TcpStream::connect((host.as_ref(), port))?,
+            tcp_connect(host.as_ref(), port)?,
         );
 
         log::debug!("Connection with {host}:{port} successfully established.");
