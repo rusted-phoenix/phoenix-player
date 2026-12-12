@@ -20,8 +20,6 @@ also its release notes on GitHub.
   the app no longer crashes while you scroll along a row.
 - Android TV: 4K films play instead of showing a green picture. Compatibility video mode
   is now on by default on TVs; turn it off only if videos look wrong with it on.
-- Importing a sources configuration (Settings → Sources & addons → Import JSON / URL) no
-  longer ends in an error screen when the dialog closes.
 
 ## [1.1.0] - 2026-12-11
 
@@ -106,6 +104,8 @@ also its release notes on GitHub.
 - Casting a video that needs converting no longer drops a split second of sound where playback
   runs on into a part converted earlier (for example after seeking back), and the sound is no
   longer a hair behind the picture.
+- Importing a sources configuration (Settings → Sources & addons → Import JSON / URL) no
+  longer ends in an error screen when the dialog closes.
 
 ### Removed
 
