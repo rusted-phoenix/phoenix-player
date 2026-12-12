@@ -97,6 +97,12 @@ pub(crate) fn escape(s: &str) -> String {
     out
 }
 
+/// `https://trakt.tv/activate` → `trakt.tv/activate`.
+fn short_url(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.strip_suffix('/').unwrap_or(rest)
+}
+
 fn signed_in(text: &PageText, name: &str) -> String {
     format!(
         r#"<p class="ok">&#10003; {}</p>"#,
@@ -154,12 +160,15 @@ pub(crate) fn render(text: &PageText, state: &SetupState, flash: Option<(bool, &
             user_code,
         } => {
             body.push_str(&format!(
-                r#"<p>{}</p><p class="muted small">{}</p><p class="code">{}</p><a class="button" href="{}" target="_blank" rel="noreferrer noopener">{}</a><p class="muted">{}</p>"#,
+                r#"<p>{}</p><p class="muted small">{}</p><p class="code">{}</p><a class="button" href="{}" target="_blank" rel="noreferrer noopener">{}</a><p class="addr">{}</p><p class="muted">{}</p>"#,
                 escape(&text.trakt_sign_in_help),
                 escape(&text.trakt_code_label),
                 escape(user_code),
                 escape(verification_url),
                 escape(&text.trakt_open_sign_in),
+                // Also as text: on iPhones Safari may hand the link to the Trakt
+                // app, so the address can be typed in the browser instead.
+                escape(short_url(verification_url)),
                 escape(&text.trakt_after_help),
             ));
             body.push_str(&format!(
@@ -228,6 +237,7 @@ button,.button{display:inline-block;margin-top:10px;padding:12px 18px;font-size:
 form{margin:6px 0 12px}details{margin-top:8px}summary{color:#a3a6b4;cursor:pointer}\
 .flash{padding:10px 12px;border-radius:8px}.good{background:#15361f;color:#8ee6a5}.bad{background:#3a1518;color:#ffb3b5}\
 .ok{color:#8ee6a5;font-weight:600}\
+.addr{margin:8px 0 0;font:600 15px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-user-select:all;user-select:all}\
 .code{font:700 32px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:4px;margin:4px 0 6px;-webkit-user-select:all;user-select:all}";
 
 #[cfg(test)]
@@ -304,6 +314,9 @@ mod tests {
         );
         assert!(sign_in.contains(r#"href="https://trakt.example.test/activate?a=1&amp;b=2""#));
         assert!(sign_in.contains(r#"<p class="code">5055CC52</p>"#));
+        assert!(sign_in.contains(r#"<p class="addr">trakt.example.test/activate?a=1&amp;b=2</p>"#));
+        assert_eq!(short_url("https://trakt.tv/activate"), "trakt.tv/activate");
+        assert_eq!(short_url("https://trakt.tv/"), "trakt.tv");
         assert!(sign_in.contains(r#"rel="noreferrer noopener""#));
         assert!(
             !sign_in.contains("value=\"trakt_code\""),
