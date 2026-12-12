@@ -36,6 +36,7 @@ import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
+import '../../cast/application/cast_error.dart';
 import '../application/cast_clock.dart';
 import '../application/device_decoders.dart';
 import '../application/keep_awake.dart';
@@ -976,7 +977,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (e) {
       if (!_disposed && mounted) {
         setState(() => _castBusy = false);
-        _showOsd(currentL10n.osdCastFailed('$e'));
+        _showOsd(currentL10n.osdCastFailed(friendlyCastError(e)));
       }
     }
   }
@@ -1042,7 +1043,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       );
     } catch (e) {
       _castSubtitleKey = null;
-      _showOsd(currentL10n.osdRemoteError('$e'));
+      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e)));
     }
   }
 
@@ -1069,7 +1070,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         });
       }
     } catch (e) {
-      _showOsd(currentL10n.osdRemoteError('$e'));
+      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e)));
     }
   }
 
@@ -1082,7 +1083,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _castClock.start(next);
       _showOsd(currentL10n.osdCastSeek(formatTimestamp(next.round())));
     } catch (e) {
-      _showOsd(currentL10n.osdSeekError('$e'));
+      _showOsd(currentL10n.osdSeekError(friendlyCastError(e)));
     }
   }
 

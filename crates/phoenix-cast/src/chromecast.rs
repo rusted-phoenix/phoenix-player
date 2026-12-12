@@ -161,15 +161,22 @@ fn load(
         duration: media.duration_secs.map(|d| d as f32),
         metadata: Some(meta),
     };
+    let url = cast_media.content_id.clone();
     let status = device
         .media
         .load_with_opts(transport_id, session_id, &cast_media, options)
         .map_err(load_error)?;
-    Ok(status
-        .entries
-        .first()
-        .map(|e| e.media_session_id)
-        .unwrap_or(1))
+    // The answer may be a broadcast about the session this load replaced (same URL when
+    // only the subtitle changed), so take the newest live entry, or ask.
+    match live_media_session(&status.entries, Some(&url)).filter(|_| {
+        status
+            .entries
+            .iter()
+            .any(|e| e.player_state != PlayerState::Idle)
+    }) {
+        Some(id) => Ok(id),
+        None => Ok(ask_live_media_session(device, transport_id)?.unwrap_or(1)),
+    }
 }
 
 /// Start where the viewer was, not at 0:00, with the chosen subtitle on.
@@ -229,107 +236,183 @@ pub async fn reload(
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
-/// Pauses playback on an active Chromecast session.
+/// The receiver's answer when a command names a media session it no longer has.
+const STALE_MEDIA_SESSION: &str = "INVALID_MEDIA_SESSION_ID";
+
+/// `true` when the receiver refused a command because the media session id is stale.
+fn is_stale_media_session(e: &rust_cast::errors::Error) -> bool {
+    e.to_string().contains(STALE_MEDIA_SESSION)
+}
+
+/// The media session the receiver plays now: the newest one that is not idle (ids only
+/// grow), preferring entries for `content_id`; else the newest of any kind.
+fn live_media_session(entries: &[StatusEntry], content_id: Option<&str>) -> Option<i32> {
+    let ours = |e: &&StatusEntry| {
+        content_id.is_none_or(|id| e.media.as_ref().is_some_and(|m| m.content_id == id))
+    };
+    let active = |e: &&StatusEntry| !matches!(e.player_state, PlayerState::Idle);
+    entries
+        .iter()
+        .filter(active)
+        .filter(ours)
+        .map(|e| e.media_session_id)
+        .max()
+        .or_else(|| {
+            entries
+                .iter()
+                .filter(active)
+                .map(|e| e.media_session_id)
+                .max()
+        })
+        .or_else(|| entries.iter().map(|e| e.media_session_id).max())
+}
+
+/// Asks the receiver for every media session it has and picks the live one.
+fn ask_live_media_session(
+    device: &rust_cast::CastDevice<'_>,
+    transport_id: &str,
+) -> Result<Option<i32>, CastError> {
+    let status = device
+        .media
+        .get_status(transport_id, None)
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    Ok(live_media_session(&status.entries, None))
+}
+
+/// Connects to the app and runs `command` with `media_session_id`. The receiver starts a
+/// new media session on its own now and then (a load from elsewhere, a restart after a
+/// stream problem), so when it calls the id stale the command is sent once more with the
+/// live one. Returns the id that worked, for the caller to keep.
+fn with_media_session(
+    host: String,
+    port: u16,
+    transport_id: &str,
+    media_session_id: i32,
+    command: impl Fn(&rust_cast::CastDevice<'_>, i32) -> Result<(), rust_cast::errors::Error>,
+) -> Result<i32, CastError> {
+    let device = connect(host, port)?;
+    device
+        .connection
+        .connect(transport_id)
+        .map_err(|e| CastError::Protocol(e.to_string()))?;
+    match command(&device, media_session_id) {
+        Ok(()) => Ok(media_session_id),
+        Err(e) if is_stale_media_session(&e) => {
+            let live = ask_live_media_session(&device, transport_id)?
+                .filter(|live| *live != media_session_id)
+                .ok_or(CastError::NoActiveSession)?;
+            tracing::debug!(
+                stale = media_session_id,
+                live,
+                "Chromecast media session changed"
+            );
+            command(&device, live).map_err(|e| CastError::Protocol(e.to_string()))?;
+            Ok(live)
+        }
+        Err(e) => Err(CastError::Protocol(e.to_string())),
+    }
+}
+
+/// Pauses playback on an active Chromecast session; returns the media session id in use.
 pub async fn pause(
     host: String,
     port: u16,
     transport_id: String,
     media_session_id: i32,
-) -> Result<(), CastError> {
+) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
-        device
-            .connection
-            .connect(&transport_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        device
-            .media
-            .pause(&transport_id, media_session_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        Ok(())
+        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
+            device.media.pause(transport_id.as_str(), id).map(drop)
+        })
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
-/// Resumes playback on an active Chromecast session.
+/// Resumes playback on an active Chromecast session; returns the media session id in use.
 pub async fn resume(
     host: String,
     port: u16,
     transport_id: String,
     media_session_id: i32,
-) -> Result<(), CastError> {
+) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
-        device
-            .connection
-            .connect(&transport_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        device
-            .media
-            .play(&transport_id, media_session_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        Ok(())
+        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
+            device.media.play(transport_id.as_str(), id).map(drop)
+        })
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
-/// Seeks an active Chromecast session to `position_secs`.
+/// Seeks an active Chromecast session to `position_secs`; returns the media session id
+/// in use.
 pub async fn seek(
     host: String,
     port: u16,
     transport_id: String,
     media_session_id: i32,
     position_secs: f32,
-) -> Result<(), CastError> {
+) -> Result<i32, CastError> {
     tokio::task::spawn_blocking(move || {
-        let device = connect(host, port)?;
-        device
-            .connection
-            .connect(&transport_id)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        device
-            .media
-            .seek(&transport_id, media_session_id, Some(position_secs), None)
-            .map_err(|e| CastError::Protocol(e.to_string()))?;
-        Ok(())
+        with_media_session(host, port, &transport_id, media_session_id, |device, id| {
+            device
+                .media
+                .seek(transport_id.as_str(), id, Some(position_secs), None)
+                .map(drop)
+        })
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
-/// Asks an active Chromecast session where it is and whether it plays.
+/// Asks an active Chromecast session where it is and whether it plays. Returns the
+/// status and the media session id it belongs to (the live one when ours is gone).
 pub async fn status(
     host: String,
     port: u16,
     transport_id: String,
     media_session_id: i32,
-) -> Result<DevicePlaybackStatus, CastError> {
+) -> Result<(DevicePlaybackStatus, Option<i32>), CastError> {
     tokio::task::spawn_blocking(move || {
         let device = connect(host, port)?;
         device
             .connection
             .connect(&transport_id)
             .map_err(|e| CastError::Protocol(e.to_string()))?;
+        // All sessions, not ours by id: the receiver refuses a stale id outright.
         let status = device
             .media
-            .get_status(&transport_id, Some(media_session_id))
+            .get_status(&transport_id, None)
             .map_err(|e| CastError::Protocol(e.to_string()))?;
-        Ok(status
-            .entries
-            .iter()
-            .find(|e| e.media_session_id == media_session_id)
-            .or(status.entries.first())
-            .map(status_from_entry)
-            // No media entry: the receiver dropped it (finished or stopped on the TV).
-            .unwrap_or(DevicePlaybackStatus {
-                state: DeviceState::Stopped,
-                ..DevicePlaybackStatus::default()
-            }))
+        Ok(status_for_session(&status.entries, media_session_id))
     })
     .await
     .map_err(|e| CastError::Protocol(e.to_string()))?
+}
+
+/// Picks our media session's entry, or the live one when the receiver replaced ours.
+fn status_for_session(
+    entries: &[StatusEntry],
+    media_session_id: i32,
+) -> (DevicePlaybackStatus, Option<i32>) {
+    let id = entries
+        .iter()
+        .any(|e| e.media_session_id == media_session_id)
+        .then_some(media_session_id)
+        .or_else(|| live_media_session(entries, None));
+    let entry = entries.iter().find(|e| Some(e.media_session_id) == id);
+    match entry {
+        Some(entry) => (status_from_entry(entry), id),
+        // No media entry: the receiver dropped it (finished or stopped on the TV).
+        None => (
+            DevicePlaybackStatus {
+                state: DeviceState::Stopped,
+                ..DevicePlaybackStatus::default()
+            },
+            None,
+        ),
+    }
 }
 
 /// Maps one Cast media status entry onto the shared status shape.
@@ -478,6 +561,68 @@ mod tests {
             current_time: time,
             supported_media_commands: 15,
         }
+    }
+
+    fn session(id: i32, state: PlayerState, url: &str) -> StatusEntry {
+        let mut e = entry(state, Some(16.0), Some(8700.0));
+        e.media_session_id = id;
+        if let Some(m) = e.media.as_mut() {
+            m.content_id = url.into();
+        }
+        e
+    }
+
+    #[test]
+    fn a_replaced_media_session_is_followed_to_the_live_one() {
+        let film = "http://192.168.1.10:5001/t/s/1/0/video.m3u8";
+        // The TV dropped our session 3 and plays the film as session 4.
+        let entries = [
+            session(3, PlayerState::Idle, film),
+            session(4, PlayerState::Playing, film),
+        ];
+        let (status, id) = status_for_session(&entries, 2);
+        assert_eq!(id, Some(4));
+        assert_eq!(status.state, DeviceState::Playing);
+        assert_eq!(status.position_secs, Some(16));
+        // Ours is still there: keep it.
+        assert_eq!(status_for_session(&entries, 3).1, Some(3));
+        // Nothing left on the TV: stopped, no id to keep.
+        let (gone, none) = status_for_session(&[], 4);
+        assert_eq!((gone.state, none), (DeviceState::Stopped, None));
+    }
+
+    #[test]
+    fn the_live_media_session_is_the_newest_that_plays() {
+        let film = "http://192.168.1.10:5001/t/s/1/0/video.m3u8";
+        let other = "http://192.168.1.10:5001/t/s/1/60/video.m3u8";
+        // A reload of the same URL: the replaced session's idle entry is not the new one.
+        let entries = [
+            session(5, PlayerState::Idle, film),
+            session(6, PlayerState::Buffering, film),
+        ];
+        assert_eq!(live_media_session(&entries, Some(film)), Some(6));
+        // Our URL first, then any live one, then any at all.
+        let mixed = [
+            session(7, PlayerState::Paused, film),
+            session(8, PlayerState::Playing, other),
+        ];
+        assert_eq!(live_media_session(&mixed, Some(film)), Some(7));
+        assert_eq!(live_media_session(&mixed, None), Some(8));
+        assert_eq!(
+            live_media_session(&[session(9, PlayerState::Idle, film)], None),
+            Some(9)
+        );
+        assert_eq!(live_media_session(&[], None), None);
+    }
+
+    #[test]
+    fn a_stale_media_session_is_recognised() {
+        let stale = rust_cast::errors::Error::Internal(
+            "Invalid request (INVALID_MEDIA_SESSION_ID).".into(),
+        );
+        assert!(is_stale_media_session(&stale));
+        let other = rust_cast::errors::Error::Internal("Invalid request (Unknown).".into());
+        assert!(!is_stale_media_session(&other));
     }
 
     #[test]

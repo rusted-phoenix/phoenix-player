@@ -18,6 +18,13 @@ also its release notes on GitHub.
   gone from TV Settings and always off on TVs. A TV deletes a video when you leave the
   player, so they did little there but add load.
 
+### Fixed
+
+- Chromecast: pausing, resuming or jumping no longer fails with "Invalid request
+  (INVALID_MEDIA_SESSION_ID)", and the time shown no longer freezes, when the TV had started
+  the video anew (for example after a subtitle change). Cast errors now show a short message
+  instead of a technical dump.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

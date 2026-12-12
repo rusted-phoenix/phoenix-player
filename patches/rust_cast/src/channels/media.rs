@@ -1142,15 +1142,15 @@ where
                     // [WORKAROUND] In some cases we don't receive response (e.g. from YouTube app),
                     // so let's just wait for the response with the media we're interested in and
                     // return it.
-                    let has_media = {
-                        status.entries.iter().any(|entry| {
-                            if let Some(ref loaded_media) = entry.media {
-                                return loaded_media.content_id == media.content_id;
-                            }
-
-                            false
-                        })
-                    };
+                    // [PHOENIX] An idle entry is the session this load replaces (same URL when
+                    // the same media is loaded again), not the new one: wait on.
+                    let has_media = status.entries.iter().any(|entry| {
+                        entry.player_state != PlayerState::Idle
+                            && entry
+                                .media
+                                .as_ref()
+                                .is_some_and(|m| m.content_id == media.content_id)
+                    });
 
                     if has_media {
                         return Ok(Some(status));
@@ -1609,6 +1609,53 @@ mod tests {
             assert_eq!(1.0, entry.playback_rate);
             assert_eq!(2300, entry.supported_media_commands);
         }
+    }
+
+    fn media_status(request_id: u32, session: i32, state: &str, url: &str) -> crate::cast::cast_channel::CastMessage {
+        let payload = format!(
+            r#"{{"requestId":{request_id},"type":"{MESSAGE_TYPE_MEDIA_STATUS}","status":[{{
+                "mediaSessionId":{session},"playerState":"{state}","playbackRate":1.0,
+                "supportedMediaCommands":15,
+                "media":{{"contentId":"{url}","contentType":"video/mp4","streamType":"BUFFERED"}}
+            }}]}}"#
+        );
+        crate::cast::cast_channel::CastMessage {
+            protocol_version: Some(EnumOrUnknown::new(ProtocolVersion::CASTV2_1_2)),
+            source_id: Some(DEFAULT_RECEIVER_ID.to_string()),
+            destination_id: Some(DEFAULT_SENDER_ID.to_string()),
+            namespace: Some(CHANNEL_NAMESPACE.to_string()),
+            payload_type: Some(EnumOrUnknown::new(PayloadType::STRING)),
+            payload_utf8: Some(payload),
+            payload_binary: None,
+            continued: None,
+            remaining_length: None,
+            special_fields: Default::default(),
+        }
+    }
+
+    #[test]
+    fn reloading_the_same_url_waits_past_the_replaced_idle_session() {
+        let url = "http://192.168.1.10:5000/stream/0/0";
+        let mut stream = MockTcpStream::new();
+        // The replaced session goes idle first (a broadcast, request id 0), then the new
+        // session answers the load.
+        stream.add_message(media_status(0, 3, "IDLE", url));
+        stream.add_message(media_status(1, 4, "BUFFERING", url));
+        let channel = MediaChannel {
+            sender: Cow::from(DEFAULT_SENDER_ID),
+            message_manager: Lrc::new(MessageManager::new(stream)),
+        };
+        let media = Media {
+            content_id: url.to_string(),
+            content_type: "video/mp4".to_string(),
+            stream_type: StreamType::Buffered,
+            duration: None,
+            metadata: None,
+        };
+
+        let status = channel.load("web-1", "session", &media).unwrap();
+
+        assert_eq!(status.entries[0].media_session_id, 4);
     }
 
     #[test]

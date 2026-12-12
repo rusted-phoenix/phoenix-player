@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../application/cast_error.dart';
 import '../data/system_chromecast_discovery.dart';
 import '../../../src/rust/api/types.dart';
 import '../../../ui/theme/phoenix_glass.dart';
@@ -50,7 +51,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = friendlyCastError(e);
           _scanning = false;
         });
       }

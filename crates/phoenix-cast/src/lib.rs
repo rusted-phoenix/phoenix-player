@@ -875,6 +875,19 @@ impl PhoenixCastManager {
             .ok_or(CastError::NoActiveSession)
     }
 
+    /// Keeps the media session id a Chromecast uses now (it may start a new one by itself).
+    fn adopt_media_session(&self, session: u64, id: i32) {
+        if let Ok(mut guard) = self.active.lock()
+            && let Some(st) = guard.as_mut()
+            && st.session == session
+            && let ActiveBackend::Chromecast {
+                media_session_id, ..
+            } = &mut st.backend
+        {
+            *media_session_id = id;
+        }
+    }
+
     fn set_playing(&self, playing: bool) {
         if let Ok(mut guard) = self.active.lock()
             && let Some(st) = guard.as_mut()
@@ -1033,7 +1046,8 @@ impl CastController for PhoenixCastManager {
                 media_session_id,
                 ..
             } => {
-                chromecast::pause(host, port, transport_id, media_session_id).await?;
+                let id = chromecast::pause(host, port, transport_id, media_session_id).await?;
+                self.adopt_media_session(state.session, id);
             }
             ActiveBackend::External { .. } => {
                 return Err(CastError::NotSupported(
@@ -1058,7 +1072,8 @@ impl CastController for PhoenixCastManager {
                 media_session_id,
                 ..
             } => {
-                chromecast::resume(host, port, transport_id, media_session_id).await?;
+                let id = chromecast::resume(host, port, transport_id, media_session_id).await?;
+                self.adopt_media_session(state.session, id);
             }
             ActiveBackend::External { .. } => {
                 return Err(CastError::NotSupported(
@@ -1112,7 +1127,10 @@ impl CastController for PhoenixCastManager {
                 media_session_id,
                 ..
             } => {
-                chromecast::seek(host, port, transport_id, media_session_id, position_secs).await?;
+                let id =
+                    chromecast::seek(host, port, transport_id, media_session_id, position_secs)
+                        .await?;
+                self.adopt_media_session(state.session, id);
             }
             ActiveBackend::External { .. } => {
                 return Err(CastError::NotSupported(
@@ -1266,7 +1284,9 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
             break;
         };
         let result = match &backend {
-            ActiveBackend::Dlna { control_url } => dlna::status(&http, control_url).await,
+            ActiveBackend::Dlna { control_url } => {
+                dlna::status(&http, control_url).await.map(|s| (s, None))
+            }
             ActiveBackend::Chromecast {
                 host,
                 port,
@@ -1280,7 +1300,10 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
             ActiveBackend::External { .. } => break,
         };
         match result {
-            Ok(mut status) => {
+            Ok((mut status, media_session)) => {
+                if let Some(id) = media_session {
+                    manager.adopt_media_session(session, id);
+                }
                 tracing::debug!(?status, "cast device status");
                 failures = 0;
                 let mut retry = false;

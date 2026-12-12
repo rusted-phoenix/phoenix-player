@@ -13,3 +13,8 @@ segments are fragmented MP4 (the receiver assumes MPEG-TS otherwise).
 
 The LOAD request's JSON is built by `channels::media::load_payload`, split out of
 `MediaChannel::load_with_queue` so it can be tested without a device.
+
+Change: `load_with_queue`'s fallback (a status broadcast without our request id that shows
+the loaded URL) skips idle entries. Loading the same URL again (a new subtitle) made the
+receiver broadcast the replaced session as IDLE first, and that old media session id was
+taken for the new one; the next pause/seek then failed with `INVALID_MEDIA_SESSION_ID`.
