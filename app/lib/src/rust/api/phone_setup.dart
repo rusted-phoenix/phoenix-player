@@ -7,9 +7,14 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `message`, `page_text`, `trakt_start`
+// These functions are ignored because they are not marked as `pub`: `message`, `page_text`, `sources_changed`, `trakt_start`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppAccounts`, `Errors`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `state`
+
+/// Changes each time the phone page adds, imports or removes sources: when it
+/// differs from the last value seen, reload the settings.
+BigInt phoneSetupSourcesRevision() =>
+    RustLib.instance.api.crateApiPhoneSetupPhoneSetupSourcesRevision();
 
 /// Opens the phone setup page (closing an earlier one) on this device's LAN
 /// address. Fails without a network.
@@ -66,6 +71,20 @@ class PhoneSetupTextItem {
   final String lang;
   final String title;
   final String intro;
+  final String sourcesHeading;
+  final String addAddonHelp;
+  final String addAddonLabel;
+  final String add;
+  final String importHelp;
+  final String importLabel;
+  final String import_;
+  final String installed;
+  final String streamLabel;
+  final String subtitlesLabel;
+  final String catalogLabel;
+  final String catalogDefault;
+  final String noStream;
+  final String remove;
   final String traktHeading;
   final String traktClientIdHelp;
   final String traktClientIdLabel;
@@ -95,10 +114,27 @@ class PhoneSetupTextItem {
   /// Shown when OpenSubtitles.com refuses the API key.
   final String errorOsApiKey;
 
+  /// Shown when an addon address has no manifest (HTTP 404).
+  final String errorNoManifest;
+
   const PhoneSetupTextItem({
     required this.lang,
     required this.title,
     required this.intro,
+    required this.sourcesHeading,
+    required this.addAddonHelp,
+    required this.addAddonLabel,
+    required this.add,
+    required this.importHelp,
+    required this.importLabel,
+    required this.import_,
+    required this.installed,
+    required this.streamLabel,
+    required this.subtitlesLabel,
+    required this.catalogLabel,
+    required this.catalogDefault,
+    required this.noStream,
+    required this.remove,
     required this.traktHeading,
     required this.traktClientIdHelp,
     required this.traktClientIdLabel,
@@ -121,6 +157,7 @@ class PhoneSetupTextItem {
     required this.errorTraktClientId,
     required this.errorOsLogin,
     required this.errorOsApiKey,
+    required this.errorNoManifest,
   });
 
   @override
@@ -128,6 +165,20 @@ class PhoneSetupTextItem {
       lang.hashCode ^
       title.hashCode ^
       intro.hashCode ^
+      sourcesHeading.hashCode ^
+      addAddonHelp.hashCode ^
+      addAddonLabel.hashCode ^
+      add.hashCode ^
+      importHelp.hashCode ^
+      importLabel.hashCode ^
+      import_.hashCode ^
+      installed.hashCode ^
+      streamLabel.hashCode ^
+      subtitlesLabel.hashCode ^
+      catalogLabel.hashCode ^
+      catalogDefault.hashCode ^
+      noStream.hashCode ^
+      remove.hashCode ^
       traktHeading.hashCode ^
       traktClientIdHelp.hashCode ^
       traktClientIdLabel.hashCode ^
@@ -149,7 +200,8 @@ class PhoneSetupTextItem {
       footer.hashCode ^
       errorTraktClientId.hashCode ^
       errorOsLogin.hashCode ^
-      errorOsApiKey.hashCode;
+      errorOsApiKey.hashCode ^
+      errorNoManifest.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -159,6 +211,20 @@ class PhoneSetupTextItem {
           lang == other.lang &&
           title == other.title &&
           intro == other.intro &&
+          sourcesHeading == other.sourcesHeading &&
+          addAddonHelp == other.addAddonHelp &&
+          addAddonLabel == other.addAddonLabel &&
+          add == other.add &&
+          importHelp == other.importHelp &&
+          importLabel == other.importLabel &&
+          import_ == other.import_ &&
+          installed == other.installed &&
+          streamLabel == other.streamLabel &&
+          subtitlesLabel == other.subtitlesLabel &&
+          catalogLabel == other.catalogLabel &&
+          catalogDefault == other.catalogDefault &&
+          noStream == other.noStream &&
+          remove == other.remove &&
           traktHeading == other.traktHeading &&
           traktClientIdHelp == other.traktClientIdHelp &&
           traktClientIdLabel == other.traktClientIdLabel &&
@@ -180,7 +246,8 @@ class PhoneSetupTextItem {
           footer == other.footer &&
           errorTraktClientId == other.errorTraktClientId &&
           errorOsLogin == other.errorOsLogin &&
-          errorOsApiKey == other.errorOsApiKey;
+          errorOsApiKey == other.errorOsApiKey &&
+          errorNoManifest == other.errorNoManifest;
 }
 
 /// The Trakt code waiting for approval, shown on the TV too.

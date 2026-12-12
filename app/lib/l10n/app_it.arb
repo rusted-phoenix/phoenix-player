@@ -656,7 +656,7 @@
   "tvKeyboardSearch": "Cerca",
   "tvKeyboardHintSystem": "La tastiera del televisore (voce, altre lingue)",
   "phoneSetupTitle": "Configura dal telefono",
-  "phoneSetupSubtitle": "Scrivi i dati di Trakt e OpenSubtitles con la tastiera del telefono",
+  "phoneSetupSubtitle": "Aggiungi fonti e configura Trakt e OpenSubtitles con la tastiera del telefono",
   "phoneSetupScan": "Inquadra questo codice con la fotocamera del telefono. Il telefono deve essere sulla stessa Wi-Fi di questo TV.",
   "phoneSetupOrOpen": "Oppure apri questo indirizzo nel browser del telefono:",
   "phoneSetupStarting": "Apertura della pagina di configurazione…",
@@ -683,5 +683,13 @@
   "tvTraktDisconnectBody": "Questo TV smette di dire a Trakt cosa guardi. Puoi ricollegarlo con «Configura dal telefono».",
   "tvOsSignOutTitle": "Uscire da OpenSubtitles.com?",
   "tvOsSignOutBody": "I sottotitoli funzionano anche senza account, con meno download al giorno.",
-  "tvTraktSyncing": "Sincronizzazione con Trakt…"
+  "tvTraktSyncing": "Sincronizzazione con Trakt…",
+  "phonePageAddAddonHelp": "Incolla l'indirizzo di un addon (l'URL del suo manifest). Viene aggiunto dove indica il manifest: stream, sottotitoli o catalogo.",
+  "phonePageAddonAddress": "Indirizzo dell'addon",
+  "phonePageImportLabel": "JSON o indirizzo del bundle",
+  "phonePageInstalled": "Installati",
+  "phonePageCatalogDefault": "Catalogo integrato",
+  "phonePageNoStream": "Ancora nessun addon di stream: non si riproduce nulla finché non ne aggiungi uno.",
+  "phonePageRemove": "Rimuovi",
+  "phoneSetupSourcesCount": "{count, plural, =0{Nessun addon di stream} =1{1 addon di stream} other{{count} addon di stream}}"
 }

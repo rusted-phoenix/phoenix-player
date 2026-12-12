@@ -28,8 +28,8 @@ use tokio::sync::Notify;
 
 pub use page::PageText;
 
-/// Largest form body the page accepts.
-const MAX_FORM_BYTES: usize = 16 * 1024;
+/// Largest form body the page accepts (a pasted sources bundle is the biggest).
+const MAX_FORM_BYTES: usize = 256 * 1024;
 
 /// Errors from the setup server.
 #[derive(Debug, thiserror::Error)]
@@ -76,9 +76,52 @@ pub struct OpenSubtitlesSetup {
     pub signed_in_as: Option<String>,
 }
 
+/// Which list an installed addon is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    /// Stream addons (where videos come from).
+    Stream,
+    /// Subtitle addons.
+    Subtitles,
+    /// The catalog addon replacing the built-in one.
+    Catalog,
+}
+
+impl SourceKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stream => "stream",
+            Self::Subtitles => "subtitles",
+            Self::Catalog => "catalog",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "stream" => Some(Self::Stream),
+            "subtitles" => Some(Self::Subtitles),
+            "catalog" => Some(Self::Catalog),
+            _ => None,
+        }
+    }
+}
+
+/// Installed addons as the page lists them (addresses as saved).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourcesSetup {
+    /// Stream addon addresses.
+    pub stream: Vec<String>,
+    /// Subtitle addon addresses.
+    pub subtitles: Vec<String>,
+    /// The catalog addon address, or `None` for the built-in catalog.
+    pub catalog: Option<String>,
+}
+
 /// What the page shows, read from the app on every page load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupState {
+    /// Sources & addons.
+    pub sources: SourcesSetup,
     /// Trakt.
     pub trakt: TraktSetup,
     /// OpenSubtitles.com.
@@ -88,6 +131,17 @@ pub struct SetupState {
 /// A form sent from the phone.
 #[derive(Clone, PartialEq, Eq)]
 pub enum SetupAction {
+    /// Add the addon at this address (its manifest decides which lists).
+    AddAddon(String),
+    /// Import a sources bundle: pasted JSON or the bundle's address.
+    ImportSources(String),
+    /// Remove an installed addon (for the catalog: back to the built-in one).
+    RemoveSource {
+        /// Which list.
+        kind: SourceKind,
+        /// The address as saved.
+        url: String,
+    },
     /// Save this Trakt Client ID.
     TraktClientId(String),
     /// Save this OpenSubtitles.com API key.
@@ -105,6 +159,13 @@ impl std::fmt::Debug for SetupAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never log what the user typed: keys, codes and passwords.
         let name = match self {
+            Self::AddAddon(_) => "AddAddon",
+            Self::ImportSources(_) => "ImportSources",
+            Self::RemoveSource { kind, .. } => match kind {
+                SourceKind::Stream => "RemoveSource(stream)",
+                SourceKind::Subtitles => "RemoveSource(subtitles)",
+                SourceKind::Catalog => "RemoveSource(catalog)",
+            },
             Self::TraktClientId(_) => "TraktClientId",
             Self::OpenSubtitlesApiKey(_) => "OpenSubtitlesApiKey",
             Self::OpenSubtitlesLogin { .. } => "OpenSubtitlesLogin",
@@ -121,6 +182,7 @@ impl SetupAction {
         let mut value = String::new();
         let mut username = String::new();
         let mut password = String::new();
+        let mut kind = String::new();
         for (k, v) in url::form_urlencoded::parse(body) {
             match k.as_ref() {
                 "action" => action = Some(v.into_owned()),
@@ -128,11 +190,18 @@ impl SetupAction {
                 "username" => username = v.trim().to_owned(),
                 // Passwords may start or end with spaces.
                 "password" => password = v.into_owned(),
+                "kind" => kind = v.into_owned(),
                 _ => {}
             }
         }
         let filled = |s: String| (!s.is_empty()).then_some(s);
         match action?.as_str() {
+            "add_addon" => filled(value).map(Self::AddAddon),
+            "import_sources" => filled(value).map(Self::ImportSources),
+            "remove_source" => Some(Self::RemoveSource {
+                kind: SourceKind::parse(&kind)?,
+                url: filled(value)?,
+            }),
             "trakt_client_id" => filled(value).map(Self::TraktClientId),
             "os_api_key" => filled(value).map(Self::OpenSubtitlesApiKey),
             "os_login" if !username.is_empty() && !password.is_empty() => {
@@ -403,6 +472,31 @@ mod tests {
         assert_eq!(SetupAction::from_form(b"action=os_api_key&value=+"), None);
         assert_eq!(SetupAction::from_form(b"action=delete_all&value=x"), None);
         assert_eq!(SetupAction::from_form(b"value=x"), None);
+        assert_eq!(
+            SetupAction::from_form(b"action=add_addon&value=+addon.example.test+"),
+            Some(SetupAction::AddAddon("addon.example.test".into()))
+        );
+        assert_eq!(
+            SetupAction::from_form(b"action=import_sources&value=%7B%22a%22%3A1%7D"),
+            Some(SetupAction::ImportSources("{\"a\":1}".into()))
+        );
+        assert_eq!(
+            SetupAction::from_form(
+                b"action=remove_source&kind=subtitles&value=https%3A%2F%2Fs.example.test"
+            ),
+            Some(SetupAction::RemoveSource {
+                kind: SourceKind::Subtitles,
+                url: "https://s.example.test".into()
+            })
+        );
+        assert_eq!(
+            SetupAction::from_form(b"action=remove_source&kind=all&value=x"),
+            None
+        );
+        assert_eq!(
+            SetupAction::from_form(b"action=remove_source&kind=stream"),
+            None
+        );
     }
 
     #[test]
@@ -448,6 +542,7 @@ mod tests {
                 .iter()
                 .any(|a| matches!(a, SetupAction::TraktClientId(_)));
             SetupState {
+                sources: SourcesSetup::default(),
                 trakt: if has_id {
                     TraktSetup::SignIn {
                         verification_url: "https://trakt.example.test/activate".into(),

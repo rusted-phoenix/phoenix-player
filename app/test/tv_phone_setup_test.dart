@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/phone_setup.dart' as phone;
@@ -34,11 +35,23 @@ accounts_api.OpenSubtitlesStatusItem _os({bool configured = false, bool signedIn
       allowedDownloads: 0,
     );
 
+class _CountingSettings extends SettingsNotifier {
+  int reloads = 0;
+
+  @override
+  AppSettings build() => const AppSettings(streamAddons: ['https://addon.example.test/manifest.json']);
+
+  @override
+  void reload({bool includeCatalog = false}) => reloads++;
+}
+
 class _Fake {
+  BigInt revision = BigInt.zero;
   final starts = <phone.PhoneSetupTextItem>[];
   int stops = 0;
   bool running = true;
   phone.PhoneSetupTraktCodeItem? traktCode;
+  final settings = _CountingSettings();
   Object? failWith;
   var trakt = _trakt();
   var os = _os();
@@ -62,6 +75,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake) async {
       overrides: [
         traktStatusProvider.overrideWith((ref) async => fake.trakt),
         openSubtitlesStatusProvider.overrideWith((ref) async => fake.os),
+        settingsProvider.overrideWith(() => fake.settings),
       ],
       child: MaterialApp(
         localizationsDelegates: phoenixLocalizationsDelegates,
@@ -78,6 +92,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake) async {
                       stop: fake.stop,
                       running: () => fake.running,
                       traktCode: () => fake.traktCode,
+                      sourcesRevision: () => fake.revision,
                       pollEvery: const Duration(seconds: 1),
                     ),
                   ),
@@ -108,6 +123,16 @@ void main() {
     expect(find.byType(PhoneSetupQr), findsOneWidget);
     expect(find.text(_url), findsOneWidget);
     expect(find.text('Not set up'), findsNWidgets(2));
+    expect(find.text('1 stream addon'), findsOneWidget);
+
+    // The phone changed the sources: the TV reloads them.
+    expect(fake.settings.reloads, 0);
+    fake.revision = BigInt.one;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(fake.settings.reloads, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(fake.settings.reloads, 1, reason: 'only when it changes');
 
     // The phone saves a Client ID, then signs in; OpenSubtitles too.
     fake
@@ -176,6 +201,12 @@ void main() {
       final t = phoneSetupPageText(l);
       for (final s in [
         t.title,
+        t.sourcesHeading,
+        t.addAddonHelp,
+        t.importHelp,
+        t.noStream,
+        t.remove,
+        t.errorNoManifest,
         t.intro,
         t.traktClientIdHelp,
         t.traktSignInHelp,

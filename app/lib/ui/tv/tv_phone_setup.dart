@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/accounts/application/accounts_providers.dart';
+import '../../features/browse/application/library_providers.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/phone_setup.dart' as phone;
 import '../theme/phoenix_theme.dart';
@@ -34,6 +35,20 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   lang: l.localeName,
   title: l.phoneSetupTitle,
   intro: l.phonePageIntro,
+  sourcesHeading: l.settingsSourcesAddons,
+  addAddonHelp: l.phonePageAddAddonHelp,
+  addAddonLabel: l.phonePageAddonAddress,
+  add: l.add,
+  importHelp: l.importSourcesHint,
+  importLabel: l.phonePageImportLabel,
+  import_: l.import,
+  installed: l.phonePageInstalled,
+  streamLabel: l.addonRoleStream,
+  subtitlesLabel: l.addonRoleSubtitles,
+  catalogLabel: l.addonRoleCatalog,
+  catalogDefault: l.phonePageCatalogDefault,
+  noStream: l.phonePageNoStream,
+  remove: l.phonePageRemove,
   traktHeading: 'Trakt',
   traktClientIdHelp: l.phonePageTraktClientIdHelp,
   traktClientIdLabel: 'Trakt Client ID',
@@ -56,6 +71,7 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   errorTraktClientId: l.errorTraktClientId,
   errorOsLogin: l.errorOsLogin,
   errorOsApiKey: l.errorOsApiKey,
+  errorNoManifest: l.errorNoManifest,
 );
 
 /// Account setup from a phone: a QR code for a one-time page on this TV's
@@ -69,6 +85,7 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
     this.stop = phone.phoneSetupStop,
     this.running = phone.phoneSetupRunning,
     this.traktCode = phone.phoneSetupTraktCode,
+    this.sourcesRevision = phone.phoneSetupSourcesRevision,
     this.pollEvery = const Duration(seconds: 3),
   });
 
@@ -78,6 +95,9 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
 
   /// The Trakt code waiting for approval (Trakt's device sign-in), if any.
   final phone.PhoneSetupTraktCodeItem? Function() traktCode;
+
+  /// Changes when the phone page changed the sources (then they are reloaded).
+  final BigInt Function() sourcesRevision;
 
   /// How often the account rows and the page's lifetime are checked.
   final Duration pollEvery;
@@ -94,6 +114,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   String? _error;
   bool _expired = false;
   phone.PhoneSetupTraktCodeItem? _traktCode;
+  BigInt? _sourcesRevision;
   Timer? _poll;
 
   @override
@@ -104,6 +125,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
 
   Future<void> _open() async {
     final text = phoneSetupPageText(context.l10n);
+    _sourcesRevision ??= widget.sourcesRevision();
     setState(() {
       _info = null;
       _error = null;
@@ -126,6 +148,11 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
     ref
       ..invalidate(traktStatusProvider)
       ..invalidate(openSubtitlesStatusProvider);
+    final revision = widget.sourcesRevision();
+    if (_sourcesRevision != null && revision != _sourcesRevision) {
+      ref.read(settingsProvider.notifier).reload(includeCatalog: true);
+    }
+    _sourcesRevision = revision;
     final code = widget.traktCode();
     if (code?.userCode != _traktCode?.userCode) setState(() => _traktCode = code);
     if (_info != null && !_expired && !widget.running()) setState(() => _expired = true);
@@ -264,6 +291,7 @@ class _AccountStatusRows extends ConsumerWidget {
     final l = context.l10n;
     final trakt = ref.watch(traktStatusProvider).value;
     final os = ref.watch(openSubtitlesStatusProvider).value;
+    final streamAddons = ref.watch(settingsProvider.select((s) => s.streamAddons.length));
     final traktText = switch (trakt) {
       null => '…',
       final t when t.connected => l.connectedAs(t.username ?? ''),
@@ -280,6 +308,12 @@ class _AccountStatusRows extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _StatusLine(
+          name: l.settingsSourcesAddons,
+          text: l.phoneSetupSourcesCount(streamAddons),
+          done: streamAddons > 0,
+        ),
+        const SizedBox(height: 8),
         _StatusLine(name: 'Trakt', text: traktText, done: trakt?.connected ?? false),
         const SizedBox(height: 8),
         _StatusLine(name: 'OpenSubtitles.com', text: osText, done: os?.signedIn ?? false),

@@ -5,6 +5,13 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Android TV: sources and addons can be set up from your phone too. The phone page from
+  Set up from your phone (now also in Settings → Sources & addons) adds an addon by its
+  address, imports a sources bundle (pasted JSON or its address), and lists what's
+  installed with a Remove button each.
+
 ### Changed
 
 - Android TV: "Download next episode in advance" and "Keep sharing downloaded files" are

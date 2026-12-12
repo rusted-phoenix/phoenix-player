@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `looks_like_json`, `merge_bundle_into_settings`, `push_unique`, `serialize_sources_json`
+// These functions are ignored because they are not marked as `pub`: `add_addon_by_url`, `add_inspected_addon`, `looks_like_json`, `merge_bundle_into_settings`, `push_unique`, `remove_source`, `serialize_sources_json`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ExportedSourcesBundle`, `SourcesBundleWire`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`

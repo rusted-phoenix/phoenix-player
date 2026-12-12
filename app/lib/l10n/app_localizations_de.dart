@@ -2412,7 +2412,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phoneSetupSubtitle =>
-      'Trakt- und OpenSubtitles-Daten mit der Handy-Tastatur eingeben';
+      'Quellen hinzufügen und Trakt und OpenSubtitles mit der Handy-Tastatur einrichten';
 
   @override
   String get phoneSetupScan =>
@@ -2510,4 +2510,39 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tvTraktSyncing => 'Mit Trakt wird synchronisiert…';
+
+  @override
+  String get phonePageAddAddonHelp =>
+      'Füge die Adresse eines Addons ein (seine Manifest-URL). Es wird dort hinzugefügt, wo sein Manifest es vorsieht: Streams, Untertitel oder Katalog.';
+
+  @override
+  String get phonePageAddonAddress => 'Addon-Adresse';
+
+  @override
+  String get phonePageImportLabel => 'JSON oder Bundle-Adresse';
+
+  @override
+  String get phonePageInstalled => 'Installiert';
+
+  @override
+  String get phonePageCatalogDefault => 'Eingebauter Katalog';
+
+  @override
+  String get phonePageNoStream =>
+      'Noch kein Stream-Addon: Ohne eines wird nichts abgespielt.';
+
+  @override
+  String get phonePageRemove => 'Entfernen';
+
+  @override
+  String phoneSetupSourcesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Stream-Addons',
+      one: '1 Stream-Addon',
+      zero: 'Kein Stream-Addon',
+    );
+    return '$_temp0';
+  }
 }

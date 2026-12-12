@@ -1,6 +1,6 @@
 //! The setup page's HTML.
 
-use crate::{SetupState, TraktSetup};
+use crate::{SetupState, SourceKind, SourcesSetup, TraktSetup};
 
 /// Every text the page shows, already translated by the app.
 #[derive(Debug, Clone, Default)]
@@ -11,6 +11,34 @@ pub struct PageText {
     pub title: String,
     /// One line under the title.
     pub intro: String,
+    /// "Sources & addons" heading.
+    pub sources_heading: String,
+    /// How to add one addon (paste its address).
+    pub add_addon_help: String,
+    /// "Addon address" field label.
+    pub add_addon_label: String,
+    /// "Add" button.
+    pub add: String,
+    /// What an import takes (pasted JSON or a bundle address).
+    pub import_help: String,
+    /// "JSON or bundle address" field label.
+    pub import_label: String,
+    /// "Import" button.
+    pub import: String,
+    /// "Installed" heading above the lists.
+    pub installed: String,
+    /// "Streams" list label.
+    pub stream_label: String,
+    /// "Subtitles" list label.
+    pub subtitles_label: String,
+    /// "Catalog" label.
+    pub catalog_label: String,
+    /// Shown for the built-in catalog.
+    pub catalog_default: String,
+    /// Shown when no stream addon is installed.
+    pub no_stream: String,
+    /// "Remove" button.
+    pub remove: String,
     /// "Trakt" heading.
     pub trakt_heading: String,
     /// Where to get a Client ID (shown while none is set).
@@ -58,6 +86,20 @@ impl PageText {
             lang: "en".into(),
             title: "Set up Phoenix Player".into(),
             intro: "Type here instead of with the remote.".into(),
+            sources_heading: "Sources & addons".into(),
+            add_addon_help: "Paste an addon's address.".into(),
+            add_addon_label: "Addon address".into(),
+            add: "Add".into(),
+            import_help: "Paste a JSON bundle or its address.".into(),
+            import_label: "JSON or address".into(),
+            import: "Import".into(),
+            installed: "Installed".into(),
+            stream_label: "Streams".into(),
+            subtitles_label: "Subtitles".into(),
+            catalog_label: "Catalog".into(),
+            catalog_default: "Built-in".into(),
+            no_stream: "No stream addon yet.".into(),
+            remove: "Remove".into(),
             trakt_heading: "Trakt".into(),
             trakt_client_id_help: "Create an app on trakt.tv.".into(),
             trakt_client_id_label: "Trakt Client ID".into(),
@@ -119,6 +161,84 @@ fn form(action: &str, label: &str, kind: &str, button: &str, autocomplete: &str)
     )
 }
 
+/// An addon address as listed: host and path, without the scheme and
+/// `/manifest.json` (configured addresses can be long).
+fn addon_label(url: &str) -> &str {
+    let rest = short_url(url);
+    rest.strip_suffix("/manifest.json").unwrap_or(rest)
+}
+
+/// One installed addon with its Remove button.
+fn installed_row(text: &PageText, kind: SourceKind, url: &str) -> String {
+    format!(
+        r#"<form method="post" class="row"><input type="hidden" name="action" value="remove_source"><input type="hidden" name="kind" value="{kind}"><input type="hidden" name="value" value="{url}"><span class="addon">{label}</span><button class="small">{remove}</button></form>"#,
+        kind = kind.as_str(),
+        url = escape(url),
+        label = escape(addon_label(url)),
+        remove = escape(&text.remove),
+    )
+}
+
+/// Add one addon, import a bundle, and the installed addons with Remove.
+fn sources_section(text: &PageText, sources: &SourcesSetup) -> String {
+    let mut out = format!("<section><h2>{}</h2>", escape(&text.sources_heading));
+    out.push_str(&format!(
+        "<p class=\"muted\">{}</p>",
+        escape(&text.add_addon_help)
+    ));
+    // Text, not `url`: a bare `host/path` is fine (the app adds https://).
+    out.push_str(&form(
+        "add_addon",
+        &text.add_addon_label,
+        "text",
+        &text.add,
+        "off",
+    ));
+    out.push_str(&format!(
+        r#"<details><summary>{summary}</summary><p class="muted">{help}</p><form method="post"><input type="hidden" name="action" value="import_sources"><label>{label}<textarea name="value" rows="5" autocapitalize="off" autocorrect="off" spellcheck="false" required></textarea></label><button>{button}</button></form></details>"#,
+        summary = escape(&text.import),
+        help = escape(&text.import_help),
+        label = escape(&text.import_label),
+        button = escape(&text.import),
+    ));
+    out.push_str(&format!("<h3>{}</h3>", escape(&text.installed)));
+    out.push_str(&format!(
+        "<p class=\"label\">{}</p>",
+        escape(&text.stream_label)
+    ));
+    if sources.stream.is_empty() {
+        out.push_str(&format!(
+            "<p class=\"muted\">{}</p>",
+            escape(&text.no_stream)
+        ));
+    }
+    for url in &sources.stream {
+        out.push_str(&installed_row(text, SourceKind::Stream, url));
+    }
+    if !sources.subtitles.is_empty() {
+        out.push_str(&format!(
+            "<p class=\"label\">{}</p>",
+            escape(&text.subtitles_label)
+        ));
+        for url in &sources.subtitles {
+            out.push_str(&installed_row(text, SourceKind::Subtitles, url));
+        }
+    }
+    out.push_str(&format!(
+        "<p class=\"label\">{}</p>",
+        escape(&text.catalog_label)
+    ));
+    match &sources.catalog {
+        Some(url) => out.push_str(&installed_row(text, SourceKind::Catalog, url)),
+        None => out.push_str(&format!(
+            "<p class=\"muted\">{}</p>",
+            escape(&text.catalog_default)
+        )),
+    }
+    out.push_str("</section>");
+    out
+}
+
 /// The whole page for `state`, with the last form's result (`ok`, message).
 pub(crate) fn render(text: &PageText, state: &SetupState, flash: Option<(bool, &str)>) -> String {
     let mut body = String::new();
@@ -134,6 +254,8 @@ pub(crate) fn render(text: &PageText, state: &SetupState, flash: Option<(bool, &
             escape(message)
         ));
     }
+
+    body.push_str(&sources_section(text, &state.sources));
 
     // Trakt.
     body.push_str(&format!(
@@ -237,6 +359,10 @@ button,.button{display:inline-block;margin-top:10px;padding:12px 18px;font-size:
 form{margin:6px 0 12px}details{margin-top:8px}summary{color:#a3a6b4;cursor:pointer}\
 .flash{padding:10px 12px;border-radius:8px}.good{background:#15361f;color:#8ee6a5}.bad{background:#3a1518;color:#ffb3b5}\
 .ok{color:#8ee6a5;font-weight:600}\
+textarea{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:12px;font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#f2f2f5;background:#0e0f14;border:1px solid #3a3e4c;border-radius:8px}\
+h3{font-size:15px;margin:16px 0 4px}.label{margin:10px 0 2px;color:#c9cbd6;font-size:14px;font-weight:600}\
+.row{display:flex;align-items:center;gap:10px;margin:4px 0}.addon{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}\
+button.small{margin:0;padding:8px 14px;font-size:14px;background:#2a2d38}\
 .addr{margin:8px 0 0;font:600 15px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-user-select:all;user-select:all}\
 .code{font:700 32px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:4px;margin:4px 0 6px;-webkit-user-select:all;user-select:all}";
 
@@ -248,6 +374,7 @@ mod tests {
 
     fn state(trakt: TraktSetup, os: OpenSubtitlesSetup) -> SetupState {
         SetupState {
+            sources: SourcesSetup::default(),
             trakt,
             opensubtitles: os,
         }
@@ -338,6 +465,50 @@ mod tests {
             None,
         );
         assert!(done.contains("Signed in as me") && done.contains("Signed in as you"));
-        assert!(!done.contains("<form"));
+        // Signed in to both: only the sources forms are left.
+        for action in ["trakt_client_id", "os_login", "os_api_key"] {
+            assert!(!done.contains(&format!("value=\"{action}\"")), "{action}");
+        }
+    }
+
+    #[test]
+    fn lists_installed_addons_with_remove_buttons() {
+        let t = PageText::english_for_tests();
+        let mut st = state(
+            TraktSetup::NeedsClientId,
+            OpenSubtitlesSetup {
+                has_api_key: false,
+                signed_in_as: None,
+            },
+        );
+        let empty = render(&t, &st, None);
+        assert!(empty.contains("value=\"add_addon\""));
+        assert!(empty.contains("value=\"import_sources\""));
+        assert!(empty.contains("<textarea name=\"value\""));
+        assert!(empty.contains("No stream addon yet."));
+        assert!(empty.contains("Built-in"));
+        assert!(!empty.contains("value=\"remove_source\""));
+        assert!(
+            empty.find("Sources &amp; addons") < empty.find("<h2>Trakt</h2>"),
+            "sources come first"
+        );
+
+        st.sources = SourcesSetup {
+            stream: vec!["https://addon.example.test/cfg=\"x\"/manifest.json".into()],
+            subtitles: vec!["https://subs.example.test/manifest.json".into()],
+            catalog: Some("https://cat.example.test/manifest.json".into()),
+        };
+        let html = render(&t, &st, None);
+        assert!(!html.contains("No stream addon yet."));
+        assert_eq!(html.matches("value=\"remove_source\"").count(), 3);
+        assert!(html.contains(r#"name="kind" value="stream""#));
+        assert!(html.contains(r#"name="kind" value="subtitles""#));
+        assert!(html.contains(r#"name="kind" value="catalog""#));
+        // The address travels in the form, escaped; the label drops scheme and manifest.
+        assert!(
+            html.contains(r#"value="https://addon.example.test/cfg=&quot;x&quot;/manifest.json""#)
+        );
+        assert!(html.contains(r#"<span class="addon">subs.example.test</span>"#));
+        assert!(!html.contains("Built-in"));
     }
 }

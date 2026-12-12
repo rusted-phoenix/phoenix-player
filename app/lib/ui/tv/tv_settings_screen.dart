@@ -314,7 +314,21 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           ),
         ],
       ),
-      (title: l.settingsSourcesAddons, description: l.settingsDescSources, children: const [SourcesSettingsSection()]),
+      (
+        title: l.settingsSourcesAddons,
+        description: l.settingsDescSources,
+        children: [
+          // Addon addresses are long: the phone types them.
+          TvActionRow(
+            title: l.phoneSetupTitle,
+            subtitle: l.phoneSetupSubtitle,
+            icon: Icons.qr_code_2_rounded,
+            onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
+          ),
+          const SizedBox(height: 12),
+          const SourcesSettingsSection(),
+        ],
+      ),
       (
         title: l.settingsAccounts,
         description: l.settingsDescAccounts,

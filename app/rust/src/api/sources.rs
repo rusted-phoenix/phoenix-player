@@ -206,6 +206,76 @@ pub async fn import_sources_json(input: String) -> Result<SourcesImportSummary> 
     Ok(summary)
 }
 
+/// Which lists an addon goes into, from its manifest (as Settings → Sources
+/// does): streams and/or subtitles; a catalog-only addon replaces the catalog;
+/// one that declares none of these is added as a stream addon.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn add_inspected_addon(
+    settings: &mut StoredSettings,
+    base_url: &str,
+    has_stream: bool,
+    has_subtitles: bool,
+    has_catalog: bool,
+) {
+    let add = |list: &mut Vec<String>| {
+        if !list.iter().any(|u| u == base_url) {
+            list.push(base_url.to_owned());
+        }
+    };
+    if has_stream {
+        add(&mut settings.stream_addons);
+    }
+    if has_subtitles {
+        add(&mut settings.subtitle_addons);
+    }
+    if has_catalog && !has_stream && !has_subtitles {
+        settings.custom_catalog_addon = Some(base_url.to_owned());
+    }
+    if !has_stream && !has_subtitles && !has_catalog {
+        add(&mut settings.stream_addons);
+    }
+}
+
+/// Adds the addon at `url` after reading its manifest (phone setup page).
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
+    let st = state()?;
+    let sources = st.sources.clone();
+    let info = run(async move { Ok(sources.inspect_stremio_addon(&url).await?) }).await?;
+    let mut settings = st.store.load_settings();
+    add_inspected_addon(
+        &mut settings,
+        &info.base_url,
+        info.has_stream,
+        info.has_subtitles,
+        info.has_catalog,
+    );
+    st.store.save_settings(settings.clone())?;
+    apply_sources_settings(st, &settings);
+    Ok(())
+}
+
+/// Removes an installed addon from one list (`catalog`: back to the built-in
+/// catalog) and applies the change (phone setup page).
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) -> Result<()> {
+    use phoenix_phone_setup::SourceKind;
+    let st = state()?;
+    let mut settings = st.store.load_settings();
+    match kind {
+        SourceKind::Stream => settings.stream_addons.retain(|u| u != url),
+        SourceKind::Subtitles => settings.subtitle_addons.retain(|u| u != url),
+        SourceKind::Catalog => {
+            if settings.custom_catalog_addon.as_deref() == Some(url) {
+                settings.custom_catalog_addon = None;
+            }
+        }
+    }
+    st.store.save_settings(settings.clone())?;
+    apply_sources_settings(st, &settings);
+    Ok(())
+}
+
 /// Serializes the user's currently configured sources & addons as a clean,
 /// portable JSON string for backup or copying to another device.
 #[flutter_rust_bridge::frb(sync)]
@@ -226,6 +296,28 @@ fn serialize_sources_json(settings: &StoredSettings) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_addon_goes_where_its_manifest_says() {
+        let mut s = StoredSettings::default();
+        s.subtitle_addons.clear();
+        add_inspected_addon(&mut s, "https://a.example.test", true, true, true);
+        assert_eq!(s.stream_addons, ["https://a.example.test"]);
+        assert_eq!(s.subtitle_addons, ["https://a.example.test"]);
+        assert_eq!(s.custom_catalog_addon, None, "not catalog-only");
+        add_inspected_addon(&mut s, "https://a.example.test", true, false, false);
+        assert_eq!(s.stream_addons.len(), 1, "no duplicates");
+        add_inspected_addon(&mut s, "https://c.example.test", false, false, true);
+        assert_eq!(
+            s.custom_catalog_addon.as_deref(),
+            Some("https://c.example.test")
+        );
+        add_inspected_addon(&mut s, "https://x.example.test", false, false, false);
+        assert_eq!(
+            s.stream_addons.last().map(String::as_str),
+            Some("https://x.example.test")
+        );
+    }
 
     #[test]
     fn json_text_is_not_mistaken_for_an_address() {

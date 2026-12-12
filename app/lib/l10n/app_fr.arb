@@ -656,7 +656,7 @@
   "tvKeyboardSearch": "Rechercher",
   "tvKeyboardHintSystem": "Le clavier du téléviseur (voix, autres langues)",
   "phoneSetupTitle": "Configurer depuis le téléphone",
-  "phoneSetupSubtitle": "Saisissez les infos Trakt et OpenSubtitles avec le clavier du téléphone",
+  "phoneSetupSubtitle": "Ajoutez des sources et configurez Trakt et OpenSubtitles avec le clavier du téléphone",
   "phoneSetupScan": "Scannez ce code avec l'appareil photo du téléphone. Le téléphone doit être sur le même Wi-Fi que ce téléviseur.",
   "phoneSetupOrOpen": "Ou ouvrez cette adresse dans le navigateur du téléphone :",
   "phoneSetupStarting": "Ouverture de la page de configuration…",
@@ -683,5 +683,13 @@
   "tvTraktDisconnectBody": "Ce téléviseur n'indiquera plus à Trakt ce que vous regardez. Vous pourrez le reconnecter avec « Configurer depuis le téléphone ».",
   "tvOsSignOutTitle": "Se déconnecter d'OpenSubtitles.com ?",
   "tvOsSignOutBody": "Les sous-titres fonctionnent sans compte, avec moins de téléchargements par jour.",
-  "tvTraktSyncing": "Synchronisation avec Trakt…"
+  "tvTraktSyncing": "Synchronisation avec Trakt…",
+  "phonePageAddAddonHelp": "Collez l'adresse d'un addon (l'URL de son manifest). Il est ajouté là où son manifest l'indique : flux, sous-titres ou catalogue.",
+  "phonePageAddonAddress": "Adresse de l'addon",
+  "phonePageImportLabel": "JSON ou adresse du bundle",
+  "phonePageInstalled": "Installés",
+  "phonePageCatalogDefault": "Catalogue intégré",
+  "phonePageNoStream": "Aucun addon de flux pour l'instant : rien ne se lit tant que vous n'en ajoutez pas.",
+  "phonePageRemove": "Retirer",
+  "phoneSetupSourcesCount": "{count, plural, =0{Aucun addon de flux} =1{1 addon de flux} other{{count} addons de flux}}"
 }

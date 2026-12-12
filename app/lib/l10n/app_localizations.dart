@@ -4043,7 +4043,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneSetupSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Type Trakt and OpenSubtitles details with your phone\'s keyboard'**
+  /// **'Add sources and set up Trakt and OpenSubtitles with your phone\'s keyboard'**
   String get phoneSetupSubtitle;
 
   /// No description provided for @phoneSetupScan.
@@ -4207,6 +4207,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Syncing with Trakt…'**
   String get tvTraktSyncing;
+
+  /// No description provided for @phonePageAddAddonHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste an addon\'s address (its manifest URL). It is added where its manifest says: streams, subtitles or catalog.'**
+  String get phonePageAddAddonHelp;
+
+  /// No description provided for @phonePageAddonAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Addon address'**
+  String get phonePageAddonAddress;
+
+  /// No description provided for @phonePageImportLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'JSON or bundle address'**
+  String get phonePageImportLabel;
+
+  /// No description provided for @phonePageInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get phonePageInstalled;
+
+  /// No description provided for @phonePageCatalogDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in catalog'**
+  String get phonePageCatalogDefault;
+
+  /// No description provided for @phonePageNoStream.
+  ///
+  /// In en, this message translates to:
+  /// **'No stream addon yet: nothing plays until you add one.'**
+  String get phonePageNoStream;
+
+  /// No description provided for @phonePageRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get phonePageRemove;
+
+  /// No description provided for @phoneSetupSourcesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No stream addon} =1{1 stream addon} other{{count} stream addons}}'**
+  String phoneSetupSourcesCount(int count);
 }
 
 class _AppLocalizationsDelegate

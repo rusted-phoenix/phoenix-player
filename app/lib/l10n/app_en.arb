@@ -2016,7 +2016,7 @@
     "description": "TV on-screen keyboard: hint for the key that opens the television's own keyboard."
   },
   "phoneSetupTitle": "Set up from your phone",
-  "phoneSetupSubtitle": "Type Trakt and OpenSubtitles details with your phone's keyboard",
+  "phoneSetupSubtitle": "Add sources and set up Trakt and OpenSubtitles with your phone's keyboard",
   "phoneSetupScan": "Scan this code with your phone's camera. The phone must be on the same Wi-Fi as this TV.",
   "phoneSetupOrOpen": "Or open this address in the phone's browser:",
   "phoneSetupStarting": "Opening the setup page…",
@@ -2060,5 +2060,20 @@
   "tvTraktDisconnectBody": "This TV stops telling Trakt what you watch. You can connect again with Set up from your phone.",
   "tvOsSignOutTitle": "Sign out of OpenSubtitles.com?",
   "tvOsSignOutBody": "Subtitles keep working without an account, with fewer downloads a day.",
-  "tvTraktSyncing": "Syncing with Trakt…"
+  "tvTraktSyncing": "Syncing with Trakt…",
+  "phonePageAddAddonHelp": "Paste an addon's address (its manifest URL). It is added where its manifest says: streams, subtitles or catalog.",
+  "phonePageAddonAddress": "Addon address",
+  "phonePageImportLabel": "JSON or bundle address",
+  "phonePageInstalled": "Installed",
+  "phonePageCatalogDefault": "Built-in catalog",
+  "phonePageNoStream": "No stream addon yet: nothing plays until you add one.",
+  "phonePageRemove": "Remove",
+  "phoneSetupSourcesCount": "{count, plural, =0{No stream addon} =1{1 stream addon} other{{count} stream addons}}",
+  "@phoneSetupSourcesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
