@@ -122,7 +122,11 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
     });
 
-    Future<(_Cards, GoRouter)> pumpHost(WidgetTester tester, List<WatchProgressItem> items) async {
+    Future<(_Cards, GoRouter)> pumpHost(
+      WidgetTester tester,
+      List<WatchProgressItem> items, {
+      String? Function()? playing,
+    }) async {
       final cards = _Cards(items);
       final router = GoRouter(
         routes: [
@@ -142,7 +146,12 @@ void main() {
           overrides: [continueWatchingProvider.overrideWith(() => cards)],
           child: MaterialApp.router(
             routerConfig: router,
-            builder: (_, child) => TvWatchNextHost(router: router, channel: channel, child: child!),
+            builder: (_, child) => TvWatchNextHost(
+              router: router,
+              channel: channel,
+              playingScopeKey: playing ?? () => null,
+              child: child!,
+            ),
           ),
         ),
       );
@@ -201,6 +210,70 @@ void main() {
       expect(find.text('home'), findsOneWidget);
       await open('tt1');
       expect(find.text('playing Title tt1 from 42'), findsOneWidget);
+    });
+
+    Future<void> openFromTv(WidgetTester tester, String key) async {
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('open', key)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder players() => find.textContaining('playing', skipOffstage: false);
+
+    testWidgets('a tile picked while a player is open never stacks a second player', (tester) async {
+      String? playing;
+      await pumpHost(
+        tester,
+        [_progress('tt1', position: 42), _progress('tt2', position: 7)],
+        playing: () => playing,
+      );
+      await openFromTv(tester, 'tt1');
+      playing = 'tt1';
+      expect(players(), findsOneWidget);
+
+      // The title that plays: coming back to the app shows it, nothing new opens.
+      await openFromTv(tester, 'tt1');
+      expect(players(), findsOneWidget);
+
+      // Another title: it replaces the open player.
+      await openFromTv(tester, 'tt2');
+      expect(players(), findsOneWidget);
+      expect(find.text('playing Title tt2 from 7'), findsOneWidget);
+    });
+
+    testWidgets('no row writes while a video plays; written when it closes or the app is hidden', (tester) async {
+      final (cards, router) = await pumpHost(tester, [_progress('tt1')]);
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(syncs(), hasLength(1));
+      await openFromTv(tester, 'tt1');
+
+      // Progress saved while playing: the row is left alone.
+      cards.set([_progress('tt1', position: 700)]);
+      await tester.pump(const Duration(seconds: 3));
+      expect(syncs(), hasLength(1));
+
+      // Home pressed mid-film: the row gets the position now.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(syncs(), hasLength(2));
+      expect((syncs().last.arguments as List).single, containsPair('positionMs', 700000));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      cards.set([_progress('tt1', position: 800)]);
+      await tester.pump(const Duration(seconds: 3));
+      expect(syncs(), hasLength(2));
+
+      // The player closes: the change waiting since then is written.
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      expect(syncs(), hasLength(3));
+      expect((syncs().last.arguments as List).single, containsPair('positionMs', 800000));
     });
   });
 }

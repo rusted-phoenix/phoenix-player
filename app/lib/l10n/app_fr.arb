@@ -691,5 +691,6 @@
   "phonePageCatalogDefault": "Catalogue intégré",
   "phonePageNoStream": "Aucun addon de flux pour l'instant : rien ne se lit tant que vous n'en ajoutez pas.",
   "phonePageRemove": "Retirer",
-  "phoneSetupSourcesCount": "{count, plural, =0{Aucun addon de flux} =1{1 addon de flux} other{{count} addons de flux}}"
+  "phoneSetupSourcesCount": "{count, plural, =0{Aucun addon de flux} =1{1 addon de flux} other{{count} addons de flux}}",
+  "castErrorNoAnswer": "l’appareil n’a pas répondu à temps"
 }

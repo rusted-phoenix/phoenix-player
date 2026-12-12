@@ -2560,4 +2560,7 @@ class AppLocalizationsFr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get castErrorNoAnswer => 'l’appareil n’a pas répondu à temps';
 }

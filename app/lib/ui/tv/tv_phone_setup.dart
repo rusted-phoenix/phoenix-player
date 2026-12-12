@@ -159,9 +159,28 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _settings = ref.read(settingsProvider.notifier);
+  }
+
+  /// Read up front: `ref` can't be used any more once the screen is disposed.
+  late final SettingsNotifier _settings;
+
+  @override
   void dispose() {
     _poll?.cancel();
-    unawaited(widget.stop().catchError((Object _) {}));
+    // A change the phone made since the last check (or while the page shuts
+    // down) must still reach the app's settings, or the next settings change
+    // on the TV would save the old addon lists over it.
+    final settings = _settings;
+    final revision = widget.sourcesRevision;
+    final seen = _sourcesRevision;
+    unawaited(
+      widget.stop().catchError((Object _) {}).then((_) {
+        if (seen != null && revision() != seen) settings.reload(includeCatalog: true);
+      }),
+    );
     super.dispose();
   }
 

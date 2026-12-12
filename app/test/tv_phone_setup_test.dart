@@ -65,7 +65,7 @@ class _Fake {
   Future<void> stop() async => stops++;
 }
 
-Future<void> _pump(WidgetTester tester, _Fake fake) async {
+Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const Duration(seconds: 1)}) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
     ..devicePixelRatio = 2;
@@ -93,7 +93,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake) async {
                       running: () => fake.running,
                       traktCode: () => fake.traktCode,
                       sourcesRevision: () => fake.revision,
-                      pollEvery: const Duration(seconds: 1),
+                      pollEvery: pollEvery,
                     ),
                   ),
                 ),
@@ -165,6 +165,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TvPhoneSetupScreen), findsNothing);
     expect(fake.stops, 1);
+  });
+
+  testWidgets('a sources change the phone made just before closing is still loaded', (tester) async {
+    final fake = _Fake();
+    await _pump(tester, fake, pollEvery: const Duration(hours: 1));
+    fake.revision = BigInt.one;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    await tester.pumpAndSettle();
+    expect(fake.stops, 1);
+    expect(fake.settings.reloads, 1);
   });
 
   testWidgets('when the page has run out, a new code can be shown', (tester) async {

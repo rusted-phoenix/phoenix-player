@@ -437,6 +437,61 @@ struct ActiveState {
     /// The device stopped after playing (finished, stopped or closed on the TV): play
     /// and seek load the video there again instead of commanding media that is gone.
     device_stopped: bool,
+    /// `Stopped` reports in a row since it last played: one can be a blip (some TVs
+    /// say STOPPED around a jump), so only the second marks the device stopped.
+    stopped_polls: u32,
+}
+
+impl ActiveState {
+    /// The device was told to load the cast again: watch it start afresh.
+    fn reloaded(&mut self) {
+        self.ever_played = false;
+        self.device_stopped = false;
+        self.stopped_polls = 0;
+    }
+
+    /// Folds one device report into the cast. `commands` is the command count when
+    /// the poll began: a report from before a later command is dropped, media session
+    /// id included. Returns the resume point a DLNA TV still has to be sought to.
+    fn fold_poll(
+        &mut self,
+        commands: u64,
+        status: DevicePlaybackStatus,
+        media_session: Option<i32>,
+    ) -> Option<u64> {
+        if self.commands != commands {
+            return None;
+        }
+        if let (
+            Some(id),
+            ActiveBackend::Chromecast {
+                media_session_id, ..
+            },
+        ) = (media_session, &mut self.backend)
+        {
+            *media_session_id = id;
+        }
+        let mut start_at = None;
+        match status.state {
+            DeviceState::Playing | DeviceState::Paused => {
+                start_at = self.pending_start.take();
+                self.ever_played = true;
+                self.device_stopped = false;
+                self.stopped_polls = 0;
+            }
+            DeviceState::Stopped if self.ever_played => {
+                self.stopped_polls += 1;
+                if self.stopped_polls >= 2 {
+                    self.device_stopped = true;
+                }
+            }
+            _ => self.stopped_polls = 0,
+        }
+        if start_at.is_none() {
+            apply_device_status(&mut self.info, status);
+        }
+        start_at
+    }
 }
 
 type ExternalPlayersCache = Arc<Mutex<Option<(Instant, Vec<CastDevice>)>>>;
@@ -672,8 +727,7 @@ impl PhoenixCastManager {
                     st.info.playing = true;
                     st.pending_start = None;
                     st.commands += 1;
-                    st.ever_played = false;
-                    st.device_stopped = false;
+                    st.reloaded();
                     st.conversion = conversion;
                     return true;
                 }
@@ -747,8 +801,7 @@ impl PhoenixCastManager {
             st.info.playing = true;
             st.commands += 1;
             st.pending_start = None;
-            st.ever_played = false;
-            st.device_stopped = false;
+            st.reloaded();
         }
         Ok(())
     }
@@ -851,8 +904,7 @@ impl PhoenixCastManager {
             st.info.position_secs = Some(position);
             st.info.playing = true;
             st.commands += 1;
-            st.ever_played = false;
-            st.device_stopped = false;
+            st.reloaded();
             // DLNA has no start time: seek once the TV plays.
             st.pending_start = (is_dlna && position > 0).then_some(position);
         }
@@ -1059,6 +1111,7 @@ impl CastController for PhoenixCastManager {
                 media: media.clone(),
                 ever_played: false,
                 device_stopped: false,
+                stopped_polls: 0,
             });
         }
         if polls_device {
@@ -1190,6 +1243,9 @@ impl CastController for PhoenixCastManager {
     }
 
     async fn stop(&self) -> Result<(), CastError> {
+        // After a command still on its way (a reload can launch the cast app on the TV
+        // again): stopping first would leave that video playing there, out of reach.
+        let _one_at_a_time = self.commands.lock().await;
         let state = {
             let mut guard = self
                 .active
@@ -1342,9 +1398,6 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
         };
         match result {
             Ok((mut status, media_session)) => {
-                if let Some(id) = media_session {
-                    manager.adopt_media_session(session, id);
-                }
                 tracing::debug!(?status, "cast device status");
                 failures = 0;
                 let mut retry = false;
@@ -1365,16 +1418,7 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
                     && st.session == session
                     && st.commands == commands
                 {
-                    if matches!(status.state, DeviceState::Playing | DeviceState::Paused) {
-                        start_at = st.pending_start.take();
-                        st.ever_played = true;
-                        st.device_stopped = false;
-                    } else if status.state == DeviceState::Stopped && st.ever_played {
-                        st.device_stopped = true;
-                    }
-                    if start_at.is_none() {
-                        apply_device_status(&mut st.info, status);
-                    }
+                    start_at = st.fold_poll(commands, status, media_session);
                 }
                 if let (Some(start), ActiveBackend::Dlna { control_url }) = (start_at, &backend) {
                     match dlna::seek(&http, control_url, start as f32).await {
@@ -1870,7 +1914,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "binds a fake TV on this machine's LAN address and waits ~12 s"]
+    #[ignore = "binds a fake TV on this machine's LAN address and waits ~14 s"]
     async fn play_after_the_tv_stopped_loads_the_video_there_again() {
         let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
         let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
@@ -1895,9 +1939,10 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(4500)).await;
         manager.seek(600.0).await.expect("seek");
 
-        // Stopped with the TV's remote: the app shows it paused.
+        // Stopped with the TV's remote: the app shows it paused (two reports in a row,
+        // one can be a blip).
         tv.lock().expect("tv").stopped_on_tv = true;
-        tokio::time::sleep(Duration::from_millis(2500)).await;
+        tokio::time::sleep(Duration::from_millis(4500)).await;
         assert!(!manager.active_session().expect("cast").playing);
         // Pause has nothing to pause on the TV; play loads the video there again.
         manager.pause().await.expect("pause");
@@ -1928,6 +1973,115 @@ mod tests {
         assert_eq!(restart_position(&info), 0);
         info.duration_secs = None;
         assert_eq!(restart_position(&info), 5395);
+    }
+
+    fn cast_state(backend: ActiveBackend) -> ActiveState {
+        ActiveState {
+            info: sample_external_info(),
+            backend,
+            session: 7,
+            commands: 0,
+            pending_start: None,
+            conversion: None,
+            media: CastMedia::default(),
+            ever_played: false,
+            device_stopped: false,
+            stopped_polls: 0,
+        }
+    }
+
+    fn chromecast_backend(media_session_id: i32) -> ActiveBackend {
+        ActiveBackend::Chromecast {
+            host: "192.168.1.50".into(),
+            port: 8009,
+            session_id: "app-1".into(),
+            transport_id: "web-1".into(),
+            media_session_id,
+        }
+    }
+
+    fn media_session_of(st: &ActiveState) -> Option<i32> {
+        match &st.backend {
+            ActiveBackend::Chromecast {
+                media_session_id, ..
+            } => Some(*media_session_id),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn one_stopped_report_is_not_yet_a_stopped_device() {
+        let mut st = cast_state(chromecast_backend(3));
+        st.fold_poll(0, status(DeviceState::Playing, Some(60), Some(5400)), None);
+        // A blip (some TVs report STOPPED around a jump): pause still reaches the TV.
+        st.fold_poll(0, status(DeviceState::Stopped, None, None), None);
+        assert!(!st.device_stopped);
+        st.fold_poll(0, status(DeviceState::Playing, Some(70), Some(5400)), None);
+        st.fold_poll(0, status(DeviceState::Stopped, None, None), None);
+        assert!(!st.device_stopped, "the count starts again after it played");
+        st.fold_poll(0, status(DeviceState::Stopped, None, None), None);
+        assert!(st.device_stopped);
+        // Loaded again: it has to play before a stop counts.
+        st.reloaded();
+        st.fold_poll(0, status(DeviceState::Stopped, None, None), None);
+        st.fold_poll(0, status(DeviceState::Stopped, None, None), None);
+        assert!(!st.device_stopped);
+    }
+
+    #[test]
+    fn a_poll_from_before_a_command_changes_nothing() {
+        let mut st = cast_state(chromecast_backend(5));
+        // The poll began before a reload stored media session 5 (commands 0 -> 1).
+        st.commands = 1;
+        st.ever_played = true;
+        st.stopped_polls = 1;
+        let start = st.fold_poll(0, status(DeviceState::Stopped, None, None), Some(4));
+        assert_eq!(start, None);
+        assert_eq!(media_session_of(&st), Some(5), "the stale id is not taken");
+        assert!(!st.device_stopped);
+        // A current poll takes the receiver's live id.
+        st.fold_poll(1, status(DeviceState::Playing, Some(10), None), Some(6));
+        assert_eq!(media_session_of(&st), Some(6));
+    }
+
+    /// A DLNA cast whose TV is unreachable (commands fail fast, stop ignores it).
+    fn manager_with_dead_dlna_cast() -> PhoenixCastManager {
+        let manager = PhoenixCastManager::new().expect("manager");
+        *manager.active.lock().expect("lock") = Some(cast_state(ActiveBackend::Dlna {
+            control_url: "http://127.0.0.1:9/upnp/control/avtransport".into(),
+        }));
+        manager
+    }
+
+    #[tokio::test]
+    async fn commands_wait_for_the_one_on_its_way() {
+        let manager = manager_with_dead_dlna_cast();
+        let busy = manager.commands.clone().lock_owned().await;
+        let pause = tokio::spawn({
+            let manager = manager.clone();
+            async move { manager.pause().await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!pause.is_finished(), "a second command waits");
+        drop(busy);
+        let _ = pause.await.expect("pause task");
+    }
+
+    #[tokio::test]
+    async fn stop_waits_for_a_reload_on_its_way() {
+        let manager = manager_with_dead_dlna_cast();
+        let busy = manager.commands.clone().lock_owned().await;
+        let stop = tokio::spawn({
+            let manager = manager.clone();
+            async move { manager.stop().await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Stop must not end the cast under a reload still loading the video on the TV.
+        assert!(!stop.is_finished());
+        assert!(manager.active_session().is_some());
+        drop(busy);
+        stop.await.expect("stop task").expect("stop");
+        assert!(manager.active_session().is_none());
     }
 
     #[test]
@@ -1990,6 +2144,7 @@ mod tests {
             media: CastMedia::default(),
             ever_played: false,
             device_stopped: false,
+            stopped_polls: 0,
         });
 
         // Wait up to 2s for the short-lived process to finish; active_session() must clear it

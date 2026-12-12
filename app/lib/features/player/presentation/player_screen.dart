@@ -113,6 +113,12 @@ class PlayRequest {
   }
 }
 
+/// The movie or episode the top open player shows, keyed like its Continue
+/// Watching card (`tt1` or `tt1:S01E02`); null when no player is open.
+String? currentPlayerScopeKey() => _openPlayers.isEmpty ? null : _openPlayers.last._scopeKey;
+
+final _openPlayers = <_PlayerScreenState>[];
+
 /// Cinema Noir libmpv player:
 /// - Custom auto-hiding Cinema Noir transport controls + amber scrub bar
 /// - Streams local HTTP from `phoenix-torrent`
@@ -188,6 +194,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _videoOutputNoticeDismissed = false;
   final FocusNode _focusNode = newPlayerFocusNode();
   late PlayRequest _active = widget.request;
+
+  /// What [currentPlayerScopeKey] reports for this player.
+  String? get _scopeKey {
+    final id = _active.imdbId ?? _active.mediaSnapshot?.imdbId;
+    if (id == null || id.isEmpty) return null;
+    return watchProgressKey(imdbId: id, season: _active.season, episode: _active.episode);
+  }
 
   StreamInfo? _info;
   /// Updated every 1s by the stream-progress poll without triggering a full
@@ -361,6 +374,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     super.initState();
     // The wheel sets the volume one step per notch here: keep notches raw.
     SmoothWheel.suspend();
+    _openPlayers.add(this);
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
@@ -2194,6 +2208,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   void dispose() {
     SmoothWheel.resume();
+    _openPlayers.remove(this);
     _keepAwake.set(false);
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;

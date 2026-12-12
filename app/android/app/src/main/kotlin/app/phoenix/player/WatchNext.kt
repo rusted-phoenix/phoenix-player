@@ -41,7 +41,7 @@ object WatchNext {
      * Makes the row show exactly [items] (newest first), each a map from the Dart
      * side: key, title, isMovie, season, episode, image, wide, positionMs,
      * durationMs, updatedAtMs. Programs of cards that are gone are removed;
-     * ones the user removed from the row on the TV stay removed.
+     * ones the user removed from the row on the TV stay removed until watched again.
      */
     fun sync(context: Context, items: List<Map<String, Any?>>) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -86,8 +86,12 @@ object WatchNext {
             val old = existing[key]
             when {
                 old == null -> helper.publishWatchNextProgram(program)
-                // Removed from the row on the TV: leave it out.
-                !old.isBrowsable -> Unit
+                // Removed from the row on the TV: leave it out until it is
+                // watched again (then it goes back to the front of the row).
+                !old.isBrowsable -> if (program.lastEngagementTimeUtcMillis > old.lastEngagementTimeUtcMillis) {
+                    resolver.delete(TvContractCompat.buildWatchNextProgramUri(old.id), null, null)
+                    helper.publishWatchNextProgram(program)
+                }
                 else -> helper.updateWatchNextProgram(program, old.id)
             }
         }

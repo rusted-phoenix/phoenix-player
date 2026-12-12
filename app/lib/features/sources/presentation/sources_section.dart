@@ -191,6 +191,11 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       _catalogSynced = true;
       _catalogCtrl.text = settings.customCatalogAddon ?? '';
     }
+    // Changed elsewhere (the TV's phone setup page): show it, or saving this
+    // field would put the old catalog back.
+    ref.listen(settingsProvider.select((s) => s.customCatalogAddon), (_, next) {
+      if (!_catalogBusy) _catalogCtrl.text = next ?? '';
+    });
 
     final installed = <_InstalledSource>[
       for (final u in settings.streamAddons)

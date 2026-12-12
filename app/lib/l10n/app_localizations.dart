@@ -4255,6 +4255,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{No stream addon} =1{1 stream addon} other{{count} stream addons}}'**
   String phoneSetupSourcesCount(int count);
+
+  /// Cast error shown after "Remote error:" when the TV or Chromecast stopped answering; lowercase start.
+  ///
+  /// In en, this message translates to:
+  /// **'the device didn\'t answer in time'**
+  String get castErrorNoAnswer;
 }
 
 class _AppLocalizationsDelegate

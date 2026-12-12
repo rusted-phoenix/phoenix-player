@@ -18,4 +18,19 @@ void main() {
     );
     expect(friendlyCastError('no active cast session'), 'no active cast session');
   });
+
+  test('a device that stopped answering gets a translated message', () {
+    const deadline = 'cast protocol error: an internal error occurred, no answer from the cast device in time';
+    expect(friendlyCastError(AnyhowException(deadline)), "the device didn't answer in time");
+    expect(
+      friendlyCastError('cast protocol error: Resource temporarily unavailable (os error 11)'),
+      "the device didn't answer in time",
+    );
+    expect(
+      friendlyCastError('cast network error: A connection attempt failed (os error 10060)'),
+      "the device didn't answer in time",
+    );
+    // Other errors keep the device's words.
+    expect(friendlyCastError('connection refused (os error 10061)'), 'connection refused (os error 10061)');
+  });
 }

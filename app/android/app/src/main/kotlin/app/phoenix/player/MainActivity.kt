@@ -28,7 +28,12 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Intercept a cold-start OAuth callback before FlutterActivity tries to push
         // phoenix://trakt/callback onto go_router.
-        captureTraktCallback(intent) || captureResume(intent)
+        // Recreated after Android closed the app in the background (or reopened
+        // from Recents): the intent is the one it first started with, and its
+        // Watch Next pick was handled then. Drop it, or that title opens again.
+        val relaunched = savedInstanceState != null ||
+            ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        captureTraktCallback(intent) || captureResume(intent, open = !relaunched)
         super.onCreate(savedInstanceState)
     }
 
@@ -105,10 +110,12 @@ class MainActivity : FlutterActivity() {
     /**
      * Captures `phoenix://resume?key=...` (a title picked in the TV home screen's
      * Watch Next row) and strips it from the intent so go_router ignores it.
+     * With [open] false the link is only stripped.
      */
-    private fun captureResume(intent: Intent?): Boolean {
+    private fun captureResume(intent: Intent?, open: Boolean = true): Boolean {
         val key = WatchNext.resumeKey(intent?.data) ?: return false
         intent?.data = null
+        if (!open) return true
         val ch = watchNextChannel
         if (ch != null) {
             runOnUiThread { ch.invokeMethod("open", key) }

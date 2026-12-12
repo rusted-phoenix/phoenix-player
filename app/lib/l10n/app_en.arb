@@ -2075,5 +2075,9 @@
         "type": "int"
       }
     }
+  },
+  "castErrorNoAnswer": "the device didn't answer in time",
+  "@castErrorNoAnswer": {
+    "description": "Cast error shown after \"Remote error:\" when the TV or Chromecast stopped answering; lowercase start."
   }
 }

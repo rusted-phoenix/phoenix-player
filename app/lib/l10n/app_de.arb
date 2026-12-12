@@ -691,5 +691,6 @@
   "phonePageCatalogDefault": "Eingebauter Katalog",
   "phonePageNoStream": "Noch kein Stream-Addon: Ohne eines wird nichts abgespielt.",
   "phonePageRemove": "Entfernen",
-  "phoneSetupSourcesCount": "{count, plural, =0{Kein Stream-Addon} =1{1 Stream-Addon} other{{count} Stream-Addons}}"
+  "phoneSetupSourcesCount": "{count, plural, =0{Kein Stream-Addon} =1{1 Stream-Addon} other{{count} Stream-Addons}}",
+  "castErrorNoAnswer": "das Gerät hat nicht rechtzeitig geantwortet"
 }

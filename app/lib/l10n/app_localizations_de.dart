@@ -2545,4 +2545,7 @@ class AppLocalizationsDe extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get castErrorNoAnswer => 'das Gerät hat nicht rechtzeitig geantwortet';
 }

@@ -2556,4 +2556,7 @@ class AppLocalizationsEs extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get castErrorNoAnswer => 'el dispositivo no respondió a tiempo';
 }

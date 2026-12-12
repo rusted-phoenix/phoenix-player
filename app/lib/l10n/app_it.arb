@@ -691,5 +691,6 @@
   "phonePageCatalogDefault": "Catalogo integrato",
   "phonePageNoStream": "Ancora nessun addon di stream: non si riproduce nulla finché non ne aggiungi uno.",
   "phonePageRemove": "Rimuovi",
-  "phoneSetupSourcesCount": "{count, plural, =0{Nessun addon di stream} =1{1 addon di stream} other{{count} addon di stream}}"
+  "phoneSetupSourcesCount": "{count, plural, =0{Nessun addon di stream} =1{1 addon di stream} other{{count} addon di stream}}",
+  "castErrorNoAnswer": "il dispositivo non ha risposto in tempo"
 }
