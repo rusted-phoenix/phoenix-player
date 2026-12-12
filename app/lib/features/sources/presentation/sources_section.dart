@@ -128,123 +128,11 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _openImportDialog() async {
-    final inputCtrl = TextEditingController();
-    String? dialogError;
-    bool importing = false;
-
     final summary = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => PhoenixGlassAlert(
-          title: Text(
-            context.l10n.importSourcesTitle,
-            style: TextStyle(
-              color: PhoenixColors.textPrimary,
-              fontSize: PhoenixType.lead,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.l10n.importSourcesHint,
-                  style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.45),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: inputCtrl,
-                  minLines: 4,
-                  maxLines: 9,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontFamily: 'monospace',
-                  ),
-                  decoration: InputDecoration(
-                    hintText:
-                        '{\n  "stream_addons": ["https://addon.example/manifest.json"],\n  "subtitle_addons": ["https://subtitles-addon.example/manifest.json"]\n}',
-                    hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
-                    filled: true,
-                    fillColor: const Color(0x0DFFFFFF),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                      borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                      borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                      borderSide: const BorderSide(color: PhoenixColors.accent),
-                    ),
-                  ),
-                ),
-                if (dialogError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    dialogError!,
-                    style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.small),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: importing ? null : () => Navigator.of(dialogCtx).pop(),
-              style: phoenixTextButtonStyle(),
-              child: Text(context.l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: importing
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        importing = true;
-                        dialogError = null;
-                      });
-                      try {
-                        final res = await sources_api.importSourcesJson(input: inputCtrl.text);
-                        ref
-                            .read(settingsProvider.notifier)
-                            .reload(includeCatalog: res.catalogUpdated);
-                        if (dialogCtx.mounted) {
-                          final added = res.streamAddonsAdded + res.subtitleAddonsAdded;
-                          Navigator.of(dialogCtx).pop(
-                            added == 0 && !res.catalogUpdated
-                                ? dialogCtx.l10n.importNothingNew
-                                : res.catalogUpdated
-                                    ? dialogCtx.l10n.importedSourcesAndCatalog(added)
-                                    : dialogCtx.l10n.importedSources(added),
-                          );
-                        }
-                      } catch (e) {
-                        setDialogState(() {
-                          importing = false;
-                          dialogError = friendlySourceError(e);
-                        });
-                      }
-                    },
-              style: phoenixAccentButtonStyle(),
-              child: importing
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(context.l10n.import),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _ImportSourcesDialog(),
     );
-    inputCtrl.dispose();
-    if (summary != null) {
+    if (summary != null && mounted) {
       final updated = ref.read(settingsProvider);
       _catalogCtrl.text = updated.customCatalogAddon ?? '';
       _setNotice(summary);
@@ -585,6 +473,142 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               ],
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The "Import sources from JSON or URL" dialog. Pops with the summary line to
+/// show, or `null` when cancelled.
+///
+/// It owns its text controller: the dialog keeps building through its closing
+/// animation after it pops, so the controller must live exactly as long as the
+/// dialog's own element (disposing it when `showDialog` returns crashed the
+/// closing frames).
+class _ImportSourcesDialog extends ConsumerStatefulWidget {
+  const _ImportSourcesDialog();
+
+  @override
+  ConsumerState<_ImportSourcesDialog> createState() => _ImportSourcesDialogState();
+}
+
+class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
+  final _inputCtrl = TextEditingController();
+  String? _error;
+  bool _importing = false;
+
+  @override
+  void dispose() {
+    _inputCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _import() async {
+    setState(() {
+      _importing = true;
+      _error = null;
+    });
+    try {
+      final res = await sources_api.importSourcesJson(input: _inputCtrl.text);
+      ref.read(settingsProvider.notifier).reload(includeCatalog: res.catalogUpdated);
+      if (!mounted) return;
+      final l = context.l10n;
+      final added = res.streamAddonsAdded + res.subtitleAddonsAdded;
+      Navigator.of(context).pop(
+        added == 0 && !res.catalogUpdated
+            ? l.importNothingNew
+            : res.catalogUpdated
+                ? l.importedSourcesAndCatalog(added)
+                : l.importedSources(added),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _importing = false;
+        _error = friendlySourceError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return PhoenixGlassAlert(
+      title: Text(
+        l.importSourcesTitle,
+        style: TextStyle(
+          color: PhoenixColors.textPrimary,
+          fontSize: PhoenixType.lead,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.importSourcesHint,
+              style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _inputCtrl,
+              minLines: 4,
+              maxLines: 9,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.small,
+                fontFamily: 'monospace',
+              ),
+              decoration: InputDecoration(
+                hintText:
+                    '{\n  "stream_addons": ["https://addon.example/manifest.json"],\n  "subtitle_addons": ["https://subtitles-addon.example/manifest.json"]\n}',
+                hintStyle: const TextStyle(color: PhoenixColors.textDim, fontSize: PhoenixType.small),
+                filled: true,
+                fillColor: const Color(0x0DFFFFFF),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                  borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                  borderSide: const BorderSide(color: PhoenixColors.glassRimStrong),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                  borderSide: const BorderSide(color: PhoenixColors.accent),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.small),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _importing ? null : () => Navigator.of(context).pop(),
+          style: phoenixTextButtonStyle(),
+          child: Text(l.cancel),
+        ),
+        FilledButton(
+          onPressed: _importing ? null : _import,
+          style: phoenixAccentButtonStyle(),
+          child: _importing
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : Text(l.import),
         ),
       ],
     );
