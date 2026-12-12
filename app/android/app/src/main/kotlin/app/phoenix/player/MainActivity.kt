@@ -22,16 +22,18 @@ class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var authChannel: MethodChannel? = null
     private var pendingAuthCallback: String? = null
+    private var watchNextChannel: MethodChannel? = null
+    private var pendingResumeKey: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Intercept a cold-start OAuth callback before FlutterActivity tries to push
         // phoenix://trakt/callback onto go_router.
-        captureTraktCallback(intent)
+        captureTraktCallback(intent) || captureResume(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
-        if (captureTraktCallback(intent)) {
+        if (captureTraktCallback(intent) || captureResume(intent)) {
             setIntent(intent)
             return
         }
@@ -66,6 +68,25 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // TV home screen Watch Next row (lib/features/browse/application/tv_watch_next.dart).
+        watchNextChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WATCH_NEXT_CHANNEL).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "sync" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val items = call.arguments as? List<Map<String, Any?>> ?: emptyList()
+                        if (isTv()) WatchNext.sync(this, items)
+                        result.success(null)
+                    }
+                    "consumePendingOpen" -> {
+                        val key = pendingResumeKey
+                        pendingResumeKey = null
+                        result.success(key)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         // Trakt OAuth PKCE custom-scheme callback bridge.
         authChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUTH_CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->
@@ -79,6 +100,22 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Captures `phoenix://resume?key=...` (a title picked in the TV home screen's
+     * Watch Next row) and strips it from the intent so go_router ignores it.
+     */
+    private fun captureResume(intent: Intent?): Boolean {
+        val key = WatchNext.resumeKey(intent?.data) ?: return false
+        intent?.data = null
+        val ch = watchNextChannel
+        if (ch != null) {
+            runOnUiThread { ch.invokeMethod("open", key) }
+        } else {
+            pendingResumeKey = key
+        }
+        return true
     }
 
     /** Captures `phoenix://trakt/callback?...` and strips it from the intent so go_router ignores it. */
@@ -210,6 +247,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val DEVICE_CHANNEL = "app.phoenix.player/device"
         const val AUTH_CHANNEL = "app.phoenix.player/auth"
+        const val WATCH_NEXT_CHANNEL = "app.phoenix.player/watchnext"
         const val ENABLE_IMPELLER_FLAG = "--enable-impeller="
     }
 }

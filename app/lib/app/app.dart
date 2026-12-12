@@ -33,6 +33,7 @@ import '../ui/tv/tv_search_screen.dart';
 import '../ui/tv/tv_settings_screen.dart';
 import '../ui/tv/tv_show_screen.dart';
 import '../ui/tv/tv_shell.dart';
+import '../ui/tv/tv_watch_next.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 
@@ -368,7 +369,10 @@ class PhoenixApp extends ConsumerWidget {
           router: router,
           child: DesktopDropHost(
             router: router,
-            child: child ?? const SizedBox.shrink(),
+            // Android TV: the home screen's Watch Next row follows Continue Watching.
+            child: isTvUi
+                ? TvWatchNextHost(router: router, child: child ?? const SizedBox.shrink())
+                : child ?? const SizedBox.shrink(),
           ),
         ),
       ),

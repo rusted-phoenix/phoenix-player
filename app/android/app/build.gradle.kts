@@ -88,3 +88,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // TV home screen Watch Next row (Apache-2.0).
+    implementation("androidx.tvprovider:tvprovider:1.1.0")
+}

@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Android TV: what you're watching now shows on the TV's own home screen, in the "Play
+  next" / "Continue watching" row, and picking it there resumes it in the app. Google TV
+  shows that row only for apps Google has approved, so there it may stay empty.
+
 ### Fixed
 
 - Casting: when the TV stops the video by itself (Back or Home on the TV remote, another
