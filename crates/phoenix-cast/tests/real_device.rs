@@ -102,3 +102,161 @@ async fn casts_a_file_and_reports_what_the_device_does() {
     }
     manager.stop().await.unwrap();
 }
+
+/// Loads what the Chromecast at `addr` plays once more, behind the app's back: the TV
+/// gets a new media session and the app's id goes stale (as when the TV starts the video
+/// anew by itself). Returns the (old, new) media session ids.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+fn reload_on_the_tv(addr: &str) -> (i32, i32) {
+    use rust_cast::channels::media::{LoadOptions, Media, PlayerState, StreamType};
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (host, port) = addr.rsplit_once(':').unwrap();
+    let device =
+        rust_cast::CastDevice::connect_without_host_verification(host, port.parse().unwrap())
+            .expect("connect");
+    device.connection.connect("receiver-0").unwrap();
+    let app = device
+        .receiver
+        .get_status()
+        .unwrap()
+        .applications
+        .into_iter()
+        .next()
+        .expect("an app runs on the TV");
+    device
+        .connection
+        .connect(app.transport_id.as_str())
+        .unwrap();
+    let entry = device
+        .media
+        .get_status(app.transport_id.as_str(), None)
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|e| e.player_state != PlayerState::Idle)
+        .expect("a live media session");
+    let old = entry.media_session_id;
+    let playing = entry.media.expect("media");
+    let media = Media {
+        content_id: playing.content_id,
+        content_type: playing.content_type,
+        stream_type: StreamType::Buffered,
+        duration: playing.duration,
+        metadata: None,
+    };
+    let fmp4 = std::env::var("PHOENIX_TEST_FMP4")
+        .is_ok()
+        .then(|| "fmp4".to_owned());
+    let options = LoadOptions {
+        current_time: f64::from(entry.current_time.unwrap_or(0.0)),
+        hls_segment_format: fmp4.clone(),
+        hls_video_segment_format: fmp4,
+        ..LoadOptions::default()
+    };
+    let status = device
+        .media
+        .load_with_opts(
+            app.transport_id.as_str(),
+            app.session_id.as_str(),
+            &media,
+            options,
+        )
+        .expect("reload on the TV");
+    let new = status
+        .entries
+        .iter()
+        .map(|e| e.media_session_id)
+        .max()
+        .unwrap();
+    (old, new)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "casts PHOENIX_TEST_FILE to the Chromecast in PHOENIX_TEST_DEVICE for ~1.5 minutes"]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+async fn a_media_session_the_tv_replaced_is_followed() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "phoenix_cast=debug".into()),
+        )
+        .try_init();
+    let spec = std::env::var("PHOENIX_TEST_DEVICE").expect("PHOENIX_TEST_DEVICE");
+    let mut parts = spec.splitn(3, '|');
+    let _kind = parts.next();
+    let address = parts.next().unwrap().to_owned();
+    let device = CastDevice {
+        id: "test".into(),
+        name: "Test device".into(),
+        kind: CastDeviceKind::Chromecast,
+        address: address.clone(),
+        model: parts.next().map(str::to_owned),
+    };
+    let manager = PhoenixCastManager::new().unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/ffmpeg/windows-x64");
+    let tools = FfmpegTools::in_dir(&repo)
+        .or_else(FfmpegTools::locate)
+        .expect("FFmpeg");
+    manager.set_converter(Some(Arc::new(Transcoder::new(tools))));
+    let media = CastMedia {
+        url: "http://127.0.0.1:9/original".into(),
+        source_url: Some(std::env::var("PHOENIX_TEST_FILE").expect("PHOENIX_TEST_FILE")),
+        title: "Phoenix test".into(),
+        content_type: "video/x-matroska".into(),
+        start_position_secs: Some(60),
+        ..CastMedia::default()
+    };
+    println!(
+        "started: {:?}",
+        manager.play(&device, &media).await.expect("play")
+    );
+    let watch = |label: &'static str, secs: u64| {
+        let manager = manager.clone();
+        async move {
+            for second in 0..secs {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let s = manager.active_session();
+                println!(
+                    "{label} {second:>2}s {:?}",
+                    s.map(|s| (s.playing, s.position_secs))
+                );
+            }
+        }
+    };
+    // Until the TV plays.
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if manager
+            .active_session()
+            .and_then(|s| s.position_secs)
+            .unwrap_or(0)
+            > 62
+        {
+            break;
+        }
+    }
+    watch("playing", 5).await;
+
+    let (old, new) = tokio::task::spawn_blocking(move || reload_on_the_tv(&address))
+        .await
+        .unwrap();
+    println!("TV media session replaced: {old} -> {new}");
+    // PHOENIX_TEST_PAUSE_AT_ONCE: pause before a status poll sees the new session.
+    if std::env::var("PHOENIX_TEST_PAUSE_AT_ONCE").is_err() {
+        watch("after the TV's reload", 10).await;
+    }
+
+    manager
+        .pause()
+        .await
+        .expect("pause with a stale media session id");
+    println!("paused");
+    watch("paused", 5).await;
+    manager.resume().await.expect("resume");
+    println!("resumed");
+    watch("resumed", 6).await;
+    manager.seek(400.0).await.expect("seek");
+    println!("seeked to 400");
+    watch("after seek", 15).await;
+    manager.stop().await.unwrap();
+}
