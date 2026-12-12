@@ -5,23 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Added
-
-- Android TV: what you're watching now shows on the TV's own home screen, in the "Play
-  next" / "Continue watching" row, and picking it there resumes it in the app. Google TV
-  shows that row only for apps Google has approved, so there it may stay empty.
-
-### Fixed
-
-- Casting: when the TV stops the video by itself (Back or Home on the TV remote, another
-  app cast to it, standby, or the film ended), the app now shows it as paused, and Play
-  or a jump starts the video on the TV again where you were, instead of showing an
-  error.
-- Casting: the app no longer hangs on pause, play or jump when the Chromecast stops
-  answering (switched off or gone from the Wi-Fi); it gives up after a short wait.
-- Casting: quick repeated jumps no longer interrupt each other on the TV.
-
-## [1.1.1] - 2026-12-12
+## [1.2.0] - 2026-12-12
 
 ### Added
 
@@ -29,6 +13,9 @@ also its release notes on GitHub.
   Set up from your phone (now also in Settings → Sources & addons) adds an addon by its
   address, imports a sources bundle (pasted JSON or its address), and lists what's
   installed with a Remove button each.
+- Android TV: what you're watching now shows on the TV's own home screen, in the "Play
+  next" / "Continue watching" row, and picking it there resumes it in the app. Google TV
+  shows that row only for apps Google has approved, so there it may stay empty.
 
 ### Changed
 
@@ -42,6 +29,13 @@ also its release notes on GitHub.
   (INVALID_MEDIA_SESSION_ID)", and the time shown no longer freezes, when the TV had started
   the video anew (for example after a subtitle change). Cast errors now show a short message
   instead of a technical dump.
+- Casting: when the TV stops the video by itself (Back or Home on the TV remote, another
+  app cast to it, standby, or the film ended), the app now shows it as paused, and Play
+  or a jump starts the video on the TV again where you were, instead of showing an
+  error.
+- Casting: the app no longer hangs on pause, play or jump when the Chromecast stops
+  answering (switched off or gone from the Wi-Fi); it gives up after a short wait.
+- Casting: quick repeated jumps no longer interrupt each other on the TV.
 
 ## [1.1.0] - 2026-12-11
 

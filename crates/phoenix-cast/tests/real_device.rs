@@ -278,7 +278,10 @@ fn close_the_app_on_the_tv(addr: &str) {
         .into_iter()
         .next()
         .expect("an app runs on the TV");
-    device.receiver.stop_app(app.session_id.as_str()).expect("close the app");
+    device
+        .receiver
+        .stop_app(app.session_id.as_str())
+        .expect("close the app");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -333,13 +336,20 @@ async fn play_after_the_tv_closed_the_cast_starts_it_there_again() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     let closed = state(&manager);
     println!("after closing: {closed:?}");
-    assert_eq!(closed.map(|s| s.0), Some(false), "the app should see the TV stopped");
+    assert_eq!(
+        closed.map(|s| s.0),
+        Some(false),
+        "the app should see the TV stopped"
+    );
 
     let t = std::time::Instant::now();
     manager.pause().await.expect("pause with nothing on the TV");
     println!("pause took {:?}", t.elapsed());
     let t = std::time::Instant::now();
-    manager.resume().await.expect("play starts it on the TV again");
+    manager
+        .resume()
+        .await
+        .expect("play starts it on the TV again");
     println!("play took {:?}", t.elapsed());
     for second in 0..25 {
         tokio::time::sleep(Duration::from_secs(1)).await;
