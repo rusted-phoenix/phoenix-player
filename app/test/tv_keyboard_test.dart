@@ -49,30 +49,34 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('every page has three rows of 13 keys', (tester) async {
+  testWidgets('every page has four rows of 11 keys; letters are QWERTY', (tester) async {
     for (final rows in TvKeyboard.pages.values) {
-      expect(rows, hasLength(3));
+      expect(rows, hasLength(4));
       for (final row in rows) {
-        expect(row.characters, hasLength(13), reason: row);
+        expect(row.characters, hasLength(11), reason: row);
       }
     }
+    final letters = TvKeyboard.pages[TvKeyboardPage.letters]!;
+    expect(letters[1], startsWith('qwertyuiop'));
+    expect(letters[2], startsWith('asdfghjkl'));
+    expect(letters[3], startsWith('zxcvbnm'));
   });
 
-  testWidgets('the remote starts on "a" and reaches the action row', (tester) async {
+  testWidgets('the remote starts on "q" and reaches the action row', (tester) async {
     final changes = <String>[];
     final controller = await pumpKeyboard(tester, changes: changes);
     await press(tester, LogicalKeyboardKey.select);
-    expect(controller.text, 'a');
-    // Down three times: n, 1, then the action row (Shift under the first column).
+    expect(controller.text, 'q');
+    // Down three times: a, z, then the action row (Shift under the first column).
     for (var i = 0; i < 3; i++) {
       await press(tester, LogicalKeyboardKey.arrowDown);
     }
     await press(tester, LogicalKeyboardKey.select); // Shift on
-    await press(tester, LogicalKeyboardKey.arrowUp);
-    await press(tester, LogicalKeyboardKey.arrowUp);
-    await press(tester, LogicalKeyboardKey.select); // N
-    expect(controller.text, 'aN');
-    expect(changes, ['a', 'aN']);
+    await press(tester, LogicalKeyboardKey.arrowUp); // Z
+    await press(tester, LogicalKeyboardKey.arrowUp); // A
+    await press(tester, LogicalKeyboardKey.select);
+    expect(controller.text, 'qA');
+    expect(changes, ['q', 'qA']);
     expect(controller.selection, const TextSelection.collapsed(offset: 2));
   });
 

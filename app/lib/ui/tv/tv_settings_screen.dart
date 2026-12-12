@@ -20,6 +20,7 @@ import '../desktop/desktop_settings_screen.dart'
     show SettingsAboutPane, settingsSectionIcons, subtitleBgOptions, subtitleColorOptions, subtitleLanguageOptions;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_phone_setup.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
 
@@ -134,7 +135,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
     final ok = await _confirmTv(
       context,
       title: l.clearCacheConfirmTitle,
-      body: size != null && size > 0 ? l.clearCacheConfirmBody(formatBytes(size.toDouble())) : l.clearCacheConfirmBodyUnknown,
+      body: size != null && size > 0
+          ? l.clearCacheConfirmBody(formatBytes(size.toDouble()))
+          : l.clearCacheConfirmBodyUnknown,
       confirm: l.clearCache,
     );
     if (!ok || !mounted) return;
@@ -274,7 +277,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           TvChoiceRow<String>(
             title: l.subtitleColor,
             subtitle: l.subtitleColorSubtitle,
-            value: subtitleColorOptions(l).any((o) => o.$1 == settings.subtitleColor) ? settings.subtitleColor : '#FFFFFF',
+            value: subtitleColorOptions(l).any((o) => o.$1 == settings.subtitleColor)
+                ? settings.subtitleColor
+                : '#FFFFFF',
             options: [for (final o in subtitleColorOptions(l)) o.$1],
             label: (hex) => fromOptions(subtitleColorOptions(l), hex),
             onChanged: notifier.setSubtitleColor,
@@ -314,7 +319,21 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
         ],
       ),
       (title: l.settingsSourcesAddons, description: l.settingsDescSources, children: const [SourcesSettingsSection()]),
-      (title: l.settingsAccounts, description: l.settingsDescAccounts, children: const [AccountsSettingsSection()]),
+      (
+        title: l.settingsAccounts,
+        description: l.settingsDescAccounts,
+        children: [
+          // Typing keys and passwords with a remote is slow: the phone does it.
+          TvActionRow(
+            title: l.phoneSetupTitle,
+            subtitle: l.phoneSetupSubtitle,
+            icon: Icons.qr_code_2_rounded,
+            onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
+          ),
+          const SizedBox(height: 12),
+          const AccountsSettingsSection(),
+        ],
+      ),
       (
         title: l.settingsBandwidth,
         description: l.settingsDescNetwork,
@@ -335,7 +354,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           TvChoiceRow<int>(
             title: l.downloadSpeedLimit,
             subtitle: l.downloadSpeedLimitSubtitle,
-            value: const [0, 2048, 5120, 10240, 25600].contains(settings.downloadLimitKbps) ? settings.downloadLimitKbps : 0,
+            value: const [0, 2048, 5120, 10240, 25600].contains(settings.downloadLimitKbps)
+                ? settings.downloadLimitKbps
+                : 0,
             options: const [0, 2048, 5120, 10240, 25600],
             label: downLimit,
             onChanged: notifier.setDownloadLimitKbps,
@@ -359,7 +380,8 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           // after playback there (see keepsDownloadedFiles).
           TvActionRow(
             title: _clearing ? l.clearing : l.clearCache,
-            subtitle: _clearNotice ??
+            subtitle:
+                _clearNotice ??
                 cacheStats.when(
                   loading: () => l.calculatingDiskUsage,
                   error: (_, _) => l.statusUnavailable,
@@ -525,10 +547,17 @@ Future<bool> _confirmTv(
       children: [
         Text(
           title,
-          style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.heading, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            color: PhoenixColors.textPrimary,
+            fontSize: PhoenixType.heading,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 10),
-        Text(body, style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45)),
+        Text(
+          body,
+          style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+        ),
         const SizedBox(height: 22),
         TvPanelRow(
           title: l.cancel,
@@ -881,7 +910,8 @@ class _TvKillSwitchRowState extends State<_TvKillSwitchRow> {
     try {
       final ifaces = stream_api.listNetworkInterfaces();
       final tripped = stream_api.killSwitchStatus().tripped;
-      final same = ifaces.length == _ifaces.length &&
+      final same =
+          ifaces.length == _ifaces.length &&
           [
             for (var i = 0; i < ifaces.length; i++)
               ifaces[i].name == _ifaces[i].name &&

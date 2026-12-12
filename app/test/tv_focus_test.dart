@@ -241,13 +241,13 @@ void main() {
       await tester.sendKeyEvent(key);
       await tester.pump();
     }
-    expect(controller.text, 'abo');
+    expect(controller.text, 'qws');
 
     // Back closes it, keeps the text and puts the remote back on the field.
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
-    expect(controller.text, 'abo');
+    expect(controller.text, 'qws');
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'text-field-box');
     expect(submitted, isEmpty);
 
@@ -257,7 +257,7 @@ void main() {
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
-    expect(submitted, ['abo']);
+    expect(submitted, ['qws']);
   });
 
   group('on TV, typing with the remote', () {

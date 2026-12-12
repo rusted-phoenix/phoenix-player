@@ -1,0 +1,189 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/accounts/application/accounts_providers.dart';
+import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/src/rust/api/phone_setup.dart' as phone;
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
+import 'package:phoenix/ui/tv/tv_phone_setup.dart';
+import 'package:phoenix/ui/tv/tv_widgets.dart' show TvPanelRow;
+
+const _url = 'http://192.168.1.20:40123/s/0123456789abcdef0123456789abcdef';
+
+phone.PhoneSetupInfoItem _info() => phone.PhoneSetupInfoItem(
+  url: _url,
+  qrSize: 21,
+  qrDark: List.generate(21 * 21, (i) => i.isEven),
+);
+
+accounts_api.TraktStatusItem _trakt({bool configured = false, bool connected = false, String? username}) =>
+    accounts_api.TraktStatusItem(
+      configured: configured,
+      customKeys: configured,
+      hasBuildKeys: false,
+      connected: connected,
+      username: username,
+    );
+
+accounts_api.OpenSubtitlesStatusItem _os({bool configured = false, bool signedIn = false, String? username}) =>
+    accounts_api.OpenSubtitlesStatusItem(
+      configured: configured,
+      customApiKey: configured,
+      hasBuildKey: false,
+      signedIn: signedIn,
+      username: username,
+      vip: false,
+      allowedDownloads: 0,
+    );
+
+class _Fake {
+  final starts = <phone.PhoneSetupTextItem>[];
+  int stops = 0;
+  bool running = true;
+  Object? failWith;
+  var trakt = _trakt();
+  var os = _os();
+
+  Future<phone.PhoneSetupInfoItem> start(phone.PhoneSetupTextItem text) async {
+    starts.add(text);
+    if (failWith case final e?) throw e;
+    return _info();
+  }
+
+  Future<void> stop() async => stops++;
+}
+
+Future<void> _pump(WidgetTester tester, _Fake fake) async {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        traktStatusProvider.overrideWith((ref) async => fake.trakt),
+        openSubtitlesStatusProvider.overrideWith((ref) async => fake.os),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: phoenixTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TvPhoneSetupScreen(
+                      start: fake.start,
+                      stop: fake.stop,
+                      running: () => fake.running,
+                      pollEvery: const Duration(seconds: 1),
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('shows the QR code and address, then follows what the phone sets', (tester) async {
+    final fake = _Fake();
+    await _pump(tester, fake);
+
+    expect(fake.starts, hasLength(1));
+    final text = fake.starts.single;
+    expect(text.lang, 'en');
+    expect(text.signedInAs, 'Signed in as {name}', reason: 'Rust fills in the name');
+    expect(text.traktClientIdHelp, contains('urn:ietf:wg:oauth:2.0:oob'));
+
+    expect(find.byType(PhoneSetupQr), findsOneWidget);
+    expect(find.text(_url), findsOneWidget);
+    expect(find.text('Not set up'), findsNWidgets(2));
+
+    // The phone saves a Client ID, then signs in; OpenSubtitles too.
+    fake
+      ..trakt = _trakt(configured: true)
+      ..os = _os(configured: true);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Client ID saved, not signed in yet'), findsOneWidget);
+    expect(find.text('Ready, not signed in'), findsOneWidget);
+
+    fake
+      ..trakt = _trakt(configured: true, connected: true, username: 'sintel')
+      ..os = _os(configured: true, signedIn: true, username: 'bunny');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected as sintel'), findsOneWidget);
+    expect(find.text('Signed in as bunny'), findsOneWidget);
+
+    // Close stops the page.
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TvPhoneSetupScreen), findsNothing);
+    expect(fake.stops, 1);
+  });
+
+  testWidgets('when the page has run out, a new code can be shown', (tester) async {
+    final fake = _Fake();
+    await _pump(tester, fake);
+    fake.running = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('The setup page closed after 30 minutes.'), findsOneWidget);
+    expect(find.byType(PhoneSetupQr), findsNothing);
+    expect(find.text(_url), findsNothing);
+
+    fake.running = true;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show a new code'));
+    await tester.pumpAndSettle();
+    expect(fake.starts, hasLength(2));
+    expect(find.byType(PhoneSetupQr), findsOneWidget);
+  });
+
+  testWidgets('without a network it says why and can try again', (tester) async {
+    final fake = _Fake()..failWith = Exception('no network');
+    await _pump(tester, fake);
+    expect(find.textContaining("Couldn't open the setup page"), findsOneWidget);
+    expect(find.byType(PhoneSetupQr), findsNothing);
+    fake.failWith = null;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show a new code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhoneSetupQr), findsOneWidget);
+  });
+
+  test('every language fills the whole phone page', () async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l = await AppLocalizations.delegate.load(locale);
+      final t = phoneSetupPageText(l);
+      for (final s in [
+        t.title,
+        t.intro,
+        t.traktClientIdHelp,
+        t.traktSignInHelp,
+        t.traktOpenSignIn,
+        t.traktCodeHelp,
+        t.traktCodeLabel,
+        t.osApiKeyHelp,
+        t.saved,
+        t.fillIn,
+        t.footer,
+        t.errorTraktCode,
+      ]) {
+        expect(s, isNotEmpty, reason: locale.toString());
+      }
+      expect(t.signedInAs, contains('{name}'), reason: locale.toString());
+      expect(t.lang, locale.languageCode);
+    }
+  });
+}

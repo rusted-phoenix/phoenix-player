@@ -4033,6 +4033,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The TV\'s own keyboard (voice, other languages)'**
   String get tvKeyboardHintSystem;
+
+  /// No description provided for @phoneSetupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up from your phone'**
+  String get phoneSetupTitle;
+
+  /// No description provided for @phoneSetupSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Type Trakt and OpenSubtitles details with your phone\'s keyboard'**
+  String get phoneSetupSubtitle;
+
+  /// No description provided for @phoneSetupScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this code with your phone\'s camera. The phone must be on the same Wi-Fi as this TV.'**
+  String get phoneSetupScan;
+
+  /// No description provided for @phoneSetupOrOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Or open this address in the phone\'s browser:'**
+  String get phoneSetupOrOpen;
+
+  /// No description provided for @phoneSetupStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the setup page…'**
+  String get phoneSetupStarting;
+
+  /// No description provided for @phoneSetupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the setup page: {error}'**
+  String phoneSetupFailed(String error);
+
+  /// No description provided for @phoneSetupExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'The setup page closed after 30 minutes.'**
+  String get phoneSetupExpired;
+
+  /// No description provided for @phoneSetupRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a new code'**
+  String get phoneSetupRestart;
+
+  /// No description provided for @phoneSetupNotSetUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set up'**
+  String get phoneSetupNotSetUp;
+
+  /// No description provided for @phoneSetupClientIdSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Client ID saved, not signed in yet'**
+  String get phoneSetupClientIdSaved;
+
+  /// No description provided for @phoneSetupApiKeyReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready, not signed in'**
+  String get phoneSetupApiKeyReady;
+
+  /// No description provided for @phonePageIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Type here instead of with the TV remote. What you save goes straight to the TV.'**
+  String get phonePageIntro;
+
+  /// No description provided for @phonePageTraktClientIdHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt needs a free app of your own: on trakt.tv open Settings → Your API Apps → New Application, keep urn:ietf:wg:oauth:2.0:oob as a Redirect URI, save, then paste the Client ID here. No Client Secret is needed.'**
+  String get phonePageTraktClientIdHelp;
+
+  /// No description provided for @phonePageTraktSignInHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Open Trakt, sign in and allow Phoenix Player. If Trakt says the redirect URI is invalid, add urn:ietf:wg:oauth:2.0:oob to your Trakt app\'s Redirect URIs (one per line).'**
+  String get phonePageTraktSignInHelp;
+
+  /// No description provided for @phonePageTraktOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Trakt sign-in'**
+  String get phonePageTraktOpen;
+
+  /// No description provided for @phonePageTraktCodeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Trakt then shows a code. Copy it, come back to this page and paste it below.'**
+  String get phonePageTraktCodeHelp;
+
+  /// No description provided for @phonePageTraktCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Code from Trakt'**
+  String get phonePageTraktCode;
+
+  /// No description provided for @phonePageTraktChangeClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a different Client ID'**
+  String get phonePageTraktChangeClientId;
+
+  /// No description provided for @phonePageOsHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional: subtitles work without it. With a free API key from opensubtitles.com/consumers (and your account to download more each day), subtitles come from OpenSubtitles.com directly.'**
+  String get phonePageOsHelp;
+
+  /// No description provided for @phonePageApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'API key'**
+  String get phonePageApiKey;
+
+  /// No description provided for @phonePageSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved on the TV.'**
+  String get phonePageSaved;
+
+  /// No description provided for @phonePageFillIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill in the field first.'**
+  String get phonePageFillIn;
+
+  /// No description provided for @phonePageFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'This page works only while the setup screen is open on the TV.'**
+  String get phonePageFooter;
+
+  /// No description provided for @phonePageTraktCodeRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt didn\'t accept that code. Open Trakt sign-in again and use the new code.'**
+  String get phonePageTraktCodeRejected;
 }
 
 class _AppLocalizationsDelegate

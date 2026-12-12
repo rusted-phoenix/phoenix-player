@@ -2003,5 +2003,30 @@
   "tvKeyboardHintSystem": "The TV's own keyboard (voice, other languages)",
   "@tvKeyboardHintSystem": {
     "description": "TV on-screen keyboard: hint for the key that opens the television's own keyboard."
-  }
+  },
+  "phoneSetupTitle": "Set up from your phone",
+  "phoneSetupSubtitle": "Type Trakt and OpenSubtitles details with your phone's keyboard",
+  "phoneSetupScan": "Scan this code with your phone's camera. The phone must be on the same Wi-Fi as this TV.",
+  "phoneSetupOrOpen": "Or open this address in the phone's browser:",
+  "phoneSetupStarting": "Opening the setup page…",
+  "phoneSetupFailed": "Couldn't open the setup page: {error}",
+  "@phoneSetupFailed": {"placeholders": {"error": {"type": "String"}}},
+  "phoneSetupExpired": "The setup page closed after 30 minutes.",
+  "phoneSetupRestart": "Show a new code",
+  "phoneSetupNotSetUp": "Not set up",
+  "phoneSetupClientIdSaved": "Client ID saved, not signed in yet",
+  "phoneSetupApiKeyReady": "Ready, not signed in",
+  "phonePageIntro": "Type here instead of with the TV remote. What you save goes straight to the TV.",
+  "phonePageTraktClientIdHelp": "Trakt needs a free app of your own: on trakt.tv open Settings → Your API Apps → New Application, keep urn:ietf:wg:oauth:2.0:oob as a Redirect URI, save, then paste the Client ID here. No Client Secret is needed.",
+  "phonePageTraktSignInHelp": "1. Open Trakt, sign in and allow Phoenix Player. If Trakt says the redirect URI is invalid, add urn:ietf:wg:oauth:2.0:oob to your Trakt app's Redirect URIs (one per line).",
+  "phonePageTraktOpen": "Open Trakt sign-in",
+  "phonePageTraktCodeHelp": "2. Trakt then shows a code. Copy it, come back to this page and paste it below.",
+  "phonePageTraktCode": "Code from Trakt",
+  "phonePageTraktChangeClientId": "Use a different Client ID",
+  "phonePageOsHelp": "Optional: subtitles work without it. With a free API key from opensubtitles.com/consumers (and your account to download more each day), subtitles come from OpenSubtitles.com directly.",
+  "phonePageApiKey": "API key",
+  "phonePageSaved": "Saved on the TV.",
+  "phonePageFillIn": "Fill in the field first.",
+  "phonePageFooter": "This page works only while the setup screen is open on the TV.",
+  "phonePageTraktCodeRejected": "Trakt didn't accept that code. Open Trakt sign-in again and use the new code."
 }

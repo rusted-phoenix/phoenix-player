@@ -6,6 +6,7 @@ pub mod app;
 pub mod cast;
 pub mod catalog;
 pub mod discover;
+pub mod phone_setup;
 pub mod sources;
 pub mod store;
 pub mod stream;

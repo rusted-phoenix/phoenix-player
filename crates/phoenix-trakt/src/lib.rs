@@ -47,6 +47,10 @@ pub const DESKTOP_REDIRECT_URI: &str = "http://127.0.0.1:43821/trakt/callback";
 pub const MOBILE_CALLBACK_SCHEME: &str = "phoenix";
 /// Full mobile redirect URI (`phoenix://trakt/callback`).
 pub const MOBILE_REDIRECT_URI: &str = "phoenix://trakt/callback";
+/// "Out of band" redirect URI: Trakt shows the authorization code on its own
+/// page instead of redirecting (TV sign-in from a phone, where neither a
+/// loopback nor an app link reaches the TV).
+pub const OOB_REDIRECT_URI: &str = "urn:ietf:wg:oauth:2.0:oob";
 
 const TOKENS_KEY: &str = "trakt.tokens";
 const USERNAME_KEY: &str = "trakt.username";

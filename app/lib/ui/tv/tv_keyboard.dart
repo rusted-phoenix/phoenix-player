@@ -63,7 +63,7 @@ Future<TvKeyboardResult?> showTvKeyboard(
 /// The pages of [TvKeyboard].
 enum TvKeyboardPage { letters, symbols, accents }
 
-/// The app's own TV keyboard (see [showTvKeyboard]): three rows of characters
+/// The app's own TV keyboard (see [showTvKeyboard]): four rows of characters
 /// and a row of actions, all moved over with the remote. A hardware keyboard
 /// (or the number keys of a remote) types into it too.
 class TvKeyboard extends StatefulWidget {
@@ -92,12 +92,16 @@ class TvKeyboard extends StatefulWidget {
   /// The Done key reads "Search".
   final bool search;
 
-  /// The character rows of each page, 13 keys each.
+  /// The character rows of each page, 11 keys each. Letters are QWERTY (user,
+  /// 2026-12-12) with what addresses and logins need at the row ends.
   static const pages = <TvKeyboardPage, List<String>>{
-    TvKeyboardPage.letters: ['abcdefghijklm', 'nopqrstuvwxyz', '1234567890.-@'],
-    TvKeyboardPage.symbols: [r'!@#$%&*()_+=/', ':;"\',.?<>[]{}', r'1234567890~|\'],
-    TvKeyboardPage.accents: ['àáâäãåæçèéêëì', 'íîïñòóôöõøœùú', "ûüýÿß¡¿«»€£'-"],
+    TvKeyboardPage.letters: ['1234567890@', 'qwertyuiop-', 'asdfghjkl:_', 'zxcvbnm./,?'],
+    TvKeyboardPage.symbols: ['1234567890=', r'!@#$%^&*()+', r'-_/\|~`[]{}', ':;"\',.?<>€£'],
+    TvKeyboardPage.accents: ['àáâäãåæçèéê', 'ëìíîïñòóôöõ', 'øœùúûüýÿß¡¿', "«»€£'-.,:;!"],
   };
+
+  /// The row the remote starts on: the first letter row (Q), not the digits.
+  static const startRow = 1;
 
   @override
   State<TvKeyboard> createState() => _TvKeyboardState();
@@ -193,7 +197,7 @@ class _TvKeyboardState extends State<TvKeyboard> {
                       Expanded(
                         child: _TvKey(
                           label: _shown(char),
-                          autofocus: r == 0 && i == 0,
+                          autofocus: r == TvKeyboard.startRow && i == 0,
                           onPressed: () => _type(_shown(char)),
                         ),
                       ),

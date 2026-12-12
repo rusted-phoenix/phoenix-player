@@ -2417,4 +2417,90 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get tvKeyboardHintSystem =>
       'El teclado propio del televisor (voz, otros idiomas)';
+
+  @override
+  String get phoneSetupTitle => 'Configurar desde el móvil';
+
+  @override
+  String get phoneSetupSubtitle =>
+      'Escribe los datos de Trakt y OpenSubtitles con el teclado del móvil';
+
+  @override
+  String get phoneSetupScan =>
+      'Escanea este código con la cámara del móvil. El móvil debe estar en la misma wifi que este televisor.';
+
+  @override
+  String get phoneSetupOrOpen =>
+      'O abre esta dirección en el navegador del móvil:';
+
+  @override
+  String get phoneSetupStarting => 'Abriendo la página de configuración…';
+
+  @override
+  String phoneSetupFailed(String error) {
+    return 'No se pudo abrir la página de configuración: $error';
+  }
+
+  @override
+  String get phoneSetupExpired =>
+      'La página de configuración se cerró tras 30 minutos.';
+
+  @override
+  String get phoneSetupRestart => 'Mostrar un código nuevo';
+
+  @override
+  String get phoneSetupNotSetUp => 'Sin configurar';
+
+  @override
+  String get phoneSetupClientIdSaved =>
+      'Client ID guardado, aún sin iniciar sesión';
+
+  @override
+  String get phoneSetupApiKeyReady => 'Listo, sin iniciar sesión';
+
+  @override
+  String get phonePageIntro =>
+      'Escribe aquí en vez de con el mando. Lo que guardes llega directamente al televisor.';
+
+  @override
+  String get phonePageTraktClientIdHelp =>
+      'Trakt necesita una app gratuita propia: en trakt.tv abre Settings → Your API Apps → New Application, deja urn:ietf:wg:oauth:2.0:oob como Redirect URI, guarda y pega aquí el Client ID. No hace falta el Client Secret.';
+
+  @override
+  String get phonePageTraktSignInHelp =>
+      '1. Abre Trakt, inicia sesión y permite Phoenix Player. Si Trakt dice que la redirect URI no es válida, añade urn:ietf:wg:oauth:2.0:oob a las Redirect URIs de tu app de Trakt (una por línea).';
+
+  @override
+  String get phonePageTraktOpen => 'Abrir el inicio de sesión de Trakt';
+
+  @override
+  String get phonePageTraktCodeHelp =>
+      '2. Trakt mostrará un código. Cópialo, vuelve a esta página y pégalo abajo.';
+
+  @override
+  String get phonePageTraktCode => 'Código de Trakt';
+
+  @override
+  String get phonePageTraktChangeClientId => 'Usar otro Client ID';
+
+  @override
+  String get phonePageOsHelp =>
+      'Opcional: los subtítulos funcionan sin esto. Con una API key gratuita de opensubtitles.com/consumers (y tu cuenta para más descargas al día), los subtítulos vienen directamente de OpenSubtitles.com.';
+
+  @override
+  String get phonePageApiKey => 'API key';
+
+  @override
+  String get phonePageSaved => 'Guardado en el televisor.';
+
+  @override
+  String get phonePageFillIn => 'Rellena primero el campo.';
+
+  @override
+  String get phonePageFooter =>
+      'Esta página solo funciona mientras la pantalla de configuración esté abierta en el televisor.';
+
+  @override
+  String get phonePageTraktCodeRejected =>
+      'Trakt no aceptó ese código. Abre de nuevo el inicio de sesión de Trakt y usa el código nuevo.';
 }

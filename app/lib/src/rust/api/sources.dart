@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `merge_bundle_into_settings`, `push_unique`, `serialize_sources_json`
+// These functions are ignored because they are not marked as `pub`: `looks_like_json`, `merge_bundle_into_settings`, `push_unique`, `serialize_sources_json`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ExportedSourcesBundle`, `SourcesBundleWire`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -33,7 +33,8 @@ String normalizeCustomSourceUrl({required String kind, required String url}) =>
     );
 
 /// Imports a data-only JSON sources bundle from either raw pasted JSON or an
-/// `http(s)://` URL, merges valid entries into settings, and applies them live.
+/// `http(s)://` URL (a bare `host/path` gets `https://`), merges valid entries
+/// into settings, and applies them live.
 Future<SourcesImportSummary> importSourcesJson({required String input}) =>
     RustLib.instance.api.crateApiSourcesImportSourcesJson(input: input);
 

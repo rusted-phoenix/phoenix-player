@@ -240,7 +240,7 @@ void main() {
     expect(find.text('Search'), findsWidgets); // The Done key reads Search.
     expect(tester.testTextInput.isVisible, isFalse);
 
-    // The remote types "abo": OK on "a", Right + OK, Down + OK.
+    // The remote types "qws": OK on "q", Right + OK, Down + OK.
     for (final key in [
       LogicalKeyboardKey.select,
       LogicalKeyboardKey.arrowRight,
@@ -251,18 +251,18 @@ void main() {
       await tester.sendKeyEvent(key);
       await tester.pump();
     }
-    expect(find.text('abo'), findsOneWidget); // In the field above the keyboard.
+    expect(find.text('qws'), findsOneWidget); // In the field above the keyboard.
     expect(find.byType(DesktopSearchScreen), findsNothing);
     // Results show up once typing pauses, under the open keyboard.
     await tester.pump(const Duration(milliseconds: 700));
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'abo');
+    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
 
     // Back closes the keyboard and keeps the search (in the address too).
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=abo');
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'abo');
+    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=qws');
+    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);
   });

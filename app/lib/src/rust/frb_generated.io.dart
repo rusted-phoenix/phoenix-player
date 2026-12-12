@@ -8,6 +8,7 @@ import 'api/app.dart';
 import 'api/cast.dart';
 import 'api/catalog.dart';
 import 'api/discover.dart';
+import 'api/phone_setup.dart';
 import 'api/sources.dart';
 import 'api/store.dart';
 import 'api/stream.dart';
@@ -67,6 +68,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  PhoneSetupTextItem dco_decode_box_autoadd_phone_setup_text_item(dynamic raw);
+
+  @protected
   SourceItem dco_decode_box_autoadd_source_item(dynamic raw);
 
   @protected
@@ -116,6 +120,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<bool> dco_decode_list_bool(dynamic raw);
 
   @protected
   List<CastDeviceItem> dco_decode_list_cast_device_item(dynamic raw);
@@ -214,6 +221,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  PhoneSetupInfoItem dco_decode_phone_setup_info_item(dynamic raw);
+
+  @protected
+  PhoneSetupTextItem dco_decode_phone_setup_text_item(dynamic raw);
 
   @protected
   RecommendedMovie dco_decode_recommended_movie(dynamic raw);
@@ -338,6 +351,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  PhoneSetupTextItem sse_decode_box_autoadd_phone_setup_text_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SourceItem sse_decode_box_autoadd_source_item(SseDeserializer deserializer);
 
   @protected
@@ -395,6 +413,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<bool> sse_decode_list_bool(SseDeserializer deserializer);
 
   @protected
   List<CastDeviceItem> sse_decode_list_cast_device_item(
@@ -519,6 +540,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  PhoneSetupInfoItem sse_decode_phone_setup_info_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PhoneSetupTextItem sse_decode_phone_setup_text_item(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RecommendedMovie sse_decode_recommended_movie(SseDeserializer deserializer);
@@ -669,6 +700,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_phone_setup_text_item(
+    PhoneSetupTextItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_source_item(
     SourceItem self,
     SseSerializer serializer,
@@ -742,6 +779,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bool(List<bool> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_cast_device_item(
@@ -907,6 +947,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_phone_setup_info_item(
+    PhoneSetupInfoItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_phone_setup_text_item(
+    PhoneSetupTextItem self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_recommended_movie(

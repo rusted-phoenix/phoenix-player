@@ -5,7 +5,15 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Android TV: set up Trakt and OpenSubtitles.com from your phone. Settings → Accounts →
+  Set up from your phone shows a QR code; scan it and type the details with the phone's
+  keyboard instead of the remote.
+
 ### Changed
+
+- Android TV: the on-screen keyboard uses the QWERTY layout.
 
 - Addon and catalog addresses can be typed without `https://`; it is added for you (on
   computers, phones and TVs).
