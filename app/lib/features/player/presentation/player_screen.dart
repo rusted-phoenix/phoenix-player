@@ -23,7 +23,7 @@ import '../../../src/rust/api/types.dart';
 import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/mobile/mobile_platform.dart'
-    show enterMobilePlayerMode, exitMobilePlayerMode, useAndroidDirectVideo;
+    show enterMobilePlayerMode, exitMobilePlayerMode, kDirectVideoEdgeTrim, useAndroidDirectVideo;
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_controls.dart';
@@ -2301,15 +2301,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           isDesktopHost ? null : (d) => _doubleTapX = d.localPosition.dx,
                       onDoubleTap: isDesktopHost ? null : _handleTouchDoubleTap,
                       child: RepaintBoundary(
-                        child: Video(
-                          key: _videoKey,
-                          controller: _video,
-                          subtitleViewConfiguration: _subtitleViewConfig(),
-                          // [KeepAwake] owns it: media_kit's lets the screen sleep
-                          // when a cast pauses the local player.
-                          wakelock: false,
-                          controls: null, // our own controls (media_kit's NoVideoControls is null)
-                          fit: _cropToFill ? BoxFit.cover : BoxFit.contain,
+                        // Direct decoder output: a thin green line of the decoder's
+                        // padding shows at the picture's edge (real TV, 4K), so
+                        // the picture is zoomed just past it.
+                        child: ClipRect(
+                          child: Transform.scale(
+                            scale: _directVideo ? kDirectVideoEdgeTrim : 1,
+                            child: Video(
+                              key: _videoKey,
+                              controller: _video,
+                              subtitleViewConfiguration: _subtitleViewConfig(),
+                              // [KeepAwake] owns it: media_kit's lets the screen sleep
+                              // when a cast pauses the local player.
+                              wakelock: false,
+                              controls: null, // our own controls (media_kit's NoVideoControls is null)
+                              fit: _cropToFill ? BoxFit.cover : BoxFit.contain,
+                            ),
+                          ),
                         ),
                       ),
                     ),

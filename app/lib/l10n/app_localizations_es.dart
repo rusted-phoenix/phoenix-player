@@ -1523,6 +1523,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Úsalo si un vídeo se queda en negro. El decodificador del teléfono lo dibuja directamente; en este modo no se muestran subtítulos. Se aplica al siguiente vídeo.';
 
   @override
+  String get compatibilityVideoModeTv =>
+      'Activado por defecto en televisores: el decodificador de vídeo del televisor dibuja la imagen, así se reproducen 4K y HDR. Desactívalo solo si los vídeos se ven mal con él. Se aplica al siguiente vídeo.';
+
+  @override
   String get settingsBandwidth => 'Red';
 
   @override

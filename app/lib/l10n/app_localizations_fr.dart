@@ -1525,6 +1525,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'À utiliser si une vidéo reste noire. Le décodeur vidéo du téléphone l’affiche directement ; les sous-titres ne sont pas affichés dans ce mode. S’applique à la vidéo suivante.';
 
   @override
+  String get compatibilityVideoModeTv =>
+      'Activé par défaut sur les téléviseurs : le décodeur vidéo du téléviseur affiche l’image, ainsi la 4K et le HDR fonctionnent. Ne le désactivez que si les vidéos s’affichent mal avec. S’applique à la vidéo suivante.';
+
+  @override
   String get settingsBandwidth => 'Réseau';
 
   @override

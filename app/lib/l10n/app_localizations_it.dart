@@ -1521,6 +1521,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Usala se un video resta nero. Il decoder video del telefono lo disegna direttamente; in questa modalità i sottotitoli non vengono mostrati. Si applica al video successivo.';
 
   @override
+  String get compatibilityVideoModeTv =>
+      'Attiva di default sui televisori: il decoder video del televisore disegna l’immagine, così 4K e HDR funzionano. Disattivala solo se i video si vedono male con essa. Si applica al video successivo.';
+
+  @override
   String get settingsBandwidth => 'Rete';
 
   @override

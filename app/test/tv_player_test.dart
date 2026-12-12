@@ -377,18 +377,26 @@ void main() {
       await _press(tester, LogicalKeyboardKey.select);
       expect(picked, ['en', 'de']);
 
-      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitle size
+      // Above the subtitle list: the subtitle look, then Audio at the top.
+      await _press(tester, LogicalKeyboardKey.arrowUp); // English
+      await _press(tester, LogicalKeyboardKey.arrowUp); // Off
+      await _press(tester, LogicalKeyboardKey.arrowUp); // Subtitle timing
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(delays, [-0.25]);
+      await _press(tester, LogicalKeyboardKey.arrowUp); // Subtitle size
       await _press(tester, LogicalKeyboardKey.arrowRight);
       await _press(tester, LogicalKeyboardKey.arrowRight);
       expect(scales, [1.1, 1.1]);
       await _press(tester, LogicalKeyboardKey.select); // OK resets
       expect(scales.last, 1.0);
-      await _press(tester, LogicalKeyboardKey.arrowDown); // Subtitle timing
-      await _press(tester, LogicalKeyboardKey.arrowLeft);
-      expect(delays, [-0.25]);
-      await _press(tester, LogicalKeyboardKey.arrowDown); // Audio
+      await _press(tester, LogicalKeyboardKey.arrowUp); // Audio
       await _press(tester, LogicalKeyboardKey.select);
       expect(picked.last, 'audio');
+      expect(
+        tester.getTopLeft(find.text('1 · English · 5.1')).dy,
+        lessThan(tester.getTopLeft(find.text('Off')).dy),
+        reason: 'Audio sits above the subtitle list',
+      );
       // The focus does not leave the panel.
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.arrowDown);

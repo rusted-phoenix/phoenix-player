@@ -11,7 +11,7 @@ import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../src/rust/api/store.dart' as store;
 import '../../../src/rust/api/stream.dart' as stream_api;
 import '../../../src/rust/api/types.dart';
-import '../../../ui/mobile/mobile_platform.dart' show isAndroidTv;
+import '../../../ui/mobile/mobile_platform.dart' show compatibilityVideoModeByDefault, isAndroidTv;
 import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import 'browse_providers.dart';
@@ -781,7 +781,9 @@ class AppSettings {
   final bool shareDownloads;
   final String? customCacheDir;
 
-  /// Compatibility video mode: libmpv S/W rendering instead of the GPU texture.
+  /// Compatibility video mode: libmpv S/W rendering instead of the GPU texture
+  /// (desktop), the decoder's direct output (Android). Loaded settings the user
+  /// never changed take the device default (on for Android TV).
   final bool softwareVideoRendering;
 
   /// Preferred subtitle language code (`null` = Off).
@@ -931,7 +933,8 @@ class AppSettings {
         seedingEnabled: s.seedingEnabled,
         shareDownloads: s.shareDownloads,
         customCacheDir: s.customCacheDir,
-        softwareVideoRendering: s.softwareVideoRendering,
+        softwareVideoRendering:
+            s.softwareVideoRendering ?? compatibilityVideoModeByDefault(tv: isAndroidTv),
         defaultSubtitleLanguage: s.defaultSubtitleLanguage,
         subtitleScalePct: s.subtitleScalePct > 0 ? s.subtitleScalePct : 100,
         subtitleColor: s.subtitleColor.isNotEmpty ? s.subtitleColor : '#FFFFFF',

@@ -2504,6 +2504,12 @@ abstract class AppLocalizations {
   /// **'Use if a video stays black. The phone\'s video decoder draws it directly; subtitles aren\'t shown in this mode. Applies to the next video.'**
   String get compatibilityVideoModeMobile;
 
+  /// No description provided for @compatibilityVideoModeTv.
+  ///
+  /// In en, this message translates to:
+  /// **'On by default on TVs: the TV\'s own video decoder draws the picture, so 4K and HDR play. Turn it off only if videos look wrong with it on. Applies to the next video.'**
+  String get compatibilityVideoModeTv;
+
   /// No description provided for @settingsBandwidth.
   ///
   /// In en, this message translates to:

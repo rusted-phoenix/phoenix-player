@@ -2842,6 +2842,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   CastDeviceItem dco_decode_box_autoadd_cast_device_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_cast_device_item(raw);
@@ -3232,6 +3238,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
   CastSessionItem? dco_decode_opt_box_autoadd_cast_session_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_cast_session_item(raw);
@@ -3450,7 +3462,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       seedingEnabled: dco_decode_bool(arr[7]),
       shareDownloads: dco_decode_bool(arr[8]),
       customCacheDir: dco_decode_opt_String(arr[9]),
-      softwareVideoRendering: dco_decode_bool(arr[10]),
+      softwareVideoRendering: dco_decode_opt_box_autoadd_bool(arr[10]),
       defaultSubtitleLanguage: dco_decode_opt_String(arr[11]),
       subtitleScalePct: dco_decode_u_32(arr[12]),
       subtitleColor: dco_decode_String(arr[13]),
@@ -3707,6 +3719,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_because_you_watched_rail(deserializer));
+  }
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
   }
 
   @protected
@@ -4258,6 +4276,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   CastSessionItem? sse_decode_opt_box_autoadd_cast_session_item(
     SseDeserializer deserializer,
   ) {
@@ -4539,7 +4568,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_seedingEnabled = sse_decode_bool(deserializer);
     var var_shareDownloads = sse_decode_bool(deserializer);
     var var_customCacheDir = sse_decode_opt_String(deserializer);
-    var var_softwareVideoRendering = sse_decode_bool(deserializer);
+    var var_softwareVideoRendering = sse_decode_opt_box_autoadd_bool(
+      deserializer,
+    );
     var var_defaultSubtitleLanguage = sse_decode_opt_String(deserializer);
     var var_subtitleScalePct = sse_decode_u_32(deserializer);
     var var_subtitleColor = sse_decode_String(deserializer);
@@ -4850,6 +4881,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_because_you_watched_rail(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
   }
 
   @protected
@@ -5338,6 +5375,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_cast_session_item(
     CastSessionItem? self,
     SseSerializer serializer,
@@ -5560,7 +5607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.seedingEnabled, serializer);
     sse_encode_bool(self.shareDownloads, serializer);
     sse_encode_opt_String(self.customCacheDir, serializer);
-    sse_encode_bool(self.softwareVideoRendering, serializer);
+    sse_encode_opt_box_autoadd_bool(self.softwareVideoRendering, serializer);
     sse_encode_opt_String(self.defaultSubtitleLanguage, serializer);
     sse_encode_u_32(self.subtitleScalePct, serializer);
     sse_encode_String(self.subtitleColor, serializer);

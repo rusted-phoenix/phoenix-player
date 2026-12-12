@@ -233,7 +233,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           ),
           TvToggleRow(
             title: l.compatibilityVideoMode,
-            subtitle: l.compatibilityVideoModeMobile,
+            subtitle: l.compatibilityVideoModeTv,
             value: settings.softwareVideoRendering,
             onChanged: notifier.setSoftwareVideoRendering,
           ),

@@ -27,7 +27,9 @@ import 'phoenix_baked_blur.dart';
 
 /// Whether GPU blurs are drawn by Impeller (every platform but Windows).
 /// `--dart-define=PHOENIX_IMPELLER_BLUR=true` takes the Impeller path on
-/// Windows too, to check it there.
+/// Windows too, to check it there. Android TVs render with Skia
+/// (`MainActivity.getFlutterEngineFlags`) but keep this path on purpose: the
+/// still popup backdrop and the smaller live blur spare a weak TV GPU.
 bool get phoenixImpellerBlur => _forceImpellerBlur || defaultTargetPlatform != TargetPlatform.windows;
 
 const _forceImpellerBlur = bool.fromEnvironment('PHOENIX_IMPELLER_BLUR');

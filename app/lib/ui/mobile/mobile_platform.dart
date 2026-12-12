@@ -31,13 +31,32 @@ Future<void> detectDevice() async {
   } catch (_) {}
 }
 
-/// Android video output that bypasses OpenGL: the phone's MediaCodec decoder
-/// draws straight onto the video surface. Used in the emulator (its software
-/// GLES can't give mpv an EGL context, so `vo=gpu` stays black) and when the
-/// user turns on Settings → Compatibility video mode for a phone whose GPU
-/// driver fails. mpv can't draw subtitles in this mode.
+/// Android video output that bypasses OpenGL: the device's MediaCodec decoder
+/// draws straight onto the video surface. See [androidDirectVideo].
 bool useAndroidDirectVideo({required bool compatibilityMode}) =>
-    !kIsWeb && Platform.isAndroid && (isAndroidEmulator || compatibilityMode);
+    !kIsWeb &&
+    Platform.isAndroid &&
+    androidDirectVideo(emulator: isAndroidEmulator, compatibilityMode: compatibilityMode);
+
+/// Zoom of the picture in the direct output. The decoder's padding bleeds in as
+/// a 2-4 px green line at the picture's edge (real TV, 4K HEVC); 1% (0.5% per
+/// side, ~10 px on a 1080p screen) hides it. Only edges that touch the screen
+/// are cut, so a 4:3 picture with side bars could still show it.
+const double kDirectVideoEdgeTrim = 1.01;
+
+/// Whether an Android device plays through the direct MediaCodec output
+/// (`vo=mediacodec_embed`) instead of mpv's OpenGL renderer (`vo=gpu`): in the
+/// emulator (its software GLES can't give mpv an EGL context) and with
+/// Compatibility video mode on, which is the default on TVs
+/// ([compatibilityVideoModeByDefault]).
+bool androidDirectVideo({required bool emulator, required bool compatibilityMode}) =>
+    emulator || compatibilityMode;
+
+/// Compatibility video mode when the user never chose: on for Android TV, off
+/// elsewhere. mpv's renderer copies each hardware-decoded frame, and TV chips
+/// hand 10-bit 4K frames over in a layout it misreads: a green picture that
+/// never moves (real TV, 2026-12-12). The direct output plays them.
+bool compatibilityVideoModeByDefault({required bool tv}) => tv;
 
 /// Whether the on-screen keyboard is up: Android 11+ only, null when the
 /// system can't tell (older Android, other platforms, errors). On a TV the

@@ -1513,6 +1513,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Nutze ihn, wenn ein Video schwarz bleibt. Der Videodecoder des Telefons zeichnet es direkt; Untertitel werden in diesem Modus nicht angezeigt. Gilt ab dem nächsten Video.';
 
   @override
+  String get compatibilityVideoModeTv =>
+      'Auf Fernsehern standardmäßig an: Der Videodecoder des Fernsehers zeichnet das Bild, so laufen 4K und HDR. Schalte ihn nur aus, wenn Videos damit falsch aussehen. Gilt ab dem nächsten Video.';
+
+  @override
   String get settingsBandwidth => 'Netzwerk';
 
   @override

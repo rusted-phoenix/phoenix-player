@@ -5,6 +5,20 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+
+- Android TV: in the player's Audio & subtitles panel, audio tracks and the subtitle size
+  and timing come first, above the subtitle lists, so you no longer scroll past every
+  subtitle to reach them.
+
+### Fixed
+
+- Android TV: posters and backdrops on many TVs no longer turn into coloured blocks, and
+  the app no longer crashes while you scroll along a row.
+- Android TV: 4K films play instead of showing a green picture. Compatibility video mode
+  is now on by default on TVs; turn it off only if videos look wrong with it on.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

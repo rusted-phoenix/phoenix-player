@@ -400,6 +400,7 @@
   "compatibilityVideoMode": "Modalità video compatibile",
   "compatibilityVideoModeDesktop": "Usala se un video appare nero, bloccato o con colori sbagliati. Rendering sulla CPU, max 1080p. Si applica al video successivo.",
   "compatibilityVideoModeMobile": "Usala se un video resta nero. Il decoder video del telefono lo disegna direttamente; in questa modalità i sottotitoli non vengono mostrati. Si applica al video successivo.",
+  "compatibilityVideoModeTv": "Attiva di default sui televisori: il decoder video del televisore disegna l’immagine, così 4K e HDR funzionano. Disattivala solo se i video si vedono male con essa. Si applica al video successivo.",
   "settingsBandwidth": "Rete",
   "allowSeeding": "Consenti il seeding durante lo streaming",
   "allowSeedingSubtitle": "Condividi con altri ciò che hai scaricato mentre guardi. Se disattivato, non viene caricato quasi nulla.",

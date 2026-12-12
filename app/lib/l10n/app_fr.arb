@@ -400,6 +400,7 @@
   "compatibilityVideoMode": "Mode vidéo compatible",
   "compatibilityVideoModeDesktop": "À utiliser si une vidéo reste noire, se fige ou a de mauvaises couleurs. Rendu par le processeur, 1080p max. S’applique à la vidéo suivante.",
   "compatibilityVideoModeMobile": "À utiliser si une vidéo reste noire. Le décodeur vidéo du téléphone l’affiche directement ; les sous-titres ne sont pas affichés dans ce mode. S’applique à la vidéo suivante.",
+  "compatibilityVideoModeTv": "Activé par défaut sur les téléviseurs : le décodeur vidéo du téléviseur affiche l’image, ainsi la 4K et le HDR fonctionnent. Ne le désactivez que si les vidéos s’affichent mal avec. S’applique à la vidéo suivante.",
   "settingsBandwidth": "Réseau",
   "allowSeeding": "Autoriser le partage pendant la lecture",
   "allowSeedingSubtitle": "Partage ce que vous avez téléchargé avec d’autres pendant que vous regardez. Désactivé, presque rien n’est envoyé.",

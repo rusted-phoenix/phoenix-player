@@ -57,10 +57,13 @@ pub struct StoredSettings {
     pub share_downloads: bool,
     /// Optional user-chosen directory for torrent cache files (applied on startup).
     pub custom_cache_dir: Option<String>,
-    /// Compatibility video mode: render video through libmpv's software (CPU
-    /// pixel-buffer) path instead of the GPU texture. Off by default; an escape
-    /// hatch for GPUs/files that misbehave with H/W rendering.
-    pub software_video_rendering: bool,
+    /// Compatibility video mode: on desktops libmpv's software (CPU pixel-buffer)
+    /// path instead of the GPU texture, on Android the decoder's direct output.
+    /// `None` = the user never chose: the app's device default (on for Android
+    /// TV, off elsewhere). Stored as `video_compatibility_mode`; the older
+    /// `software_video_rendering` key is read once on open (see [`JsonFileStore::open`]).
+    #[serde(rename = "video_compatibility_mode")]
+    pub software_video_rendering: Option<bool>,
     /// Optional preferred subtitle language code (`"en"`, `"es"`, `"ka"`, …);
     /// `None` disables automatic subtitle selection.
     pub default_subtitle_language: Option<String>,
@@ -111,7 +114,7 @@ impl Default for StoredSettings {
             seeding_enabled: true,
             share_downloads: false,
             custom_cache_dir: None,
-            software_video_rendering: false,
+            software_video_rendering: None,
             default_subtitle_language: None,
             subtitle_scale_pct: 100,
             subtitle_color: "#FFFFFF".into(),
@@ -418,6 +421,21 @@ impl JsonFileStore {
                         data.settings
                             .subtitle_addons
                             .push(DEFAULT_SUBTITLE_ADDON.into());
+                    }
+                    // Legacy `software_video_rendering` (a plain bool, always saved): only
+                    // `true` was a choice; `false` was the old default and now means "not
+                    // chosen", so Android TVs get their own default (on).
+                    if data.settings.software_video_rendering.is_none()
+                        && serde_json::from_str::<serde_json::Value>(&raw)
+                            .ok()
+                            .and_then(|v| {
+                                v.get("settings")?
+                                    .get("software_video_rendering")?
+                                    .as_bool()
+                            })
+                            == Some(true)
+                    {
+                        data.settings.software_video_rendering = Some(true);
                     }
                     data
                 }
@@ -1082,7 +1100,7 @@ mod tests {
                 seeding_enabled: false,
                 share_downloads: true,
                 custom_cache_dir: Some("D:\\Temp\\PhoenixCache".into()),
-                software_video_rendering: true,
+                software_video_rendering: Some(true),
                 default_subtitle_language: Some("en".into()),
                 subtitle_scale_pct: 125,
                 subtitle_color: "#F5D76E".into(),
@@ -1109,7 +1127,7 @@ mod tests {
         let loaded = reopened.load_settings();
         assert_eq!(loaded.default_quality_height, 2160);
         assert!(loaded.start_fullscreen);
-        assert!(loaded.software_video_rendering);
+        assert_eq!(loaded.software_video_rendering, Some(true));
         assert_eq!(loaded.default_subtitle_language.as_deref(), Some("en"));
         assert_eq!(loaded.subtitle_scale_pct, 125);
         assert_eq!(loaded.stream_addons, vec!["https://stream.example.test"]);
@@ -1482,6 +1500,49 @@ mod tests {
             reopened.load_settings().subtitle_addons,
             vec![DEFAULT_SUBTITLE_ADDON]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_compatibility_mode_keeps_only_a_real_choice() {
+        let dir = temp_path("migrate-video-compat");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        let open_with = |json: &str| {
+            std::fs::write(&file, json).unwrap();
+            JsonFileStore::open(&file)
+                .unwrap()
+                .load_settings()
+                .software_video_rendering
+        };
+        // Turned on by the user: stays on.
+        assert_eq!(
+            open_with(r#"{"settings":{"software_video_rendering":true}}"#),
+            Some(true)
+        );
+        // The old default `false` was never a choice: the device default applies.
+        assert_eq!(
+            open_with(r#"{"settings":{"software_video_rendering":false}}"#),
+            None
+        );
+        assert_eq!(open_with(r#"{"settings":{}}"#), None);
+        // The new key wins and round-trips both ways.
+        assert_eq!(
+            open_with(
+                r#"{"settings":{"video_compatibility_mode":false,"software_video_rendering":true}}"#
+            ),
+            Some(false)
+        );
+        let store = JsonFileStore::open(&file).unwrap();
+        let mut s = store.load_settings();
+        s.software_video_rendering = Some(true);
+        store.save_settings(s).unwrap();
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            raw.contains("\"video_compatibility_mode\": true")
+                || raw.contains("\"video_compatibility_mode\":true")
+        );
+        assert!(!raw.contains("software_video_rendering"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

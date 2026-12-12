@@ -273,8 +273,9 @@ pub struct StoredSettingsItem {
     /// Keep sharing finished downloads and kept films (needs `seeding_enabled`).
     pub share_downloads: bool,
     pub custom_cache_dir: Option<String>,
-    /// Compatibility video mode (S/W rendering) instead of the GPU texture.
-    pub software_video_rendering: bool,
+    /// Compatibility video mode (desktop: S/W rendering; Android: the decoder's
+    /// direct output). `None` = never chosen: the app's device default.
+    pub software_video_rendering: Option<bool>,
     /// Preferred subtitle language code (`None` = off).
     pub default_subtitle_language: Option<String>,
     /// Subtitle scale percentage (`75`, `100`, `125`, `150`).

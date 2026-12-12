@@ -3583,6 +3583,17 @@ impl SseDecode for Option<crate::api::discover::BecauseYouWatchedRail> {
     }
 }
 
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::types::CastSessionItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3876,7 +3887,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
         let mut var_seedingEnabled = <bool>::sse_decode(deserializer);
         let mut var_shareDownloads = <bool>::sse_decode(deserializer);
         let mut var_customCacheDir = <Option<String>>::sse_decode(deserializer);
-        let mut var_softwareVideoRendering = <bool>::sse_decode(deserializer);
+        let mut var_softwareVideoRendering = <Option<bool>>::sse_decode(deserializer);
         let mut var_defaultSubtitleLanguage = <Option<String>>::sse_decode(deserializer);
         let mut var_subtitleScalePct = <u32>::sse_decode(deserializer);
         let mut var_subtitleColor = <String>::sse_decode(deserializer);
@@ -5574,6 +5585,16 @@ impl SseEncode for Option<crate::api::discover::BecauseYouWatchedRail> {
     }
 }
 
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::types::CastSessionItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5788,7 +5809,7 @@ impl SseEncode for crate::api::types::StoredSettingsItem {
         <bool>::sse_encode(self.seeding_enabled, serializer);
         <bool>::sse_encode(self.share_downloads, serializer);
         <Option<String>>::sse_encode(self.custom_cache_dir, serializer);
-        <bool>::sse_encode(self.software_video_rendering, serializer);
+        <Option<bool>>::sse_encode(self.software_video_rendering, serializer);
         <Option<String>>::sse_encode(self.default_subtitle_language, serializer);
         <u32>::sse_encode(self.subtitle_scale_pct, serializer);
         <String>::sse_encode(self.subtitle_color, serializer);

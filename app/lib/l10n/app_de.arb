@@ -400,6 +400,7 @@
   "compatibilityVideoMode": "Kompatibilitätsmodus für Video",
   "compatibilityVideoModeDesktop": "Nutze ihn, wenn ein Video schwarz, eingefroren oder in falschen Farben erscheint. Rendert auf der CPU, max. 1080p. Gilt ab dem nächsten Video.",
   "compatibilityVideoModeMobile": "Nutze ihn, wenn ein Video schwarz bleibt. Der Videodecoder des Telefons zeichnet es direkt; Untertitel werden in diesem Modus nicht angezeigt. Gilt ab dem nächsten Video.",
+  "compatibilityVideoModeTv": "Auf Fernsehern standardmäßig an: Der Videodecoder des Fernsehers zeichnet das Bild, so laufen 4K und HDR. Schalte ihn nur aus, wenn Videos damit falsch aussehen. Gilt ab dem nächsten Video.",
   "settingsBandwidth": "Netzwerk",
   "allowSeeding": "Seeding beim Streamen erlauben",
   "allowSeedingSubtitle": "Teile Heruntergeladenes beim Schauen mit anderen. Ausgeschaltet wird fast nichts hochgeladen.",

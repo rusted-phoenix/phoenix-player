@@ -38,6 +38,21 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
     }
 
+    /**
+     * TVs draw with Skia (OpenGL ES), phones keep Impeller.
+     *
+     * Impeller picks Vulkan on most TV chips (Mali, PowerVR). Their Vulkan drivers
+     * garbled every picture Impeller shrank on the GPU (poster and backdrop cards
+     * turned into coloured blocks) and the app crashed after scrolling a few rows.
+     * Impeller's own OpenGL ES backend can't be chosen in a release build
+     * (`--impeller-backend` is debug/profile only), so TVs opt out of Impeller.
+     */
+    override fun getFlutterEngineFlags(): List<String> {
+        val flags = super.getFlutterEngineFlags()
+        if (!isTv() || flags.any { it.startsWith(ENABLE_IMPELLER_FLAG) }) return flags
+        return flags + "${ENABLE_IMPELLER_FLAG}false"
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Device facts the Dart side can't read itself (lib/ui/mobile/mobile_platform.dart).
@@ -195,5 +210,6 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val DEVICE_CHANNEL = "app.phoenix.player/device"
         const val AUTH_CHANNEL = "app.phoenix.player/auth"
+        const val ENABLE_IMPELLER_FLAG = "--enable-impeller="
     }
 }

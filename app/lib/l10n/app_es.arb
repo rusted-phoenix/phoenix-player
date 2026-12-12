@@ -400,6 +400,7 @@
   "compatibilityVideoMode": "Modo de vídeo compatible",
   "compatibilityVideoModeDesktop": "Úsalo si un vídeo se ve negro, congelado o con colores incorrectos. Renderiza con la CPU, máx. 1080p. Se aplica al siguiente vídeo.",
   "compatibilityVideoModeMobile": "Úsalo si un vídeo se queda en negro. El decodificador del teléfono lo dibuja directamente; en este modo no se muestran subtítulos. Se aplica al siguiente vídeo.",
+  "compatibilityVideoModeTv": "Activado por defecto en televisores: el decodificador de vídeo del televisor dibuja la imagen, así se reproducen 4K y HDR. Desactívalo solo si los vídeos se ven mal con él. Se aplica al siguiente vídeo.",
   "settingsBandwidth": "Red",
   "allowSeeding": "Permitir seeding durante la reproducción",
   "allowSeedingSubtitle": "Comparte lo descargado con otras personas mientras ves. Si está desactivado, casi no se sube nada.",

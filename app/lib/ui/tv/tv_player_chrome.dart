@@ -562,7 +562,8 @@ double tvStepSubtitleDelay(double current, int direction) =>
     ((current + direction * 0.25) * 100).round() / 100;
 
 /// The TV subtitles & audio panel: a full-height column on the right, rows
-/// sized for a remote. The focus stays inside it until Back closes it.
+/// sized for a remote: Audio, the subtitle look, then the subtitle lists. It
+/// opens on the subtitle that is on; the focus stays inside until Back.
 class TvTracksPanel extends StatelessWidget {
   const TvTracksPanel({
     super.key,
@@ -640,7 +641,26 @@ class TvTracksPanel extends StatelessWidget {
               const SizedBox(height: 14),
               Expanded(
                 child: ListView(
+                  // Short sections first, the subtitle lists (often long) last,
+                  // so Audio and the subtitle look are never far away.
                   children: [
+                    _PanelLabel(l.audio),
+                    if (audio.isEmpty) _PanelNote(l.defaultAudioOnly),
+                    for (final o in audio) option(o),
+                    _PanelLabel(l.tvPlayerSubtitleLook),
+                    TvStepRow(
+                      title: l.subtitleSize,
+                      value: '${(subScale * 100).round()}%',
+                      onStep: (d) => onChangeSubScale(tvStepSubtitleScale(subScale, d)),
+                      onReset: () => onChangeSubScale(1.0),
+                    ),
+                    const SizedBox(height: 6),
+                    TvStepRow(
+                      title: l.tvPlayerSubtitleDelay,
+                      value: '${subDelaySecs > 0 ? '+' : ''}${subDelaySecs.toStringAsFixed(2)} s',
+                      onStep: (d) => onChangeSubDelay(tvStepSubtitleDelay(subDelaySecs, d)),
+                      onReset: () => onChangeSubDelay(0),
+                    ),
                     _PanelLabel(l.settingsSubtitles),
                     for (final (i, o) in subtitles.indexed)
                       option(o, autofocus: o.selected || (!anySelected && i == 0)),
@@ -671,23 +691,6 @@ class TvTracksPanel extends StatelessWidget {
                           ),
                       ],
                     ],
-                    _PanelLabel(l.tvPlayerSubtitleLook),
-                    TvStepRow(
-                      title: l.subtitleSize,
-                      value: '${(subScale * 100).round()}%',
-                      onStep: (d) => onChangeSubScale(tvStepSubtitleScale(subScale, d)),
-                      onReset: () => onChangeSubScale(1.0),
-                    ),
-                    const SizedBox(height: 6),
-                    TvStepRow(
-                      title: l.tvPlayerSubtitleDelay,
-                      value: '${subDelaySecs > 0 ? '+' : ''}${subDelaySecs.toStringAsFixed(2)} s',
-                      onStep: (d) => onChangeSubDelay(tvStepSubtitleDelay(subDelaySecs, d)),
-                      onReset: () => onChangeSubDelay(0),
-                    ),
-                    _PanelLabel(l.audio),
-                    if (audio.isEmpty) _PanelNote(l.defaultAudioOnly),
-                    for (final o in audio) option(o),
                   ],
                 ),
               ),

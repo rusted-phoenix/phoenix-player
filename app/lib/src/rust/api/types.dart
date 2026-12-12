@@ -735,8 +735,9 @@ class StoredSettingsItem {
   final bool shareDownloads;
   final String? customCacheDir;
 
-  /// Compatibility video mode (S/W rendering) instead of the GPU texture.
-  final bool softwareVideoRendering;
+  /// Compatibility video mode (desktop: S/W rendering; Android: the decoder's
+  /// direct output). `None` = never chosen: the app's device default.
+  final bool? softwareVideoRendering;
 
   /// Preferred subtitle language code (`None` = off).
   final String? defaultSubtitleLanguage;
@@ -797,7 +798,7 @@ class StoredSettingsItem {
     required this.seedingEnabled,
     required this.shareDownloads,
     this.customCacheDir,
-    required this.softwareVideoRendering,
+    this.softwareVideoRendering,
     this.defaultSubtitleLanguage,
     required this.subtitleScalePct,
     required this.subtitleColor,
