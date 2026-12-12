@@ -5,31 +5,6 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Added
-
-- Android TV: set up Trakt and OpenSubtitles.com from your phone. Settings → Accounts →
-  Set up from your phone shows a QR code; scan it and type the details with the phone's
-  keyboard instead of the remote. Trakt then signs in with a short code you enter on
-  trakt.tv/activate. On TVs, Accounts now just shows whether each account is connected.
-
-### Changed
-
-- Android TV: the on-screen keyboard uses the QWERTY layout.
-
-- Addon and catalog addresses can be typed without `https://`; it is added for you (on
-  computers, phones and TVs).
-
-- Android TV: in the player's Audio & subtitles panel, audio tracks and the subtitle size
-  and timing come first, above the subtitle lists, so you no longer scroll past every
-  subtitle to reach them.
-
-### Fixed
-
-- Android TV: posters and backdrops on many TVs no longer turn into coloured blocks, and
-  the app no longer crashes while you scroll along a row.
-- Android TV: 4K films play instead of showing a green picture. Compatibility video mode
-  is now on by default on TVs; turn it off only if videos look wrong with it on.
-
 ## [1.1.0] - 2026-12-11
 
 ### Added
@@ -68,11 +43,21 @@ also its release notes on GitHub.
   episodes that are fully downloaded keep uploading to other people after you stop
   watching and after Phoenix restarts, within your upload limit. The VPN kill switch
   still pauses them. Only offered while "Allow seeding while streaming" is on.
+- Android TV: set up Trakt and OpenSubtitles.com from your phone. Settings → Accounts →
+  Set up from your phone shows a QR code; scan it and type the details with the phone's
+  keyboard instead of the remote. Trakt then signs in with a short code you enter on
+  trakt.tv/activate. On TVs, Accounts now just shows whether each account is connected.
 
 ### Changed
 
 - Casting 4K HDR videos to a Chromecast or TV that needs them converted is faster, so playback
   and seeking keep up better on slower computers.
+- Android TV: the on-screen keyboard uses the QWERTY layout.
+- Addon and catalog addresses can be typed without `https://`; it is added for you (on
+  computers, phones and TVs).
+- Android TV: in the player's Audio & subtitles panel, audio tracks and the subtitle size
+  and timing come first, above the subtitle lists, so you no longer scroll past every
+  subtitle to reach them.
 
 ### Fixed
 
@@ -115,6 +100,10 @@ also its release notes on GitHub.
   longer a hair behind the picture.
 - Importing a sources configuration (Settings → Sources & addons → Import JSON / URL) no
   longer ends in an error screen when the dialog closes.
+- Android TV: posters and backdrops on many TVs no longer turn into coloured blocks, and
+  the app no longer crashes while you scroll along a row.
+- Android TV: 4K films play instead of showing a green picture. Compatibility video mode
+  is now on by default on TVs; turn it off only if videos look wrong with it on.
 
 ### Removed
 
