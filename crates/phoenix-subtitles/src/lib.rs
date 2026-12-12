@@ -207,9 +207,11 @@ pub trait SubtitleProvider: Send + Sync {
 const DEFAULT_BASE_URL: &str = "https://opensubtitles-v3.strem.io";
 
 /// Validates and normalizes a Stremio subtitle addon URL (`https://...`,
-/// `http://...`, or `stremio://...`), stripping trailing `/manifest.json` and `/`.
+/// `http://...`, `stremio://...` or a bare `host/path`, which gets `https://`),
+/// stripping trailing `/manifest.json` and `/`.
 pub fn normalize_stremio_subtitle_url(raw: &str) -> Result<String, SubtitleError> {
-    let trimmed = raw.trim();
+    let with_scheme = phoenix_core::assume_https(raw);
+    let trimmed = with_scheme.as_ref();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(SubtitleError::InvalidQuery(format!(
             "invalid subtitle addon URL: {raw}"
@@ -803,6 +805,10 @@ mod tests {
         );
         assert!(normalize_stremio_subtitle_url("https://user:pass@subs.example.test").is_err());
         assert!(normalize_stremio_subtitle_url("https://subs.example.test?a=1").is_err());
+        assert_eq!(
+            normalize_stremio_subtitle_url("subs.example.test/manifest.json").unwrap(),
+            "https://subs.example.test"
+        );
 
         assert_eq!(
             parse_cooldown_secs(reqwest::StatusCode::TOO_MANY_REQUESTS, Some("5")),

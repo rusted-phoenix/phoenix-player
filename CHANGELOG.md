@@ -7,6 +7,8 @@ also its release notes on GitHub.
 
 ### Changed
 
+- Addon and catalog addresses can be typed without `https://`; it is added for you (on
+  computers, phones and TVs).
 
 - Android TV: in the player's Audio & subtitles panel, audio tracks and the subtitle size
   and timing come first, above the subtitle lists, so you no longer scroll past every

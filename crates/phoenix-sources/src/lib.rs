@@ -105,10 +105,12 @@ pub struct StremioManifestInfo {
     pub has_catalog: bool,
 }
 
-/// Validates and normalizes a Stremio addon URL (`https://...`, `http://...`, or
-/// `stremio://...`), stripping any trailing `/manifest.json` and `/`.
+/// Validates and normalizes a Stremio addon URL (`https://...`, `http://...`,
+/// `stremio://...` or a bare `host/path`, which gets `https://`), stripping any
+/// trailing `/manifest.json` and `/`.
 pub fn normalize_stremio_addon_url(raw: &str) -> Result<String, SourcesError> {
-    let trimmed = raw.trim();
+    let with_scheme = phoenix_core::assume_https(raw);
+    let trimmed = with_scheme.as_ref();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(SourcesError::InvalidQuery(format!(
             "invalid addon URL: {raw}"
@@ -1192,6 +1194,12 @@ mod tests {
         assert!(normalize_stremio_addon_url("https://user:pass@addon.example.test").is_err());
         assert!(normalize_stremio_addon_url("https://addon.example.test?a=1").is_err());
         assert!(normalize_stremio_addon_url("file:///etc/passwd").is_err());
+        // Typed without a scheme (a TV remote, a phone keyboard): https is assumed.
+        assert_eq!(
+            normalize_stremio_addon_url("addon.example.test/opts/manifest.json").unwrap(),
+            "https://addon.example.test/opts"
+        );
+        assert!(normalize_stremio_addon_url("addon example").is_err());
     }
 
     #[test]

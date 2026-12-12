@@ -2209,6 +2209,7 @@ name = "phoenix-subtitles"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "phoenix-core",
  "reqwest",
  "serde",
  "serde_json",

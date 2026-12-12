@@ -76,9 +76,11 @@ pub(crate) async fn read_bounded_bytes(
 }
 
 /// Validates and normalizes a Stremio catalog addon URL (accepts `https://...`,
-/// `http://...`, or `stremio://...`, stripping trailing `/manifest.json` and `/`).
+/// `http://...`, `stremio://...` or a bare `host/path`, which gets `https://`;
+/// strips trailing `/manifest.json` and `/`).
 pub fn normalize_stremio_base_url(raw: &str) -> Result<String, CatalogError> {
-    let trimmed = raw.trim();
+    let with_scheme = phoenix_core::assume_https(raw);
+    let trimmed = with_scheme.as_ref();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(CatalogError::InvalidUrl(raw.to_owned()));
     }
@@ -581,6 +583,10 @@ mod tests {
         assert!(normalize_stremio_base_url("ftp://example.test").is_err());
         assert!(normalize_stremio_base_url("https://user:pass@example.test").is_err());
         assert!(normalize_stremio_base_url("https://example.test/a b").is_err());
+        assert_eq!(
+            normalize_stremio_base_url("  catalog.example.test/manifest.json ").unwrap(),
+            "https://catalog.example.test"
+        );
     }
 
     #[test]

@@ -176,19 +176,27 @@ fn merge_bundle_into_settings(
     })
 }
 
+/// Whether pasted text is a JSON bundle rather than an address.
+fn looks_like_json(text: &str) -> bool {
+    text.starts_with('{') || text.starts_with('[')
+}
+
 /// Imports a data-only JSON sources bundle from either raw pasted JSON or an
-/// `http(s)://` URL, merges valid entries into settings, and applies them live.
+/// `http(s)://` URL (a bare `host/path` gets `https://`), merges valid entries
+/// into settings, and applies them live.
 pub async fn import_sources_json(input: String) -> Result<SourcesImportSummary> {
     let trimmed = input.trim().to_owned();
     if trimmed.is_empty() {
         bail!("Paste a JSON configuration or an http(s):// bundle URL.");
     }
     let st = state()?;
-    let raw_json = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        let sources = st.sources.clone();
-        run(async move { Ok(sources.fetch_bundle_json(&trimmed).await?) }).await?
-    } else {
+    let raw_json = if looks_like_json(&trimmed) {
         trimmed
+    } else {
+        // A bare `host/path` gets `https://`, like a browser address bar.
+        let url = phoenix_core::assume_https(&trimmed).into_owned();
+        let sources = st.sources.clone();
+        run(async move { Ok(sources.fetch_bundle_json(&url).await?) }).await?
     };
 
     let mut settings = st.store.load_settings();
@@ -218,6 +226,14 @@ fn serialize_sources_json(settings: &StoredSettings) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_text_is_not_mistaken_for_an_address() {
+        assert!(looks_like_json(r#"{"stream_addons":[]}"#));
+        assert!(looks_like_json("[]"));
+        assert!(!looks_like_json("bundle.example.test/sources.json"));
+        assert!(!looks_like_json("https://bundle.example.test/sources.json"));
+    }
 
     #[test]
     fn imports_aliases_normalizes_urls_and_deduplicates() {
