@@ -533,36 +533,110 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
 
 /// Asks in a side panel before something that cannot be undone; Cancel has
 /// the focus.
-/// Trakt and OpenSubtitles.com on TV: whether each is connected. OK on a
-/// connected one offers to sign out; on one that isn't, it opens
+/// What OK on the connected Trakt row leads to.
+enum _TraktChoice { sync, disconnect }
+
+/// Trakt and OpenSubtitles.com on TV: whether each is connected. OK on
+/// connected Trakt offers Sync now and Disconnect, on a signed-in
+/// OpenSubtitles.com Sign out; on one that isn't set up it opens
 /// [showTvPhoneSetup], where the phone types the keys and logins.
-class _TvAccountRows extends ConsumerWidget {
+class _TvAccountRows extends ConsumerStatefulWidget {
   const _TvAccountRows();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TvAccountRows> createState() => _TvAccountRowsState();
+}
+
+class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
+  /// Result of the last Sync now, shown on the Trakt row.
+  String? _traktNotice;
+  bool _syncing = false;
+
+  Future<void> _sync() async {
+    final l = context.l10n;
+    setState(() {
+      _syncing = true;
+      _traktNotice = l.tvTraktSyncing;
+    });
+    String notice;
+    try {
+      notice = describeTraktSync(await runTraktSync(ref));
+    } catch (e) {
+      notice = l.syncFailed(friendlyAccountError(e));
+    }
+    if (!mounted) return;
+    setState(() {
+      _syncing = false;
+      _traktNotice = notice;
+    });
+  }
+
+  Future<void> _traktConnected(String username) async {
+    final l = context.l10n;
+    final choice = await showTvSidePanel<_TraktChoice>(
+      context,
+      width: 400,
+      builder: (panelContext) => _TvPanelBody(
+        title: 'Trakt',
+        body: l.connectedAs(username),
+        rows: [
+          TvPanelRow(
+            title: l.syncNow,
+            icon: Icons.sync_rounded,
+            autofocus: true,
+            onPressed: _syncing ? null : () => Navigator.of(panelContext).pop(_TraktChoice.sync),
+          ),
+          TvPanelRow(
+            title: l.disconnect,
+            icon: Icons.link_off_rounded,
+            iconColor: PhoenixColors.badRed,
+            onPressed: () => Navigator.of(panelContext).pop(_TraktChoice.disconnect),
+          ),
+          TvPanelRow(title: l.cancel, icon: Icons.close_rounded, onPressed: () => Navigator.of(panelContext).pop()),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case _TraktChoice.sync:
+        await _sync();
+      case _TraktChoice.disconnect:
+        await _signOut(
+          title: l.tvTraktDisconnectTitle,
+          body: l.tvTraktDisconnectBody,
+          confirm: l.disconnect,
+          action: accounts_api.traktDisconnect,
+        );
+        if (mounted) setState(() => _traktNotice = null);
+      case null:
+        break;
+    }
+  }
+
+  Future<void> _signOut({
+    required String title,
+    required String body,
+    required String confirm,
+    required Future<void> Function() action,
+  }) async {
+    if (!await _confirmTv(context, title: title, body: body, confirm: confirm)) return;
+    try {
+      await action();
+    } catch (_) {
+      // Signed out locally either way; the status rows show the result.
+    }
+    ref
+      ..invalidate(traktStatusProvider)
+      ..invalidate(openSubtitlesStatusProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = context.l10n;
     final trakt = ref.watch(traktStatusProvider).value;
     final os = ref.watch(openSubtitlesStatusProvider).value;
     final traktConnected = trakt?.connected ?? false;
     final osSignedIn = os?.signedIn ?? false;
-
-    Future<void> signOut({
-      required String title,
-      required String body,
-      required String confirm,
-      required Future<void> Function() action,
-    }) async {
-      if (!await _confirmTv(context, title: title, body: body, confirm: confirm)) return;
-      try {
-        await action();
-      } catch (_) {
-        // Signed out locally either way; the status rows show the result.
-      }
-      ref
-        ..invalidate(traktStatusProvider)
-        ..invalidate(openSubtitlesStatusProvider);
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,6 +648,7 @@ class _TvAccountRows extends ConsumerWidget {
           subtitle: Text(
             switch (trakt) {
               null => '…',
+              final t when t.connected && _traktNotice != null => _traktNotice!,
               final t when t.connected => l.connectedAs(t.username ?? ''),
               final t when t.configured => l.phoneSetupClientIdSaved,
               _ => l.phoneSetupNotSetUp,
@@ -581,16 +656,8 @@ class _TvAccountRows extends ConsumerWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          onPressed: () => unawaited(
-            traktConnected
-                ? signOut(
-                    title: l.tvTraktDisconnectTitle,
-                    body: l.tvTraktDisconnectBody,
-                    confirm: l.disconnect,
-                    action: accounts_api.traktDisconnect,
-                  )
-                : showTvPhoneSetup(context, ref),
-          ),
+          onPressed: () =>
+              unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref)),
         ),
         const SizedBox(height: 8),
         TvPanelRow(
@@ -609,7 +676,7 @@ class _TvAccountRows extends ConsumerWidget {
           ),
           onPressed: () => unawaited(
             osSignedIn
-                ? signOut(
+                ? _signOut(
                     title: l.tvOsSignOutTitle,
                     body: l.tvOsSignOutBody,
                     confirm: l.signOut,
@@ -621,6 +688,37 @@ class _TvAccountRows extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// A side panel's title, text and rows (10 px apart).
+class _TvPanelBody extends StatelessWidget {
+  const _TvPanelBody({required this.title, required this.body, required this.rows});
+
+  final String title;
+  final String body;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          color: PhoenixColors.textPrimary,
+          fontSize: PhoenixType.heading,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        body,
+        style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+      ),
+      const SizedBox(height: 22),
+      for (final (i, row) in rows.indexed) ...[if (i > 0) const SizedBox(height: 10), row],
+    ],
+  );
 }
 
 Future<bool> _confirmTv(

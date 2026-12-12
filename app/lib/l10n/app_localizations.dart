@@ -4201,6 +4201,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Subtitles keep working without an account, with fewer downloads a day.'**
   String get tvOsSignOutBody;
+
+  /// No description provided for @tvTraktSyncing.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing with Trakt…'**
+  String get tvTraktSyncing;
 }
 
 class _AppLocalizationsDelegate

@@ -2518,4 +2518,7 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get tvOsSignOutBody =>
       'Los subtítulos siguen funcionando sin cuenta, con menos descargas al día.';
+
+  @override
+  String get tvTraktSyncing => 'Sincronizando con Trakt…';
 }

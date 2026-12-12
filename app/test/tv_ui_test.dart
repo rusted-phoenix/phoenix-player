@@ -432,15 +432,30 @@ void main() {
       // The desktop cards (Client ID / API key fields) are not on TV.
       expect(find.byType(TextField), findsNothing);
 
-      // OK on the connected Trakt row asks before disconnecting.
+      // OK on the connected Trakt row offers Sync now (focused) and Disconnect.
       await _press(tester, LogicalKeyboardKey.select); // into the rows
       await _press(tester, LogicalKeyboardKey.arrowDown); // Trakt
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TvPanelRow, 'Sync now'), findsOneWidget);
+      final focused = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvPanelRow>();
+      expect(focused?.title, 'Sync now');
+
+      // Disconnect asks first.
+      await _press(tester, LogicalKeyboardKey.arrowDown);
       await _press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('Disconnect Trakt?'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Disconnect Trakt?'), findsNothing);
+
+      // Sync now runs and its result shows on the Trakt row (no Rust here: it fails).
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await _press(tester, LogicalKeyboardKey.select); // Sync now
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sync failed'), findsOneWidget);
       await _finish(tester);
     });
 

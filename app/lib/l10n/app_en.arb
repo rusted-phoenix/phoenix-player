@@ -2059,5 +2059,6 @@
   "tvTraktDisconnectTitle": "Disconnect Trakt?",
   "tvTraktDisconnectBody": "This TV stops telling Trakt what you watch. You can connect again with Set up from your phone.",
   "tvOsSignOutTitle": "Sign out of OpenSubtitles.com?",
-  "tvOsSignOutBody": "Subtitles keep working without an account, with fewer downloads a day."
+  "tvOsSignOutBody": "Subtitles keep working without an account, with fewer downloads a day.",
+  "tvTraktSyncing": "Syncing with Trakt…"
 }

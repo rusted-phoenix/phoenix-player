@@ -2489,4 +2489,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tvOsSignOutBody =>
       'Subtitles keep working without an account, with fewer downloads a day.';
+
+  @override
+  String get tvTraktSyncing => 'Syncing with Trakt…';
 }

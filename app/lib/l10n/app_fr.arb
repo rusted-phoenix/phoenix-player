@@ -682,5 +682,6 @@
   "tvTraktDisconnectTitle": "Déconnecter Trakt ?",
   "tvTraktDisconnectBody": "Ce téléviseur n'indiquera plus à Trakt ce que vous regardez. Vous pourrez le reconnecter avec « Configurer depuis le téléphone ».",
   "tvOsSignOutTitle": "Se déconnecter d'OpenSubtitles.com ?",
-  "tvOsSignOutBody": "Les sous-titres fonctionnent sans compte, avec moins de téléchargements par jour."
+  "tvOsSignOutBody": "Les sous-titres fonctionnent sans compte, avec moins de téléchargements par jour.",
+  "tvTraktSyncing": "Synchronisation avec Trakt…"
 }
