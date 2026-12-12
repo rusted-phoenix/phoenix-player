@@ -3,7 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    # The download page has its own workflow (pages.yml).
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
   pull_request:
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 concurrency:

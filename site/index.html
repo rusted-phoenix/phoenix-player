@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phoenix Player</title>
+  <meta name="description" content="A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv. Downloads for Windows, macOS, Android, Android TV and iOS.">
+  <meta name="theme-color" content="#070709">
+  <meta property="og:title" content="Phoenix Player">
+  <meta property="og:description" content="A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv.">
+  <meta property="og:image" content="img/player.jpg">
+  <link rel="icon" type="image/png" href="img/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true"></div>
+
+  <header class="nav">
+    <a class="brand" href="#top">
+      <img src="img/icon.png" alt="" width="28" height="28">
+      <span>Phoenix Player</span>
+    </a>
+    <nav>
+      <a href="#download">Download</a>
+      <a href="#changelog">Changelog</a>
+      <a class="nav-gh" href="https://github.com/rusted-phoenix/phoenix-player">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="hero-icon" src="img/icon.png" alt="" width="112" height="112">
+      <h1>Phoenix Player</h1>
+      <p class="tagline">A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv.</p>
+      <div class="hero-actions">
+        <a id="primary-download" class="btn btn-primary" href="https://github.com/rusted-phoenix/phoenix-player/releases/latest">
+          <span id="primary-label">Download</span>
+        </a>
+        <a class="btn btn-glass" href="#download">All platforms</a>
+      </div>
+      <p class="hero-meta" id="hero-meta">Loading the latest release…</p>
+    </section>
+
+    <section class="shot">
+      <img src="img/player.jpg" alt="Phoenix Player playing Sintel" loading="eager">
+    </section>
+
+    <section class="features">
+      <div class="feature glass">
+        <h3>Plays while it downloads</h3>
+        <p>Start watching before the whole file is there. Seeking asks for the right pieces first.</p>
+      </div>
+      <div class="feature glass">
+        <h3>mpv under the hood</h3>
+        <p>HEVC, 10-bit and HDR, MKV, ASS and PGS subtitles, AC3/DTS/TrueHD passthrough.</p>
+      </div>
+      <div class="feature glass">
+        <h3>Cast anywhere</h3>
+        <p>Chromecast and DLNA, converted on the fly when a TV can't play the file itself.</p>
+      </div>
+      <div class="feature glass">
+        <h3>Private by design</h3>
+        <p>No server behind it, no account to create, no telemetry. Recommendations are worked out on your device.</p>
+      </div>
+    </section>
+
+    <section class="gallery">
+      <img src="img/home.jpg" alt="Home" loading="lazy">
+      <img src="img/show.jpg" alt="Show page" loading="lazy">
+      <img src="img/for-you.jpg" alt="For You" loading="lazy">
+    </section>
+
+    <section id="download" class="section">
+      <div class="section-head">
+        <h2>Download</h2>
+        <p id="download-version" class="muted"></p>
+      </div>
+      <div id="platforms" class="platforms">
+        <div class="platform glass skeleton"></div>
+        <div class="platform glass skeleton"></div>
+        <div class="platform glass skeleton"></div>
+        <div class="platform glass skeleton"></div>
+      </div>
+      <p class="note muted" id="checksums"></p>
+      <details class="glass first-run">
+        <summary>First start: Windows and macOS warnings</summary>
+        <p><strong>Windows:</strong> SmartScreen says "Windows protected your PC". Click <em>More info → Run anyway</em>.</p>
+        <p><strong>macOS:</strong> the app is blocked the first time. Go to <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</p>
+      </details>
+    </section>
+
+    <section id="changelog" class="section">
+      <div class="section-head">
+        <h2>Changelog</h2>
+        <p class="muted">What changed in each release, newest first.</p>
+      </div>
+      <div id="releases" class="releases">
+        <div class="release glass skeleton tall"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Phoenix Player is free software under the GPL-3.0 licence. It ships with no content and no content sources.</p>
+    <p><a href="https://github.com/rusted-phoenix/phoenix-player">Source on GitHub</a> · <a href="https://github.com/rusted-phoenix/phoenix-player/releases">All releases</a></p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
