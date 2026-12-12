@@ -4,8 +4,7 @@
 
 use super::accounts::{
     current_trakt, opensubtitles_login, opensubtitles_save_api_key, opensubtitles_status,
-    trakt_drop_phone_auth, trakt_finish_phone_auth, trakt_phone_authorize_url,
-    trakt_save_client_id,
+    trakt_drop_phone_auth, trakt_phone_code, trakt_phone_device_auth, trakt_save_client_id,
 };
 use super::app::run;
 use anyhow::{anyhow, Result};
@@ -33,8 +32,8 @@ pub struct PhoneSetupTextItem {
     pub trakt_client_id_label: String,
     pub trakt_sign_in_help: String,
     pub trakt_open_sign_in: String,
-    pub trakt_code_help: String,
     pub trakt_code_label: String,
+    pub trakt_after_help: String,
     pub trakt_change_client_id: String,
     pub os_heading: String,
     pub os_api_key_help: String,
@@ -49,8 +48,6 @@ pub struct PhoneSetupTextItem {
     pub footer: String,
     /// Shown when Trakt refuses the Client ID.
     pub error_trakt_client_id: String,
-    /// Shown when Trakt refuses the code.
-    pub error_trakt_code: String,
     /// Shown when OpenSubtitles.com refuses the username or password.
     pub error_os_login: String,
     /// Shown when OpenSubtitles.com refuses the API key.
@@ -77,7 +74,6 @@ pub async fn phone_setup_start(text: PhoneSetupTextItem) -> Result<PhoneSetupInf
         .into();
     let errors = Errors {
         trakt_client_id: text.error_trakt_client_id.clone(),
-        trakt_code: text.error_trakt_code.clone(),
         os_login: text.error_os_login.clone(),
         os_api_key: text.error_os_api_key.clone(),
     };
@@ -96,6 +92,25 @@ pub async fn phone_setup_start(text: PhoneSetupTextItem) -> Result<PhoneSetupInf
         .lock()
         .map_err(|_| anyhow!("phone setup lock poisoned"))? = Some(server);
     Ok(info)
+}
+
+/// The Trakt code waiting for approval, shown on the TV too.
+#[derive(Debug, Clone)]
+pub struct PhoneSetupTraktCodeItem {
+    /// The code to enter on Trakt's page.
+    pub user_code: String,
+    /// Trakt's page for it (`https://trakt.tv/activate`).
+    pub verification_url: String,
+}
+
+/// The phone page's Trakt code while it still works (none before the phone
+/// opened the page with a Client ID set, or once signed in).
+#[flutter_rust_bridge::frb(sync)]
+pub fn phone_setup_trakt_code() -> Option<PhoneSetupTraktCodeItem> {
+    trakt_phone_code().map(|a| PhoneSetupTraktCodeItem {
+        user_code: a.user_code,
+        verification_url: a.verification_url,
+    })
 }
 
 /// Whether the page is still open (it closes by itself after 30 minutes).
@@ -134,8 +149,8 @@ fn page_text(t: PhoneSetupTextItem) -> PageText {
         trakt_client_id_label: t.trakt_client_id_label,
         trakt_sign_in_help: t.trakt_sign_in_help,
         trakt_open_sign_in: t.trakt_open_sign_in,
-        trakt_code_help: t.trakt_code_help,
         trakt_code_label: t.trakt_code_label,
+        trakt_after_help: t.trakt_after_help,
         trakt_change_client_id: t.trakt_change_client_id,
         os_heading: t.os_heading,
         os_api_key_help: t.os_api_key_help,
@@ -154,7 +169,6 @@ fn page_text(t: PhoneSetupTextItem) -> PageText {
 /// Translated texts for the errors users can fix themselves.
 struct Errors {
     trakt_client_id: String,
-    trakt_code: String,
     os_login: String,
     os_api_key: String,
 }
@@ -165,13 +179,8 @@ impl Errors {
     fn message(&self, action: &SetupAction, e: &anyhow::Error) -> String {
         let raw = format!("{e:#}");
         match action {
-            SetupAction::TraktClientId(_) | SetupAction::TraktCode(_)
-                if raw.contains("invalid_client") =>
-            {
+            SetupAction::TraktClientId(_) if raw.contains("invalid_client") => {
                 self.trakt_client_id.clone()
-            }
-            SetupAction::TraktCode(_) if raw.contains("invalid_grant") || raw.contains("400") => {
-                self.trakt_code.clone()
             }
             SetupAction::OpenSubtitlesLogin { .. } if raw.contains("401") => self.os_login.clone(),
             SetupAction::OpenSubtitlesLogin { .. } | SetupAction::OpenSubtitlesApiKey(_)
@@ -180,6 +189,21 @@ impl Errors {
                 self.os_api_key.clone()
             }
             _ => raw.lines().next().unwrap_or_default().to_owned(),
+        }
+    }
+}
+
+impl Errors {
+    /// Trakt refused to start a sign-in: a wrong Client ID is the usual reason.
+    fn trakt_start(&self, e: &anyhow::Error) -> String {
+        let raw = format!("{e:#}");
+        if ["invalid_client", "HTTP 401", "HTTP 403"]
+            .iter()
+            .any(|m| raw.contains(m))
+        {
+            self.trakt_client_id.clone()
+        } else {
+            raw.lines().next().unwrap_or_default().to_owned()
         }
     }
 }
@@ -196,11 +220,16 @@ impl SetupHandler for AppAccounts {
             Some(acct) if acct.is_connected().await => TraktSetup::Connected {
                 username: acct.username().unwrap_or_default(),
             },
-            Some(acct) => match trakt_phone_authorize_url(&acct) {
-                Ok(authorize_url) => TraktSetup::SignIn { authorize_url },
+            Some(acct) => match trakt_phone_device_auth(acct).await {
+                Ok(auth) => TraktSetup::SignIn {
+                    verification_url: auth.verification_url,
+                    user_code: auth.user_code,
+                },
                 Err(e) => {
-                    tracing::warn!(error = %e, "trakt sign-in link for the phone page");
-                    TraktSetup::NeedsClientId
+                    tracing::warn!(error = %e, "trakt device code for the phone page");
+                    TraktSetup::Failed {
+                        message: self.errors.trakt_start(&e),
+                    }
                 }
             },
         };
@@ -223,7 +252,6 @@ impl SetupHandler for AppAccounts {
     async fn apply(&self, action: SetupAction) -> Result<(), String> {
         let result = match action.clone() {
             SetupAction::TraktClientId(id) => trakt_save_client_id(id).await.map(|_| ()),
-            SetupAction::TraktCode(code) => trakt_finish_phone_auth(code).await.map(|_| ()),
             SetupAction::OpenSubtitlesApiKey(key) => {
                 opensubtitles_save_api_key(key).await.map(|_| ())
             }
@@ -244,7 +272,6 @@ mod tests {
     fn errors() -> Errors {
         Errors {
             trakt_client_id: "bad id".into(),
-            trakt_code: "bad code".into(),
             os_login: "bad login".into(),
             os_api_key: "bad key".into(),
         }
@@ -253,14 +280,20 @@ mod tests {
     #[test]
     fn known_refusals_get_the_translated_message() {
         let e = errors();
-        let code = SetupAction::TraktCode("x".into());
         assert_eq!(
-            e.message(&code, &anyhow!("HTTP 401: invalid_client")),
+            e.message(
+                &SetupAction::TraktClientId("x".into()),
+                &anyhow!("HTTP 401: invalid_client")
+            ),
             "bad id"
         );
         assert_eq!(
-            e.message(&code, &anyhow!("HTTP 400: invalid_grant")),
-            "bad code"
+            e.trakt_start(&anyhow!("Trakt returned HTTP 403: nope")),
+            "bad id"
+        );
+        assert_eq!(
+            e.trakt_start(&anyhow!("network down\nmore")),
+            "network down"
         );
         let login = SetupAction::OpenSubtitlesLogin {
             username: "u".into(),

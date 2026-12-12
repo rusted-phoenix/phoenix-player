@@ -7,15 +7,20 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `message`, `page_text`
+// These functions are ignored because they are not marked as `pub`: `message`, `page_text`, `trakt_start`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppAccounts`, `Errors`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `fmt`, `fmt`, `state`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `state`
 
 /// Opens the phone setup page (closing an earlier one) on this device's LAN
 /// address. Fails without a network.
 Future<PhoneSetupInfoItem> phoneSetupStart({
   required PhoneSetupTextItem text,
 }) => RustLib.instance.api.crateApiPhoneSetupPhoneSetupStart(text: text);
+
+/// The phone page's Trakt code while it still works (none before the phone
+/// opened the page with a Client ID set, or once signed in).
+PhoneSetupTraktCodeItem? phoneSetupTraktCode() =>
+    RustLib.instance.api.crateApiPhoneSetupPhoneSetupTraktCode();
 
 /// Whether the page is still open (it closes by itself after 30 minutes).
 bool phoneSetupRunning() =>
@@ -66,8 +71,8 @@ class PhoneSetupTextItem {
   final String traktClientIdLabel;
   final String traktSignInHelp;
   final String traktOpenSignIn;
-  final String traktCodeHelp;
   final String traktCodeLabel;
+  final String traktAfterHelp;
   final String traktChangeClientId;
   final String osHeading;
   final String osApiKeyHelp;
@@ -84,9 +89,6 @@ class PhoneSetupTextItem {
   /// Shown when Trakt refuses the Client ID.
   final String errorTraktClientId;
 
-  /// Shown when Trakt refuses the code.
-  final String errorTraktCode;
-
   /// Shown when OpenSubtitles.com refuses the username or password.
   final String errorOsLogin;
 
@@ -102,8 +104,8 @@ class PhoneSetupTextItem {
     required this.traktClientIdLabel,
     required this.traktSignInHelp,
     required this.traktOpenSignIn,
-    required this.traktCodeHelp,
     required this.traktCodeLabel,
+    required this.traktAfterHelp,
     required this.traktChangeClientId,
     required this.osHeading,
     required this.osApiKeyHelp,
@@ -117,7 +119,6 @@ class PhoneSetupTextItem {
     required this.fillIn,
     required this.footer,
     required this.errorTraktClientId,
-    required this.errorTraktCode,
     required this.errorOsLogin,
     required this.errorOsApiKey,
   });
@@ -132,8 +133,8 @@ class PhoneSetupTextItem {
       traktClientIdLabel.hashCode ^
       traktSignInHelp.hashCode ^
       traktOpenSignIn.hashCode ^
-      traktCodeHelp.hashCode ^
       traktCodeLabel.hashCode ^
+      traktAfterHelp.hashCode ^
       traktChangeClientId.hashCode ^
       osHeading.hashCode ^
       osApiKeyHelp.hashCode ^
@@ -147,7 +148,6 @@ class PhoneSetupTextItem {
       fillIn.hashCode ^
       footer.hashCode ^
       errorTraktClientId.hashCode ^
-      errorTraktCode.hashCode ^
       errorOsLogin.hashCode ^
       errorOsApiKey.hashCode;
 
@@ -164,8 +164,8 @@ class PhoneSetupTextItem {
           traktClientIdLabel == other.traktClientIdLabel &&
           traktSignInHelp == other.traktSignInHelp &&
           traktOpenSignIn == other.traktOpenSignIn &&
-          traktCodeHelp == other.traktCodeHelp &&
           traktCodeLabel == other.traktCodeLabel &&
+          traktAfterHelp == other.traktAfterHelp &&
           traktChangeClientId == other.traktChangeClientId &&
           osHeading == other.osHeading &&
           osApiKeyHelp == other.osApiKeyHelp &&
@@ -179,7 +179,31 @@ class PhoneSetupTextItem {
           fillIn == other.fillIn &&
           footer == other.footer &&
           errorTraktClientId == other.errorTraktClientId &&
-          errorTraktCode == other.errorTraktCode &&
           errorOsLogin == other.errorOsLogin &&
           errorOsApiKey == other.errorOsApiKey;
+}
+
+/// The Trakt code waiting for approval, shown on the TV too.
+class PhoneSetupTraktCodeItem {
+  /// The code to enter on Trakt's page.
+  final String userCode;
+
+  /// Trakt's page for it (`https://trakt.tv/activate`).
+  final String verificationUrl;
+
+  const PhoneSetupTraktCodeItem({
+    required this.userCode,
+    required this.verificationUrl,
+  });
+
+  @override
+  int get hashCode => userCode.hashCode ^ verificationUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PhoneSetupTraktCodeItem &&
+          runtimeType == other.runtimeType &&
+          userCode == other.userCode &&
+          verificationUrl == other.verificationUrl;
 }

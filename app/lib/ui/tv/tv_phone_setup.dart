@@ -39,8 +39,8 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   traktClientIdLabel: 'Trakt Client ID',
   traktSignInHelp: l.phonePageTraktSignInHelp,
   traktOpenSignIn: l.phonePageTraktOpen,
-  traktCodeHelp: l.phonePageTraktCodeHelp,
-  traktCodeLabel: l.phonePageTraktCode,
+  traktCodeLabel: l.phonePageTraktYourCode,
+  traktAfterHelp: l.phonePageTraktAfter,
   traktChangeClientId: l.phonePageTraktChangeClientId,
   osHeading: 'OpenSubtitles.com',
   osApiKeyHelp: l.phonePageOsHelp,
@@ -54,7 +54,6 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   fillIn: l.phonePageFillIn,
   footer: l.phonePageFooter,
   errorTraktClientId: l.errorTraktClientId,
-  errorTraktCode: l.phonePageTraktCodeRejected,
   errorOsLogin: l.errorOsLogin,
   errorOsApiKey: l.errorOsApiKey,
 );
@@ -69,12 +68,16 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
     this.start = _startPage,
     this.stop = phone.phoneSetupStop,
     this.running = phone.phoneSetupRunning,
+    this.traktCode = phone.phoneSetupTraktCode,
     this.pollEvery = const Duration(seconds: 3),
   });
 
   final PhoneSetupStart start;
   final Future<void> Function() stop;
   final bool Function() running;
+
+  /// The Trakt code waiting for approval (Trakt's device sign-in), if any.
+  final phone.PhoneSetupTraktCodeItem? Function() traktCode;
 
   /// How often the account rows and the page's lifetime are checked.
   final Duration pollEvery;
@@ -90,6 +93,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   phone.PhoneSetupInfoItem? _info;
   String? _error;
   bool _expired = false;
+  phone.PhoneSetupTraktCodeItem? _traktCode;
   Timer? _poll;
 
   @override
@@ -122,6 +126,8 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
     ref
       ..invalidate(traktStatusProvider)
       ..invalidate(openSubtitlesStatusProvider);
+    final code = widget.traktCode();
+    if (code?.userCode != _traktCode?.userCode) setState(() => _traktCode = code);
     if (_info != null && !_expired && !widget.running()) setState(() => _expired = true);
   }
 
@@ -203,7 +209,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
                     ),
                   ],
                   const SizedBox(height: 22),
-                  const _AccountStatusRows(),
+                  _AccountStatusRows(traktCode: _expired ? null : _traktCode),
                   const SizedBox(height: 22),
                   SizedBox(
                     width: 360,
@@ -238,9 +244,20 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   }
 }
 
+/// `https://trakt.tv/activate` → `trakt.tv/activate` (easier to read on a TV).
+String shortUrl(String url) {
+  final u = Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return url;
+  final path = u.path == '/' ? '' : u.path;
+  return '${u.host}$path';
+}
+
 /// Trakt and OpenSubtitles.com as they are on the TV right now.
 class _AccountStatusRows extends ConsumerWidget {
-  const _AccountStatusRows();
+  const _AccountStatusRows({this.traktCode});
+
+  /// Shown on the Trakt line while the phone page's code waits for approval.
+  final phone.PhoneSetupTraktCodeItem? traktCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -250,6 +267,7 @@ class _AccountStatusRows extends ConsumerWidget {
     final traktText = switch (trakt) {
       null => '…',
       final t when t.connected => l.connectedAs(t.username ?? ''),
+      _ when traktCode != null => l.phoneSetupTraktCode(traktCode!.userCode, shortUrl(traktCode!.verificationUrl)),
       final t when t.configured => l.phoneSetupClientIdSaved,
       _ => l.phoneSetupNotSetUp,
     };

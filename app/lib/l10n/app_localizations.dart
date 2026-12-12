@@ -4109,32 +4109,20 @@ abstract class AppLocalizations {
   /// No description provided for @phonePageTraktClientIdHelp.
   ///
   /// In en, this message translates to:
-  /// **'Trakt needs a free app of your own: on trakt.tv open Settings → Your API Apps → New Application, keep urn:ietf:wg:oauth:2.0:oob as a Redirect URI, save, then paste the Client ID here. No Client Secret is needed.'**
+  /// **'Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.'**
   String get phonePageTraktClientIdHelp;
 
   /// No description provided for @phonePageTraktSignInHelp.
   ///
   /// In en, this message translates to:
-  /// **'1. Open Trakt, sign in and allow Phoenix Player. If Trakt says the redirect URI is invalid, add urn:ietf:wg:oauth:2.0:oob to your Trakt app\'s Redirect URIs (one per line).'**
+  /// **'Open Trakt\'s activation page, sign in, enter this code and allow Phoenix Player.'**
   String get phonePageTraktSignInHelp;
 
   /// No description provided for @phonePageTraktOpen.
   ///
   /// In en, this message translates to:
-  /// **'Open Trakt sign-in'**
+  /// **'Open Trakt'**
   String get phonePageTraktOpen;
-
-  /// No description provided for @phonePageTraktCodeHelp.
-  ///
-  /// In en, this message translates to:
-  /// **'2. Trakt then shows a code. Copy it, come back to this page and paste it below.'**
-  String get phonePageTraktCodeHelp;
-
-  /// No description provided for @phonePageTraktCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Code from Trakt'**
-  String get phonePageTraktCode;
 
   /// No description provided for @phonePageTraktChangeClientId.
   ///
@@ -4172,11 +4160,47 @@ abstract class AppLocalizations {
   /// **'This page works only while the setup screen is open on the TV.'**
   String get phonePageFooter;
 
-  /// No description provided for @phonePageTraktCodeRejected.
+  /// No description provided for @phonePageTraktYourCode.
   ///
   /// In en, this message translates to:
-  /// **'Trakt didn\'t accept that code. Open Trakt sign-in again and use the new code.'**
-  String get phonePageTraktCodeRejected;
+  /// **'Your code'**
+  String get phonePageTraktYourCode;
+
+  /// No description provided for @phonePageTraktAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.'**
+  String get phonePageTraktAfter;
+
+  /// No description provided for @phoneSetupTraktCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter {code} at {url}'**
+  String phoneSetupTraktCode(String code, String url);
+
+  /// No description provided for @tvTraktDisconnectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect Trakt?'**
+  String get tvTraktDisconnectTitle;
+
+  /// No description provided for @tvTraktDisconnectBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This TV stops telling Trakt what you watch. You can connect again with Set up from your phone.'**
+  String get tvTraktDisconnectBody;
+
+  /// No description provided for @tvOsSignOutTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out of OpenSubtitles.com?'**
+  String get tvOsSignOutTitle;
+
+  /// No description provided for @tvOsSignOutBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles keep working without an account, with fewer downloads a day.'**
+  String get tvOsSignOutBody;
 }
 
 class _AppLocalizationsDelegate

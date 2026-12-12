@@ -47,10 +47,6 @@ pub const DESKTOP_REDIRECT_URI: &str = "http://127.0.0.1:43821/trakt/callback";
 pub const MOBILE_CALLBACK_SCHEME: &str = "phoenix";
 /// Full mobile redirect URI (`phoenix://trakt/callback`).
 pub const MOBILE_REDIRECT_URI: &str = "phoenix://trakt/callback";
-/// "Out of band" redirect URI: Trakt shows the authorization code on its own
-/// page instead of redirecting (TV sign-in from a phone, where neither a
-/// loopback nor an app link reaches the TV).
-pub const OOB_REDIRECT_URI: &str = "urn:ietf:wg:oauth:2.0:oob";
 
 const TOKENS_KEY: &str = "trakt.tokens";
 const USERNAME_KEY: &str = "trakt.username";
@@ -544,6 +540,59 @@ struct TokenResponse {
     created_at: Option<i64>,
 }
 
+/// A pending device sign-in ([`TraktAccount::begin_device_auth`]): show
+/// [`Self::user_code`] and [`Self::verification_url`]; the user enters the code
+/// there on any phone or computer, while the device waits with
+/// [`TraktAccount::wait_device_auth`]. Needs only the Client ID.
+#[derive(Clone)]
+pub struct DeviceAuth {
+    /// The short code the user types on Trakt's page.
+    pub user_code: String,
+    /// Trakt's page for the code (`https://trakt.tv/activate`).
+    pub verification_url: String,
+    /// When the code stops working.
+    pub expires_at: std::time::Instant,
+    /// How long to wait between checks.
+    pub interval: Duration,
+    device_code: String,
+}
+
+impl std::fmt::Debug for DeviceAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceAuth")
+            .field("user_code", &self.user_code)
+            .field("verification_url", &self.verification_url)
+            .field("device_code", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
+}
+
+impl DeviceAuth {
+    /// Whether the code still works.
+    pub fn is_live(&self) -> bool {
+        std::time::Instant::now() < self.expires_at
+    }
+}
+
+#[derive(Deserialize)]
+struct DeviceCodeResponse {
+    device_code: String,
+    user_code: String,
+    verification_url: String,
+    expires_in: u64,
+    interval: u64,
+}
+
+/// One check of a device sign-in.
+enum DevicePoll {
+    /// Approved: the account's tokens.
+    Approved(TraktTokens),
+    /// Not approved yet.
+    Pending,
+    /// Checking too often: wait longer.
+    SlowDown,
+}
+
 impl TokenResponse {
     fn into_tokens(self, redirect_uri: Option<String>) -> TraktTokens {
         let created = self.created_at.unwrap_or_else(now_unix);
@@ -762,6 +811,50 @@ impl TraktClient {
             .json(&body);
         let t: TokenResponse = serde_json::from_value(self.send_json(rb).await?)?;
         Ok(t.into_tokens(redirect_uri.map(str::to_owned)))
+    }
+
+    /// Starts a device sign-in (Client ID only).
+    async fn device_code(&self) -> Result<DeviceAuth, TraktError> {
+        let rb = self
+            .request(reqwest::Method::POST, "/oauth/device/code", None)
+            .json(&json!({ "client_id": self.cfg.client_id }));
+        let r: DeviceCodeResponse = serde_json::from_value(self.send_json(rb).await?)?;
+        Ok(DeviceAuth {
+            user_code: r.user_code,
+            verification_url: r.verification_url,
+            expires_at: std::time::Instant::now() + Duration::from_secs(r.expires_in),
+            interval: Duration::from_secs(r.interval.clamp(1, 60)),
+            device_code: r.device_code,
+        })
+    }
+
+    /// Checks once whether the user approved the device code. Trakt answers
+    /// 400 while waiting, 429 when asked too often, and 404 / 409 / 410 / 418
+    /// for an unknown, used, expired or denied code.
+    async fn device_token(&self, auth: &DeviceAuth) -> Result<DevicePoll, TraktError> {
+        let resp = self
+            .request(reqwest::Method::POST, "/oauth/device/token", None)
+            .json(&json!({ "code": auth.device_code, "client_id": self.cfg.client_id }))
+            .send()
+            .await?;
+        match resp.status().as_u16() {
+            200 => {
+                let t: TokenResponse = serde_json::from_slice(&Self::read_bounded(resp).await?)?;
+                Ok(DevicePoll::Approved(t.into_tokens(None)))
+            }
+            400 => Ok(DevicePoll::Pending),
+            429 => Ok(DevicePoll::SlowDown),
+            410 => Err(TraktError::AuthTimedOut),
+            418 => Err(TraktError::AuthDenied("the code was denied".into())),
+            409 => Err(TraktError::AuthDenied("the code was already used".into())),
+            status => Err(TraktError::Status {
+                status,
+                body: String::from_utf8_lossy(&Self::read_bounded(resp).await?)
+                    .chars()
+                    .take(300)
+                    .collect(),
+            }),
+        }
     }
 
     /// Revokes an access token (best effort on sign-out, no client secret).
@@ -1249,6 +1342,30 @@ impl TraktAccount {
         )
     }
 
+    /// Starts a device sign-in: show the returned code and page to the user,
+    /// then call [`Self::wait_device_auth`].
+    pub async fn begin_device_auth(&self) -> Result<DeviceAuth, TraktError> {
+        self.client.device_code().await
+    }
+
+    /// Waits until the user approves `auth` on Trakt's page (checking at the
+    /// interval Trakt asked for), saves the tokens and returns the username.
+    /// Fails when the code expires or is denied. Drop the future to stop.
+    pub async fn wait_device_auth(&self, auth: &DeviceAuth) -> Result<String, TraktError> {
+        let mut interval = auth.interval;
+        loop {
+            tokio::time::sleep(interval).await;
+            if !auth.is_live() {
+                return Err(TraktError::AuthTimedOut);
+            }
+            match self.client.device_token(auth).await? {
+                DevicePoll::Pending => {}
+                DevicePoll::SlowDown => interval += Duration::from_secs(1),
+                DevicePoll::Approved(t) => return self.signed_in(t).await,
+            }
+        }
+    }
+
     /// Starts a one-shot `127.0.0.1` loopback listener on `port` and creates a
     /// matching PKCE authorization request (used for desktop sign-in).
     pub async fn begin_desktop_pkce_auth(
@@ -1279,6 +1396,11 @@ impl TraktAccount {
             .client
             .exchange_code(code, &req.redirect_uri, &req.code_verifier)
             .await?;
+        self.signed_in(t).await
+    }
+
+    /// Keeps fresh tokens, looks up and keeps the username, and returns it.
+    async fn signed_in(&self, t: TraktTokens) -> Result<String, TraktError> {
         self.save_tokens(Some(&t))?;
         let name = match self.client.username(&t.access_token).await {
             Ok(name) => {

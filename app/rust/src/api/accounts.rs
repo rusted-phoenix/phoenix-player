@@ -11,9 +11,9 @@ use phoenix_store::{
 };
 use phoenix_subtitles::{OpenSubtitlesComProvider, OsComQuota, OsComUserInfo};
 use phoenix_trakt::{
-    plan_two_way, plan_two_way_episodes, LoopbackAuthServer, LoopbackCancel, PkceAuthRequest,
-    ScrobbleAction, ScrobbleTarget, TraktAccount, TraktConfig, TraktEpisode, TraktError, TraktKind,
-    TraktMedia, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI, OOB_REDIRECT_URI,
+    plan_two_way, plan_two_way_episodes, DeviceAuth, LoopbackAuthServer, LoopbackCancel,
+    PkceAuthRequest, ScrobbleAction, ScrobbleTarget, TraktAccount, TraktConfig, TraktEpisode,
+    TraktError, TraktKind, TraktMedia, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +30,26 @@ pub(crate) struct PendingTraktAuth {
     desktop: Option<(PkceAuthRequest, LoopbackAuthServer)>,
     desktop_cancel: Option<LoopbackCancel>,
     mobile: Option<PkceAuthRequest>,
-    /// TV sign-in from a phone (`api::phone_setup`): Trakt shows the code.
-    phone: Option<PkceAuthRequest>,
+    /// TV sign-in from the phone setup page (`api::phone_setup`): a Trakt
+    /// device code and the task waiting for its approval.
+    phone: Option<(DeviceAuth, tokio::task::JoinHandle<()>)>,
+}
+
+impl PendingTraktAuth {
+    /// Stops waiting for the phone page's device code.
+    fn drop_phone(&mut self) {
+        if let Some((_, task)) = self.phone.take() {
+            task.abort();
+        }
+    }
+
+    /// The phone page's device code while it still works and nobody used it.
+    fn live_phone(&self) -> Option<DeviceAuth> {
+        self.phone
+            .as_ref()
+            .filter(|(auth, task)| auth.is_live() && !task.is_finished())
+            .map(|(auth, _)| auth.clone())
+    }
 }
 
 /// Stored Trakt app credentials (Client ID only; ignores any legacy `client_secret` field).
@@ -437,64 +455,57 @@ pub fn trakt_cancel_auth() -> Result<()> {
     }
     guard.desktop = None;
     guard.mobile = None;
-    guard.phone = None;
+    guard.drop_phone();
     Ok(())
 }
 
-/// Trakt's sign-in link for the phone setup page (`OOB_REDIRECT_URI`: Trakt
-/// shows a code instead of redirecting). The same pending request is reused
-/// until it is finished or cancelled, so the code matches whichever page load
-/// the user followed.
-pub(crate) fn trakt_phone_authorize_url(acct: &TraktAccount) -> Result<String> {
+/// The phone setup page's Trakt device code: the live one, or a new one
+/// whose approval is then awaited in the background (the TV signs in by
+/// itself when the user enters the code on Trakt's page).
+pub(crate) async fn trakt_phone_device_auth(acct: Arc<TraktAccount>) -> Result<DeviceAuth> {
     let st = state()?;
+    if let Some(auth) = st
+        .trakt_auth
+        .lock()
+        .map_err(|_| anyhow!("trakt auth lock poisoned"))?
+        .live_phone()
+    {
+        return Ok(auth);
+    }
+    let waiter = acct.clone();
+    let auth = run(async move { Ok(waiter.begin_device_auth().await?) }).await?;
     let mut guard = st
         .trakt_auth
         .lock()
         .map_err(|_| anyhow!("trakt auth lock poisoned"))?;
-    if let Some(req) = &guard.phone {
-        return Ok(req.authorize_url.clone());
+    // Another page load may have started one meanwhile: keep that one.
+    if let Some(live) = guard.live_phone() {
+        return Ok(live);
     }
-    let req = acct.begin_pkce_auth(OOB_REDIRECT_URI)?;
-    let url = req.authorize_url.clone();
-    guard.phone = Some(req);
-    Ok(url)
+    guard.drop_phone();
+    let waiting = auth.clone();
+    let task = st.runtime.spawn(async move {
+        match acct.wait_device_auth(&waiting).await {
+            Ok(name) => tracing::info!(user = %name, "trakt signed in from the phone setup page"),
+            Err(e) => tracing::info!(error = %e, "trakt device sign-in ended"),
+        }
+    });
+    guard.phone = Some((auth.clone(), task));
+    Ok(auth)
 }
 
-/// Forgets the phone setup page's pending Trakt sign-in (the page closed).
+/// The phone setup page's Trakt code while it still works (for the TV screen).
+pub(crate) fn trakt_phone_code() -> Option<DeviceAuth> {
+    state().ok()?.trakt_auth.lock().ok()?.live_phone()
+}
+
+/// Stops waiting for the phone setup page's Trakt code (the page closed).
 pub(crate) fn trakt_drop_phone_auth() {
     if let Ok(st) = state() {
         if let Ok(mut guard) = st.trakt_auth.lock() {
-            guard.phone = None;
+            guard.drop_phone();
         }
     }
-}
-
-/// Finishes the phone setup page's Trakt sign-in with the code Trakt showed,
-/// returning the connected username.
-pub(crate) async fn trakt_finish_phone_auth(code: String) -> Result<String> {
-    let acct = trakt()?;
-    let st = state()?;
-    let req = {
-        let guard = st
-            .trakt_auth
-            .lock()
-            .map_err(|_| anyhow!("trakt auth lock poisoned"))?;
-        guard
-            .phone
-            .clone()
-            .ok_or_else(|| anyhow!("no Trakt sign-in in progress"))?
-    };
-    let code = code.trim().to_owned();
-    run(async move {
-        let name = acct.finish_pkce_auth(&req, &code).await?;
-        if let Ok(st) = state() {
-            if let Ok(mut guard) = st.trakt_auth.lock() {
-                guard.phone = None;
-            }
-        }
-        Ok(name)
-    })
-    .await
 }
 
 /// Signs out of Trakt (revokes the token, removes it from the keychain).

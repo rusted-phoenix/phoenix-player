@@ -2453,21 +2453,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phonePageTraktClientIdHelp =>
-      'Trakt braucht eine eigene kostenlose App: Öffne auf trakt.tv Settings → Your API Apps → New Application, lass urn:ietf:wg:oauth:2.0:oob als Redirect URI stehen, speichere und füge dann die Client ID hier ein. Kein Client Secret nötig.';
+      'Trakt braucht eine eigene kostenlose App: Öffne auf developer.trakt.tv My Apps → New app (jede Redirect URI geht), speichere sie und füge dann ihre Client ID hier ein. Kein Client Secret nötig.';
 
   @override
   String get phonePageTraktSignInHelp =>
-      '1. Öffne Trakt, melde dich an und erlaube Phoenix Player. Meldet Trakt eine ungültige Redirect URI, füge urn:ietf:wg:oauth:2.0:oob zu den Redirect URIs deiner Trakt-App hinzu (eine pro Zeile).';
+      'Öffne die Aktivierungsseite von Trakt, melde dich an, gib diesen Code ein und erlaube Phoenix Player.';
 
   @override
-  String get phonePageTraktOpen => 'Trakt-Anmeldung öffnen';
-
-  @override
-  String get phonePageTraktCodeHelp =>
-      '2. Trakt zeigt dann einen Code. Kopiere ihn, komm zu dieser Seite zurück und füge ihn unten ein.';
-
-  @override
-  String get phonePageTraktCode => 'Code von Trakt';
+  String get phonePageTraktOpen => 'Trakt öffnen';
 
   @override
   String get phonePageTraktChangeClientId => 'Andere Client ID verwenden';
@@ -2490,6 +2483,28 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Seite funktioniert nur, solange der Einrichtungsbildschirm auf dem Fernseher offen ist.';
 
   @override
-  String get phonePageTraktCodeRejected =>
-      'Trakt hat den Code nicht angenommen. Öffne die Trakt-Anmeldung erneut und nutze den neuen Code.';
+  String get phonePageTraktYourCode => 'Dein Code';
+
+  @override
+  String get phonePageTraktAfter =>
+      'Der Fernseher meldet sich dann von selbst an; lade diese Seite neu, um es zu sehen. Der Code gilt einige Minuten; danach zeigt Neuladen einen neuen.';
+
+  @override
+  String phoneSetupTraktCode(String code, String url) {
+    return 'Gib $code auf $url ein';
+  }
+
+  @override
+  String get tvTraktDisconnectTitle => 'Trakt trennen?';
+
+  @override
+  String get tvTraktDisconnectBody =>
+      'Dieser Fernseher meldet Trakt nicht mehr, was du schaust. Über „Mit dem Handy einrichten“ kannst du dich wieder verbinden.';
+
+  @override
+  String get tvOsSignOutTitle => 'Von OpenSubtitles.com abmelden?';
+
+  @override
+  String get tvOsSignOutBody =>
+      'Untertitel funktionieren auch ohne Konto, mit weniger Downloads pro Tag.';
 }

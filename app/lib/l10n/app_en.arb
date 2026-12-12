@@ -1949,17 +1949,28 @@
     }
   },
   "tvPlayerEndsAt": "Ends at {time}",
-  "@tvPlayerEndsAt": {"description": "TV player: time of day when the video ends.", "placeholders": {"time": {"type": "String"}}},
+  "@tvPlayerEndsAt": {
+    "description": "TV player: time of day when the video ends.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "tvPlayerBack10": "Back 10 seconds",
   "tvPlayerForward10": "Forward 10 seconds",
   "tvKeyLeftRight": "← →",
-  "@tvKeyLeftRight": {"description": "Remote key hint for the Left and Right keys."},
+  "@tvKeyLeftRight": {
+    "description": "Remote key hint for the Left and Right keys."
+  },
   "tvHintSeek": "Seek",
   "tvHintHide": "Hide",
   "tvPlayerSubtitleLook": "Subtitle look",
   "tvPlayerSubtitleDelay": "Subtitle timing",
   "tvPlayerStepHint": "← → change · OK resets",
-  "@tvPlayerStepHint": {"description": "Under a TV panel row whose value Left/Right change."},
+  "@tvPlayerStepHint": {
+    "description": "Under a TV panel row whose value Left/Right change."
+  },
   "tvKeyboardSpace": "Space",
   "@tvKeyboardSpace": {
     "description": "TV on-screen keyboard: the space key."
@@ -2010,23 +2021,43 @@
   "phoneSetupOrOpen": "Or open this address in the phone's browser:",
   "phoneSetupStarting": "Opening the setup page…",
   "phoneSetupFailed": "Couldn't open the setup page: {error}",
-  "@phoneSetupFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@phoneSetupFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "phoneSetupExpired": "The setup page closed after 30 minutes.",
   "phoneSetupRestart": "Show a new code",
   "phoneSetupNotSetUp": "Not set up",
   "phoneSetupClientIdSaved": "Client ID saved, not signed in yet",
   "phoneSetupApiKeyReady": "Ready, not signed in",
   "phonePageIntro": "Type here instead of with the TV remote. What you save goes straight to the TV.",
-  "phonePageTraktClientIdHelp": "Trakt needs a free app of your own: on trakt.tv open Settings → Your API Apps → New Application, keep urn:ietf:wg:oauth:2.0:oob as a Redirect URI, save, then paste the Client ID here. No Client Secret is needed.",
-  "phonePageTraktSignInHelp": "1. Open Trakt, sign in and allow Phoenix Player. If Trakt says the redirect URI is invalid, add urn:ietf:wg:oauth:2.0:oob to your Trakt app's Redirect URIs (one per line).",
-  "phonePageTraktOpen": "Open Trakt sign-in",
-  "phonePageTraktCodeHelp": "2. Trakt then shows a code. Copy it, come back to this page and paste it below.",
-  "phonePageTraktCode": "Code from Trakt",
+  "phonePageTraktClientIdHelp": "Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.",
+  "phonePageTraktSignInHelp": "Open Trakt's activation page, sign in, enter this code and allow Phoenix Player.",
+  "phonePageTraktOpen": "Open Trakt",
   "phonePageTraktChangeClientId": "Use a different Client ID",
   "phonePageOsHelp": "Optional: subtitles work without it. With a free API key from opensubtitles.com/consumers (and your account to download more each day), subtitles come from OpenSubtitles.com directly.",
   "phonePageApiKey": "API key",
   "phonePageSaved": "Saved on the TV.",
   "phonePageFillIn": "Fill in the field first.",
   "phonePageFooter": "This page works only while the setup screen is open on the TV.",
-  "phonePageTraktCodeRejected": "Trakt didn't accept that code. Open Trakt sign-in again and use the new code."
+  "phonePageTraktYourCode": "Your code",
+  "phonePageTraktAfter": "The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.",
+  "phoneSetupTraktCode": "Enter {code} at {url}",
+  "@phoneSetupTraktCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "tvTraktDisconnectTitle": "Disconnect Trakt?",
+  "tvTraktDisconnectBody": "This TV stops telling Trakt what you watch. You can connect again with Set up from your phone.",
+  "tvOsSignOutTitle": "Sign out of OpenSubtitles.com?",
+  "tvOsSignOutBody": "Subtitles keep working without an account, with fewer downloads a day."
 }

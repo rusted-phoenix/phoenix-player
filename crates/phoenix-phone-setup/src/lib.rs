@@ -47,11 +47,18 @@ pub enum SetupError {
 pub enum TraktSetup {
     /// No Client ID yet: the page asks for one.
     NeedsClientId,
-    /// A Client ID is set: the page links to Trakt's sign-in, which shows a
-    /// code the user types back into the page.
+    /// A Client ID is set: the user enters `user_code` on Trakt's
+    /// `verification_url` page, and the device signs in by itself.
     SignIn {
-        /// Trakt's authorize URL for this device's pending sign-in.
-        authorize_url: String,
+        /// Trakt's page for the code.
+        verification_url: String,
+        /// The code to enter there.
+        user_code: String,
+    },
+    /// Trakt refused to start a sign-in (for example a wrong Client ID).
+    Failed {
+        /// Short message for the page.
+        message: String,
     },
     /// Signed in.
     Connected {
@@ -83,8 +90,6 @@ pub struct SetupState {
 pub enum SetupAction {
     /// Save this Trakt Client ID.
     TraktClientId(String),
-    /// Finish the Trakt sign-in with the code Trakt showed.
-    TraktCode(String),
     /// Save this OpenSubtitles.com API key.
     OpenSubtitlesApiKey(String),
     /// Sign in to OpenSubtitles.com.
@@ -101,7 +106,6 @@ impl std::fmt::Debug for SetupAction {
         // Never log what the user typed: keys, codes and passwords.
         let name = match self {
             Self::TraktClientId(_) => "TraktClientId",
-            Self::TraktCode(_) => "TraktCode",
             Self::OpenSubtitlesApiKey(_) => "OpenSubtitlesApiKey",
             Self::OpenSubtitlesLogin { .. } => "OpenSubtitlesLogin",
         };
@@ -130,7 +134,6 @@ impl SetupAction {
         let filled = |s: String| (!s.is_empty()).then_some(s);
         match action?.as_str() {
             "trakt_client_id" => filled(value).map(Self::TraktClientId),
-            "trakt_code" => filled(value).map(Self::TraktCode),
             "os_api_key" => filled(value).map(Self::OpenSubtitlesApiKey),
             "os_login" if !username.is_empty() && !password.is_empty() => {
                 Some(Self::OpenSubtitlesLogin { username, password })
@@ -382,10 +385,6 @@ mod tests {
             Some(SetupAction::TraktClientId("abc123".into()))
         );
         assert_eq!(
-            SetupAction::from_form(b"action=trakt_code&value=CODE9"),
-            Some(SetupAction::TraktCode("CODE9".into()))
-        );
-        assert_eq!(
             SetupAction::from_form(b"action=os_api_key&value=k%2Fy"),
             Some(SetupAction::OpenSubtitlesApiKey("k/y".into()))
         );
@@ -400,7 +399,8 @@ mod tests {
             SetupAction::from_form(b"action=os_login&username=me&password="),
             None
         );
-        assert_eq!(SetupAction::from_form(b"action=trakt_code&value=+"), None);
+        assert_eq!(SetupAction::from_form(b"action=trakt_code&value=x"), None);
+        assert_eq!(SetupAction::from_form(b"action=os_api_key&value=+"), None);
         assert_eq!(SetupAction::from_form(b"action=delete_all&value=x"), None);
         assert_eq!(SetupAction::from_form(b"value=x"), None);
     }
@@ -450,7 +450,8 @@ mod tests {
             SetupState {
                 trakt: if has_id {
                     TraktSetup::SignIn {
-                        authorize_url: "https://auth.example.test/oauth/authorize?x=1".into(),
+                        verification_url: "https://trakt.example.test/activate".into(),
+                        user_code: "5055CC52".into(),
                     }
                 } else {
                     TraktSetup::NeedsClientId
@@ -463,8 +464,8 @@ mod tests {
         }
 
         async fn apply(&self, action: SetupAction) -> Result<(), String> {
-            if action == SetupAction::TraktCode("bad".into()) {
-                return Err("That code didn't work".into());
+            if action == SetupAction::OpenSubtitlesApiKey("bad".into()) {
+                return Err("That key didn't work".into());
             }
             self.applied.lock().unwrap().push(action);
             Ok(())
@@ -518,19 +519,20 @@ mod tests {
         );
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
         assert!(html.contains("Saved"));
-        assert!(html.contains("https://auth.example.test/oauth/authorize?x=1"));
+        assert!(html.contains("https://trakt.example.test/activate"));
+        assert!(html.contains("5055CC52"));
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
         assert!(!html.contains("Saved"), "the result shows once");
 
         // An error message comes back to the page, escaped.
         http.post(&url)
             .header("content-type", "application/x-www-form-urlencoded")
-            .body("action=trakt_code&value=bad")
+            .body("action=os_api_key&value=bad")
             .send()
             .await
             .unwrap();
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
-        assert!(html.contains("That code didn&#39;t work"));
+        assert!(html.contains("That key didn&#39;t work"));
 
         // Too big a form is refused.
         let big = format!("action=os_api_key&value={}", "x".repeat(MAX_FORM_BYTES * 2));

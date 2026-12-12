@@ -17,14 +17,14 @@ pub struct PageText {
     pub trakt_client_id_help: String,
     /// "Trakt Client ID" field label.
     pub trakt_client_id_label: String,
-    /// Step 1 of the sign-in: open Trakt.
+    /// How to sign in: open Trakt's page and enter the code shown below.
     pub trakt_sign_in_help: String,
-    /// The link that opens Trakt's sign-in.
+    /// The link that opens Trakt's page for the code.
     pub trakt_open_sign_in: String,
-    /// Step 2: type the code Trakt shows.
-    pub trakt_code_help: String,
-    /// "Code from Trakt" field label.
+    /// Label above the code ("Your code").
     pub trakt_code_label: String,
+    /// What happens after the code is entered (the TV signs in; reload).
+    pub trakt_after_help: String,
     /// "Use a different Client ID" (folded section).
     pub trakt_change_client_id: String,
     /// "OpenSubtitles.com" heading.
@@ -61,10 +61,10 @@ impl PageText {
             trakt_heading: "Trakt".into(),
             trakt_client_id_help: "Create an app on trakt.tv.".into(),
             trakt_client_id_label: "Trakt Client ID".into(),
-            trakt_sign_in_help: "1. Open Trakt and allow access.".into(),
-            trakt_open_sign_in: "Open Trakt sign-in".into(),
-            trakt_code_help: "2. Type the code Trakt shows.".into(),
-            trakt_code_label: "Code from Trakt".into(),
+            trakt_sign_in_help: "Open Trakt and enter this code.".into(),
+            trakt_open_sign_in: "Open Trakt".into(),
+            trakt_code_label: "Your code".into(),
+            trakt_after_help: "The TV signs in by itself; reload this page.".into(),
             trakt_change_client_id: "Use a different Client ID".into(),
             os_heading: "OpenSubtitles.com".into(),
             os_api_key_help: "Optional.".into(),
@@ -149,26 +149,28 @@ pub(crate) fn render(text: &PageText, state: &SetupState, flash: Option<(bool, &
             ));
             body.push_str(&client_id_form);
         }
-        TraktSetup::SignIn { authorize_url } => {
+        TraktSetup::SignIn {
+            verification_url,
+            user_code,
+        } => {
             body.push_str(&format!(
-                r#"<p>{}</p><a class="button" href="{}" target="_blank" rel="noreferrer noopener">{}</a><p>{}</p>"#,
+                r#"<p>{}</p><p class="muted small">{}</p><p class="code">{}</p><a class="button" href="{}" target="_blank" rel="noreferrer noopener">{}</a><p class="muted">{}</p>"#,
                 escape(&text.trakt_sign_in_help),
-                escape(authorize_url),
+                escape(&text.trakt_code_label),
+                escape(user_code),
+                escape(verification_url),
                 escape(&text.trakt_open_sign_in),
-                escape(&text.trakt_code_help),
-            ));
-            body.push_str(&form(
-                "trakt_code",
-                &text.trakt_code_label,
-                "text",
-                &text.sign_in,
-                "one-time-code",
+                escape(&text.trakt_after_help),
             ));
             body.push_str(&format!(
                 "<details><summary>{}</summary>{}</details>",
                 escape(&text.trakt_change_client_id),
                 client_id_form
             ));
+        }
+        TraktSetup::Failed { message } => {
+            body.push_str(&format!(r#"<p class="flash bad">{}</p>"#, escape(message)));
+            body.push_str(&client_id_form);
         }
         TraktSetup::Connected { username } => body.push_str(&signed_in(text, username)),
     }
@@ -225,7 +227,8 @@ input{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:12px
 button,.button{display:inline-block;margin-top:10px;padding:12px 18px;font-size:16px;font-weight:600;color:#fff;background:#e5484d;border:0;border-radius:999px;text-decoration:none}\
 form{margin:6px 0 12px}details{margin-top:8px}summary{color:#a3a6b4;cursor:pointer}\
 .flash{padding:10px 12px;border-radius:8px}.good{background:#15361f;color:#8ee6a5}.bad{background:#3a1518;color:#ffb3b5}\
-.ok{color:#8ee6a5;font-weight:600}";
+.ok{color:#8ee6a5;font-weight:600}\
+.code{font:700 32px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:4px;margin:4px 0 6px;-webkit-user-select:all;user-select:all}";
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -279,7 +282,6 @@ mod tests {
             None,
         );
         assert!(none.contains("value=\"trakt_client_id\""));
-        assert!(!none.contains("value=\"trakt_code\""));
         assert!(
             !none.contains("value=\"os_login\""),
             "no login without an API key"
@@ -290,7 +292,8 @@ mod tests {
             &t,
             &state(
                 TraktSetup::SignIn {
-                    authorize_url: "https://auth.example.test/oauth/authorize?a=1&b=2".into(),
+                    verification_url: "https://trakt.example.test/activate?a=1&b=2".into(),
+                    user_code: "5055CC52".into(),
                 },
                 OpenSubtitlesSetup {
                     has_api_key: true,
@@ -299,11 +302,13 @@ mod tests {
             ),
             None,
         );
-        assert!(
-            sign_in.contains(r#"href="https://auth.example.test/oauth/authorize?a=1&amp;b=2""#)
-        );
+        assert!(sign_in.contains(r#"href="https://trakt.example.test/activate?a=1&amp;b=2""#));
+        assert!(sign_in.contains(r#"<p class="code">5055CC52</p>"#));
         assert!(sign_in.contains(r#"rel="noreferrer noopener""#));
-        assert!(sign_in.contains("value=\"trakt_code\""));
+        assert!(
+            !sign_in.contains("value=\"trakt_code\""),
+            "no code to type back"
+        );
         assert!(sign_in.contains("value=\"os_login\""));
 
         let done = render(

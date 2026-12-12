@@ -2435,21 +2435,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get phonePageTraktClientIdHelp =>
-      'Trakt needs a free app of your own: on trakt.tv open Settings → Your API Apps → New Application, keep urn:ietf:wg:oauth:2.0:oob as a Redirect URI, save, then paste the Client ID here. No Client Secret is needed.';
+      'Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.';
 
   @override
   String get phonePageTraktSignInHelp =>
-      '1. Open Trakt, sign in and allow Phoenix Player. If Trakt says the redirect URI is invalid, add urn:ietf:wg:oauth:2.0:oob to your Trakt app\'s Redirect URIs (one per line).';
+      'Open Trakt\'s activation page, sign in, enter this code and allow Phoenix Player.';
 
   @override
-  String get phonePageTraktOpen => 'Open Trakt sign-in';
-
-  @override
-  String get phonePageTraktCodeHelp =>
-      '2. Trakt then shows a code. Copy it, come back to this page and paste it below.';
-
-  @override
-  String get phonePageTraktCode => 'Code from Trakt';
+  String get phonePageTraktOpen => 'Open Trakt';
 
   @override
   String get phonePageTraktChangeClientId => 'Use a different Client ID';
@@ -2472,6 +2465,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'This page works only while the setup screen is open on the TV.';
 
   @override
-  String get phonePageTraktCodeRejected =>
-      'Trakt didn\'t accept that code. Open Trakt sign-in again and use the new code.';
+  String get phonePageTraktYourCode => 'Your code';
+
+  @override
+  String get phonePageTraktAfter =>
+      'The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.';
+
+  @override
+  String phoneSetupTraktCode(String code, String url) {
+    return 'Enter $code at $url';
+  }
+
+  @override
+  String get tvTraktDisconnectTitle => 'Disconnect Trakt?';
+
+  @override
+  String get tvTraktDisconnectBody =>
+      'This TV stops telling Trakt what you watch. You can connect again with Set up from your phone.';
+
+  @override
+  String get tvOsSignOutTitle => 'Sign out of OpenSubtitles.com?';
+
+  @override
+  String get tvOsSignOutBody =>
+      'Subtitles keep working without an account, with fewer downloads a day.';
 }

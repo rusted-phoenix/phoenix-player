@@ -9,7 +9,8 @@ also its release notes on GitHub.
 
 - Android TV: set up Trakt and OpenSubtitles.com from your phone. Settings → Accounts →
   Set up from your phone shows a QR code; scan it and type the details with the phone's
-  keyboard instead of the remote.
+  keyboard instead of the remote. Trakt then signs in with a short code you enter on
+  trakt.tv/activate. On TVs, Accounts now just shows whether each account is connected.
 
 ### Changed
 

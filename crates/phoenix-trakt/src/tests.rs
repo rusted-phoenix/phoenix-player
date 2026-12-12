@@ -55,6 +55,48 @@ async fn serve() -> (String, Mock) {
             ),
         )
         .route(
+            "/oauth/device/code",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/oauth/device/code", &h, b);
+                    axum::Json(json!({
+                        "device_code": "dev_secret", "user_code": "5055CC52",
+                        "verification_url": "https://trakt.tv/activate",
+                        "expires_in": 600, "interval": 1
+                    }))
+                },
+            ),
+        )
+        .route(
+            "/oauth/device/token",
+            post(
+                |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
+                    record(&m, "/oauth/device/token", &h, b.clone());
+                    let polls = m
+                        .seen
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|(p, ..)| p == "/oauth/device/token")
+                        .count();
+                    if b["code"] == "denied_code" {
+                        return (StatusCode::IM_A_TEAPOT, axum::Json(Value::Null));
+                    }
+                    // Like Trakt: 400 while the user hasn't approved yet.
+                    if polls < 2 {
+                        return (StatusCode::BAD_REQUEST, axum::Json(Value::Null));
+                    }
+                    (
+                        StatusCode::OK,
+                        axum::Json(json!({
+                            "access_token": "acc_device", "refresh_token": "ref_device",
+                            "expires_in": 7_776_000, "created_at": now_unix(), "token_type": "bearer"
+                        })),
+                    )
+                },
+            ),
+        )
+        .route(
             "/oauth/revoke",
             post(
                 |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
@@ -721,4 +763,51 @@ fn watched_shows_parses_and_plans_two_way_episodes() {
     assert_eq!(body["shows"][0]["ids"]["imdb"], "tt7631058");
     assert_eq!(body["shows"][0]["seasons"][0]["number"], 1);
     assert_eq!(body["shows"][0]["seasons"][0]["episodes"][1]["number"], 2);
+}
+
+#[tokio::test]
+async fn device_sign_in_waits_for_approval_with_the_client_id_only() {
+    let (base, mock) = serve().await;
+    let secrets = Arc::new(MemorySecretStore::default());
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+
+    let auth = acct.begin_device_auth().await.unwrap();
+    assert_eq!(auth.user_code, "5055CC52");
+    assert_eq!(auth.verification_url, "https://trakt.tv/activate");
+    assert!(auth.is_live());
+    assert!(!format!("{auth:?}").contains("dev_secret"));
+
+    let name = acct.wait_device_auth(&auth).await.unwrap();
+    assert_eq!(name, "phoenix_fan");
+    assert!(acct.is_connected().await);
+    let saved: TraktTokens =
+        serde_json::from_str(&secrets.get(TOKENS_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(saved.access_token, "acc_device");
+    assert_eq!(saved.redirect_uri, None);
+
+    let seen = mock.seen.lock().unwrap();
+    let polls: Vec<_> = seen
+        .iter()
+        .filter(|(p, ..)| p == "/oauth/device/token")
+        .collect();
+    assert_eq!(polls.len(), 2, "one pending answer, then approved");
+    for (_, key, _, body) in &polls {
+        assert_eq!(key, "cid");
+        assert_eq!(body["code"], "dev_secret");
+        assert_eq!(body["client_id"], "cid");
+        assert!(body.get("client_secret").is_none());
+    }
+}
+
+#[tokio::test]
+async fn device_sign_in_stops_when_the_code_is_denied() {
+    let (base, _mock) = serve().await;
+    let acct = TraktAccount::new(cfg(&base), Arc::new(MemorySecretStore::default())).unwrap();
+    let mut auth = acct.begin_device_auth().await.unwrap();
+    auth.device_code = "denied_code".into();
+    assert!(matches!(
+        acct.wait_device_auth(&auth).await,
+        Err(TraktError::AuthDenied(_))
+    ));
+    assert!(!acct.is_connected().await);
 }

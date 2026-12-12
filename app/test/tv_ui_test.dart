@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart';
+import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
@@ -385,6 +387,60 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');
       expect(find.byType(TvSettingsScreen), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('Accounts on TV: phone setup and two status rows, no key fields', (tester) async {
+      debugTvUiOverride = true;
+      final router = await _pumpApp(
+        tester,
+        UiMode.tv,
+        extra: [
+          ...settingsOverrides(),
+          traktStatusProvider.overrideWith(
+            (ref) async => const accounts_api.TraktStatusItem(
+              configured: true,
+              customKeys: true,
+              hasBuildKeys: false,
+              connected: true,
+              username: 'sintel',
+            ),
+          ),
+          openSubtitlesStatusProvider.overrideWith(
+            (ref) async => const accounts_api.OpenSubtitlesStatusItem(
+              configured: false,
+              customApiKey: false,
+              hasBuildKey: false,
+              signedIn: false,
+              vip: false,
+              allowedDownloads: 0,
+            ),
+          ),
+        ],
+      );
+      unawaited(router.push('/settings'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Set up from your phone'), findsOneWidget);
+      expect(find.widgetWithText(TvPanelRow, 'Trakt'), findsOneWidget);
+      expect(find.text('Connected as sintel'), findsOneWidget);
+      expect(find.widgetWithText(TvPanelRow, 'OpenSubtitles.com'), findsOneWidget);
+      expect(find.text('Not set up'), findsOneWidget);
+      // The desktop cards (Client ID / API key fields) are not on TV.
+      expect(find.byType(TextField), findsNothing);
+
+      // OK on the connected Trakt row asks before disconnecting.
+      await _press(tester, LogicalKeyboardKey.select); // into the rows
+      await _press(tester, LogicalKeyboardKey.arrowDown); // Trakt
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnect Trakt?'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnect Trakt?'), findsNothing);
       await _finish(tester);
     });
 

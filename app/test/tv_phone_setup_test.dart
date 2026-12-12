@@ -11,11 +11,8 @@ import 'package:phoenix/ui/tv/tv_widgets.dart' show TvPanelRow;
 
 const _url = 'http://192.168.1.20:40123/s/0123456789abcdef0123456789abcdef';
 
-phone.PhoneSetupInfoItem _info() => phone.PhoneSetupInfoItem(
-  url: _url,
-  qrSize: 21,
-  qrDark: List.generate(21 * 21, (i) => i.isEven),
-);
+phone.PhoneSetupInfoItem _info() =>
+    phone.PhoneSetupInfoItem(url: _url, qrSize: 21, qrDark: List.generate(21 * 21, (i) => i.isEven));
 
 accounts_api.TraktStatusItem _trakt({bool configured = false, bool connected = false, String? username}) =>
     accounts_api.TraktStatusItem(
@@ -41,6 +38,7 @@ class _Fake {
   final starts = <phone.PhoneSetupTextItem>[];
   int stops = 0;
   bool running = true;
+  phone.PhoneSetupTraktCodeItem? traktCode;
   Object? failWith;
   var trakt = _trakt();
   var os = _os();
@@ -79,6 +77,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake) async {
                       start: fake.start,
                       stop: fake.stop,
                       running: () => fake.running,
+                      traktCode: () => fake.traktCode,
                       pollEvery: const Duration(seconds: 1),
                     ),
                   ),
@@ -104,7 +103,7 @@ void main() {
     final text = fake.starts.single;
     expect(text.lang, 'en');
     expect(text.signedInAs, 'Signed in as {name}', reason: 'Rust fills in the name');
-    expect(text.traktClientIdHelp, contains('urn:ietf:wg:oauth:2.0:oob'));
+    expect(text.traktClientIdHelp, contains('developer.trakt.tv'));
 
     expect(find.byType(PhoneSetupQr), findsOneWidget);
     expect(find.text(_url), findsOneWidget);
@@ -117,6 +116,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Client ID saved, not signed in yet'), findsOneWidget);
+
+    // The phone page asked Trakt for a code: the TV shows it too.
+    fake.traktCode = const phone.PhoneSetupTraktCodeItem(
+      userCode: '5055CC52',
+      verificationUrl: 'https://trakt.tv/activate',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter 5055CC52 at trakt.tv/activate'), findsOneWidget);
     expect(find.text('Ready, not signed in'), findsOneWidget);
 
     fake
@@ -172,18 +180,24 @@ void main() {
         t.traktClientIdHelp,
         t.traktSignInHelp,
         t.traktOpenSignIn,
-        t.traktCodeHelp,
         t.traktCodeLabel,
+        t.traktAfterHelp,
         t.osApiKeyHelp,
         t.saved,
         t.fillIn,
         t.footer,
-        t.errorTraktCode,
+        t.errorTraktClientId,
       ]) {
         expect(s, isNotEmpty, reason: locale.toString());
       }
       expect(t.signedInAs, contains('{name}'), reason: locale.toString());
       expect(t.lang, locale.languageCode);
     }
+  });
+
+  test('shortUrl drops the scheme and a bare slash', () {
+    expect(shortUrl('https://trakt.tv/activate'), 'trakt.tv/activate');
+    expect(shortUrl('https://trakt.tv/'), 'trakt.tv');
+    expect(shortUrl('not a url'), 'not a url');
   });
 }

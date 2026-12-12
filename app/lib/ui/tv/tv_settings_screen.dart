@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../features/accounts/presentation/accounts_section.dart';
+import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
@@ -12,6 +12,7 @@ import '../../features/player/presentation/subtitle_preview.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../l10n/l10n.dart';
+import '../../src/rust/api/accounts.dart' as accounts_api;
 import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
@@ -330,8 +331,8 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             icon: Icons.qr_code_2_rounded,
             onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
           ),
-          const SizedBox(height: 12),
-          const AccountsSettingsSection(),
+          // No Client ID / API key fields on TV: the phone page sets them.
+          const _TvAccountRows(),
         ],
       ),
       (
@@ -532,6 +533,96 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
 
 /// Asks in a side panel before something that cannot be undone; Cancel has
 /// the focus.
+/// Trakt and OpenSubtitles.com on TV: whether each is connected. OK on a
+/// connected one offers to sign out; on one that isn't, it opens
+/// [showTvPhoneSetup], where the phone types the keys and logins.
+class _TvAccountRows extends ConsumerWidget {
+  const _TvAccountRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final trakt = ref.watch(traktStatusProvider).value;
+    final os = ref.watch(openSubtitlesStatusProvider).value;
+    final traktConnected = trakt?.connected ?? false;
+    final osSignedIn = os?.signedIn ?? false;
+
+    Future<void> signOut({
+      required String title,
+      required String body,
+      required String confirm,
+      required Future<void> Function() action,
+    }) async {
+      if (!await _confirmTv(context, title: title, body: body, confirm: confirm)) return;
+      try {
+        await action();
+      } catch (_) {
+        // Signed out locally either way; the status rows show the result.
+      }
+      ref
+        ..invalidate(traktStatusProvider)
+        ..invalidate(openSubtitlesStatusProvider);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TvPanelRow(
+          title: 'Trakt',
+          height: _rowHeight,
+          icon: traktConnected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+          subtitle: Text(
+            switch (trakt) {
+              null => '…',
+              final t when t.connected => l.connectedAs(t.username ?? ''),
+              final t when t.configured => l.phoneSetupClientIdSaved,
+              _ => l.phoneSetupNotSetUp,
+            },
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onPressed: () => unawaited(
+            traktConnected
+                ? signOut(
+                    title: l.tvTraktDisconnectTitle,
+                    body: l.tvTraktDisconnectBody,
+                    confirm: l.disconnect,
+                    action: accounts_api.traktDisconnect,
+                  )
+                : showTvPhoneSetup(context, ref),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TvPanelRow(
+          title: 'OpenSubtitles.com',
+          height: _rowHeight,
+          icon: osSignedIn ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+          subtitle: Text(
+            switch (os) {
+              null => '…',
+              final o when o.signedIn => l.signedInAs(o.username ?? ''),
+              final o when o.configured => l.phoneSetupApiKeyReady,
+              _ => l.phoneSetupNotSetUp,
+            },
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onPressed: () => unawaited(
+            osSignedIn
+                ? signOut(
+                    title: l.tvOsSignOutTitle,
+                    body: l.tvOsSignOutBody,
+                    confirm: l.signOut,
+                    action: accounts_api.opensubtitlesLogout,
+                  )
+                : showTvPhoneSetup(context, ref),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 Future<bool> _confirmTv(
   BuildContext context, {
   required String title,
