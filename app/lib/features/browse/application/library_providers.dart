@@ -958,7 +958,19 @@ class SettingsNotifier extends Notifier<AppSettings> {
   @override
   AppSettings build() {
     try {
-      return AppSettings.fromStored(store.getSettings());
+      final stored = store.getSettings();
+      final settings = AppSettings.fromStored(stored);
+      // TVs never keep sharing finished downloads (nothing finished is kept
+      // there, and TV Settings has no switch for it); the Rust side reads the
+      // stored value, so turn a value from an older version off once.
+      if (isAndroidTv && stored.shareDownloads) {
+        final off = settings.copyWith(shareDownloads: false);
+        try {
+          store.saveSettings(settings: off.toStored());
+        } catch (_) {}
+        return off;
+      }
+      return settings;
     } catch (_) {
       return const AppSettings();
     }

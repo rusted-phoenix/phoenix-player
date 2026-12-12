@@ -355,11 +355,11 @@ void main() {
     testWidgets('moving down the sections shows each; OK on a switch flips it', (tester) async {
       await openSettings(tester);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');
-      expect(find.text('Download next episode in advance'), findsOneWidget);
+      expect(find.text('Audio passthrough (HDMI / optical)'), findsOneWidget);
 
       await _press(tester, LogicalKeyboardKey.arrowDown);
       expect(find.text('Subtitle size'), findsOneWidget);
-      expect(find.text('Download next episode in advance'), findsNothing);
+      expect(find.text('Audio passthrough (HDMI / optical)'), findsNothing);
       await _press(tester, LogicalKeyboardKey.arrowUp);
 
       // Right goes into the section's rows; Down to the switch, OK flips it.
@@ -367,10 +367,12 @@ void main() {
       expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
       final element = tester.element(find.byType(TvSettingsScreen));
       final container = ProviderScope.containerOf(element);
-      expect(container.read(settingsProvider).downloadNextEpisode, isTrue);
+      expect(container.read(settingsProvider).audioPassthrough, isFalse);
       await _press(tester, LogicalKeyboardKey.arrowDown);
       await _press(tester, LogicalKeyboardKey.select);
-      expect(container.read(settingsProvider).downloadNextEpisode, isFalse);
+      expect(container.read(settingsProvider).audioPassthrough, isTrue);
+      // No switches on TV for options that need kept downloads.
+      expect(find.text('Download next episode in advance'), findsNothing);
 
       // Down past the last row stays in Playback (it used to land on a section
       // in the list and switch to it).
@@ -378,7 +380,7 @@ void main() {
         await _press(tester, LogicalKeyboardKey.arrowDown);
       }
       expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
-      expect(find.text('Download next episode in advance'), findsOneWidget);
+      expect(find.text('Audio passthrough (HDMI / optical)'), findsOneWidget);
       for (var i = 0; i < 2; i++) {
         await _press(tester, LogicalKeyboardKey.arrowUp);
       }

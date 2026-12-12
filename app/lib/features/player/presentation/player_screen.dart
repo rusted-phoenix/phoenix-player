@@ -363,7 +363,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
-    _downloadNextEpisode = settings.downloadNextEpisode;
+    _downloadNextEpisode = downloadsNextEpisode(settings);
     _preferredLanguage = settings.language;
     _softwareVideo = settings.softwareVideoRendering;
     _directVideo = useAndroidDirectVideo(compatibilityMode: _softwareVideo);

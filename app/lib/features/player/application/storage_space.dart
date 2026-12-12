@@ -9,6 +9,15 @@ import '../../browse/application/library_providers.dart';
 /// boxes have little storage, and TV Settings has no such switch.
 bool keepsDownloadedFiles(AppSettings settings) => !isTvUi && settings.keepCacheAfterPlayback;
 
+/// Whether the next episode downloads while this one plays. Always off on TV:
+/// its files are deleted when the player closes anyway, and the second torrent
+/// is extra load for a TV box. TV Settings has no such switch.
+bool downloadsNextEpisode(AppSettings settings) => !isTvUi && settings.downloadNextEpisode;
+
+/// Whether finished downloads keep uploading after the player closes. Always
+/// off on TV: nothing finished is kept there (see [keepsDownloadedFiles]).
+bool sharesDownloads(AppSettings settings) => !isTvUi && settings.shareDownloads;
+
 /// [keepsDownloadedFiles] for the current settings.
 final effectiveKeepCacheProvider = Provider.autoDispose<bool>(
   (ref) => keepsDownloadedFiles(ref.watch(settingsProvider)),

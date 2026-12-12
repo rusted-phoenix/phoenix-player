@@ -223,12 +223,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             label: (h) => '${h}p',
             onChanged: notifier.setDefaultQuality,
           ),
-          TvToggleRow(
-            title: l.downloadNextEpisode,
-            subtitle: l.downloadNextEpisodeSubtitle,
-            value: settings.downloadNextEpisode,
-            onChanged: notifier.setDownloadNextEpisode,
-          ),
+          // No "Download next episode in advance" on TV (see downloadsNextEpisode).
           TvToggleRow(
             title: l.audioPassthrough,
             subtitle: l.audioPassthroughSubtitle,
@@ -345,13 +340,8 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             value: settings.seedingEnabled,
             onChanged: notifier.setSeedingEnabled,
           ),
-          if (settings.seedingEnabled)
-            TvToggleRow(
-              title: l.shareDownloads,
-              subtitle: l.shareDownloadsSubtitle,
-              value: settings.shareDownloads,
-              onChanged: notifier.setShareDownloads,
-            ),
+          // No "Keep sharing downloaded files": nothing finished is kept on TV
+          // (see sharesDownloads).
           TvChoiceRow<int>(
             title: l.downloadSpeedLimit,
             subtitle: l.downloadSpeedLimitSubtitle,

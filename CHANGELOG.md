@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- Android TV: "Download next episode in advance" and "Keep sharing downloaded files" are
+  gone from TV Settings and always off on TVs. A TV deletes a video when you leave the
+  player, so they did little there but add load.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added
