@@ -5,29 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Fixed
-
-- Casting a film with 5.1 surround sound to a TV with Chromecast built in failed or took
-  very long to start: such TVs refuse surround AAC. The TV now gets the picture as it is
-  with the sound mixed down to stereo, and starts playing within seconds.
-- A cast no longer stops when the TV drops the connection while a film is loading: it
-  tries again, then moves on to a version the TV can play.
-- The subtitle Sync tab is no longer cut off on a phone on its side: it scrolls, and
-  phones no longer mention keyboard keys there.
-- The cast remote on a phone no longer slides under the player's top bar (most of all with
-  the phone on its side), and the download status shows once instead of twice.
-- Casting an MP4 film whose sound had to be converted: the TV's own progress bar started
-  at 0:00 where you began casting and couldn't go back. The TV now shows the whole film
-  with the real time, and starts and seeks faster.
-
-### Changed
-
-- Casting to a Chromecast starts up to 3 seconds sooner: the TV gets its player ready
-  while the film is still being checked.
-- When a TV needed a converted copy of a film, the next film of the same kind goes
-  straight to the version that played there, without the failed tries first.
-
-## [1.2.0] - 2026-12-12
+## [1.2.0] - 2026-12-13
 
 ### Added
 
@@ -44,6 +22,10 @@ also its release notes on GitHub.
 - Android TV: "Download next episode in advance" and "Keep sharing downloaded files" are
   gone from TV Settings and always off on TVs. A TV deletes a video when you leave the
   player, so they did little there but add load.
+- Casting to a Chromecast starts up to 3 seconds sooner: the TV gets its player ready
+  while the film is still being checked.
+- When a TV needed a converted copy of a film, the next film of the same kind goes
+  straight to the version that played there, without the failed tries first.
 
 ### Fixed
 
@@ -58,6 +40,18 @@ also its release notes on GitHub.
 - Casting: the app no longer hangs on pause, play or jump when the Chromecast stops
   answering (switched off or gone from the Wi-Fi); it gives up after a short wait.
 - Casting: quick repeated jumps no longer interrupt each other on the TV.
+- Casting a film with 5.1 surround sound to a TV with Chromecast built in failed or took
+  very long to start: such TVs refuse surround AAC. The TV now gets the picture as it is
+  with the sound mixed down to stereo, and starts playing within seconds.
+- A cast no longer stops when the TV drops the connection while a film is loading: it
+  tries again, then moves on to a version the TV can play.
+- The subtitle Sync tab is no longer cut off on a phone on its side: it scrolls, and
+  phones no longer mention keyboard keys there.
+- The cast remote on a phone no longer slides under the player's top bar (most of all with
+  the phone on its side), and the download status shows once instead of twice.
+- Casting an MP4 film whose sound had to be converted: the TV's own progress bar started
+  at 0:00 where you began casting and couldn't go back. The TV now shows the whole film
+  with the real time, and starts and seeks faster.
 
 ## [1.1.0] - 2026-12-11
 
