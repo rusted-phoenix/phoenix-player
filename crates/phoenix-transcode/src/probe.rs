@@ -75,6 +75,8 @@ pub struct AudioInfo {
     pub codec: String,
     /// Marked as the default track.
     pub default: bool,
+    /// Number of channels (2 = stereo, 6 = 5.1); 0 when unknown.
+    pub channels: u32,
 }
 
 impl MediaInfo {
@@ -122,6 +124,7 @@ struct ProbeStream {
     pix_fmt: Option<String>,
     height: Option<u32>,
     color_transfer: Option<String>,
+    channels: Option<u32>,
     #[serde(default)]
     disposition: Disposition,
 }
@@ -160,6 +163,7 @@ pub fn parse_ffprobe_json(json: &str) -> Result<MediaInfo, TranscodeError> {
             index: s.index,
             codec: s.codec_name.clone(),
             default: s.disposition.default == 1,
+            channels: s.channels.unwrap_or(0),
         })
         .collect();
     Ok(MediaInfo {

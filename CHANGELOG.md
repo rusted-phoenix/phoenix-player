@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Casting a film with 5.1 surround sound to a TV with Chromecast built in failed or took
+  very long to start: such TVs refuse surround AAC. The TV now gets the picture as it is
+  with the sound mixed down to stereo, and starts playing within seconds.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

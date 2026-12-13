@@ -1,7 +1,7 @@
 //! What to do with a file for one device: play it as it is, repackage it, or convert it,
 //! and the `ffmpeg` command line for that (ADR 0021).
 
-use crate::probe::{MediaInfo, VideoInfo};
+use crate::probe::{AudioInfo, MediaInfo, VideoInfo};
 use crate::tools::VideoEncoder;
 use std::sync::Arc;
 
@@ -82,6 +82,8 @@ pub struct DeviceProfile {
     pub video: Vec<VideoSupport>,
     /// Audio codecs it decodes (ffprobe names).
     pub audio: Vec<&'static str>,
+    /// Most audio channels it plays as they are; more are mixed down to stereo.
+    pub max_audio_channels: u32,
     /// This machine can convert to HEVC Main 10 (see `Transcoder::hevc_output`): a
     /// device that decodes 4K HEVC then gets 4K/HDR conversions instead of 1080p H.264.
     pub hevc_output: bool,
@@ -93,7 +95,9 @@ impl DeviceProfile {
     /// A Chromecast by its mDNS model name. Ultra and Google TV models decode HEVC
     /// (10-bit) and VP9 in 4K; the first Chromecasts and Nest Hubs H.264 up to 1080p
     /// only. Anything else (TVs with Chromecast built in, unknown models) most likely
-    /// does what a Google TV does: tried, with 1080p H.264 to fall back on.
+    /// does what a Google TV does: tried, with 1080p H.264 to fall back on. Only the
+    /// modern models are known to play surround sound; a TV with Chromecast built in
+    /// may refuse 5.1 AAC that it plays fine in stereo, so the others get stereo.
     pub fn chromecast(model: Option<&str>) -> Self {
         let model = model.unwrap_or_default().trim().to_ascii_lowercase();
         let modern = ["ultra", "google tv", "streamer"]
@@ -114,6 +118,7 @@ impl DeviceProfile {
             target: Target::Chromecast,
             video,
             audio: vec!["aac", "mp3", "opus", "vorbis", "flac"],
+            max_audio_channels: if modern { 8 } else { 2 },
             hevc_output: false,
         }
     }
@@ -128,6 +133,7 @@ impl DeviceProfile {
                 VideoSupport::new("hevc", true, 2160, false),
             ],
             audio: vec!["aac", "mp3", "ac3"],
+            max_audio_channels: 8,
             hevc_output: false,
         }
     }
@@ -155,8 +161,11 @@ impl DeviceProfile {
         self.video.iter().any(|s| s.plays(v))
     }
 
-    fn plays_audio(&self, codec: &str) -> bool {
-        self.audio.contains(&codec)
+    /// Plays audio track `a` as it is: a codec it decodes, with no more channels than
+    /// it takes (unknown counts as yes).
+    fn plays_audio(&self, a: &AudioInfo) -> bool {
+        self.audio.contains(&a.codec.as_str())
+            && (a.channels == 0 || a.channels <= self.max_audio_channels)
     }
 
     /// The device surely plays the original file: a container it knows plus codecs in
@@ -171,7 +180,7 @@ impl DeviceProfile {
             .video
             .as_ref()
             .is_none_or(|v| self.video.iter().any(|s| s.sure && s.plays(v)));
-        let audio = info.main_audio().is_none_or(|a| self.plays_audio(&a.codec));
+        let audio = info.main_audio().is_none_or(|a| self.plays_audio(a));
         container && video && audio
     }
 }
@@ -448,7 +457,7 @@ pub fn plan(level: Level, info: Option<&MediaInfo>, profile: &DeviceProfile) -> 
                 },
                 hevc_copy,
                 audio_index: audio.map(|a| a.index),
-                audio: if audio.is_some_and(|a| profile.plays_audio(&a.codec)) && !fmp4_cuts {
+                audio: if audio.is_some_and(|a| profile.plays_audio(a)) && !fmp4_cuts {
                     AudioAction::Copy
                 } else {
                     AudioAction::Encode
@@ -787,6 +796,7 @@ mod tests {
                     index: i + 1,
                     codec: (*c).into(),
                     default: false,
+                    channels: 2,
                 })
                 .collect(),
             keyframes: None,
@@ -803,6 +813,41 @@ mod tests {
             assert_eq!(first_level(Some(&file), &p), Level::Direct);
             assert_eq!(plan(Level::Direct, Some(&file), &p), None);
         }
+    }
+
+    #[test]
+    fn surround_sound_is_mixed_down_for_a_chromecast_tv_and_the_video_kept() {
+        let mut file = info(MP4, ("h264", "yuv420p", 1080), &["aac"]);
+        file.audio[0].channels = 6;
+        // A TV with Chromecast built in refused 5.1 AAC that it played in stereo.
+        for model in [Some("Smart TV Pro"), Some("Chromecast"), None] {
+            let tv = DeviceProfile::chromecast(model);
+            assert_eq!(first_level(Some(&file), &tv), Level::Remux, "{model:?}");
+            let p = plan(Level::Remux, Some(&file), &tv).unwrap();
+            assert_eq!((p.video, p.audio), (VideoAction::Copy, AudioAction::Encode));
+            let args = ffmpeg_args(
+                &p,
+                "http://127.0.0.1:1/x",
+                0,
+                VideoEncoder::X264,
+                &Output::Hls,
+            );
+            assert!(args.windows(2).any(|w| w == ["-ac", "2"]));
+        }
+        // Stereo, or an unknown channel count, still plays as it is.
+        for channels in [2, 0] {
+            file.audio[0].channels = channels;
+            let tv = DeviceProfile::chromecast(Some("Smart TV Pro"));
+            assert_eq!(first_level(Some(&file), &tv), Level::Direct);
+        }
+        // A Google TV and a DLNA TV keep the surround track.
+        file.audio[0].channels = 6;
+        let gtv = DeviceProfile::chromecast(Some("Chromecast with Google TV"));
+        assert_eq!(first_level(Some(&file), &gtv), Level::Direct);
+        assert_eq!(
+            first_level(Some(&file), &DeviceProfile::dlna()),
+            Level::Direct
+        );
     }
 
     #[test]

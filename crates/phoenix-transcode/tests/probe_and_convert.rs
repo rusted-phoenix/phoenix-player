@@ -19,7 +19,10 @@ fn reads_a_captured_ffprobe_report() {
     assert!(video.is_10bit_420() && !video.is_8bit_420() && !video.is_hdr());
     assert_eq!(info.audio.len(), 2);
     let main = info.main_audio().unwrap();
-    assert_eq!((main.index, main.codec.as_str()), (1, "ac3"));
+    assert_eq!(
+        (main.index, main.codec.as_str(), main.channels),
+        (1, "ac3", 1)
+    );
 
     // An older Chromecast: video converted, AC3 converted.
     let cc = DeviceProfile::chromecast(Some("Chromecast"));
