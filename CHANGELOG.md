@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-13
+
 ### Added
 
 - Trakt: a show you've watched to the end on Trakt (or on another device) is now marked
