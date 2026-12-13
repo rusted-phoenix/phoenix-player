@@ -52,7 +52,8 @@ a cast first probes the file and climbs down a ladder until the device plays it:
    HEVC/VP9/4K on Chromecast-enabled TVs of unknown model); a likely codec is tried
    repackaged, with the next step to fall back on.
 2. **Remux**: copy what the device plays, convert only the rest (often just the audio
-   to AAC). Cheap. Video the device can't take as it is becomes HEVC Main 10 up to 4K
+   to AAC; surround sound is mixed down to stereo for Chromecasts other than the Ultra /
+   Google TV models, since TVs with Chromecast built in may refuse 5.1 AAC). Cheap. Video the device can't take as it is becomes HEVC Main 10 up to 4K
    with HDR kept when the device decodes 4K HEVC, the source is taller than 1080p or
    HDR, and the PC's graphics card writes HEVC (checked once with a short test encode);
    otherwise it is converted as in the next step.
@@ -60,7 +61,12 @@ a cast first probes the file and climbs down a ladder until the device plays it:
    when there is one.
 
 A device that refuses the load (Chromecast `LOAD_FAILED`, DLNA SOAP fault) or stops
-without ever playing gets the next step automatically. DLNA TVs get MPEG-TS streamed
+without ever playing gets the next step automatically. A device that drops the
+connection mid-load gets the same step once more, then the next one. A cast that only
+played further down the ladder is remembered per device and kind of file (container,
+video codec / 10-bit / 4K / HDR, audio codec / surround) in `cast-devices.json` in the
+app's data folder, so the next such file starts at the step that played. A Chromecast
+starts its player app while the file is still being probed (the TV takes ~3 s for it). DLNA TVs get MPEG-TS streamed
 live from `ffmpeg`'s output. Chromecasts get HLS (the Default Media Receiver never
 starts a long progressive MP4 that is still being written). When the video is
 re-encoded, the playlist is the whole film in 4 s MPEG-TS segments (VOD), and a segment

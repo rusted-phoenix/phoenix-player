@@ -11,6 +11,7 @@
 pub mod chromecast;
 pub mod dlna;
 pub mod external;
+mod memory;
 mod sweep;
 
 use async_trait::async_trait;
@@ -18,6 +19,7 @@ use phoenix_transcode::plan::{first_level, next_level, plan as conversion_plan};
 use phoenix_transcode::{DeviceProfile, JobId, Level, MediaInfo, Transcoder};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -178,6 +180,9 @@ const PROBE_WAIT: Duration = Duration::from_secs(20);
 /// could not play the stream.
 const FAILURE_GRACE: Duration = Duration::from_secs(5);
 
+/// Pause before loading again on a device that dropped the connection mid-load.
+const LOAD_RETRY_WAIT: Duration = Duration::from_millis(1500);
+
 /// How long a DLNA TV gets to ask the conversion for the time it was told to seek to.
 const TIME_SEEK_WAIT: Duration = Duration::from_secs(5);
 
@@ -265,6 +270,12 @@ struct Conversion {
     stopped_polls: u32,
     /// DLNA time seeks in a row the TV didn't make (see [`TIME_SEEK_TRIES`]).
     time_seek_misses: u8,
+    /// The device, for [`memory::DeviceMemory`].
+    device_id: String,
+    /// The step the cast started at; playing further down the ladder is remembered.
+    planned: Level,
+    /// What this cast needed is already remembered.
+    remembered: bool,
 }
 
 impl Conversion {
@@ -512,6 +523,8 @@ pub struct PhoenixCastManager {
     /// made two loads race on the device ("Load cancelled by another request") and could
     /// store the older load's ids last.
     commands: Arc<tokio::sync::Mutex<()>>,
+    /// What each device needed before, so a cast starts at the step that plays.
+    memory: Arc<Mutex<memory::DeviceMemory>>,
 }
 
 impl PhoenixCastManager {
@@ -532,7 +545,16 @@ impl PhoenixCastManager {
             external_players_cache: Arc::new(Mutex::new(None)),
             converter: Arc::new(Mutex::new(None)),
             commands: Arc::new(tokio::sync::Mutex::new(())),
+            memory: Arc::new(Mutex::new(memory::DeviceMemory::default())),
         })
+    }
+
+    /// Keeps what each device turned out to need in `path` (JSON), across app runs:
+    /// a kind of file that only played converted on a device starts converted there.
+    pub fn remember_devices_in(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.memory.lock() {
+            *guard = memory::DeviceMemory::open(path);
+        }
     }
 
     /// Turns on conversion for casts a device can't play (ADR 0021); `None` turns it off.
@@ -587,8 +609,12 @@ impl PhoenixCastManager {
             Some(u) => self.fetch_text(u).await,
             None => None,
         };
-        let level = first_level(info.as_ref(), &profile);
-        tracing::info!(?level, model = ?device.model, "cast plan");
+        let planned = first_level(info.as_ref(), &profile);
+        let learned = info
+            .as_ref()
+            .and_then(|i| self.memory.lock().ok()?.start_level(&device.id, i));
+        let level = learned.map_or(planned, |l| l.max(planned));
+        tracing::info!(?level, ?learned, model = ?device.model, "cast plan");
         Some(Conversion {
             transcoder,
             profile,
@@ -610,6 +636,9 @@ impl PhoenixCastManager {
             ever_played: false,
             stopped_polls: 0,
             time_seek_misses: 0,
+            device_id: device.id.clone(),
+            planned: level,
+            remembered: false,
         })
     }
 
@@ -657,12 +686,16 @@ impl PhoenixCastManager {
     }
 
     /// Loads the cast, moving down the conversion ladder while the device refuses it.
+    /// A device that drops the connection mid-load gets the same step once more, then
+    /// the next step: a TV hiccup or a receiver that chokes on the stream must not end
+    /// the cast while there is something left to try.
     async fn load_with_ladder(
         &self,
         device: &CastDevice,
         media: &CastMedia,
         conversion: &mut Option<Conversion>,
     ) -> Result<ActiveBackend, CastError> {
+        let mut retried = false;
         loop {
             let effective = match conversion.as_mut() {
                 Some(c) => c.media().await?,
@@ -678,7 +711,20 @@ impl PhoenixCastManager {
                 Err(CastError::Unplayable(msg))
                     if conversion.as_mut().is_some_and(Conversion::escalate) =>
                 {
+                    retried = false;
                     tracing::warn!(error = %msg, "device refused the video; trying a converted copy");
+                }
+                Err(e) if connection_lost(&e) && !retried => {
+                    retried = true;
+                    tracing::warn!(error = %e, "the device dropped the connection while loading; trying again");
+                    tokio::time::sleep(LOAD_RETRY_WAIT).await;
+                }
+                Err(e)
+                    if connection_lost(&e)
+                        && conversion.as_mut().is_some_and(Conversion::escalate) =>
+                {
+                    retried = false;
+                    tracing::warn!(error = %e, "the device dropped the connection again; trying the next step");
                 }
                 Err(e) => {
                     if let Some(c) = conversion.as_mut() {
@@ -738,6 +784,15 @@ impl PhoenixCastManager {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the converted copy failed too");
+                // Remember how far down the ladder this got, so the next failure report
+                // moves on from there instead of trying the same step again.
+                if let Ok(mut guard) = self.active.lock()
+                    && let Some(st) = guard.as_mut()
+                    && st.session == session
+                    && let Some(c) = conversion
+                {
+                    st.conversion = Some(c);
+                }
                 false
             }
         }
@@ -1058,7 +1113,16 @@ impl CastController for PhoenixCastManager {
         let mut conversion = None;
         let backend = match device.kind {
             CastDeviceKind::Dlna | CastDeviceKind::Chromecast => {
-                conversion = self.prepare_conversion(device, media).await;
+                // A Chromecast starts its player while the file is probed.
+                let warm_up = async {
+                    if device.kind == CastDeviceKind::Chromecast
+                        && let Ok((host, port)) = parse_host_port(&device.address)
+                        && host.parse::<IpAddr>().is_ok_and(dlna::is_safe_lan_ip)
+                    {
+                        chromecast::warm_up(host, port).await;
+                    }
+                };
+                (conversion, ()) = tokio::join!(self.prepare_conversion(device, media), warm_up);
                 self.load_with_ladder(device, media, &mut conversion)
                     .await?
             }
@@ -1401,6 +1465,7 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
                 tracing::debug!(?status, "cast device status");
                 failures = 0;
                 let mut retry = false;
+                let mut learn = None;
                 if let Ok(mut guard) = active.lock()
                     && let Some(st) = guard.as_mut()
                     && st.session == session
@@ -1408,6 +1473,12 @@ async fn poll_device_loop(manager: PhoenixCastManager, session: u64) {
                     && let Some(c) = st.conversion.as_mut()
                 {
                     retry = watch_conversion(c, &mut status);
+                    learn = learned_step(c);
+                }
+                if let Some((device, info, level)) = learn
+                    && let Ok(mut memory) = manager.memory.lock()
+                {
+                    memory.learn(&device, &info, level);
                 }
                 if retry && manager.retry_converted(session).await {
                     continue;
@@ -1472,6 +1543,40 @@ fn watch_conversion(c: &mut Conversion, status: &mut DevicePlaybackStatus) -> bo
         _ => {}
     }
     !c.ever_played && (status.failed || c.stopped_polls >= 2)
+}
+
+/// The device went away mid-request (closed the connection, stopped answering), as
+/// opposed to answering with a refusal.
+fn connection_lost(e: &CastError) -> bool {
+    match e {
+        CastError::Network(_) | CastError::Io(_) => true,
+        CastError::Protocol(msg) => {
+            let m = msg.to_ascii_lowercase();
+            [
+                "failed to fill whole buffer",
+                "unexpected eof",
+                "close_notify",
+                "no answer",
+                "timed out",
+                "connection",
+                "broken pipe",
+                "os error",
+            ]
+            .iter()
+            .any(|s| m.contains(s))
+        }
+        _ => false,
+    }
+}
+
+/// A cast that plays only further down the ladder than it started: what to remember
+/// (device, kind of file, the step that plays). Once per cast.
+fn learned_step(c: &mut Conversion) -> Option<(String, MediaInfo, Level)> {
+    if !c.ever_played || c.remembered || c.level <= c.planned {
+        return None;
+    }
+    c.remembered = true;
+    Some((c.device_id.clone(), c.info.clone()?, c.level))
 }
 
 /// The ids a Chromecast backend needs for a media command.
@@ -1672,6 +1777,8 @@ mod tests {
         time_seek_answers: Vec<(String, usize)>,
         /// Stopped with the TV's own remote: reports STOPPED until it gets a new URI.
         stopped_on_tv: bool,
+        /// Hangs up without an answer on this many loads (SetAVTransportURI).
+        drops_loads: u32,
     }
 
     /// The fake TV asks `uri` for the stream from `at` seconds, like a TV that seeks.
@@ -1736,6 +1843,14 @@ mod tests {
                     .map(|a| a.trim().trim_end_matches('"').to_owned())
                     .unwrap_or_default();
                 let mut seek_to = None;
+                {
+                    let mut tv = tv.lock().expect("tv");
+                    if action == "SetAVTransportURI" && tv.drops_loads > 0 {
+                        tv.drops_loads -= 1;
+                        tv.actions.push("dropped".into());
+                        return;
+                    }
+                }
                 let body = {
                     let mut tv = tv.lock().expect("tv");
                     tv.actions.push(action.clone());
@@ -1961,6 +2076,64 @@ mod tests {
         assert!(tv.lock().expect("tv").position >= 600);
         assert!(manager.active_session().expect("cast").playing);
         manager.stop().await.expect("stop");
+    }
+
+    #[tokio::test]
+    #[ignore = "binds a fake TV on this machine's LAN address"]
+    async fn a_tv_that_hangs_up_on_a_load_gets_it_again() {
+        let ip = lan_ipv4().expect("needs a private LAN IPv4 address");
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let tv = Arc::new(Mutex::new(FakeRenderer {
+            drops_loads: 1,
+            ..FakeRenderer::default()
+        }));
+        tokio::spawn(serve_fake_renderer(listener, tv.clone()));
+        let manager = PhoenixCastManager::new().expect("manager");
+        let device = CastDevice {
+            id: "dlna:test".into(),
+            name: "Test TV".into(),
+            kind: CastDeviceKind::Dlna,
+            address: format!("http://{ip}:{port}/upnp/control/avtransport"),
+            model: None,
+        };
+        let media = CastMedia {
+            url: format!("http://{ip}:5000/s/tok/stream/0/0"),
+            title: "Sintel".into(),
+            content_type: "video/mp4".into(),
+            ..CastMedia::default()
+        };
+        manager
+            .play(&device, &media)
+            .await
+            .expect("play despite the hang-up");
+        {
+            let tv = tv.lock().expect("tv");
+            assert_eq!(tv.actions.first().map(String::as_str), Some("dropped"));
+            assert_eq!(tv.uris.len(), 1, "{:?}", tv.actions);
+        }
+        manager.stop().await.expect("stop");
+    }
+
+    #[test]
+    fn a_dropped_connection_is_told_apart_from_a_refusal() {
+        for lost in [
+            CastError::Protocol("failed to fill whole buffer".into()),
+            CastError::Protocol("no answer from the cast device in time".into()),
+            CastError::Protocol(
+                "An existing connection was forcibly closed (os error 10054)".into(),
+            ),
+            CastError::Network("connection timed out".into()),
+        ] {
+            assert!(connection_lost(&lost), "{lost}");
+        }
+        for refusal in [
+            CastError::Unplayable("Failed to load media.".into()),
+            CastError::Protocol("Invalid request (INVALID_MEDIA_SESSION_ID)".into()),
+            CastError::NoActiveSession,
+        ] {
+            assert!(!connection_lost(&refusal), "{refusal}");
+        }
     }
 
     #[test]
@@ -2270,7 +2443,27 @@ mod tests {
             ever_played: false,
             stopped_polls: 0,
             time_seek_misses: 0,
+            device_id: "dlna:test".into(),
+            planned: level,
+            remembered: false,
         }
+    }
+
+    #[test]
+    fn a_cast_that_played_further_down_the_ladder_is_remembered_once() {
+        let mut c = conversion_for_test(Level::Direct);
+        assert!(c.escalate());
+        // Not yet playing: nothing learned.
+        assert!(learned_step(&mut c).is_none());
+        let mut st = status(DeviceState::Playing, Some(30), None);
+        assert!(!watch_conversion(&mut c, &mut st));
+        let (device, _, level) = learned_step(&mut c).expect("learned");
+        assert_eq!((device.as_str(), level), ("dlna:test", c.level));
+        assert!(learned_step(&mut c).is_none(), "only once");
+        // A cast that played where it started teaches nothing.
+        let mut plain = conversion_for_test(Level::Remux);
+        assert!(!watch_conversion(&mut plain, &mut st));
+        assert!(learned_step(&mut plain).is_none());
     }
 
     #[test]

@@ -117,6 +117,30 @@ pub async fn play(
     .map_err(|e| CastError::Protocol(e.to_string()))?
 }
 
+/// Starts the Default Media Receiver on the TV ahead of a load (it takes the TV ~3 s
+/// from its home screen), so it can run while the file is still being probed. Best
+/// effort: the load launches it anyway, and finds it running when this got there first.
+pub async fn warm_up(host: String, port: u16) {
+    let started = Instant::now();
+    let result = tokio::task::spawn_blocking(move || {
+        let device = connect_receiver(host, port)?;
+        device
+            .receiver
+            .launch_app(&CastDeviceApp::DefaultMediaReceiver)
+            .map_err(|e| CastError::Protocol(e.to_string()))
+    })
+    .await;
+    match result {
+        Ok(Ok(_)) => {
+            tracing::debug!(took = ?started.elapsed(), "cast receiver started ahead of the load")
+        }
+        Ok(Err(e)) => {
+            tracing::debug!(error = %e, "could not start the cast receiver ahead of the load")
+        }
+        Err(e) => tracing::debug!(error = %e, "cast receiver warm-up task failed"),
+    }
+}
+
 /// Connects and opens the receiver's own channel (`receiver-0`).
 fn connect_receiver(host: String, port: u16) -> Result<rust_cast::CastDevice<'static>, CastError> {
     let device = connect(host, port)?;

@@ -10,6 +10,15 @@ also its release notes on GitHub.
 - Casting a film with 5.1 surround sound to a TV with Chromecast built in failed or took
   very long to start: such TVs refuse surround AAC. The TV now gets the picture as it is
   with the sound mixed down to stereo, and starts playing within seconds.
+- A cast no longer stops when the TV drops the connection while a film is loading: it
+  tries again, then moves on to a version the TV can play.
+
+### Changed
+
+- Casting to a Chromecast starts up to 3 seconds sooner: the TV gets its player ready
+  while the film is still being checked.
+- When a TV needed a converted copy of a film, the next film of the same kind goes
+  straight to the version that played there, without the failed tries first.
 
 ## [1.2.0] - 2026-12-12
 

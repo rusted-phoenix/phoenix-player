@@ -170,6 +170,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let subtitles = OpenSubtitlesV3Provider::new().context("can't start subtitle provider")?;
     let custom_subtitle_addons = build_custom_subtitle_providers(&settings.subtitle_addons);
     let cast = PhoenixCastManager::new().context("can't start cast manager")?;
+    // What each TV needed before (e.g. converted sound), so the next cast starts right.
+    cast.remember_devices_in(data_root.join("cast-devices.json"));
     // Casts the device can't play are converted with the bundled FFmpeg (ADR 0021).
     let transcoder = phoenix_transcode::FfmpegTools::locate().map(|tools| {
         tracing::info!(ffmpeg = %tools.ffmpeg.display(), "cast conversion available");
