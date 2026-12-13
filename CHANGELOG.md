@@ -30,6 +30,9 @@ also its release notes on GitHub.
   haven't watched yet, and only ones that have aired.
 - Trakt: pausing near the end of a film or episode and then closing the player didn't
   mark it watched on Trakt.
+- Trakt: films and episodes you cast to a TV or Chromecast now show on Trakt as you
+  watch them and count as watched when you finish, like in the player; before, Trakt
+  only heard about them at the next sync.
 - Trakt: un-marking a show you had marked watched now clears its episodes too, like on
   Trakt; before, the next sync marked it watched again.
 - Trakt: when your Trakt sign-in expires, Settings now shows you're signed out and asks

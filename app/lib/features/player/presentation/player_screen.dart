@@ -38,6 +38,7 @@ import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
 import '../../cast/application/cast_error.dart';
 import '../application/cast_clock.dart';
+import '../application/trakt_scrobble.dart';
 import '../application/device_decoders.dart';
 import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
@@ -246,11 +247,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ListenerId? _windowListenerId;
 
   bool _didResumeSeek = false;
-  bool _scrobbling = false; // Trakt: a 'start' was sent for the current item
-  // Trakt: a 'start' or 'pause' was sent and no 'stop' yet. Closing must then
-  // send 'stop' even when paused: Trakt marks an item watched only on a stop
-  // at 80 % or more, so pausing near the end and closing left it unwatched.
-  bool _scrobbleOpen = false;
+  final _scrobbles = ScrobbleTracker(); // Trakt scrobbles of the current item
   bool _disposed = false;
   bool _closing = false;
   bool _streamFinalized = false;
@@ -416,10 +413,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _playingSub = _player.stream.playing.listen((playing) {
       _playingHere = playing;
       _updateKeepAwake();
-      if (playing) {
-        _scrobble('start');
-      } else if (_scrobbling && !_closing) {
-        _scrobble('pause');
+      // While casting to a TV, the TV's own play / pause counts (_syncTvCast).
+      if (!_networkCasting && !_closing) {
+        final action = _scrobbles.playingChanged(playing);
+        if (action != null) _scrobble(action);
       }
       if (playing) {
         _scheduleHideControls();
@@ -594,7 +591,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
     final next = cur.withSource(alt, resumePositionSecs: resume);
     final oldId = _info?.id;
-    if (_scrobbling) _scrobble('pause');
+    final paused = _scrobbles.playingChanged(false);
+    if (paused != null) _scrobble(paused);
     _poll?.cancel();
     _progressNotifier.value = null;
     setState(() {
@@ -1210,6 +1208,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     final playing = live?.playing ?? cast.playing;
     _castClock.sync(live?.positionSecs, playing: playing);
+    // Trakt hears what the TV does: that's what the user is watching.
+    final action = _scrobbles.playingChanged(playing);
+    if (action != null) _scrobble(action);
     final next = CastSessionItem(
       device: cast.device,
       mediaUrl: cast.mediaUrl,
@@ -1259,24 +1260,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     return (_player.state.position.inSeconds, _player.state.duration.inSeconds);
   }
 
-  /// Reports playback to Trakt (no-op when not connected, network-casting, or no IMDb id).
+  /// A TV (DLNA / Chromecast) cast is playing instead of the player here.
+  bool get _networkCasting => _castSession != null && _castSession!.device.kind != 'external';
+
+  /// Sends Trakt `stop` when leaving the current item, if anything was sent for it.
+  void _leaveScrobble() {
+    final stop = _scrobbles.leave();
+    if (stop != null) _scrobble(stop);
+  }
+
+  /// Reports playback to Trakt (no-op when not connected or no IMDb id). The
+  /// progress is the TV's while casting and VLC/mpv's for an external player.
   void _scrobble(String action, {double? progress}) {
     final req = _active;
     final imdb = req.imdbId;
-    final isRemoteCast = _castSession != null && _castSession!.device.kind != 'external';
-    if (imdb == null || imdb.isEmpty || isRemoteCast) return;
+    if (imdb == null || imdb.isEmpty) return;
     final double pct;
     if (progress != null) {
       pct = progress;
-    } else if (_lastPlaybackWasExternal) {
+    } else if (_networkCasting || _lastPlaybackWasExternal) {
       final (pos, dur) = _currentPlaybackPosition();
       pct = dur > 0 ? (pos / dur * 100).clamp(0.0, 100.0) : 0.0;
     } else {
       final dur = _player.state.duration.inMilliseconds;
       pct = dur > 0 ? (_player.state.position.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
     }
-    _scrobbling = action == 'start';
-    _scrobbleOpen = action != 'stop';
     unawaited(
       accounts
           .traktScrobble(
@@ -1294,7 +1302,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (_disposed || _closing) return;
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
-    _scrobble('stop', progress: 100);
+    _scrobble(_scrobbles.completed(), progress: 100);
     _persistProgress(forceCompleted: true);
   }
 
@@ -1401,7 +1409,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _playNextEpisode() async {
     final next = _nextRequest;
     if (next == null || _disposed || _closing) return;
-    if (_scrobbleOpen) _scrobble('stop');
+    _leaveScrobble();
     _persistProgress();
     final preloaded = _preloadedNextInfo;
     _preloadedNextInfo = null;
@@ -1557,11 +1565,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _absorbExternalSnapshot(live);
         final (extPos, extDur) = _currentPlaybackPosition();
         if (extDur > 0) {
-          if (live.playing && !_scrobbling) {
-            _scrobble('start');
-          } else if (!live.playing && _scrobbling) {
-            _scrobble('pause');
-          }
+          final action = _scrobbles.playingChanged(live.playing);
+          if (action != null) _scrobble(action);
           if (!_savedExternalOnce && extPos >= kMinResumeSecs) {
             _savedExternalOnce = true;
             _persistProgress();
@@ -1697,7 +1702,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         );
       } catch (_) {}
     }
-    if (_scrobbleOpen) _scrobble('stop');
+    _leaveScrobble();
     _closing = true;
     _persistProgress();
     _poll?.cancel();
@@ -2220,7 +2225,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     // Save progress BEFORE setting _disposed (never read Riverpod ref after super/unmount).
     if (!_closing) {
-      if (_scrobbleOpen) _scrobble('stop');
+      _leaveScrobble();
       _persistProgress();
     }
     _disposed = true;
