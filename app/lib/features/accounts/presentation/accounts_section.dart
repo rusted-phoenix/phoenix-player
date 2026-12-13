@@ -72,9 +72,11 @@ Widget _visibilityToggle({
 void _openUrl(String url) => unawaited(openExternalLink(url));
 
 /// Where account secrets are kept (see `phoenix-secrets`): Android has no
-/// keychain API we can reach from Rust, so it uses the app's private storage.
-String _secretStoreName(AppLocalizations l) =>
-    !kIsWeb && Platform.isAndroid ? l.secretStoreAndroid : l.secretStoreKeychain;
+/// keychain API we can reach from Rust and macOS would ask for keychain access
+/// after every update (ADR 0031), so both use the app's private storage.
+String _secretStoreName(AppLocalizations l) => !kIsWeb && (Platform.isAndroid || Platform.isMacOS)
+    ? l.secretStoreAndroid
+    : l.secretStoreKeychain;
 
 class _AccountHeader extends StatelessWidget {
   const _AccountHeader({required this.icon, required this.title, required this.status, this.ok});

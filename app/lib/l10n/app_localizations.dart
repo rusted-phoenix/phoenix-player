@@ -1850,13 +1850,13 @@ abstract class AppLocalizations {
   /// **'OpenSubtitles.com rejected that API key (HTTP 403). Check your consumer API key.'**
   String get errorOsApiKey;
 
-  /// Where credentials are stored (Android)
+  /// Where credentials are stored (Android, macOS)
   ///
   /// In en, this message translates to:
   /// **'Phoenix\'s private app storage'**
   String get secretStoreAndroid;
 
-  /// Where credentials are stored (desktop/iOS)
+  /// Where credentials are stored (Windows, iOS)
   ///
   /// In en, this message translates to:
   /// **'your OS keychain'**

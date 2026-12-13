@@ -13,6 +13,13 @@ also its release notes on GitHub.
   you come back to it), so changes from your other devices show up without restarting.
   Phones and tablets now sync on their own too; before, only computers and TVs did.
 
+### Changed
+
+- macOS: the app no longer asks for access to your keychain when it starts or after an
+  update. Your Trakt and OpenSubtitles.com sign-ins are now kept in the app's own private
+  storage. After this update macOS may ask one last time while they're moved over; if
+  you decline, sign in again in Settings.
+
 ### Fixed
 
 - Trakt: watched episodes never came over from Trakt, so series watched on another

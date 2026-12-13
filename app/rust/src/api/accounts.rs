@@ -20,9 +20,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
-const TRAKT_APP_KEYS_KEY: &str = "trakt.app_keys";
-const OS_API_KEY: &str = "opensubtitles.api_key";
-const OS_LOGIN_KEY: &str = "opensubtitles.login";
+pub(crate) const TRAKT_APP_KEYS_KEY: &str = "trakt.app_keys";
+pub(crate) const OS_API_KEY: &str = "opensubtitles.api_key";
+pub(crate) const OS_LOGIN_KEY: &str = "opensubtitles.login";
 const DESKTOP_AUTH_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long a change sent to Trakt right away (a toggle, a finished scrobble)
 /// keeps a sync from sending or importing that item again. Trakt's watched lists

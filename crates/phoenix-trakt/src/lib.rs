@@ -48,8 +48,10 @@ pub const MOBILE_CALLBACK_SCHEME: &str = "phoenix";
 /// Full mobile redirect URI (`phoenix://trakt/callback`).
 pub const MOBILE_REDIRECT_URI: &str = "phoenix://trakt/callback";
 
-const TOKENS_KEY: &str = "trakt.tokens";
-const USERNAME_KEY: &str = "trakt.username";
+/// Secret-store key of the saved session tokens.
+pub const TOKENS_KEY: &str = "trakt.tokens";
+/// Secret-store key of the cached account username.
+pub const USERNAME_KEY: &str = "trakt.username";
 /// Refresh the access token when it expires within this window.
 const REFRESH_MARGIN_SECS: i64 = 24 * 3600;
 /// Movies / shows per `POST /sync/*` request: a first sync can send hundreds,

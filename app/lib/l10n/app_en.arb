@@ -867,11 +867,11 @@
   "errorOsApiKey": "OpenSubtitles.com rejected that API key (HTTP 403). Check your consumer API key.",
   "secretStoreAndroid": "Phoenix's private app storage",
   "@secretStoreAndroid": {
-    "description": "Where credentials are stored (Android)"
+    "description": "Where credentials are stored (Android, macOS)"
   },
   "secretStoreKeychain": "your OS keychain",
   "@secretStoreKeychain": {
-    "description": "Where credentials are stored (desktop/iOS)"
+    "description": "Where credentials are stored (Windows, iOS)"
   },
   "enterTraktClientId": "Enter your Trakt Client ID.",
   "traktClientIdSaved": "Trakt Client ID saved to {store}",

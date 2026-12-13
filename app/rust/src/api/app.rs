@@ -377,6 +377,24 @@ pub fn init_bridge() {
 /// File name of the local state (settings, library, progress).
 const STATE_FILE: &str = "phoenix_state.json";
 
+/// File name of the account secrets on platforms that keep them in a file.
+#[cfg(any(target_os = "android", target_os = "macos"))]
+const SECRETS_FILE: &str = "secrets.json";
+
+/// Keychain service the account secrets are grouped under.
+#[cfg(not(target_os = "android"))]
+const KEYCHAIN_SERVICE: &str = "Phoenix Player";
+
+/// Every secret the app saves; earlier macOS builds kept them in the keychain.
+#[cfg(any(target_os = "macos", test))]
+const LEGACY_SECRET_KEYS: &[&str] = &[
+    phoenix_trakt::TOKENS_KEY,
+    phoenix_trakt::USERNAME_KEY,
+    super::accounts::TRAKT_APP_KEYS_KEY,
+    super::accounts::OS_API_KEY,
+    super::accounts::OS_LOGIN_KEY,
+];
+
 /// Moves the state file from its old location (`from`, the cache dir) to
 /// `to` (the persistent data dir) when `to` doesn't exist yet. Never
 /// overwrites `to`; failures are logged and leave both files untouched.
@@ -398,36 +416,72 @@ fn migrate_state_file(from: &Path, to: &Path) {
     }
 }
 
-/// Where account secrets live: the OS keychain, or on Android (no `keyring`
-/// backend there) an owner-only file in the app's private data dir.
-#[cfg(target_os = "android")]
+/// Where account secrets live: an owner-only file in the app's private data dir
+/// on Android (no `keyring` backend there) and macOS (ADR 0031), the OS
+/// keychain elsewhere (Windows Credential Manager, iOS Keychain).
+#[cfg(any(target_os = "android", target_os = "macos"))]
 fn open_secret_store(data_root: &Path) -> Arc<dyn SecretStore> {
-    let path = data_root.join("secrets.json");
-    match phoenix_secrets::FileSecretStore::open(&path) {
-        Ok(store) => Arc::new(store),
+    let path = data_root.join(SECRETS_FILE);
+    let fresh = !path.exists();
+    let Some(store) = open_secrets_file(&path) else {
+        return Arc::new(phoenix_secrets::MemorySecretStore::default());
+    };
+    #[cfg(target_os = "macos")]
+    if fresh {
+        take_over_macos_keychain(&store);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = fresh;
+    Arc::new(store)
+}
+
+/// Opens the secrets file. An unreadable one is moved aside (kept for
+/// inspection) and a fresh one started, so new sign-ins are still saved.
+#[cfg(any(target_os = "android", target_os = "macos"))]
+fn open_secrets_file(path: &Path) -> Option<phoenix_secrets::FileSecretStore> {
+    match phoenix_secrets::FileSecretStore::open(path) {
+        Ok(store) => Some(store),
         Err(e) => {
-            // Keep the unreadable file for inspection and start a fresh one,
-            // so new sign-ins are still saved.
             tracing::warn!(error = %e, "secrets file unreadable; moving it aside");
-            let _ = std::fs::rename(&path, path.with_extension("json.corrupt"));
-            match phoenix_secrets::FileSecretStore::open(&path) {
-                Ok(store) => Arc::new(store),
-                Err(_) => Arc::new(phoenix_secrets::MemorySecretStore::default()),
-            }
+            let _ = std::fs::rename(path, path.with_extension("json.corrupt"));
+            phoenix_secrets::FileSecretStore::open(path).ok()
         }
     }
 }
 
+/// Moves what earlier macOS builds kept in the keychain into the secrets file,
+/// once (the file's existence records it). macOS may ask one last time per
+/// item; a declined item is left in the keychain and the user signs in again.
+#[cfg(target_os = "macos")]
+fn take_over_macos_keychain(store: &phoenix_secrets::FileSecretStore) {
+    let keychain = phoenix_secrets::KeyringSecretStore::new(KEYCHAIN_SERVICE);
+    let moved = phoenix_secrets::move_secrets(&keychain, store, LEGACY_SECRET_KEYS);
+    if moved > 0 {
+        tracing::info!(moved, "account secrets moved from the keychain");
+    }
+    if let Err(e) = store.save() {
+        tracing::warn!(error = %e, "couldn't create the secrets file");
+    }
+}
+
 /// Where account secrets live: the OS keychain (Windows Credential Manager,
-/// macOS / iOS Keychain).
-#[cfg(not(target_os = "android"))]
+/// iOS Keychain).
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 fn open_secret_store(_data_root: &Path) -> Arc<dyn SecretStore> {
-    Arc::new(phoenix_secrets::KeyringSecretStore::new("Phoenix Player"))
+    Arc::new(phoenix_secrets::KeyringSecretStore::new(KEYCHAIN_SERVICE))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The keychain take-over on macOS must name every saved secret once.
+    #[test]
+    fn legacy_secret_keys_are_distinct() {
+        let unique: std::collections::BTreeSet<_> = LEGACY_SECRET_KEYS.iter().collect();
+        assert_eq!(unique.len(), LEGACY_SECRET_KEYS.len());
+        assert_eq!(LEGACY_SECRET_KEYS.len(), 5);
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
