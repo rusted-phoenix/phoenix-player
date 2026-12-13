@@ -255,16 +255,6 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 20px; }
   border-radius: 4px;
 }
 .release-body a { color: var(--text-2); }
-.release-assets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.release-assets a {
-  font-size: 12.5px;
-  text-decoration: none;
-  color: var(--text-2);
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-2);
-}
-.release-assets a:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.25); }
 
 .error { padding: 22px; color: var(--text-2); }
 

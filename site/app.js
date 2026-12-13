@@ -206,9 +206,6 @@
   function renderChangelog(releases, latest) {
     $('releases').innerHTML = releases.map((r) => {
       const body = (r.body || '').trim() ? markdown(r.body) : '<p class="muted">No notes for this release.</p>';
-      const assets = r.assets
-        .map((a) => `<a href="${esc(a.browser_download_url)}">${esc(a.name)}</a>`)
-        .join('');
       return `<details class="release glass"${r === latest ? ' open' : ''}>
           <summary>
             <h3>${esc(version(r))}</h3>
@@ -219,7 +216,6 @@
           </summary>
           <div class="release-body">
             ${body}
-            ${assets ? `<div class="release-assets">${assets}</div>` : ''}
           </div>
         </details>`;
     }).join('');

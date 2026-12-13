@@ -6,7 +6,7 @@
 
 <p align="center">A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv.</p>
 
-![Phoenix Player playing Sintel](docs/screenshots/player.jpg)
+![Phoenix Player home screen](docs/screenshots/home.jpg)
 
 Phoenix Player streams a torrent while it downloads, so you can start watching a
 video before the whole file is there. Point it at a `.torrent` file or a magnet
@@ -37,7 +37,7 @@ libmpv. There is no server behind it, no account to create and no telemetry.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/home.jpg" alt="Home"></td>
+    <td><img src="docs/screenshots/player.jpg" alt="Playing Sintel"></td>
     <td><img src="docs/screenshots/for-you.jpg" alt="Personal picks"></td>
   </tr>
   <tr>
