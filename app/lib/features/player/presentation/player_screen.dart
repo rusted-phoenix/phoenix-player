@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -204,7 +204,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   StreamInfo? _info;
   /// Updated every 1s by the stream-progress poll without triggering a full
-  /// [PlayerScreen] rebuild (only `_ProgressBadge` / `_CastRemoteOverlay` listen).
+  /// [PlayerScreen] rebuild (only `_ProgressBadge` / `CastRemoteOverlay` listen).
   final ValueNotifier<StreamProgress?> _progressNotifier = ValueNotifier<StreamProgress?>(null);
   String? _error;
 
@@ -2403,7 +2403,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               // Active Cast / External Player remote overlay
               if (_castSession != null && _info != null)
                 Positioned.fill(
-                  child: _CastRemoteOverlay(
+                  child: CastRemoteOverlay(
+                    // The top bar (Back, title) stays over it: keep the card below.
+                    topClearance: isTvUi
+                        ? 0
+                        : isDesktopHost
+                            ? PhoenixMetrics.shellBarExtent
+                            : _kPhoneTopBarHeight + MediaQuery.viewPaddingOf(context).top,
                     session: _castSession!,
                     progressListenable: _progressNotifier,
                     onOpenSubtitles: () => setState(() => _drawerOpen = true),
@@ -2491,15 +2497,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   ),
                                 ValueListenableBuilder<StreamProgress?>(
                                   valueListenable: _progressNotifier,
-                                  builder: (_, p, _) =>
-                                      p == null ? const SizedBox.shrink() : _ProgressBadge(progress: p, margin: false),
+                                  // While casting the cast card shows them.
+                                  builder: (_, p, _) => p == null || _castSession != null
+                                      ? const SizedBox.shrink()
+                                      : _ProgressBadge(progress: p, margin: false),
                                 ),
                               ],
                             )
                           : SafeArea(
                         bottom: false,
                         child: SizedBox(
-                          height: 66,
+                          height: _kPhoneTopBarHeight,
                           child: Row(
                             children: [
                               const SizedBox(width: 20),
@@ -2527,8 +2535,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                 ),
                               ValueListenableBuilder<StreamProgress?>(
                                 valueListenable: _progressNotifier,
-                                builder: (_, p, _) =>
-                                    p == null ? const SizedBox.shrink() : _ProgressBadge(progress: p),
+                                // While casting the cast card shows them.
+                                builder: (_, p, _) => p == null || _castSession != null
+                                    ? const SizedBox.shrink()
+                                    : _ProgressBadge(progress: p),
                               ),
                               if (isDesktopHost && !_isFullScreen) const DesktopWindowButtons(),
                               if (!isDesktopHost || _isFullScreen) const SizedBox(width: 12),
@@ -4095,8 +4105,16 @@ class _ProgressBadge extends StatelessWidget {
   }
 }
 
-class _CastRemoteOverlay extends StatelessWidget {
-  const _CastRemoteOverlay({
+/// Height of the phone player's top bar (Back pill, title, status), below the
+/// status bar.
+const double _kPhoneTopBarHeight = 66;
+
+/// The remote shown over the player while casting (public for its layout test).
+@visibleForTesting
+class CastRemoteOverlay extends StatelessWidget {
+  /// The remote for [session]; [topClearance] keeps it below the player's top bar.
+  const CastRemoteOverlay({
+    required this.topClearance,
     required this.session,
     required this.progressListenable,
     required this.onTogglePlayPause,
@@ -4105,6 +4123,8 @@ class _CastRemoteOverlay extends StatelessWidget {
     required this.onOpenSubtitles,
   });
 
+  /// Room left at the top for the player's top bar, drawn over this overlay.
+  final double topClearance;
   final CastSessionItem session;
   final ValueListenable<StreamProgress?> progressListenable;
   /// Opens the subtitles panel; a pick there is sent to the TV.
@@ -4115,170 +4135,204 @@ class _CastRemoteOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isExternal = session.device.kind == 'external';
+    final view = MediaQuery.viewPaddingOf(context);
     return ColoredBox(
       color: const Color(0xF5070709),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 460),
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: PhoenixColors.glassPopover,
-            borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
-            border: Border.all(color: PhoenixColors.glassRimStrong),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final top = topClearance + 8;
+          final bottom = view.bottom + 16;
+          final room = box.maxHeight - top - bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(view.left + 16, top, view.right + 16, bottom),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: room.clamp(0.0, double.infinity)),
+              // A phone on its side: no room for the big icon and wide spacing.
+              child: Center(child: _card(context, compact: room < 460)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, {required bool compact}) {
+    final isExternal = session.device.kind == 'external';
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 460),
+      padding: EdgeInsets.all(compact ? 20 : 28),
+      decoration: BoxDecoration(
+        color: PhoenixColors.glassPopover,
+        borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
+        border: Border.all(color: PhoenixColors.glassRimStrong),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!compact) ...[
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: PhoenixColors.accentTint,
+                borderRadius: BorderRadius.circular(PhoenixRadius.xl),
+              ),
+              child: Icon(
+                isExternal ? Icons.open_in_new_rounded : Icons.cast_connected_rounded,
+                size: 26,
+                color: PhoenixColors.accent,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            isExternal
+                ? context.l10n.playingIn(session.device.name)
+                : context.l10n.castingTo(session.device.name),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: PhoenixType.title,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          child: Column(
+          const SizedBox(height: 6),
+          Text(
+            session.title,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+          ),
+          if (!isExternal && session.converting) ...[
+            const SizedBox(height: 8),
+            Text(
+              context.l10n.castConvertingNote,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: PhoenixType.small,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (!compact) ...[
+            const SizedBox(height: 8),
+            Text(
+              isExternal
+                  ? context.l10n.externalPlayerHint(session.device.name)
+                  : context.l10n.castServingHint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
+            ),
+          ],
+          // Short screens: the position and the download side by side.
+          Padding(
+            padding: EdgeInsets.only(top: compact ? 10 : 12),
+            child: Wrap(
+              direction: compact ? Axis.horizontal : Axis.vertical,
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: compact ? 8 : 12,
+              runSpacing: 8,
+              children: [
+                ?_syncedPill(context, isExternal),
+                ValueListenableBuilder<StreamProgress?>(
+                  valueListenable: progressListenable,
+                  builder: (_, progress, _) =>
+                      progress == null ? const SizedBox.shrink() : _ProgressBadge(progress: progress, margin: false),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: compact ? 14 : 22),
+          if (!isExternal)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                PhoenixIconButton(
+                  icon: Icons.replay_30_rounded,
+                  iconSize: 24,
+                  tooltip: context.l10n.back30s,
+                  onTap: () => onSeekRelative(-30),
+                ),
+                const SizedBox(width: 14),
+                PhoenixGoldButton(
+                  label: session.playing ? context.l10n.pause : context.l10n.resume,
+                  icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  onPressed: onTogglePlayPause,
+                ),
+                const SizedBox(width: 14),
+                PhoenixIconButton(
+                  icon: Icons.forward_30_rounded,
+                  iconSize: 24,
+                  tooltip: context.l10n.forward30s,
+                  onTap: () => onSeekRelative(30),
+                ),
+                const SizedBox(width: 14),
+                PhoenixIconButton(
+                  icon: Icons.subtitles_outlined,
+                  iconSize: 22,
+                  tooltip: context.l10n.audioAndSubtitles,
+                  onTap: onOpenSubtitles,
+                ),
+              ],
+            ),
+          SizedBox(height: compact ? 10 : 16),
+          OutlinedButton.icon(
+            onPressed: onDisconnect,
+            icon: const Icon(Icons.close_rounded, size: 16),
+            label: Text(isExternal ? context.l10n.switchToBuiltIn : context.l10n.stopCasting),
+            style: phoenixOutlinedButtonStyle(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Where the TV has got to, once it reports the film's length (or an external
+  /// player its position); `null` before.
+  Widget? _syncedPill(BuildContext context, bool isExternal) {
+    // A TV shows it once it reports its length, i.e. answers position polls.
+    if (!((session.durationSecs != null && session.durationSecs! > 0) ||
+        (isExternal && session.positionSecs != null && session.positionSecs! >= kMinResumeSecs))) {
+      return null;
+    }
+    return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: const Color(0x1834C759),
+            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+            border: Border.all(color: const Color(0x4434C759)),
+          ),
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: PhoenixColors.accentTint,
-                  borderRadius: BorderRadius.circular(PhoenixRadius.xl),
-                ),
-                child: Icon(
-                  isExternal ? Icons.open_in_new_rounded : Icons.cast_connected_rounded,
-                  size: 26,
-                  color: PhoenixColors.accent,
-                ),
+              const Icon(
+                Icons.sync_rounded,
+                size: 13,
+                color: PhoenixColors.healthyGreen,
               ),
-              const SizedBox(height: 16),
-              Text(
-                isExternal
-                    ? context.l10n.playingIn(session.device.name)
-                    : context.l10n.castingTo(session.device.name),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: PhoenixType.title,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                session.title,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
-              ),
-              if (!isExternal && session.converting) ...[
-                const SizedBox(height: 8),
-                Text(
-                  context.l10n.castConvertingNote,
-                  textAlign: TextAlign.center,
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  session.durationSecs != null && session.durationSecs! > 0
+                      ? '${formatTimestamp(session.positionSecs ?? 0)} / '
+                          '${formatTimestamp(session.durationSecs!)}  ·  ${context.l10n.continueWatchingSynced}'
+                      : '${formatTimestamp(session.positionSecs!)}  ·  ${context.l10n.continueWatchingSynced}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: PhoenixType.small,
-                    fontWeight: FontWeight.w600,
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.caption,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-              ],
-              const SizedBox(height: 8),
-              Text(
-                isExternal
-                    ? context.l10n.externalPlayerHint(session.device.name)
-                    : context.l10n.castServingHint,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
-              ),
-              // A TV shows it once it reports its length, i.e. answers position polls.
-              if ((session.durationSecs != null && session.durationSecs! > 0) ||
-                  (isExternal &&
-                      session.positionSecs != null &&
-                      session.positionSecs! >= kMinResumeSecs)) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0x1834C759),
-                    borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                    border: Border.all(color: const Color(0x4434C759)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.sync_rounded,
-                        size: 13,
-                        color: PhoenixColors.healthyGreen,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          session.durationSecs != null && session.durationSecs! > 0
-                              ? '${formatTimestamp(session.positionSecs ?? 0)} / '
-                                  '${formatTimestamp(session.durationSecs!)}  ·  ${context.l10n.continueWatchingSynced}'
-                              : '${formatTimestamp(session.positionSecs!)}  ·  ${context.l10n.continueWatchingSynced}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: PhoenixColors.textPrimary,
-                            fontSize: PhoenixType.caption,
-                            fontWeight: FontWeight.w500,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              ValueListenableBuilder<StreamProgress?>(
-                valueListenable: progressListenable,
-                builder: (_, progress, _) => progress == null
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: _ProgressBadge(progress: progress),
-                      ),
-              ),
-              const SizedBox(height: 22),
-              if (!isExternal)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    PhoenixIconButton(
-                      icon: Icons.replay_30_rounded,
-                      iconSize: 24,
-                      tooltip: context.l10n.back30s,
-                      onTap: () => onSeekRelative(-30),
-                    ),
-                    const SizedBox(width: 14),
-                    PhoenixGoldButton(
-                      label: session.playing ? context.l10n.pause : context.l10n.resume,
-                      icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      onPressed: onTogglePlayPause,
-                    ),
-                    const SizedBox(width: 14),
-                    PhoenixIconButton(
-                      icon: Icons.forward_30_rounded,
-                      iconSize: 24,
-                      tooltip: context.l10n.forward30s,
-                      onTap: () => onSeekRelative(30),
-                    ),
-                    const SizedBox(width: 14),
-                    PhoenixIconButton(
-                      icon: Icons.subtitles_outlined,
-                      iconSize: 22,
-                      tooltip: context.l10n.audioAndSubtitles,
-                      onTap: onOpenSubtitles,
-                    ),
-                  ],
-                ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: onDisconnect,
-                icon: const Icon(Icons.close_rounded, size: 16),
-                label: Text(isExternal ? context.l10n.switchToBuiltIn : context.l10n.stopCasting),
-                style: phoenixOutlinedButtonStyle(),
               ),
             ],
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 
