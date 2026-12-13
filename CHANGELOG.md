@@ -12,6 +12,9 @@ also its release notes on GitHub.
   with the sound mixed down to stereo, and starts playing within seconds.
 - A cast no longer stops when the TV drops the connection while a film is loading: it
   tries again, then moves on to a version the TV can play.
+- Casting an MP4 film whose sound had to be converted: the TV's own progress bar started
+  at 0:00 where you began casting and couldn't go back. The TV now shows the whole film
+  with the real time, and starts and seeks faster.
 
 ### Changed
 

@@ -10,15 +10,22 @@ import '../../../l10n/l10n.dart';
 
 /// Shows a Cinema Noir network Cast dialog strictly for Chromecast and DLNA Smart TVs
 /// (external players like VLC/mpv live separately on the Watch Now split button).
-Future<CastDeviceItem?> showCastPickerDialog(BuildContext context) {
+/// [discover] finds the devices (the network by default; tests pass their own).
+Future<CastDeviceItem?> showCastPickerDialog(
+  BuildContext context, {
+  Future<List<CastDeviceItem>> Function() discover =
+      discoverCastDevicesOnNetwork,
+}) {
   return showDialog<CastDeviceItem>(
     context: context,
-    builder: (_) => const _CastPickerDialog(),
+    builder: (_) => _CastPickerDialog(discover: discover),
   );
 }
 
 class _CastPickerDialog extends StatefulWidget {
-  const _CastPickerDialog();
+  const _CastPickerDialog({required this.discover});
+
+  final Future<List<CastDeviceItem>> Function() discover;
 
   @override
   State<_CastPickerDialog> createState() => _CastPickerDialogState();
@@ -41,7 +48,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
       _error = null;
     });
     try {
-      final found = await discoverCastDevicesOnNetwork();
+      final found = await widget.discover();
       if (mounted) {
         setState(() {
           _devices = found;
@@ -174,61 +181,66 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
               itemBuilder: (_, i) {
                 final d = _devices[i];
                 final isCast = d.kind == 'chromecast';
-                return ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                  ),
-                  hoverColor: const Color(0x0DFFFFFF),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 2,
-                  ),
-                  leading: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: isCast
-                          ? PhoenixColors.accentTint
-                          : const Color(0x14FFFFFF),
+                // Its own (clear) Material: the dialog's tinted glass box would
+                // otherwise hide the row's hover and splash.
+                return Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(PhoenixRadius.md),
                     ),
-                    child: Icon(
-                      _iconFor(d.kind),
+                    hoverColor: const Color(0x0DFFFFFF),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2,
+                    ),
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: isCast
+                            ? PhoenixColors.accentTint
+                            : const Color(0x14FFFFFF),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                      ),
+                      child: Icon(
+                        _iconFor(d.kind),
+                        size: 18,
+                        color: isCast
+                            ? PhoenixColors.accent
+                            : PhoenixColors.textPrimary,
+                      ),
+                    ),
+                    title: Text(
+                      d.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: PhoenixType.body,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      [
+                        _kindLabel(d.kind),
+                        if (d.model != null &&
+                            d.model!.isNotEmpty &&
+                            d.model != 'External Player')
+                          d.model!,
+                      ].join(' · '),
+                      style: const TextStyle(
+                        color: PhoenixColors.textMuted,
+                        fontSize: PhoenixType.small,
+                      ),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
                       size: 18,
-                      color: isCast
-                          ? PhoenixColors.accent
-                          : PhoenixColors.textPrimary,
+                      color: PhoenixColors.textDim,
                     ),
+                    onTap: () => Navigator.of(context).pop(d),
                   ),
-                  title: Text(
-                    d.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: PhoenixType.body,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    [
-                      _kindLabel(d.kind),
-                      if (d.model != null &&
-                          d.model!.isNotEmpty &&
-                          d.model != 'External Player')
-                        d.model!,
-                    ].join(' · '),
-                    style: const TextStyle(
-                      color: PhoenixColors.textMuted,
-                      fontSize: PhoenixType.small,
-                    ),
-                  ),
-                  trailing: const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: PhoenixColors.textDim,
-                  ),
-                  onTap: () => Navigator.of(context).pop(d),
                 );
               },
             ),

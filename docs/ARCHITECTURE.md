@@ -76,7 +76,8 @@ playlist says; HEVC conversions use fragmented MP4 segments instead, written per
 and moved to film time by the server, which rewrites each fragment's decode time) and
 goes on at about playback speed after a one-minute head start. When the video is
 copied, the playlist is the whole film too if the file's key frames are known (a
-Matroska file's own index, `Cues`, read with a few range requests): segments start at
+Matroska file's own index, `Cues`, or an MP4 file's sample tables in `moov`, read
+with a few range requests): segments start at
 key frames at least 4 s apart, a run writes a file at every key frame
 (`-hls_time 0.001`) and the server joins them into the playlist's segments, using the
 run's own playlist to know which file holds which time. Either way the device is told

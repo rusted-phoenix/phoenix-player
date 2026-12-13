@@ -28,7 +28,7 @@ const HEAD_BYTES: u64 = 256 * 1024;
 /// many subtitle tracks make `Tracks` large).
 const MAX_ELEMENT_BYTES: u64 = 32 * 1024 * 1024;
 /// How long reading the index may take (the end of a torrent may need fetching).
-const READ_WAIT: Duration = Duration::from_secs(20);
+pub(crate) const READ_WAIT: Duration = Duration::from_secs(20);
 
 /// One element's header: ID, payload size (`None`: unknown) and header length.
 fn header(buf: &[u8], at: usize) -> Option<(u32, Option<u64>, usize)> {
@@ -232,13 +232,28 @@ fn parse_cues(buf: &[u8], scale: u64, track: u64) -> Option<Vec<f64>> {
 }
 
 /// Reads byte ranges of a local file or an HTTP URL.
-enum Source {
+pub(crate) enum Source {
     File(std::path::PathBuf),
     Http(reqwest::Client, String),
 }
 
 impl Source {
-    async fn read(&self, at: u64, len: u64) -> Option<Vec<u8>> {
+    /// A path or an HTTP URL; HTTP reads give up after [`READ_WAIT`].
+    pub(crate) fn of(source: &str) -> Option<Self> {
+        Some(
+            if source.starts_with("http://") || source.starts_with("https://") {
+                Self::Http(
+                    reqwest::Client::builder().timeout(READ_WAIT).build().ok()?,
+                    source.to_owned(),
+                )
+            } else {
+                Self::File(source.into())
+            },
+        )
+    }
+
+    /// `len` bytes from byte `at` (fewer at the end of the file).
+    pub(crate) async fn read(&self, at: u64, len: u64) -> Option<Vec<u8>> {
         match self {
             Self::File(path) => {
                 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -295,14 +310,7 @@ async fn read_element(src: &Source, at: u64, id: u32) -> Option<(Vec<u8>, usize)
 /// Key frame times (seconds, sorted) of the Matroska file at `source` (a path or an
 /// HTTP URL), from its `Cues`; `None` when it has none or reading takes too long.
 pub(crate) async fn keyframes(source: &str) -> Option<Vec<f64>> {
-    let src = if source.starts_with("http://") || source.starts_with("https://") {
-        Source::Http(
-            reqwest::Client::builder().timeout(READ_WAIT).build().ok()?,
-            source.to_owned(),
-        )
-    } else {
-        Source::File(source.into())
-    };
+    let src = Source::of(source)?;
     tokio::time::timeout(READ_WAIT, async {
         let head_buf = src.read(0, HEAD_BYTES).await?;
         let head = parse_head(&head_buf)?;
