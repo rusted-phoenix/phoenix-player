@@ -498,15 +498,23 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   void toggleWatched(LibraryEntry entry) {
     final next = Map<String, LibraryEntry>.from(state.watched);
-    if (next.containsKey(entry.id)) {
-      next.remove(entry.id);
-    } else {
+    var episodes = state.watchedEpisodes;
+    final removed = next.remove(entry.id);
+    if (removed == null) {
       next[entry.id] = _stamped(entry);
+    } else if (!removed.isMovie) {
+      // Un-marking a whole show un-marks its episodes too (as the store and
+      // Trakt do), so a sync doesn't mark it watched again.
+      final prefix = '${entry.id}:';
+      episodes = {
+        for (final k in episodes)
+          if (!k.startsWith(prefix)) k,
+      };
     }
     state = LibraryState(
       favorites: state.favorites,
       watched: next,
-      watchedEpisodes: state.watchedEpisodes,
+      watchedEpisodes: episodes,
     );
     try {
       store.toggleWatched(item: entry.stored);

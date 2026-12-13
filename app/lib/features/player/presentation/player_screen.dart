@@ -247,6 +247,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   bool _didResumeSeek = false;
   bool _scrobbling = false; // Trakt: a 'start' was sent for the current item
+  // Trakt: a 'start' or 'pause' was sent and no 'stop' yet. Closing must then
+  // send 'stop' even when paused: Trakt marks an item watched only on a stop
+  // at 80 % or more, so pausing near the end and closing left it unwatched.
+  bool _scrobbleOpen = false;
   bool _disposed = false;
   bool _closing = false;
   bool _streamFinalized = false;
@@ -1272,6 +1276,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       pct = dur > 0 ? (_player.state.position.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
     }
     _scrobbling = action == 'start';
+    _scrobbleOpen = action != 'stop';
     unawaited(
       accounts
           .traktScrobble(
@@ -1396,7 +1401,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _playNextEpisode() async {
     final next = _nextRequest;
     if (next == null || _disposed || _closing) return;
-    if (_scrobbling) _scrobble('stop');
+    if (_scrobbleOpen) _scrobble('stop');
     _persistProgress();
     final preloaded = _preloadedNextInfo;
     _preloadedNextInfo = null;
@@ -1692,7 +1697,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         );
       } catch (_) {}
     }
-    if (_scrobbling) _scrobble('stop');
+    if (_scrobbleOpen) _scrobble('stop');
     _closing = true;
     _persistProgress();
     _poll?.cancel();
@@ -2215,7 +2220,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     // Save progress BEFORE setting _disposed (never read Riverpod ref after super/unmount).
     if (!_closing) {
-      if (_scrobbling) _scrobble('stop');
+      if (_scrobbleOpen) _scrobble('stop');
       _persistProgress();
     }
     _disposed = true;

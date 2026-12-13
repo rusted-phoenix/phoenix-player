@@ -41,16 +41,26 @@ async fn serve() -> (String, Mock) {
             post(
                 |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
                     record(&m, "/oauth/token", &h, b.clone());
+                    // Like Trakt for a revoked / used refresh token.
+                    if b["refresh_token"] == "dead" {
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            axum::Json(json!({ "error": "invalid_grant" })),
+                        );
+                    }
                     let grant = b["grant_type"].as_str().unwrap_or_default();
                     let (acc, ref_tok, exp) = if grant == "authorization_code" {
                         ("acc_pkce", "ref_pkce", 3600)
                     } else {
                         ("acc_refreshed", "ref_rotated", 7_776_000)
                     };
-                    axum::Json(json!({
-                        "access_token": acc, "refresh_token": ref_tok,
-                        "expires_in": exp, "created_at": now_unix(), "token_type": "bearer"
-                    }))
+                    (
+                        StatusCode::OK,
+                        axum::Json(json!({
+                            "access_token": acc, "refresh_token": ref_tok,
+                            "expires_in": exp, "created_at": now_unix(), "token_type": "bearer"
+                        })),
+                    )
                 },
             ),
         )
@@ -109,7 +119,14 @@ async fn serve() -> (String, Mock) {
             "/users/settings",
             get(|State(m): State<Mock>, h: HeaderMap| async move {
                 record(&m, "/users/settings", &h, Value::Null);
-                axum::Json(json!({ "user": { "username": "phoenix_fan" } }))
+                // A token Trakt revoked before it expired.
+                if h.get("authorization").is_some_and(|v| v == "Bearer revoked") {
+                    return (StatusCode::UNAUTHORIZED, axum::Json(Value::Null));
+                }
+                (
+                    StatusCode::OK,
+                    axum::Json(json!({ "user": { "username": "phoenix_fan" } })),
+                )
             }),
         )
         .route(
@@ -176,16 +193,47 @@ async fn serve() -> (String, Mock) {
         )
         .route(
             "/sync/watched/shows",
-            get(|State(m): State<Mock>, h: HeaderMap| async move {
-                record(&m, "/sync/watched/shows", &h, Value::Null);
-                // Show snapshots: one without an IMDb id (Trakt id 42), one with.
-                axum::Json(json!([
-                    { "show": { "title": "Snapshot Show", "ids": { "trakt": 42, "imdb": null } },
-                      "seasons": [{ "number": 1, "episodes": [{ "number": 1 }] }] },
-                    { "show": { "title": "Listed Show", "ids": { "trakt": 7, "imdb": "tt0000555" } },
-                      "seasons": [{ "number": 2, "episodes": [{ "number": 3 }] }] }
-                ]))
-            }),
+            get(
+                |State(m): State<Mock>, h: HeaderMap, uri: axum::http::Uri| async move {
+                    let query = uri.query().unwrap_or_default().to_owned();
+                    record(&m, "/sync/watched/shows", &h, json!(query));
+                    // Show snapshots: one without an IMDb id (Trakt id 42), one with.
+                    let mut shows = json!([
+                        { "plays": 1, "last_watched_at": "2026-12-13T18:47:00.000Z",
+                          "show": { "title": "Snapshot Show", "aired_episodes": 1, "ids": { "trakt": 42, "imdb": null } },
+                          "seasons": [{ "number": 1, "episodes": [{ "number": 1 }] }] },
+                        { "plays": 1, "last_watched_at": "2026-12-13T18:47:00.000Z",
+                          "show": { "title": "Listed Show", "aired_episodes": 10, "ids": { "trakt": 7, "imdb": "tt0000555" } },
+                          "seasons": [{ "number": 2, "episodes": [{ "number": 3 }] }] }
+                    ]);
+                    // Like Trakt since July 2026: no seasons unless asked for.
+                    if !query.split('&').any(|kv| kv == "extended=progress") {
+                        for e in shows.as_array_mut().unwrap() {
+                            e.as_object_mut().unwrap().remove("seasons");
+                        }
+                    }
+                    axum::Json(shows)
+                },
+            ),
+        )
+        .route(
+            "/shows/{id}/progress/watched",
+            get(
+                |State(m): State<Mock>,
+                 h: HeaderMap,
+                 axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    record(&m, "/shows/progress", &h, json!(id));
+                    if id == "tt0000666" {
+                        let v: Value = serde_json::from_str(include_str!(
+                            "../tests/fixtures/show_progress_watched.json"
+                        ))
+                        .unwrap();
+                        (StatusCode::OK, axum::Json(v))
+                    } else {
+                        (StatusCode::NOT_FOUND, axum::Json(Value::Null))
+                    }
+                },
+            ),
         )
         .route(
             "/search/imdb/{id}",
@@ -207,14 +255,24 @@ async fn serve() -> (String, Mock) {
             "/sync/history",
             post(
                 |State(m): State<Mock>, h: HeaderMap, axum::Json(b): axum::Json<Value>| async move {
-                    record(&m, "/sync/history", &h, b);
-                    // Trakt's documented shape: one of the two movies is unknown.
+                    record(&m, "/sync/history", &h, b.clone());
+                    // Trakt's documented shape; tt0000111 is a movie it doesn't know.
+                    let unknown = |v: &Value| v["ids"]["imdb"] == "tt0000111";
+                    let movies = b["movies"].as_array().cloned().unwrap_or_default();
+                    let missing: Vec<Value> = movies.iter().filter(|v| unknown(v)).cloned().collect();
+                    let episodes: usize = b["shows"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|s| s["seasons"].as_array().cloned().unwrap_or_default())
+                        .map(|s| s["episodes"].as_array().map_or(0, Vec::len))
+                        .sum();
                     (
                         StatusCode::CREATED,
                         axum::Json(json!({
-                            "added": { "movies": 1, "episodes": 0 },
+                            "added": { "movies": movies.len() - missing.len(), "episodes": episodes },
                             "not_found": {
-                                "movies": [{ "ids": { "imdb": "tt0000111" } }],
+                                "movies": missing,
                                 "shows": [], "seasons": [], "episodes": [], "ids": []
                             }
                         })),
@@ -810,4 +868,256 @@ async fn device_sign_in_stops_when_the_code_is_denied() {
         Err(TraktError::AuthDenied(_))
     ));
     assert!(!acct.is_connected().await);
+}
+
+#[tokio::test]
+async fn watched_shows_asks_for_seasons_and_finds_fully_watched_shows() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let shows = client.watched_shows_for("tok", &[]).await.unwrap();
+    // The seasons are asked for: without them no episode would be found.
+    let query = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(p, ..)| p == "/sync/watched/shows")
+        .map(|(.., q)| q.as_str().unwrap_or_default().to_owned())
+        .unwrap();
+    assert!(query.contains("extended=progress"), "{query}");
+    assert_eq!(
+        shows.episodes,
+        [TraktEpisode {
+            show_imdb_id: "tt0000555".into(),
+            season: 2,
+            episode: 3,
+        }]
+    );
+    assert_eq!(shows.shows.len(), 1);
+    assert!(!shows.shows[0].fully_watched);
+}
+
+#[test]
+fn parses_watched_shows_progress_fixture() {
+    let v: Value = serde_json::from_str(include_str!(
+        "../tests/fixtures/watched_shows_progress.json"
+    ))
+    .unwrap();
+    let by_trakt_id = HashMap::from([(42, "tt0000777".to_owned())]);
+    let parsed = parse_watched_shows_full(&v, &by_trakt_id);
+    // Specials count as watched episodes but not toward "fully watched".
+    assert_eq!(parsed.episodes.len(), 6);
+    assert!(parsed.episodes.contains(&TraktEpisode {
+        show_imdb_id: "tt0000555".into(),
+        season: 0,
+        episode: 1,
+    }));
+    let by_id: HashMap<&str, &TraktWatchedShow> = parsed
+        .shows
+        .iter()
+        .map(|s| (s.media.imdb_id.as_str(), s))
+        .collect();
+    let full = by_id["tt0000555"];
+    assert!(full.fully_watched);
+    assert_eq!(full.media.kind, TraktKind::Show);
+    assert_eq!(full.media.title, "Listed Show");
+    assert_eq!(full.media.year, Some(2021));
+    assert_eq!(
+        full.last_watched_at,
+        parse_trakt_time("2026-12-13T18:47:00Z")
+    );
+    assert!(!by_id["tt0000666"].fully_watched);
+    // Matched by its Trakt id, though the snapshot has no IMDb id.
+    assert!(by_id["tt0000777"].fully_watched);
+    // Without the match, that show is skipped.
+    assert_eq!(parse_watched_shows_full(&v, &HashMap::new()).shows.len(), 2);
+}
+
+#[test]
+fn parses_trakt_times() {
+    assert_eq!(parse_trakt_time("1970-01-01T00:00:00.000Z"), Some(0));
+    assert_eq!(
+        parse_trakt_time("2026-12-13T18:47:00.000Z"),
+        Some(1_797_187_620)
+    );
+    assert_eq!(parse_trakt_time("2000-02-29T12:00:00Z"), Some(951_825_600));
+    assert_eq!(parse_trakt_time("2026-12-13"), None);
+    assert_eq!(parse_trakt_time("2026-13-01T00:00:00Z"), None);
+    assert_eq!(parse_trakt_time("garbage"), None);
+}
+
+#[test]
+fn watched_shows_plan_imports_finished_shows_and_never_marks_new_seasons() {
+    let show = |id: &str| TraktMedia {
+        kind: TraktKind::Show,
+        imdb_id: id.into(),
+        title: id.into(),
+        year: None,
+    };
+    let remote = |id: &str, full: bool, last: i64| TraktWatchedShow {
+        media: show(id),
+        fully_watched: full,
+        last_watched_at: Some(last),
+    };
+    let t = 1_800_000_000;
+    let remote_shows = [
+        remote("tt_done_both", true, t),
+        remote("tt_done_remote", true, t),
+        remote("tt_partial_remote", false, t),
+        // Marked here long ago, finished on Trakt; then a new season aired.
+        remote("tt_new_season", false, t),
+        remote("tt_marked_later", false, t),
+    ];
+    let local = [
+        (show("tt_done_both"), t),
+        (show("tt_new_season"), t - 30 * 86_400),
+        (show("tt_marked_later"), t + 2 * 86_400),
+        (show("tt_only_here"), t),
+        // Marked here within a minute of Trakt's last watch: same mark.
+        (show("tt_partial_remote"), t + 60),
+    ];
+    let (import, push) = plan_watched_shows(&local, &remote_shows);
+    let imported: Vec<&str> = import.iter().map(|s| s.media.imdb_id.as_str()).collect();
+    assert_eq!(imported, ["tt_done_remote"]);
+    let pushed: Vec<&str> = push.iter().map(|m| m.imdb_id.as_str()).collect();
+    assert_eq!(pushed, ["tt_marked_later", "tt_only_here"]);
+}
+
+#[tokio::test]
+async fn marking_a_show_watched_adds_only_its_unwatched_aired_episodes() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let show = |id: &str| TraktMedia {
+        kind: TraktKind::Show,
+        imdb_id: id.into(),
+        title: String::new(),
+        year: None,
+    };
+    let added = client
+        .add_show_to_history("tok", &show("tt0000666"))
+        .await
+        .unwrap();
+    assert_eq!(added.episodes, 3);
+    let sent = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, ..)| p == "/sync/history")
+        .map(|(.., b)| b.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(sent.len(), 1);
+    // S01E01 is already watched: sending it again would add a second play.
+    assert_eq!(
+        sent[0],
+        json!({ "shows": [{ "ids": { "imdb": "tt0000666" }, "seasons": [
+            { "number": 1, "episodes": [{ "number": 2 }] },
+            { "number": 2, "episodes": [{ "number": 1 }, { "number": 2 }] }
+        ] }] })
+    );
+
+    // A show Trakt doesn't know by IMDb id is sent as a show (reported not found).
+    client
+        .add_show_to_history("tok", &show("tt0000999"))
+        .await
+        .unwrap();
+    let last = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(p, ..)| p == "/sync/history")
+        .map(|(.., b)| b.clone())
+        .unwrap();
+    assert_eq!(last["shows"][0]["ids"]["imdb"], "tt0000999");
+    assert!(last["shows"][0].get("seasons").is_none());
+}
+
+#[tokio::test]
+async fn large_history_adds_are_sent_in_chunks_and_counted_together() {
+    let (base, mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    let movies: Vec<TraktMedia> = (0..250)
+        .map(|i| TraktMedia {
+            kind: TraktKind::Movie,
+            imdb_id: format!("tt9{i:06}"),
+            title: String::new(),
+            year: None,
+        })
+        .collect();
+    let added = client.add_to_history("tok", &movies).await.unwrap();
+    assert_eq!(added.movies, 250);
+    let posts = mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, ..)| p == "/sync/history")
+        .count();
+    assert_eq!(posts, 3);
+}
+
+#[tokio::test]
+async fn a_rejected_token_is_refreshed_once_and_the_call_retried() {
+    let (base, mock) = serve().await;
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let revoked = TraktTokens {
+        access_token: "revoked".into(),
+        refresh_token: "refresh-me".into(),
+        expires_at: now_unix() + 30 * 86_400,
+        redirect_uri: None,
+    };
+    secrets
+        .set(TOKENS_KEY, &serde_json::to_string(&revoked).unwrap())
+        .unwrap();
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+    let name = acct
+        .with_token(|t| {
+            let c = acct.client();
+            async move { c.username(&t).await }
+        })
+        .await
+        .unwrap();
+    assert_eq!(name, "phoenix_fan");
+    assert_eq!(acct.access_token().await.unwrap(), "acc_refreshed");
+    let seen = mock.seen.lock().unwrap();
+    assert_eq!(seen.iter().filter(|(p, ..)| p == "/oauth/token").count(), 1);
+    assert_eq!(
+        seen.iter().filter(|(p, ..)| p == "/users/settings").count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_refused_refresh_token_ends_the_session() {
+    let (base, _mock) = serve().await;
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
+    let dead = TraktTokens {
+        access_token: "old".into(),
+        refresh_token: "dead".into(),
+        expires_at: now_unix() + 60,
+        redirect_uri: None,
+    };
+    secrets
+        .set(TOKENS_KEY, &serde_json::to_string(&dead).unwrap())
+        .unwrap();
+    secrets.set(USERNAME_KEY, "phoenix_fan").unwrap();
+    let acct = TraktAccount::new(cfg(&base), secrets.clone()).unwrap();
+    assert!(matches!(
+        acct.access_token().await,
+        Err(TraktError::SessionExpired)
+    ));
+    assert!(!acct.is_connected().await);
+    assert!(secrets.get(TOKENS_KEY).unwrap().is_none());
+    assert!(acct.username().is_none());
+}
+
+#[test]
+fn unwatched_progress_skips_completed_episodes_and_specials() {
+    let v: Value =
+        serde_json::from_str(include_str!("../tests/fixtures/show_progress_watched.json")).unwrap();
+    let eps = parse_unwatched_progress(&v, "tt0000666");
+    let pairs: Vec<(u32, u32)> = eps.iter().map(|e| (e.season, e.episode)).collect();
+    assert_eq!(pairs, [(1, 2), (2, 1), (2, 2)]);
 }

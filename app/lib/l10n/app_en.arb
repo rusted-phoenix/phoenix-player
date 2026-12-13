@@ -804,6 +804,14 @@
       }
     }
   },
+  "syncShowsImported": "{count, plural, =1{1 show marked watched} other{{count} shows marked watched}}",
+  "@syncShowsImported": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "syncFavoritesSent": "{count, plural, =1{1 favorite sent} other{{count} favorites sent}}",
   "@syncFavoritesSent": {
     "placeholders": {
@@ -828,6 +836,14 @@
       }
     }
   },
+  "syncShowsSent": "{count, plural, =1{1 watched show sent} other{{count} watched shows sent}}",
+  "@syncShowsSent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "syncNotFound": "{count} not found on Trakt",
   "@syncNotFound": {
     "placeholders": {
@@ -846,6 +862,7 @@
     }
   },
   "errorTraktClientId": "Trakt rejected that Client ID. Check your Trakt Client ID in Settings → Accounts.",
+  "errorTraktSessionExpired": "Your Trakt sign-in expired. Connect to Trakt again in Settings → Accounts.",
   "errorOsLogin": "Wrong username, password, or API key.",
   "errorOsApiKey": "OpenSubtitles.com rejected that API key (HTTP 403). Check your consumer API key.",
   "secretStoreAndroid": "Phoenix's private app storage",

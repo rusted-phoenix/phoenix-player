@@ -1778,6 +1778,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 episode imported} other{{count} episodes imported}}'**
   String syncEpisodesImported(int count);
 
+  /// No description provided for @syncShowsImported.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 show marked watched} other{{count} shows marked watched}}'**
+  String syncShowsImported(int count);
+
   /// No description provided for @syncFavoritesSent.
   ///
   /// In en, this message translates to:
@@ -1795,6 +1801,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 episode sent} other{{count} episodes sent}}'**
   String syncEpisodesSent(int count);
+
+  /// No description provided for @syncShowsSent.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 watched show sent} other{{count} watched shows sent}}'**
+  String syncShowsSent(int count);
 
   /// No description provided for @syncNotFound.
   ///
@@ -1819,6 +1831,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Trakt rejected that Client ID. Check your Trakt Client ID in Settings → Accounts.'**
   String get errorTraktClientId;
+
+  /// No description provided for @errorTraktSessionExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Trakt sign-in expired. Connect to Trakt again in Settings → Accounts.'**
+  String get errorTraktSessionExpired;
 
   /// No description provided for @errorOsLogin.
   ///

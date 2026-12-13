@@ -5,7 +5,9 @@ use super::accounts::{push_episodes_in_background, push_toggle_in_background, Tr
 use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, state};
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
-use phoenix_store::{dir_size_bytes, remove_dir_contents_except, AppStore, StoredSettings};
+use phoenix_store::{
+    dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, StoredSettings,
+};
 use phoenix_torrent::TorrentEngine;
 
 /// Returns persisted settings.
@@ -101,11 +103,25 @@ pub fn set_season_watched(
     episodes: Vec<u32>,
     watched: bool,
 ) -> Result<()> {
+    let store = &state()?.store;
     let pairs: Vec<(u32, u32)> = episodes.into_iter().map(|e| (season, e)).collect();
-    state()?
-        .store
-        .set_episodes_watched(&show_imdb_id, &pairs, watched)?;
-    push_episodes_in_background(show_imdb_id, pairs, watched);
+    // Each add on Trakt is another play: send only episodes not watched here yet
+    // (those already watched were sent when they were marked, or by a sync).
+    let already: std::collections::HashSet<String> = store
+        .list_watched_episodes(Some(&show_imdb_id))
+        .into_iter()
+        .collect();
+    let to_send: Vec<(u32, u32)> = if watched {
+        pairs
+            .iter()
+            .copied()
+            .filter(|&(s, e)| !already.contains(&episode_watched_key(&show_imdb_id, s, e)))
+            .collect()
+    } else {
+        pairs.clone()
+    };
+    store.set_episodes_watched(&show_imdb_id, &pairs, watched)?;
+    push_episodes_in_background(show_imdb_id, to_send, watched);
     Ok(())
 }
 

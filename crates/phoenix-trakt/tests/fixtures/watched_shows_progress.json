@@ -1,0 +1,88 @@
+[
+  {
+    "plays": 4,
+    "last_watched_at": "2026-12-13T18:47:00.000Z",
+    "last_updated_at": "2026-12-13T18:47:00.000Z",
+    "reset_at": null,
+    "show": {
+      "ids": {
+        "imdb": "tt0000555",
+        "plex": { "guid": "0123456789abcdef01234567", "slug": "listed-show" },
+        "slug": "listed-show",
+        "tmdb": 1001,
+        "tvdb": 2001,
+        "trakt": 7
+      },
+      "year": 2021,
+      "title": "Listed Show",
+      "aired_episodes": 3
+    },
+    "seasons": [
+      {
+        "number": 0,
+        "episodes": [
+          { "number": 1, "plays": 1, "last_watched_at": "2026-12-13T18:40:00.000Z" }
+        ]
+      },
+      {
+        "number": 1,
+        "episodes": [
+          { "number": 1, "plays": 1, "last_watched_at": "2026-12-13T18:41:00.000Z" },
+          { "number": 2, "plays": 1, "last_watched_at": "2026-12-13T18:42:00.000Z" }
+        ]
+      },
+      {
+        "number": 2,
+        "episodes": [
+          { "number": 1, "plays": 1, "last_watched_at": "2026-12-13T18:47:00.000Z" }
+        ]
+      }
+    ]
+  },
+  {
+    "plays": 1,
+    "last_watched_at": "2025-03-30T07:00:00.000Z",
+    "last_updated_at": "2025-03-30T07:00:00.000Z",
+    "reset_at": null,
+    "show": {
+      "ids": {
+        "imdb": "tt0000666",
+        "slug": "half-watched-show",
+        "tmdb": 1002,
+        "tvdb": 2002,
+        "trakt": 8
+      },
+      "year": 2025,
+      "title": "Half Watched Show",
+      "aired_episodes": 20
+    },
+    "seasons": [
+      {
+        "number": 1,
+        "episodes": [
+          { "number": 1, "plays": 1, "last_watched_at": "2025-03-30T07:00:00.000Z" }
+        ]
+      }
+    ]
+  },
+  {
+    "plays": 1,
+    "last_watched_at": "2023-11-11T11:55:00.000Z",
+    "last_updated_at": "2023-11-11T11:55:00.000Z",
+    "reset_at": null,
+    "show": {
+      "ids": { "imdb": null, "slug": "snapshot-show", "tmdb": null, "tvdb": null, "trakt": 42 },
+      "year": 2019,
+      "title": "Snapshot Show",
+      "aired_episodes": 1
+    },
+    "seasons": [
+      {
+        "number": 1,
+        "episodes": [
+          { "number": 1, "plays": 1, "last_watched_at": "2023-11-11T11:55:00.000Z" }
+        ]
+      }
+    ]
+  }
+]

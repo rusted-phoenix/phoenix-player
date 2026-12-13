@@ -54,6 +54,30 @@ void main() {
     expect(state.favorites['tt0000002']!.movie, same(fresh));
   });
 
+  test('un-marking a watched show un-marks its episodes, not other shows\' ones', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final library = container.read(libraryProvider.notifier);
+    final show = LibraryEntry.fromStored(_media('tt0000005', isMovie: false));
+    library
+      ..setSeasonWatched('tt0000005', 1, [1, 2], true)
+      ..setSeasonWatched('tt00000050', 1, [1], true)
+      ..toggleWatched(show);
+    expect(container.read(libraryProvider).watchedEpisodes, hasLength(3));
+
+    library.toggleWatched(show);
+    final state = container.read(libraryProvider);
+    expect(state.isWatched('tt0000005'), isFalse);
+    expect(state.watchedEpisodes, {episodeWatchedKey('tt00000050', 1, 1)});
+
+    // A movie has no episodes to touch.
+    final movie = LibraryEntry.fromStored(_media('tt0000006'));
+    library
+      ..toggleWatched(movie)
+      ..toggleWatched(movie);
+    expect(container.read(libraryProvider).watchedEpisodes, hasLength(1));
+  });
+
   test('Continue Watching shows one card per movie or episode, the latest torrent', () {
     final items = [
       _progress('tt0000001', 'b' * 40, 30), // newest: the torrent switched to

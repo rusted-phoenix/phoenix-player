@@ -9,8 +9,8 @@
 //! - [`TraktAccount`]: the signed-in session. Tokens live in a
 //!   [`SecretStore`] (OS keychain / app-private file on Android), never in the
 //!   app's JSON state, and are refreshed automatically before they expire.
-//! - [`plan_two_way`] / [`plan_two_way_episodes`]: pure merge logic used to
-//!   sync local lists.
+//! - [`plan_two_way`] / [`plan_two_way_episodes`] / [`plan_watched_shows`]: pure
+//!   merge logic used to sync local lists.
 
 use axum::Router;
 use axum::extract::State;
@@ -52,6 +52,11 @@ const TOKENS_KEY: &str = "trakt.tokens";
 const USERNAME_KEY: &str = "trakt.username";
 /// Refresh the access token when it expires within this window.
 const REFRESH_MARGIN_SECS: i64 = 24 * 3600;
+/// Movies / shows per `POST /sync/*` request: a first sync can send hundreds,
+/// and one huge request is slow and can hit the request timeout.
+const TITLES_PER_POST: usize = 100;
+/// Episodes per `POST /sync/history*` request.
+const EPISODES_PER_POST: usize = 500;
 
 /// Errors from Trakt calls.
 #[derive(Debug, thiserror::Error)]
@@ -97,6 +102,10 @@ pub enum TraktError {
     /// Keychain failure.
     #[error(transparent)]
     Secrets(#[from] SecretError),
+    /// Trakt refused the saved session (refresh token revoked or expired); the
+    /// session was forgotten and the user has to connect again.
+    #[error("Trakt sign-in expired; connect to Trakt again")]
+    SessionExpired,
 }
 
 /// Movie or show.
@@ -724,7 +733,12 @@ impl TraktClient {
     /// first page (e.g. 100 items) when no page is asked for, so lists longer than
     /// that were cut short. Endpoints that don't paginate send no page count and
     /// are read once.
-    async fn get_all_pages(&self, token: &str, path: &str) -> Result<Value, TraktError> {
+    async fn get_all_pages(
+        &self,
+        token: &str,
+        path: &str,
+        extra: &[(&str, &str)],
+    ) -> Result<Value, TraktError> {
         /// Items asked for per page; Trakt clamps this to its own maximum.
         const PAGE_LIMIT: u32 = 1000;
         /// Hard stop against a misbehaving server.
@@ -734,7 +748,8 @@ impl TraktClient {
         loop {
             let rb = self
                 .request(reqwest::Method::GET, path, Some(token))
-                .query(&[("page", page), ("limit", PAGE_LIMIT)]);
+                .query(&[("page", page), ("limit", PAGE_LIMIT)])
+                .query(extra);
             let (v, page_count) = self.send_json_paged(rb).await?;
             match v {
                 Value::Array(items) => {
@@ -907,7 +922,7 @@ impl TraktClient {
         path: &str,
         kind: TraktKind,
     ) -> Result<Vec<TraktMedia>, TraktError> {
-        let v = self.get_all_pages(token, path).await?;
+        let v = self.get_all_pages(token, path, &[]).await?;
         Ok(parse_media_list(&v, kind))
     }
 
@@ -923,19 +938,40 @@ impl TraktClient {
     }
 
     /// Like [`Self::watched_episodes`], but makes sure the shows in `local_show_ids`
-    /// (IMDb ids) are recognised. The show object inside Trakt's watched list is a
-    /// cached snapshot whose IMDb id can be missing or differ from the one Trakt
-    /// resolves on add; such a show's episodes would look unwatched and be added
-    /// again on every sync. So each local show not found by IMDb id is looked up
-    /// once (`/search/imdb`) and matched by its Trakt id instead.
+    /// are recognised (see [`Self::watched_shows_for`]).
     pub async fn watched_episodes_for(
         &self,
         token: &str,
         local_show_ids: &[String],
     ) -> Result<Vec<TraktEpisode>, TraktError> {
+        Ok(self
+            .watched_shows_for(token, local_show_ids)
+            .await?
+            .episodes)
+    }
+
+    /// The user's watched shows: every watched episode, plus which shows are
+    /// watched to the end.
+    ///
+    /// Since July 2026 Trakt's `/sync/watched/shows` leaves the seasons out
+    /// unless `extended=progress` is asked for; without them every show looked
+    /// unwatched and no episode was ever imported.
+    ///
+    /// The show object inside Trakt's watched list is a cached snapshot whose
+    /// IMDb id can be missing or differ from the one Trakt resolves on add; such
+    /// a show's episodes would look unwatched and be added again on every sync.
+    /// So each show in `local_show_ids` (IMDb ids) not found by IMDb id is looked
+    /// up once (`/search/imdb`) and matched by its Trakt id instead.
+    pub async fn watched_shows_for(
+        &self,
+        token: &str,
+        local_show_ids: &[String],
+    ) -> Result<TraktWatchedShows, TraktError> {
         /// Lookups per sync at most (each is one request).
         const MAX_LOOKUPS: usize = 50;
-        let v = self.get_all_pages(token, "/sync/watched/shows").await?;
+        let v = self
+            .get_all_pages(token, "/sync/watched/shows", &[("extended", "progress")])
+            .await?;
         let listed: HashSet<&str> = v
             .as_array()
             .into_iter()
@@ -960,7 +996,7 @@ impl TraktClient {
                 Err(e) => tracing::warn!(error = %e, imdb, "trakt show lookup failed"),
             }
         }
-        Ok(parse_watched_shows_with(&v, &by_trakt_id))
+        Ok(parse_watched_shows_full(&v, &by_trakt_id))
     }
 
     /// Trakt id of the show with this IMDb id, if Trakt knows it.
@@ -985,13 +1021,47 @@ impl TraktClient {
         token: &str,
         items: &[TraktEpisode],
     ) -> Result<TraktAdded, TraktError> {
-        if items.is_empty() {
-            return Ok(TraktAdded::default());
+        let mut total = TraktAdded::default();
+        for chunk in items.chunks(EPISODES_PER_POST) {
+            let rb = self
+                .request(reqwest::Method::POST, "/sync/history", Some(token))
+                .json(&episodes_body(chunk));
+            total = total.plus(parse_added(&self.send_json(rb).await?));
         }
+        Ok(total)
+    }
+
+    /// Aired episodes of a show (IMDb id) the user has not watched yet, specials
+    /// aside (`/shows/{id}/progress/watched`); `None` when Trakt doesn't know the show.
+    pub async fn unwatched_aired_episodes(
+        &self,
+        token: &str,
+        show_imdb_id: &str,
+    ) -> Result<Option<Vec<TraktEpisode>>, TraktError> {
+        let path = format!("/shows/{}/progress/watched", show_imdb_id.trim());
         let rb = self
-            .request(reqwest::Method::POST, "/sync/history", Some(token))
-            .json(&episodes_body(items));
-        Ok(parse_added(&self.send_json(rb).await?))
+            .request(reqwest::Method::GET, &path, Some(token))
+            .query(&[("hidden", "false"), ("specials", "false")]);
+        match self.send_json(rb).await {
+            Ok(v) => Ok(Some(parse_unwatched_progress(&v, show_imdb_id.trim()))),
+            Err(TraktError::Status { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Marks a whole show watched: adds only its aired episodes that are not
+    /// watched yet. Adding the show itself would add another play to every
+    /// episode already watched.
+    pub async fn add_show_to_history(
+        &self,
+        token: &str,
+        show: &TraktMedia,
+    ) -> Result<TraktAdded, TraktError> {
+        match self.unwatched_aired_episodes(token, &show.imdb_id).await? {
+            Some(eps) => self.add_episodes_to_history(token, &eps).await,
+            // Unknown to Trakt by IMDb id: send it as is, Trakt reports it not found.
+            None => self.add_to_history(token, std::slice::from_ref(show)).await,
+        }
     }
 
     /// Removes individual episodes from watch history.
@@ -1000,13 +1070,13 @@ impl TraktClient {
         token: &str,
         items: &[TraktEpisode],
     ) -> Result<(), TraktError> {
-        if items.is_empty() {
-            return Ok(());
+        for chunk in items.chunks(EPISODES_PER_POST) {
+            let rb = self
+                .request(reqwest::Method::POST, "/sync/history/remove", Some(token))
+                .json(&episodes_body(chunk));
+            self.send_json(rb).await?;
         }
-        let rb = self
-            .request(reqwest::Method::POST, "/sync/history/remove", Some(token))
-            .json(&episodes_body(items));
-        self.send_json(rb).await.map(|_| ())
+        Ok(())
     }
 
     /// Movies + shows on the user's watchlist (fetched concurrently).
@@ -1025,13 +1095,14 @@ impl TraktClient {
         path: &str,
         items: &[TraktMedia],
     ) -> Result<TraktAdded, TraktError> {
-        if items.is_empty() {
-            return Ok(TraktAdded::default());
+        let mut total = TraktAdded::default();
+        for chunk in items.chunks(TITLES_PER_POST) {
+            let rb = self
+                .request(reqwest::Method::POST, path, Some(token))
+                .json(&items_body(chunk));
+            total = total.plus(parse_added(&self.send_json(rb).await?));
         }
-        let rb = self
-            .request(reqwest::Method::POST, path, Some(token))
-            .json(&items_body(items));
-        Ok(parse_added(&self.send_json(rb).await?))
+        Ok(total)
     }
 
     /// Adds titles to the watchlist; returns what Trakt reports it added.
@@ -1088,6 +1159,19 @@ pub struct TraktAdded {
     pub episodes: u32,
     /// Items Trakt could not match to a title (by any id), across all kinds.
     pub not_found: u32,
+}
+
+impl TraktAdded {
+    /// Both counts added together (results of several requests).
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            movies: self.movies.saturating_add(other.movies),
+            shows: self.shows.saturating_add(other.shows),
+            episodes: self.episodes.saturating_add(other.episodes),
+            not_found: self.not_found.saturating_add(other.not_found),
+        }
+    }
 }
 
 /// Parses the response of `POST /sync/watchlist` or `POST /sync/history`.
@@ -1172,6 +1256,26 @@ fn episodes_body(items: &[TraktEpisode]) -> Value {
     json!({ "shows": shows })
 }
 
+/// A show in the user's Trakt watched list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraktWatchedShow {
+    /// The show (kind [`TraktKind::Show`]).
+    pub media: TraktMedia,
+    /// Every aired episode (specials aside) is watched.
+    pub fully_watched: bool,
+    /// When an episode of it was last watched (Unix seconds), if Trakt says.
+    pub last_watched_at: Option<i64>,
+}
+
+/// The user's Trakt watched shows ([`TraktClient::watched_shows_for`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TraktWatchedShows {
+    /// Every watched episode.
+    pub episodes: Vec<TraktEpisode>,
+    /// Every show with at least one watched episode.
+    pub shows: Vec<TraktWatchedShow>,
+}
+
 /// Parses `/sync/watched/shows` into individual watched episodes (skipping shows
 /// without an IMDb id).
 pub fn parse_watched_shows(v: &Value) -> Vec<TraktEpisode> {
@@ -1184,12 +1288,23 @@ pub fn parse_watched_shows_with(
     v: &Value,
     imdb_by_trakt_id: &HashMap<u64, String>,
 ) -> Vec<TraktEpisode> {
-    let mut out = Vec::new();
+    parse_watched_shows_full(v, imdb_by_trakt_id).episodes
+}
+
+/// Parses `/sync/watched/shows?extended=progress`: the watched episodes and, per
+/// show, whether every aired episode is watched (the show's `aired_episodes`
+/// against its distinct watched episodes outside season 0).
+pub fn parse_watched_shows_full(
+    v: &Value,
+    imdb_by_trakt_id: &HashMap<u64, String>,
+) -> TraktWatchedShows {
+    let mut out = TraktWatchedShows::default();
     let Some(shows) = v.as_array() else {
         return out;
     };
     for entry in shows {
-        let ids = &entry["show"]["ids"];
+        let show = &entry["show"];
+        let ids = &show["ids"];
         let Some(imdb) = ids["trakt"]
             .as_u64()
             .and_then(|id| imdb_by_trakt_id.get(&id))
@@ -1201,24 +1316,130 @@ pub fn parse_watched_shows_with(
         if !imdb.starts_with("tt") {
             continue;
         }
-        let Some(seasons) = entry["seasons"].as_array() else {
-            continue;
-        };
-        for s in seasons {
+        let mut regular: HashSet<(u32, u32)> = HashSet::new();
+        for s in entry["seasons"].as_array().into_iter().flatten() {
             let Some(season) = s["number"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
                 continue;
             };
-            let Some(eps) = s["episodes"].as_array() else {
-                continue;
-            };
-            for e in eps {
+            for e in s["episodes"].as_array().into_iter().flatten() {
                 if let Some(episode) = e["number"].as_u64().and_then(|n| u32::try_from(n).ok()) {
-                    out.push(TraktEpisode {
+                    out.episodes.push(TraktEpisode {
                         show_imdb_id: imdb.to_owned(),
                         season,
                         episode,
                     });
+                    if season > 0 {
+                        regular.insert((season, episode));
+                    }
                 }
+            }
+        }
+        let aired = show["aired_episodes"].as_u64().unwrap_or(0);
+        out.shows.push(TraktWatchedShow {
+            media: TraktMedia {
+                kind: TraktKind::Show,
+                imdb_id: imdb.to_owned(),
+                title: show["title"].as_str().unwrap_or_default().to_owned(),
+                year: show["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
+            },
+            fully_watched: aired > 0 && regular.len() as u64 >= aired,
+            last_watched_at: entry["last_watched_at"].as_str().and_then(parse_trakt_time),
+        });
+    }
+    out
+}
+
+/// Parses a Trakt UTC timestamp (`2026-12-13T18:47:00.000Z`) into Unix seconds.
+pub fn parse_trakt_time(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let (date, time) = s.split_once('T')?;
+    let mut d = date.splitn(3, '-');
+    let year: i64 = d.next()?.parse().ok()?;
+    let month: i64 = d.next()?.parse().ok()?;
+    let day: i64 = d.next()?.parse().ok()?;
+    let time = time.strip_suffix('Z').unwrap_or(time);
+    let time = time.split('.').next()?;
+    let mut t = time.splitn(3, ':');
+    let hour: i64 = t.next()?.parse().ok()?;
+    let minute: i64 = t.next()?.parse().ok()?;
+    let second: i64 = t.next().map_or(Some(0), |x| x.parse().ok())?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
+        return None;
+    }
+    // Days from civil (proleptic Gregorian), H. Hinnant's algorithm.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
+/// How much later than Trakt's last watch of a partly watched show a local
+/// "whole show watched" mark must be to be sent: covers clocks that differ
+/// between devices and Trakt rounding watch times to the minute.
+const SHOW_MARK_SLACK_SECS: i64 = 3600;
+
+/// Plan for shows marked watched as a whole: `(to_import_locally, to_push_to_trakt)`.
+///
+/// `local` = shows marked watched here, with when they were marked (Unix seconds).
+/// - Import: shows Trakt has watched to the end that are not marked here.
+/// - Push: shows marked here that Trakt has no history for at all, or that were
+///   marked after Trakt's last watch of them. A show marked long ago that Trakt
+///   has since seen new episodes for (a new season) is not sent again, since
+///   that would mark the new, unwatched episodes as watched.
+pub fn plan_watched_shows(
+    local: &[(TraktMedia, i64)],
+    remote: &[TraktWatchedShow],
+) -> (Vec<TraktWatchedShow>, Vec<TraktMedia>) {
+    let local_ids: HashSet<&str> = local.iter().map(|(m, _)| m.imdb_id.as_str()).collect();
+    let remote_by_id: HashMap<&str, &TraktWatchedShow> = remote
+        .iter()
+        .map(|r| (r.media.imdb_id.as_str(), r))
+        .collect();
+    let import = remote
+        .iter()
+        .filter(|r| r.fully_watched && !local_ids.contains(r.media.imdb_id.as_str()))
+        .cloned()
+        .collect();
+    let push = local
+        .iter()
+        .filter(
+            |(m, marked_at)| match remote_by_id.get(m.imdb_id.as_str()) {
+                None => true,
+                Some(r) if r.fully_watched => false,
+                Some(r) => r
+                    .last_watched_at
+                    .is_none_or(|last| *marked_at > last.saturating_add(SHOW_MARK_SLACK_SECS)),
+            },
+        )
+        .map(|(m, _)| m.clone())
+        .collect();
+    (import, push)
+}
+
+/// Parses `/shows/{id}/progress/watched` into the aired episodes not completed yet.
+pub fn parse_unwatched_progress(v: &Value, show_imdb_id: &str) -> Vec<TraktEpisode> {
+    let mut out = Vec::new();
+    for s in v["seasons"].as_array().into_iter().flatten() {
+        let Some(season) = s["number"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
+            continue;
+        };
+        if season == 0 {
+            continue;
+        }
+        for e in s["episodes"].as_array().into_iter().flatten() {
+            if e["completed"].as_bool() == Some(true) {
+                continue;
+            }
+            if let Some(episode) = e["number"].as_u64().and_then(|n| u32::try_from(n).ok()) {
+                out.push(TraktEpisode {
+                    show_imdb_id: show_imdb_id.to_owned(),
+                    season,
+                    episode,
+                });
             }
         }
     }
@@ -1302,6 +1523,9 @@ pub struct TraktAccount {
     client: TraktClient,
     secrets: Arc<dyn SecretStore>,
     tokens: tokio::sync::Mutex<Option<TraktTokens>>,
+    /// Held for a whole two-way sync, so two syncs never send the same items
+    /// twice (each send adds another play on Trakt).
+    sync_lock: tokio::sync::Mutex<()>,
 }
 
 impl TraktAccount {
@@ -1314,6 +1538,7 @@ impl TraktAccount {
             client: TraktClient::new(cfg)?,
             secrets,
             tokens: tokio::sync::Mutex::new(saved),
+            sync_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -1457,14 +1682,71 @@ impl TraktAccount {
         if current.expires_at - now_unix() > REFRESH_MARGIN_SECS {
             return Ok(current.access_token);
         }
-        let fresh = self
+        self.refresh_locked(&mut guard, &current).await
+    }
+
+    /// Exchanges `current`'s refresh token for new tokens and keeps them. When
+    /// Trakt refuses the refresh token (revoked, expired or already used), the
+    /// session is dead: it is forgotten so Settings shows "not connected"
+    /// instead of every call failing.
+    async fn refresh_locked(
+        &self,
+        guard: &mut Option<TraktTokens>,
+        current: &TraktTokens,
+    ) -> Result<String, TraktError> {
+        match self
             .client
             .refresh(&current.refresh_token, current.redirect_uri.as_deref())
-            .await?;
-        self.save_tokens(Some(&fresh))?;
-        let token = fresh.access_token.clone();
-        *guard = Some(fresh);
-        Ok(token)
+            .await
+        {
+            Ok(fresh) => {
+                self.save_tokens(Some(&fresh))?;
+                let token = fresh.access_token.clone();
+                *guard = Some(fresh);
+                Ok(token)
+            }
+            Err(TraktError::Status {
+                status: 400 | 401, ..
+            }) => {
+                tracing::warn!("trakt refused the refresh token; forgetting the session");
+                *guard = None;
+                self.save_tokens(None)?;
+                let _ = self.secrets.delete(USERNAME_KEY);
+                Err(TraktError::SessionExpired)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Runs `f` with a valid access token. When Trakt answers 401 (the token
+    /// was revoked or expired early), refreshes once and runs `f` again.
+    pub async fn with_token<T, F, Fut>(&self, f: F) -> Result<T, TraktError>
+    where
+        F: Fn(String) -> Fut,
+        Fut: std::future::Future<Output = Result<T, TraktError>>,
+    {
+        let token = self.access_token().await?;
+        match f(token.clone()).await {
+            Err(TraktError::Status { status: 401, .. }) => {
+                let fresh = {
+                    let mut guard = self.tokens.lock().await;
+                    let current = guard.clone().ok_or(TraktError::NotConnected)?;
+                    if current.access_token == token {
+                        self.refresh_locked(&mut guard, &current).await?
+                    } else {
+                        // Another call refreshed meanwhile.
+                        current.access_token
+                    }
+                };
+                f(fresh).await
+            }
+            other => other,
+        }
+    }
+
+    /// Waits until no other sync runs; hold the guard for a whole sync.
+    pub async fn sync_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.sync_lock.lock().await
     }
 }
 

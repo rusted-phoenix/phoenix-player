@@ -4384,17 +4384,21 @@ impl SseDecode for crate::api::accounts::TraktSyncReportItem {
         let mut var_importedBookmarks = <u32>::sse_decode(deserializer);
         let mut var_importedWatched = <u32>::sse_decode(deserializer);
         let mut var_importedEpisodes = <u32>::sse_decode(deserializer);
+        let mut var_importedShows = <u32>::sse_decode(deserializer);
         let mut var_pushedBookmarks = <u32>::sse_decode(deserializer);
         let mut var_pushedWatched = <u32>::sse_decode(deserializer);
         let mut var_pushedEpisodes = <u32>::sse_decode(deserializer);
+        let mut var_pushedShows = <u32>::sse_decode(deserializer);
         let mut var_notFound = <u32>::sse_decode(deserializer);
         return crate::api::accounts::TraktSyncReportItem {
             imported_bookmarks: var_importedBookmarks,
             imported_watched: var_importedWatched,
             imported_episodes: var_importedEpisodes,
+            imported_shows: var_importedShows,
             pushed_bookmarks: var_pushedBookmarks,
             pushed_watched: var_pushedWatched,
             pushed_episodes: var_pushedEpisodes,
+            pushed_shows: var_pushedShows,
             not_found: var_notFound,
         };
     }
@@ -5556,9 +5560,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::accounts::TraktSyncReportItem
             self.imported_bookmarks.into_into_dart().into_dart(),
             self.imported_watched.into_into_dart().into_dart(),
             self.imported_episodes.into_into_dart().into_dart(),
+            self.imported_shows.into_into_dart().into_dart(),
             self.pushed_bookmarks.into_into_dart().into_dart(),
             self.pushed_watched.into_into_dart().into_dart(),
             self.pushed_episodes.into_into_dart().into_dart(),
+            self.pushed_shows.into_into_dart().into_dart(),
             self.not_found.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -6429,9 +6435,11 @@ impl SseEncode for crate::api::accounts::TraktSyncReportItem {
         <u32>::sse_encode(self.imported_bookmarks, serializer);
         <u32>::sse_encode(self.imported_watched, serializer);
         <u32>::sse_encode(self.imported_episodes, serializer);
+        <u32>::sse_encode(self.imported_shows, serializer);
         <u32>::sse_encode(self.pushed_bookmarks, serializer);
         <u32>::sse_encode(self.pushed_watched, serializer);
         <u32>::sse_encode(self.pushed_episodes, serializer);
+        <u32>::sse_encode(self.pushed_shows, serializer);
         <u32>::sse_encode(self.not_found, serializer);
     }
 }

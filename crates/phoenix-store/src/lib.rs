@@ -571,7 +571,16 @@ impl AppStore for JsonFileStore {
 
     fn toggle_watched(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
         self.write_and_persist(|g| {
-            let now_present = if g.watched.remove(&item.imdb_id).is_some() {
+            let now_present = if let Some(old) = g.watched.remove(&item.imdb_id) {
+                // Un-marking a whole show un-marks its episodes too, like Trakt
+                // (which removes the show's whole history); otherwise a sync would
+                // send those episodes back and mark the show watched again.
+                if old.kind == MediaKind::Show {
+                    let prefix = format!("{}:", item.imdb_id.trim());
+                    g.watched_episodes.retain(|k| !k.starts_with(&prefix));
+                    g.watched_episode_dates
+                        .retain(|k, _| !k.starts_with(&prefix));
+                }
                 false
             } else {
                 if item.added_at == 0 {
@@ -1244,6 +1253,40 @@ mod tests {
         assert_eq!(freed, 3072);
         assert_eq!(dir_size_bytes(&dir), 0);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unmarking_a_watched_show_unmarks_its_episodes_only() {
+        let dir = temp_path("unwatch-show");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        let mut show = sample_movie("tt7631058");
+        show.kind = MediaKind::Show;
+        store
+            .set_episodes_watched("tt7631058", &[(1, 1), (1, 2)], true)
+            .unwrap();
+        // Another show whose id starts the same way keeps its episodes.
+        store
+            .set_episodes_watched("tt76310580", &[(1, 1)], true)
+            .unwrap();
+        assert!(store.toggle_watched(show.clone()).unwrap());
+        assert_eq!(store.list_watched_episodes(Some("tt7631058")).len(), 2);
+        assert!(!store.toggle_watched(show).unwrap());
+        assert!(store.list_watched_episodes(Some("tt7631058")).is_empty());
+        assert!(
+            !store
+                .list_watched_episode_dates()
+                .keys()
+                .any(|k| k.starts_with("tt7631058:"))
+        );
+        assert_eq!(store.list_watched_episodes(Some("tt76310580")).len(), 1);
+
+        // Un-marking a movie touches no episodes.
+        store.set_episodes_watched("tt1", &[(1, 1)], true).unwrap();
+        let movie = sample_movie("tt1");
+        assert!(store.toggle_watched(movie.clone()).unwrap());
+        assert!(!store.toggle_watched(movie).unwrap());
+        assert_eq!(store.list_watched_episodes(Some("tt1")).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

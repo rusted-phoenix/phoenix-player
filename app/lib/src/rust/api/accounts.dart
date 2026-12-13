@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `current_oscom`, `current_trakt`, `drop_phone`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `push_episodes_in_background`, `push_toggle_in_background`, `relogin_opensubtitles`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `set_current_oscom`, `set_current_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_device_auth`, `trakt`
+// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `change_key`, `current_oscom`, `current_trakt`, `drop_phone`, `episode_change_key`, `key`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `note_changes`, `push_episodes_in_background`, `push_toggle_in_background`, `recent_changes`, `relogin_opensubtitles`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `set_current_oscom`, `set_current_trakt`, `sync_with_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_device_auth`, `trakt`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingTraktAuth`, `SavedOsLogin`, `SavedTraktApp`, `TraktList`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -60,7 +60,9 @@ Future<void> traktDisconnect() =>
     RustLib.instance.api.crateApiAccountsTraktDisconnect();
 
 /// Two-way, additive sync: Bookmarks ↔ Trakt watchlist (movies + shows),
-/// Watched movies ↔ Trakt history. Nothing is deleted on either side.
+/// Watched movies ↔ Trakt history, watched episodes ↔ Trakt history, and shows
+/// marked watched as a whole ↔ shows Trakt has watched to the end. Nothing is
+/// deleted on either side.
 Future<TraktSyncReportItem> traktSyncNow() =>
     RustLib.instance.api.crateApiAccountsTraktSyncNow();
 
@@ -267,6 +269,9 @@ class TraktSyncReportItem {
   /// Trakt watched episodes added to local per-episode watched state.
   final int importedEpisodes;
 
+  /// Shows Trakt has watched to the end, marked watched here.
+  final int importedShows;
+
   /// Local Bookmarks Trakt confirmed it added to the watchlist.
   final int pushedBookmarks;
 
@@ -276,6 +281,9 @@ class TraktSyncReportItem {
   /// Local watched episodes Trakt confirmed it added to history.
   final int pushedEpisodes;
 
+  /// Shows marked watched here that were sent to Trakt as watched.
+  final int pushedShows;
+
   /// Local items Trakt could not match to a title (sent again on every sync).
   final int notFound;
 
@@ -283,9 +291,11 @@ class TraktSyncReportItem {
     required this.importedBookmarks,
     required this.importedWatched,
     required this.importedEpisodes,
+    required this.importedShows,
     required this.pushedBookmarks,
     required this.pushedWatched,
     required this.pushedEpisodes,
+    required this.pushedShows,
     required this.notFound,
   });
 
@@ -297,9 +307,11 @@ class TraktSyncReportItem {
       importedBookmarks.hashCode ^
       importedWatched.hashCode ^
       importedEpisodes.hashCode ^
+      importedShows.hashCode ^
       pushedBookmarks.hashCode ^
       pushedWatched.hashCode ^
       pushedEpisodes.hashCode ^
+      pushedShows.hashCode ^
       notFound.hashCode;
 
   @override
@@ -310,8 +322,10 @@ class TraktSyncReportItem {
           importedBookmarks == other.importedBookmarks &&
           importedWatched == other.importedWatched &&
           importedEpisodes == other.importedEpisodes &&
+          importedShows == other.importedShows &&
           pushedBookmarks == other.pushedBookmarks &&
           pushedWatched == other.pushedWatched &&
           pushedEpisodes == other.pushedEpisodes &&
+          pushedShows == other.pushedShows &&
           notFound == other.notFound;
 }

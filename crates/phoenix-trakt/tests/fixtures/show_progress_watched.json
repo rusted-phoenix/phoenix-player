@@ -1,0 +1,39 @@
+{
+  "aired": 4,
+  "completed": 1,
+  "last_watched_at": "2025-03-30T07:00:00.000Z",
+  "reset_at": null,
+  "seasons": [
+    {
+      "number": 1,
+      "title": "Season 1",
+      "aired": 2,
+      "completed": 1,
+      "stats": { "play_count": 1, "minutes_watched": 60, "minutes_left": 60 },
+      "episodes": [
+        { "number": 1, "completed": true, "last_watched_at": "2025-03-30T07:00:00.000Z", "stats": { "play_count": 1, "minutes_watched": 60 } },
+        { "number": 2, "completed": false, "last_watched_at": null, "stats": { "play_count": 0, "minutes_watched": 0 } }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Season 2",
+      "aired": 2,
+      "completed": 0,
+      "stats": { "play_count": 0, "minutes_watched": 0, "minutes_left": 90 },
+      "episodes": [
+        { "number": 1, "completed": false, "last_watched_at": null, "stats": { "play_count": 0, "minutes_watched": 0 } },
+        { "number": 2, "completed": false, "last_watched_at": null, "stats": { "play_count": 0, "minutes_watched": 0 } }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Season 3",
+      "aired": 0,
+      "completed": 0,
+      "stats": { "play_count": 0, "minutes_watched": 0, "minutes_left": 0 },
+      "episodes": []
+    }
+  ],
+  "hidden_seasons": []
+}

@@ -1050,6 +1050,17 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String syncShowsImported(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Serien als gesehen markiert',
+      one: '1 Serie als gesehen markiert',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String syncFavoritesSent(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1083,6 +1094,17 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String syncShowsSent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gesehene Serien gesendet',
+      one: '1 gesehene Serie gesendet',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String syncNotFound(int count) {
     return '$count nicht auf Trakt gefunden';
   }
@@ -1098,6 +1120,10 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get errorTraktClientId =>
       'Trakt hat diese Client-ID abgelehnt. Prüfe deine Trakt-Client-ID unter Einstellungen → Konten.';
+
+  @override
+  String get errorTraktSessionExpired =>
+      'Deine Trakt-Anmeldung ist abgelaufen. Verbinde Trakt unter Einstellungen → Konten erneut.';
 
   @override
   String get errorOsLogin =>

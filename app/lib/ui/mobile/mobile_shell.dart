@@ -10,6 +10,7 @@ import '../desktop/desktop_wallpaper.dart' show shellWallpaperProvider, wallpape
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_widgets.dart' show MobileAndroidNavScrim;
+import '../../features/accounts/application/accounts_providers.dart' show traktAutoSyncProvider;
 import '../../l10n/l10n.dart';
 
 /// Height of the floating tab dock.
@@ -104,6 +105,8 @@ class _MobileLiquidGlassShellState extends ConsumerState<MobileLiquidGlassShell>
 
   @override
   Widget build(BuildContext context) {
+    // Background Trakt sync while the app runs (never throws).
+    ref.watch(traktAutoSyncProvider);
     final active = _index;
     return Scaffold(
       backgroundColor: PhoenixColors.bg,

@@ -5,6 +5,29 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Trakt: a show you've watched to the end on Trakt (or on another device) is now marked
+  watched here too, and a show you mark watched as a whole is sent to Trakt by sync.
+- Trakt: the app now syncs in the background while it's open (every 30 minutes and when
+  you come back to it), so changes from your other devices show up without restarting.
+  Phones and tablets now sync on their own too; before, only computers and TVs did.
+
+### Fixed
+
+- Trakt: watched episodes never came over from Trakt, so series watched on another
+  device didn't show up. Trakt changed how it lists watched shows, and the app now asks
+  for the episodes the new way.
+- Trakt: a sync sent your watched episodes to Trakt again every time, adding extra plays
+  to your Trakt history. Marking a whole show watched now adds only the episodes you
+  haven't watched yet, and only ones that have aired.
+- Trakt: pausing near the end of a film or episode and then closing the player didn't
+  mark it watched on Trakt.
+- Trakt: un-marking a show you had marked watched now clears its episodes too, like on
+  Trakt; before, the next sync marked it watched again.
+- Trakt: when your Trakt sign-in expires, Settings now shows you're signed out and asks
+  you to connect again, instead of every sync failing.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

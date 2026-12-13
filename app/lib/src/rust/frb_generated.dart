@@ -3849,16 +3849,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TraktSyncReportItem dco_decode_trakt_sync_report_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return TraktSyncReportItem(
       importedBookmarks: dco_decode_u_32(arr[0]),
       importedWatched: dco_decode_u_32(arr[1]),
       importedEpisodes: dco_decode_u_32(arr[2]),
-      pushedBookmarks: dco_decode_u_32(arr[3]),
-      pushedWatched: dco_decode_u_32(arr[4]),
-      pushedEpisodes: dco_decode_u_32(arr[5]),
-      notFound: dco_decode_u_32(arr[6]),
+      importedShows: dco_decode_u_32(arr[3]),
+      pushedBookmarks: dco_decode_u_32(arr[4]),
+      pushedWatched: dco_decode_u_32(arr[5]),
+      pushedEpisodes: dco_decode_u_32(arr[6]),
+      pushedShows: dco_decode_u_32(arr[7]),
+      notFound: dco_decode_u_32(arr[8]),
     );
   }
 
@@ -5168,17 +5170,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_importedBookmarks = sse_decode_u_32(deserializer);
     var var_importedWatched = sse_decode_u_32(deserializer);
     var var_importedEpisodes = sse_decode_u_32(deserializer);
+    var var_importedShows = sse_decode_u_32(deserializer);
     var var_pushedBookmarks = sse_decode_u_32(deserializer);
     var var_pushedWatched = sse_decode_u_32(deserializer);
     var var_pushedEpisodes = sse_decode_u_32(deserializer);
+    var var_pushedShows = sse_decode_u_32(deserializer);
     var var_notFound = sse_decode_u_32(deserializer);
     return TraktSyncReportItem(
       importedBookmarks: var_importedBookmarks,
       importedWatched: var_importedWatched,
       importedEpisodes: var_importedEpisodes,
+      importedShows: var_importedShows,
       pushedBookmarks: var_pushedBookmarks,
       pushedWatched: var_pushedWatched,
       pushedEpisodes: var_pushedEpisodes,
+      pushedShows: var_pushedShows,
       notFound: var_notFound,
     );
   }
@@ -6256,9 +6262,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.importedBookmarks, serializer);
     sse_encode_u_32(self.importedWatched, serializer);
     sse_encode_u_32(self.importedEpisodes, serializer);
+    sse_encode_u_32(self.importedShows, serializer);
     sse_encode_u_32(self.pushedBookmarks, serializer);
     sse_encode_u_32(self.pushedWatched, serializer);
     sse_encode_u_32(self.pushedEpisodes, serializer);
+    sse_encode_u_32(self.pushedShows, serializer);
     sse_encode_u_32(self.notFound, serializer);
   }
 

@@ -260,8 +260,8 @@ class _TvShellState extends ConsumerState<TvShell> {
 
   @override
   Widget build(BuildContext context) {
-    // One Trakt sync per launch when an account is connected (never throws).
-    ref.watch(traktStartupSyncProvider);
+    // Background Trakt sync while the app runs (never throws).
+    ref.watch(traktAutoSyncProvider);
     final active = _activeItem;
 
     return PopScope(
