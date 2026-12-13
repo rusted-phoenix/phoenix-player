@@ -1959,6 +1959,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resetTiming => 'Reset timing (G / H keys)';
 
   @override
+  String get resetTimingTouch => 'Reset timing';
+
+  @override
   String get dismiss => 'Dismiss';
 
   @override

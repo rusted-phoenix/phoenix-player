@@ -532,6 +532,7 @@
   "noOnlineSubtitles": "Nessun sottotitolo online trovato per questo titolo.",
   "subtitleTimingOffset": "Ritardo dei sottotitoli",
   "resetTiming": "Ripristina sincronia (tasti G / H)",
+  "resetTimingTouch": "Ripristina sincronia",
   "dismiss": "Ignora",
   "stallCouldNotOpen": "Impossibile aprire questo torrent",
   "stallLookingForPeers": "Ancora in cerca di peer · {seconds} s",

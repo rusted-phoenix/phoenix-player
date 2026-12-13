@@ -3302,7 +3302,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                       );
                     }
                     if (_tab == 2) {
-                      return _SyncAndStyleTab(
+                      return SyncAndStyleTab(
                         delaySecs: widget.subDelaySecs,
                         scale: widget.subScale,
                         onChangeDelay: widget.onChangeSubDelay,
@@ -3420,8 +3420,12 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
   }
 }
 
-class _SyncAndStyleTab extends StatelessWidget {
-  const _SyncAndStyleTab({
+/// The Sync tab of the Audio & subtitles panel: subtitle timing and size
+/// (public for its layout test).
+@visibleForTesting
+class SyncAndStyleTab extends StatelessWidget {
+  /// Timing [delaySecs] and size [scale], changed through the callbacks.
+  const SyncAndStyleTab({
     required this.delaySecs,
     required this.scale,
     required this.onChangeDelay,
@@ -3436,7 +3440,8 @@ class _SyncAndStyleTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sign = delaySecs > 0 ? '+' : '';
-    return Padding(
+    // Scrolls: a phone on its side leaves the panel little height.
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3477,7 +3482,8 @@ class _SyncAndStyleTab extends StatelessWidget {
             child: TextButton(
               onPressed: delaySecs == 0 ? null : () => onChangeDelay(0),
               child: Text(
-                context.l10n.resetTiming,
+                // The G / H keys only where there is a keyboard.
+                isDesktopHost ? context.l10n.resetTiming : context.l10n.resetTimingTouch,
                 style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
               ),
             ),

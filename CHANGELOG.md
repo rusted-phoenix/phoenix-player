@@ -12,6 +12,8 @@ also its release notes on GitHub.
   with the sound mixed down to stereo, and starts playing within seconds.
 - A cast no longer stops when the TV drops the connection while a film is loading: it
   tries again, then moves on to a version the TV can play.
+- The subtitle Sync tab is no longer cut off on a phone on its side: it scrolls, and
+  phones no longer mention keyboard keys there.
 - The cast remote on a phone no longer slides under the player's top bar (most of all with
   the phone on its side), and the download status shows once instead of twice.
 - Casting an MP4 film whose sound had to be converted: the TV's own progress bar started

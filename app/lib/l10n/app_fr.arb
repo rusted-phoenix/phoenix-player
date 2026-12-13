@@ -532,6 +532,7 @@
   "noOnlineSubtitles": "Aucun sous-titre en ligne trouvé pour ce titre.",
   "subtitleTimingOffset": "Décalage des sous-titres",
   "resetTiming": "Réinitialiser le décalage (touches G / H)",
+  "resetTimingTouch": "Réinitialiser le décalage",
   "dismiss": "Ignorer",
   "stallCouldNotOpen": "Impossible d’ouvrir ce torrent",
   "stallLookingForPeers": "Recherche de pairs · {seconds} s",

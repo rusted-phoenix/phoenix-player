@@ -3296,6 +3296,12 @@ abstract class AppLocalizations {
   /// **'Reset timing (G / H keys)'**
   String get resetTiming;
 
+  /// Subtitle Sync tab button on phones and tablets (no keyboard keys to mention).
+  ///
+  /// In en, this message translates to:
+  /// **'Reset timing'**
+  String get resetTimingTouch;
+
   /// No description provided for @dismiss.
   ///
   /// In en, this message translates to:

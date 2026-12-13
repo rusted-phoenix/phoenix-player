@@ -1582,6 +1582,10 @@
   "noOnlineSubtitles": "No online subtitles found for this title.",
   "subtitleTimingOffset": "Subtitle timing offset",
   "resetTiming": "Reset timing (G / H keys)",
+  "resetTimingTouch": "Reset timing",
+  "@resetTimingTouch": {
+    "description": "Subtitle Sync tab button on phones and tablets (no keyboard keys to mention)."
+  },
   "dismiss": "Dismiss",
   "stallCouldNotOpen": "Couldn't open this torrent",
   "stallLookingForPeers": "Still looking for peers · {seconds}s",

@@ -1983,6 +1983,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get resetTiming => 'Restablecer sincronía (teclas G / H)';
 
   @override
+  String get resetTimingTouch => 'Restablecer sincronía';
+
+  @override
   String get dismiss => 'Descartar';
 
   @override

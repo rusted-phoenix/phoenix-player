@@ -1973,6 +1973,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get resetTiming => 'Timing zurücksetzen (Tasten G / H)';
 
   @override
+  String get resetTimingTouch => 'Timing zurücksetzen';
+
+  @override
   String get dismiss => 'Ausblenden';
 
   @override

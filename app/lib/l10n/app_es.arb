@@ -532,6 +532,7 @@
   "noOnlineSubtitles": "No se encontraron subtítulos en línea para este título.",
   "subtitleTimingOffset": "Desfase de subtítulos",
   "resetTiming": "Restablecer sincronía (teclas G / H)",
+  "resetTimingTouch": "Restablecer sincronía",
   "dismiss": "Descartar",
   "stallCouldNotOpen": "No se pudo abrir este torrent",
   "stallLookingForPeers": "Aún buscando pares · {seconds} s",

@@ -1981,6 +1981,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get resetTiming => 'Ripristina sincronia (tasti G / H)';
 
   @override
+  String get resetTimingTouch => 'Ripristina sincronia';
+
+  @override
   String get dismiss => 'Ignora';
 
   @override

@@ -1986,6 +1986,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get resetTiming => 'Réinitialiser le décalage (touches G / H)';
 
   @override
+  String get resetTimingTouch => 'Réinitialiser le décalage';
+
+  @override
   String get dismiss => 'Ignorer';
 
   @override

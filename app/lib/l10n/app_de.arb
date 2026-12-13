@@ -532,6 +532,7 @@
   "noOnlineSubtitles": "Keine Online-Untertitel für diesen Titel gefunden.",
   "subtitleTimingOffset": "Untertitel-Verschiebung",
   "resetTiming": "Timing zurücksetzen (Tasten G / H)",
+  "resetTimingTouch": "Timing zurücksetzen",
   "dismiss": "Ausblenden",
   "stallCouldNotOpen": "Dieser Torrent konnte nicht geöffnet werden",
   "stallLookingForPeers": "Suche noch nach Peers · {seconds} s",
