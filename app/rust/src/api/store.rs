@@ -3,10 +3,12 @@
 
 use super::accounts::{push_episodes_in_background, push_toggle_in_background, TraktList};
 use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, state};
+use super::discover::now_unix;
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
 use phoenix_store::{
-    dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, StoredSettings,
+    dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, MediaKind,
+    StoredMedia, StoredSettings,
 };
 use phoenix_torrent::TorrentEngine;
 
@@ -123,6 +125,50 @@ pub fn set_season_watched(
     store.set_episodes_watched(&show_imdb_id, &pairs, watched)?;
     push_episodes_in_background(show_imdb_id, to_send, watched);
     Ok(())
+}
+
+/// After a show was marked watched as a whole: marks each of its aired episodes
+/// watched too (specials and episodes not out yet stay as they are). Local only:
+/// the show's own Trakt push already covers its episodes there. Also fills in
+/// shows marked watched before episodes followed the show. Returns `true` when
+/// episodes were added (reload the library then).
+pub async fn fill_watched_show_episodes(show_imdb_id: String) -> Result<bool> {
+    let st = state()?;
+    let (catalog, store) = (st.catalog.clone(), st.store.clone());
+    run(async move {
+        let show = catalog.show(&show_imdb_id).await?;
+        let aired = show.aired_episodes(now_unix());
+        Ok(store.fill_watched_show_episodes(&show_imdb_id, &aired)? > 0)
+    })
+    .await
+}
+
+/// After episodes of a show changed (marked, un-marked, played to the end):
+/// marks the show watched once every aired episode is, and takes the mark away
+/// (episodes kept) when one isn't any more. Local only: Trakt has no separate
+/// mark for a show, its episodes are what it goes by. Returns `true` when the
+/// show's mark changed (reload the library then).
+pub async fn sync_show_watched(show_imdb_id: String) -> Result<bool> {
+    let st = state()?;
+    let (catalog, store) = (st.catalog.clone(), st.store.clone());
+    run(async move {
+        let show = catalog.show(&show_imdb_id).await?;
+        let aired = show.aired_episodes(now_unix());
+        let s = show.summary;
+        let media = StoredMedia {
+            imdb_id: s.imdb_id,
+            kind: MediaKind::Show,
+            title: s.title,
+            year: s.year,
+            num_seasons: s.num_seasons,
+            rating: s.rating,
+            poster: s.images.poster,
+            fanart: s.images.fanart,
+            added_at: 0,
+        };
+        Ok(store.sync_show_watched(media, &aired)?.is_some())
+    })
+    .await
 }
 
 /// Returns in-progress movies & episodes for "Continue Watching".

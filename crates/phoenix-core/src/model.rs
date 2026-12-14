@@ -122,6 +122,21 @@ pub struct Show {
     pub episodes: Vec<Episode>,
 }
 
+impl Show {
+    /// `(season, episode)` of every regular episode out by `now_unix`: specials
+    /// (season 0) and episodes that haven't aired yet are left out; one without
+    /// an air date counts as out, as on the details screens. "Watched every
+    /// episode" means these.
+    #[must_use]
+    pub fn aired_episodes(&self, now_unix: i64) -> Vec<(u32, u32)> {
+        self.episodes
+            .iter()
+            .filter(|e| e.season > 0 && e.first_aired.is_none_or(|t| t <= now_unix))
+            .map(|e| (e.season, e.episode))
+            .collect()
+    }
+}
+
 /// One episode of a show.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
@@ -205,6 +220,43 @@ pub fn best_source(sources: &[TorrentSource], max_height: u32) -> Option<&Torren
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aired_episodes_skip_specials_and_future_episodes() {
+        let ep = |season, episode, first_aired| Episode {
+            season,
+            episode,
+            title: String::new(),
+            overview: String::new(),
+            first_aired,
+            thumbnail: None,
+            torrents: Vec::new(),
+        };
+        let show = Show {
+            summary: ShowSummary {
+                imdb_id: "tt0000001".into(),
+                title: "Sintel".into(),
+                year: Some(2010),
+                num_seasons: 2,
+                rating: None,
+                images: Images::default(),
+            },
+            synopsis: String::new(),
+            genres: Vec::new(),
+            status: None,
+            network: None,
+            creators: Vec::new(),
+            cast: Vec::new(),
+            episodes: vec![
+                ep(0, 1, Some(10)),
+                ep(1, 1, Some(10)),
+                ep(1, 2, None),
+                ep(2, 1, Some(100)),
+                ep(2, 2, Some(101)),
+            ],
+        };
+        assert_eq!(show.aired_episodes(100), vec![(1, 1), (1, 2), (2, 1)]);
+    }
 
     fn src(q: &str, seeds: u32) -> TorrentSource {
         TorrentSource {

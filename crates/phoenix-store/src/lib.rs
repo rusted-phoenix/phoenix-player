@@ -291,6 +291,23 @@ pub trait AppStore: Send + Sync {
     /// Inserts watched-episode keys not yet present (e.g. Trakt watched-shows import);
     /// returns how many were added.
     fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError>;
+    /// Marks every `aired` `(season, episode)` of a show watched, but only while
+    /// the show itself is marked watched (it may have been un-marked while its
+    /// episode list was loading). Returns how many episodes were added.
+    fn fill_watched_show_episodes(
+        &self,
+        show_imdb_id: &str,
+        aired: &[(u32, u32)],
+    ) -> Result<usize, StoreError>;
+    /// Keeps a show's own watched mark in step with its episodes after they
+    /// changed: marks `show` watched once every `aired` episode is, and takes the
+    /// mark away (episodes kept) when one of them isn't. Nothing changes when
+    /// `aired` is empty. Returns `Some(now_watched)` when the mark changed.
+    fn sync_show_watched(
+        &self,
+        show: StoredMedia,
+        aired: &[(u32, u32)],
+    ) -> Result<Option<bool>, StoreError>;
 
     /// Returns saved playback progress for `key` (`imdb_id` or `imdb_id:SxxEyy`).
     fn get_progress(&self, key: &str) -> Option<WatchProgress>;
@@ -697,6 +714,63 @@ impl AppStore for JsonFileStore {
                 }
             }
             (added, added > 0)
+        })
+    }
+
+    fn fill_watched_show_episodes(
+        &self,
+        show_imdb_id: &str,
+        aired: &[(u32, u32)],
+    ) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            if !g
+                .watched
+                .get(show_imdb_id.trim())
+                .is_some_and(|m| m.kind == MediaKind::Show)
+            {
+                return (0, false);
+            }
+            let ts = next_activity_ts(g);
+            let mut added = 0;
+            for &(s, e) in aired {
+                let key = episode_watched_key(show_imdb_id, s, e);
+                if g.watched_episodes.insert(key.clone()) {
+                    g.watched_episode_dates.insert(key, ts);
+                    added += 1;
+                }
+            }
+            (added, added > 0)
+        })
+    }
+
+    fn sync_show_watched(
+        &self,
+        mut show: StoredMedia,
+        aired: &[(u32, u32)],
+    ) -> Result<Option<bool>, StoreError> {
+        self.write_and_persist(|g| {
+            if aired.is_empty() {
+                return (None, false);
+            }
+            let id = show.imdb_id.trim().to_owned();
+            let all_watched = aired
+                .iter()
+                .all(|&(s, e)| g.watched_episodes.contains(&episode_watched_key(&id, s, e)));
+            let marked = g.watched.contains_key(&id);
+            match (all_watched, marked) {
+                (true, false) => {
+                    show.kind = MediaKind::Show;
+                    show.imdb_id.clone_from(&id);
+                    show.added_at = next_activity_ts(g);
+                    g.watched.insert(id, show);
+                    (Some(true), true)
+                }
+                (false, true) => {
+                    g.watched.remove(&id);
+                    (Some(false), true)
+                }
+                _ => (None, false),
+            }
         })
     }
 
@@ -1253,6 +1327,62 @@ mod tests {
         assert_eq!(freed, 3072);
         assert_eq!(dir_size_bytes(&dir), 0);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn show_mark_follows_its_episodes_both_ways() {
+        let dir = temp_path("show-sync");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        let mut show = sample_movie("tt0000007");
+        show.kind = MediaKind::Show;
+        let aired = [(1, 1), (1, 2), (2, 1)];
+
+        // Filling does nothing while the show isn't marked watched.
+        assert_eq!(
+            store
+                .fill_watched_show_episodes("tt0000007", &aired)
+                .unwrap(),
+            0
+        );
+        assert!(store.list_watched_episodes(Some("tt0000007")).is_empty());
+
+        // Marked watched: every aired episode follows.
+        assert!(store.toggle_watched(show.clone()).unwrap());
+        store
+            .set_episodes_watched("tt0000007", &[(1, 1)], true)
+            .unwrap();
+        assert_eq!(
+            store
+                .fill_watched_show_episodes("tt0000007", &aired)
+                .unwrap(),
+            2
+        );
+        assert_eq!(store.list_watched_episodes(Some("tt0000007")).len(), 3);
+        assert_eq!(store.sync_show_watched(show.clone(), &aired).unwrap(), None);
+
+        // One episode un-marked: the show loses its mark, the others stay.
+        store.toggle_episode_watched("tt0000007", 2, 1).unwrap();
+        assert_eq!(
+            store.sync_show_watched(show.clone(), &aired).unwrap(),
+            Some(false)
+        );
+        assert!(store.list_watched().is_empty());
+        assert_eq!(store.list_watched_episodes(Some("tt0000007")).len(), 2);
+
+        // Watched again to the last aired episode: the show is marked again.
+        store.toggle_episode_watched("tt0000007", 2, 1).unwrap();
+        let mut bare = show.clone();
+        bare.added_at = 0;
+        assert_eq!(store.sync_show_watched(bare, &aired).unwrap(), Some(true));
+        let watched = store.list_watched();
+        assert_eq!(watched.len(), 1);
+        assert_eq!(watched[0].kind, MediaKind::Show);
+        assert!(watched[0].added_at > 0);
+
+        // No episode list: nothing to compare with, nothing changes.
+        assert_eq!(store.sync_show_watched(show, &[]).unwrap(), None);
+        assert_eq!(store.list_watched().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

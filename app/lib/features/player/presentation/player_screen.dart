@@ -1684,7 +1684,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       // library once for it, not on every later save.
       if (pos / dur >= 0.90 && _libraryReloadedFor != key) {
         _libraryReloadedFor = key;
-        ref.read(libraryProvider.notifier).reload();
+        final library = ref.read(libraryProvider.notifier)..reload();
+        // An episode played to the end may finish the whole show.
+        if (_active.season != null) unawaited(library.syncShowWatched(media.imdbId));
       }
     } catch (e) {
       debugPrint('persistProgress failed: $e');

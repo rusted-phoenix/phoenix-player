@@ -5,6 +5,13 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- A series and its episodes now stay in step. Marking a series watched also marks all
+  its episodes that are out, and watching (or marking) the last one you hadn't seen
+  marks the whole series watched. Un-marking an episode takes the series' mark away.
+  Series you marked watched before get their episodes checked when you next open them.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

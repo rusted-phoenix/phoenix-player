@@ -537,6 +537,26 @@ class LibraryNotifier extends Notifier<LibraryState> {
     try {
       store.toggleWatched(item: entry.stored);
     } catch (_) {}
+    // A whole show marked watched: its aired episodes follow.
+    if (removed == null && !entry.isMovie) unawaited(fillShowEpisodes(entry.id));
+  }
+
+  /// Marks every aired episode of [showImdbId] watched while the show itself
+  /// is marked watched (after marking it, or for a show marked before episodes
+  /// followed the show), then reloads. The episode list may need a catalog
+  /// lookup, so this finishes a moment later.
+  Future<void> fillShowEpisodes(String showImdbId) async {
+    try {
+      if (await store.fillWatchedShowEpisodes(showImdbId: showImdbId)) reload();
+    } catch (_) {}
+  }
+
+  /// Marks [showImdbId] watched once every aired episode is, or takes the mark
+  /// away when one isn't any more; call after its episodes changed.
+  Future<void> syncShowWatched(String showImdbId) async {
+    try {
+      if (await store.syncShowWatched(showImdbId: showImdbId)) reload();
+    } catch (_) {}
   }
 
   void toggleEpisodeWatched(String showImdbId, int season, int episode) {
@@ -555,6 +575,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     try {
       store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode);
     } catch (_) {}
+    unawaited(syncShowWatched(showImdbId));
   }
 
   void setSeasonWatched(String showImdbId, int season, List<int> episodes, bool watched) {
@@ -580,6 +601,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
         watched: watched,
       );
     } catch (_) {}
+    unawaited(syncShowWatched(showImdbId));
   }
 }
 

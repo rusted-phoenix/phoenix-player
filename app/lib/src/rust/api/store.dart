@@ -63,6 +63,24 @@ void setSeasonWatched({
   watched: watched,
 );
 
+/// After a show was marked watched as a whole: marks each of its aired episodes
+/// watched too (specials and episodes not out yet stay as they are). Local only:
+/// the show's own Trakt push already covers its episodes there. Also fills in
+/// shows marked watched before episodes followed the show. Returns `true` when
+/// episodes were added (reload the library then).
+Future<bool> fillWatchedShowEpisodes({required String showImdbId}) => RustLib
+    .instance
+    .api
+    .crateApiStoreFillWatchedShowEpisodes(showImdbId: showImdbId);
+
+/// After episodes of a show changed (marked, un-marked, played to the end):
+/// marks the show watched once every aired episode is, and takes the mark away
+/// (episodes kept) when one isn't any more. Local only: Trakt has no separate
+/// mark for a show, its episodes are what it goes by. Returns `true` when the
+/// show's mark changed (reload the library then).
+Future<bool> syncShowWatched({required String showImdbId}) =>
+    RustLib.instance.api.crateApiStoreSyncShowWatched(showImdbId: showImdbId);
+
 /// Returns in-progress movies & episodes for "Continue Watching".
 List<WatchProgressItem> listContinueWatching() =>
     RustLib.instance.api.crateApiStoreListContinueWatching();
