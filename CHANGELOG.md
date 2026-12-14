@@ -12,6 +12,10 @@ also its release notes on GitHub.
   marks the whole series watched. Un-marking an episode takes the series' mark away.
   Series you marked watched before get their episodes checked when you next open them.
 
+### Fixed
+
+- On phones, posters on Home, in Browse, search, Library and More Like This now show when a title is marked watched (dimmed poster with a check mark), as on desktop.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

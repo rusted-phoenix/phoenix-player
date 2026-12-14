@@ -1,5 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
@@ -34,17 +36,19 @@ void main() {
     var taps = 0;
     var holds = 0;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: SizedBox(
-            height: 206,
-            child: MobilePosterTile(
-              width: 126,
-              title: 'Sintel',
-              poster: null,
-              rating: null,
-              onTap: () => taps++,
-              onLongPress: () => holds++,
+      ProviderScope(
+        child: MaterialApp(
+          home: Center(
+            child: SizedBox(
+              height: 206,
+              child: MobilePosterTile(
+                width: 126,
+                title: 'Sintel',
+                poster: null,
+                rating: null,
+                onTap: () => taps++,
+                onLongPress: () => holds++,
+              ),
             ),
           ),
         ),
@@ -54,5 +58,45 @@ void main() {
     expect((taps, holds), (0, 1));
     await tester.tap(find.byType(MobilePosterTile));
     expect((taps, holds), (1, 1));
+  });
+
+  testWidgets('a phone poster tile marks a watched title, like the desktop card', (tester) async {
+    const sintel = MovieItem(
+      imdbId: 'tt0000001',
+      title: 'Sintel',
+      synopsis: '',
+      genres: [],
+      directors: [],
+      cast: [],
+      sources: [],
+    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    Widget tile(String? id) => SizedBox(
+          width: 126,
+          height: 206,
+          child: MobilePosterTile(title: 'Sintel', poster: null, rating: null, imdbId: id, onTap: () {}),
+        );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Row(children: [tile('tt0000001'), tile(null)]),
+        ),
+      ),
+    );
+    final check = find.byIcon(Icons.check_rounded);
+    expect(check, findsNothing);
+
+    container.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(sintel));
+    await tester.pump();
+    // Only the tile that knows its id shows the mark.
+    expect(check, findsOneWidget);
+
+    container.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(sintel));
+    await tester.pump();
+    expect(check, findsNothing);
   });
 }

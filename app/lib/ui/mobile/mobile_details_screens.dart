@@ -224,6 +224,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
+                            imdbId: s.imdbId,
                             onTap: () => context.pushReplacement('/movie', extra: s),
                           ),
                       ],
@@ -466,6 +467,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                               title: s.title,
                               poster: s.poster,
                               rating: s.rating,
+                              imdbId: s.imdbId,
                               onTap: () => context.pushReplacement('/show', extra: s),
                             ),
                         ],
@@ -1201,7 +1203,13 @@ class _MobileEpisodeCard extends StatelessWidget {
   }
 }
 
-typedef _RailItem = ({String title, String? poster, double? rating, VoidCallback onTap});
+typedef _RailItem = ({
+  String title,
+  String? poster,
+  double? rating,
+  String imdbId,
+  VoidCallback onTap,
+});
 
 /// "More Like This" rail: the same poster tiles and title style as Home.
 class _PosterRail extends StatelessWidget {
@@ -1230,6 +1238,7 @@ class _PosterRail extends StatelessWidget {
                 title: item.title,
                 poster: item.poster,
                 rating: item.rating,
+                imdbId: item.imdbId,
                 onTap: item.onTap,
               );
             },

@@ -232,12 +232,14 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       title: m.title,
                       poster: m.poster,
                       rating: m.rating,
+                      imdbId: m.imdbId,
                       onTap: () => context.push('/movie', extra: m),
                     ),
                     ShowItem s => MobilePosterTile(
                       title: s.title,
                       poster: s.poster,
                       rating: s.rating,
+                      imdbId: s.imdbId,
                       onTap: () => context.push('/show', extra: s),
                     ),
                     _ => const SizedBox.shrink(),
@@ -359,6 +361,7 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                   title: e.title,
                   poster: e.poster,
                   rating: e.rating,
+                  imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );
               },

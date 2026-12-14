@@ -590,6 +590,7 @@ class _MobilePosterRail extends StatelessWidget {
                   subtitle: sub,
                   poster: m.poster,
                   rating: m.rating,
+                  imdbId: m.imdbId,
                   onTap: () => onTap(m),
                 );
               },
@@ -643,6 +644,7 @@ class _MobileShowRail extends StatelessWidget {
                   subtitle: sub,
                   poster: s.poster,
                   rating: s.rating,
+                  imdbId: s.imdbId,
                   onTap: () => onTap(s),
                 );
               },
@@ -709,7 +711,10 @@ class _ContinueWatchingRail extends StatelessWidget {
 }
 
 /// Sleek iOS-style rounded poster tile with Liquid Glass rating badge.
-class MobilePosterTile extends StatelessWidget {
+///
+/// Given an [imdbId], a watched title is marked like the desktop cards: the
+/// poster dimmed, an accent rim and a small check badge top-left.
+class MobilePosterTile extends ConsumerWidget {
   const MobilePosterTile({
     super.key,
     required this.title,
@@ -720,6 +725,7 @@ class MobilePosterTile extends StatelessWidget {
     this.progress,
     this.subtitle,
     this.onLongPress,
+    this.imdbId,
   });
 
   final String title;
@@ -737,8 +743,14 @@ class MobilePosterTile extends StatelessWidget {
   /// Optional 1-line secondary label below the title (e.g. recommendation reason).
   final String? subtitle;
 
+  /// The title's id; when set, the tile shows whether it is marked watched.
+  final String? imdbId;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = imdbId;
+    // Per-tile select: a library change rebuilds only tiles whose mark flips.
+    final watched = id != null && ref.watch(libraryProvider.select((l) => l.isWatched(id)));
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -756,34 +768,66 @@ class MobilePosterTile extends StatelessWidget {
                     border: Border.all(color: PhoenixGlass.rim),
                     borderRadius: BorderRadius.circular(PhoenixRadius.md),
                   ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (poster != null)
-                        PhoenixNetworkImage(
-                          imageUrl: poster!,
-                          memCacheWidth: 320,
-                          errorWidget: (_, _, _) => const Center(
-                            child: Icon(Icons.movie_outlined, color: Colors.white24),
+                  // Watched: an accent rim drawn over the art, as on desktop.
+                  child: Container(
+                    foregroundDecoration: watched
+                        ? BoxDecoration(
+                            border: Border.all(color: PhoenixColors.borderAccent),
+                            borderRadius: BorderRadius.circular(PhoenixRadius.md),
+                          )
+                        : null,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (poster != null)
+                          // Dimmed in the image draw itself (no offscreen layer
+                          // per tile; the Watched grid is all dimmed).
+                          PhoenixNetworkImage(
+                            imageUrl: poster!,
+                            memCacheWidth: 320,
+                            color: watched ? const Color(0x55000000) : null,
+                            colorBlendMode: watched ? BlendMode.darken : null,
+                            errorWidget: (_, _, _) => const Center(
+                              child: Icon(Icons.movie_outlined, color: Colors.white24),
+                            ),
+                          )
+                        else
+                          const Center(child: Icon(Icons.movie_outlined, color: Colors.white24)),
+                        if (watched)
+                          Positioned(
+                            top: 7,
+                            left: 7,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC070709),
+                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
+                                border: Border.all(color: PhoenixColors.borderAccent),
+                              ),
+                              child: Icon(
+                                Icons.check_rounded,
+                                size: 11,
+                                color: PhoenixColors.accent,
+                                semanticLabel: context.l10n.navWatched,
+                              ),
+                            ),
                           ),
-                        )
-                      else
-                        const Center(child: Icon(Icons.movie_outlined, color: Colors.white24)),
-                      if (rating != null)
-                        Positioned(top: 7, right: 7, child: RatingPill(rating: rating!)),
-                      if (progress != null)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: LinearProgressIndicator(
-                            value: progress!.clamp(0.0, 1.0),
-                            minHeight: 4,
-                            color: PhoenixColors.accent,
-                            backgroundColor: const Color(0x66000000),
+                        if (rating != null)
+                          Positioned(top: 7, right: 7, child: RatingPill(rating: rating!)),
+                        if (progress != null)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: LinearProgressIndicator(
+                              value: progress!.clamp(0.0, 1.0),
+                              minHeight: 4,
+                              color: PhoenixColors.accent,
+                              backgroundColor: const Color(0x66000000),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
