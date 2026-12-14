@@ -40,16 +40,29 @@ class DesktopHomeScreen extends ConsumerWidget {
         child: SizedBox(
           width: 22,
           height: 22,
-          child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: PhoenixColors.textSecondary,
+          ),
         ),
       ),
       error: (e, _) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 36,
+              color: PhoenixColors.textMuted,
+            ),
             const SizedBox(height: 12),
-            Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body)),
+            Text(
+              '$e',
+              style: const TextStyle(
+                color: PhoenixColors.textSecondary,
+                fontSize: PhoenixType.body,
+              ),
+            ),
             const SizedBox(height: 16),
             PhoenixGoldButton(
               label: context.l10n.retry,
@@ -70,7 +83,9 @@ class DesktopHomeScreen extends ConsumerWidget {
           // The featured title's art becomes Home's blurred wallpaper.
           SetShellWallpaper(
             tab: '/home',
-            url: data.spotlight.isEmpty ? null : data.spotlight.first.fanart ?? data.spotlight.first.poster,
+            url: data.spotlight.isEmpty
+                ? null
+                : data.spotlight.first.fanart ?? data.spotlight.first.poster,
           ),
           if (data.spotlight.isNotEmpty) ...[
             _EditorialSectionHeader(
@@ -79,7 +94,10 @@ class DesktopHomeScreen extends ConsumerWidget {
               trailing: PhoenixGlass(
                 radius: PhoenixRadius.pill,
                 shadow: false,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 child: Text(
                   context.l10n.homeSpotlightCount(data.spotlight.length),
                   style: const TextStyle(
@@ -154,7 +172,11 @@ Widget _asyncRailSlot<T>({
 /// Resumes a Continue Watching card where it stopped (same torrent and file),
 /// or opens its details page when the card has no torrent to resume from.
 /// Shared by the desktop and TV Home screens.
-void resumeWatchProgress(BuildContext context, WidgetRef ref, WatchProgressItem p) {
+void resumeWatchProgress(
+  BuildContext context,
+  WidgetRef ref,
+  WatchProgressItem p,
+) {
   final magnet = p.magnet;
   if (magnet != null && magnet.isNotEmpty) {
     final epCode = p.season != null && p.episode != null
@@ -171,8 +193,8 @@ void resumeWatchProgress(BuildContext context, WidgetRef ref, WatchProgressItem 
           height: quality.contains('2160')
               ? 2160
               : quality.contains('720')
-                  ? 720
-                  : 1080,
+              ? 720
+              : 1080,
           seeds: 0,
           peers: 0,
           fileIndex: p.fileIndex,
@@ -196,15 +218,19 @@ class _HomeContinueWatchingSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final continueWatching = continueWatchingCards(ref.watch(continueWatchingProvider));
+    final continueWatching = continueWatchingCards(
+      ref.watch(continueWatchingProvider),
+    );
     if (continueWatching.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
       child: _ContinueWatchingRow(
         items: continueWatching,
         onResume: (p) => resumeWatchProgress(context, ref, p),
-        onOpenDetails: (p) => openLibraryEntry(context, LibraryEntry.fromStored(p.media)),
-        onDismiss: (p) => ref.read(continueWatchingProvider.notifier).removeCard(p),
+        onOpenDetails: (p) =>
+            openLibraryEntry(context, LibraryEntry.fromStored(p.media)),
+        onDismiss: (p) =>
+            ref.read(continueWatchingProvider.notifier).removeCard(p),
       ),
     );
   }
@@ -228,7 +254,24 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeTopPicks,
         movies: [for (final r in d) r.movie],
-        subtitles: [for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason)],
+        subtitles: [
+          for (final r in d)
+            pickReasonShort(
+              context.l10n,
+              r.reasonKind,
+              r.reasonValues,
+              r.reason,
+            ),
+        ],
+        subtitleTooltips: [
+          for (final r in d)
+            pickReasonLabel(
+              context.l10n,
+              r.reasonKind,
+              r.reasonValues,
+              r.reason,
+            ),
+        ],
         library: library,
         posterOnly: false,
         ref: ref,
@@ -279,7 +322,24 @@ class _HomeForYouShowsSection extends ConsumerWidget {
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeSeriesForYou,
         shows: [for (final r in d) r.show_],
-        subtitles: [for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason)],
+        subtitles: [
+          for (final r in d)
+            pickReasonShort(
+              context.l10n,
+              r.reasonKind,
+              r.reasonValues,
+              r.reason,
+            ),
+        ],
+        subtitleTooltips: [
+          for (final r in d)
+            pickReasonLabel(
+              context.l10n,
+              r.reasonKind,
+              r.reasonValues,
+              r.reason,
+            ),
+        ],
         library: library,
         ref: ref,
       ),
@@ -390,7 +450,9 @@ class _SpotlightGridState extends State<_SpotlightGrid> {
                   mainAxisSpacing: 14,
                   crossAxisSpacing: 14,
                   childAspectRatio: 1.65,
-                  children: [for (final m in side) _SpotlightMiniCard(movie: m)],
+                  children: [
+                    for (final m in side) _SpotlightMiniCard(movie: m),
+                  ],
                 ),
               ],
             ],
@@ -409,14 +471,26 @@ class _SpotlightGridState extends State<_SpotlightGrid> {
         final rowH = twoRows ? (height - gap) / 2 : height;
         Rect miniRect(int i) {
           final row = i ~/ 2;
-          final inRow = (twoRows && row == 1) ? side.length - 2 : math.min(side.length, 2);
+          final inRow = (twoRows && row == 1)
+              ? side.length - 2
+              : math.min(side.length, 2);
           final cellW = inRow > 1 ? (sideW - gap) / 2 : sideW;
-          return Rect.fromLTWH(sideX + (i % 2) * (cellW + gap), row * (rowH + gap), cellW, rowH);
+          return Rect.fromLTWH(
+            sideX + (i % 2) * (cellW + gap),
+            row * (rowH + gap),
+            cellW,
+            rowH,
+          );
         }
 
         final cards = <(int, Rect, Widget)>[
-          (0, Rect.fromLTWH(0, 0, heroW, height), _SpotlightHeroCard(movie: hero)),
-          for (var i = 0; i < side.length; i++) (i + 1, miniRect(i), _SpotlightMiniCard(movie: side[i])),
+          (
+            0,
+            Rect.fromLTWH(0, 0, heroW, height),
+            _SpotlightHeroCard(movie: hero),
+          ),
+          for (var i = 0; i < side.length; i++)
+            (i + 1, miniRect(i), _SpotlightMiniCard(movie: side[i])),
         ];
         final top = cards.where((c) => c.$1 == _top);
         return SizedBox(
@@ -459,7 +533,8 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
     final art = m.fanart ?? m.poster;
     final meta = [
       if (m.year != null) '${m.year}',
-      if (m.genres.isNotEmpty) m.genres.take(2).map((g) => genreLabel(context.l10n, g)).join(' · '),
+      if (m.genres.isNotEmpty)
+        m.genres.take(2).map((g) => genreLabel(context.l10n, g)).join(' · '),
     ].join('  ·  ');
 
     return TiltCard3D(
@@ -478,14 +553,25 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
         ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
-          boxShadow: const [BoxShadow(color: Color(0x70000000), blurRadius: 28, offset: Offset(0, 14))],
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x70000000),
+              blurRadius: 28,
+              offset: Offset(0, 14),
+            ),
+          ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(PhoenixRadius.xxl),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _FrostedMeltArt(art: art, sharpWidth: 1280, meltFrom: 0.42, leftShade: true),
+              _FrostedMeltArt(
+                art: art,
+                sharpWidth: 1280,
+                meltFrom: 0.42,
+                leftShade: true,
+              ),
               Positioned(
                 top: 16,
                 left: 16,
@@ -493,7 +579,10 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   tone: GlassTone.smoke,
                   radius: PhoenixRadius.pill,
                   shadow: false,
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 5,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -511,7 +600,11 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                 ),
               ),
               if (m.rating != null)
-                Positioned(top: 14, right: 14, child: RatingPill(rating: m.rating!)),
+                Positioned(
+                  top: 14,
+                  right: 14,
+                  child: RatingPill(rating: m.rating!),
+                ),
               // Text sits straight on the melted, frosted lower part of the art.
               Positioned(
                 left: 28,
@@ -612,7 +705,11 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
             children: [
               _FrostedMeltArt(art: art, sharpWidth: 640, meltFrom: 0.5),
               if (m.rating != null)
-                Positioned(top: 10, right: 10, child: RatingPill(rating: m.rating!)),
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: RatingPill(rating: m.rating!),
+                ),
               Positioned(
                 left: 16,
                 right: 16,
@@ -696,7 +793,8 @@ class _FrostedMeltArt extends StatelessWidget {
           PhoenixNetworkImage(
             imageUrl: url,
             memCacheWidth: sharpWidth,
-            errorWidget: (_, _, _) => const ColoredBox(color: PhoenixColors.bgElevated),
+            errorWidget: (_, _, _) =>
+                const ColoredBox(color: PhoenixColors.bgElevated),
           ),
           // The frost: the same art, blurred, revealed towards the bottom.
           ShaderMask(
@@ -705,7 +803,11 @@ class _FrostedMeltArt extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               stops: [meltFrom, mid, 1.0],
-              colors: const [Color(0x00000000), Color(0xE6000000), Color(0xFF000000)],
+              colors: const [
+                Color(0x00000000),
+                Color(0xE6000000),
+                Color(0xFF000000),
+              ],
             ).createShader(rect),
             // Blurred once into a plain image: a live blur inside a card that
             // tilts in 3D is redrawn through the changing perspective every
@@ -749,6 +851,7 @@ class _HorizontalMovieRow extends StatefulWidget {
     required this.posterOnly,
     required this.ref,
     this.subtitles,
+    this.subtitleTooltips,
   });
 
   final String kicker;
@@ -760,6 +863,9 @@ class _HorizontalMovieRow extends StatefulWidget {
 
   /// Per-card subtitle (e.g. why a title was recommended); defaults to the year.
   final List<String>? subtitles;
+
+  /// Per-card hover text for [subtitles] (their long form).
+  final List<String>? subtitleTooltips;
 
   @override
   State<_HorizontalMovieRow> createState() => _HorizontalMovieRowState();
@@ -776,8 +882,15 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
 
   void _scrollBy(double delta) {
     if (!_ctrl.hasClients) return;
-    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
-    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    final target = (_ctrl.offset + delta).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
+    _ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -789,7 +902,10 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
         _EditorialSectionHeader(
           kicker: widget.kicker,
           title: widget.title,
-          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+          trailing: _RowArrows(
+            onPrev: () => _scrollBy(-620),
+            onNext: () => _scrollBy(620),
+          ),
         ),
         const SizedBox(height: 14),
         SizedBox(
@@ -811,6 +927,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                   subtitle: custom != null && i < custom.length
                       ? custom[i]
                       : m.year?.toString() ?? '',
+                  subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
                   poster: m.poster,
                   rating: m.rating,
                   posterOnly: widget.posterOnly,
@@ -836,7 +953,11 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
 /// "Top 10 Right Now": each poster stands in front of its huge rank numeral
 /// (outlined, gradient-lit digits cut out of the page background).
 class _TopTenRow extends StatefulWidget {
-  const _TopTenRow({required this.movies, required this.library, required this.ref});
+  const _TopTenRow({
+    required this.movies,
+    required this.library,
+    required this.ref,
+  });
 
   final List<MovieItem> movies;
   final LibraryState library;
@@ -857,8 +978,15 @@ class _TopTenRowState extends State<_TopTenRow> {
 
   void _scrollBy(double delta) {
     if (!_ctrl.hasClients) return;
-    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
-    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    final target = (_ctrl.offset + delta).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
+    _ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -870,7 +998,10 @@ class _TopTenRowState extends State<_TopTenRow> {
         _EditorialSectionHeader(
           kicker: context.l10n.homeKickerCharts,
           title: context.l10n.homeTopTen,
-          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+          trailing: _RowArrows(
+            onPrev: () => _scrollBy(-620),
+            onNext: () => _scrollBy(620),
+          ),
         ),
         const SizedBox(height: 14),
         SizedBox(
@@ -926,14 +1057,17 @@ class _RankedPoster extends StatelessWidget {
   static const double _fontSize = 268;
 
   static TextStyle _style(int rank) => TextStyle(
-        fontSize: _fontSize,
-        fontWeight: FontWeight.w900,
-        height: 1,
-        letterSpacing: rank >= 10 ? -22 : 0,
-      );
+    fontSize: _fontSize,
+    fontWeight: FontWeight.w900,
+    height: 1,
+    letterSpacing: rank >= 10 ? -22 : 0,
+  );
 
-  static final Map<(int, String?, double), ({double w, double h, double baseline})> _metricsCache =
-      {};
+  static final Map<
+    (int, String?, double),
+    ({double w, double h, double baseline})
+  >
+  _metricsCache = {};
 
   static ({double w, double h, double baseline}) _measureRank(
     int rank,
@@ -1040,7 +1174,10 @@ class _RankNumeralPainter extends CustomPainter {
 
   void _text(Canvas canvas, Paint paint) {
     final tp = TextPainter(
-      text: TextSpan(text: label, style: style.copyWith(foreground: paint)),
+      text: TextSpan(
+        text: label,
+        style: style.copyWith(foreground: paint),
+      ),
       textDirection: TextDirection.ltr,
       textScaler: textScaler,
       maxLines: 1,
@@ -1053,11 +1190,11 @@ class _RankNumeralPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     Shader gradient(List<double> stops, List<Color> colors) => LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: stops,
-          colors: colors,
-        ).createShader(rect);
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: stops,
+      colors: colors,
+    ).createShader(rect);
 
     _text(canvas, Paint()..shader = gradient(const [0.0, 0.55, 1.0], fill));
 
@@ -1093,6 +1230,7 @@ class _HorizontalShowRow extends StatefulWidget {
     required this.library,
     required this.ref,
     this.subtitles,
+    this.subtitleTooltips,
   });
 
   final String kicker;
@@ -1103,6 +1241,9 @@ class _HorizontalShowRow extends StatefulWidget {
 
   /// Per-card subtitle (e.g. why a title was recommended); defaults to year and seasons.
   final List<String>? subtitles;
+
+  /// Per-card hover text for [subtitles] (their long form).
+  final List<String>? subtitleTooltips;
 
   @override
   State<_HorizontalShowRow> createState() => _HorizontalShowRowState();
@@ -1119,8 +1260,15 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
 
   void _scrollBy(double delta) {
     if (!_ctrl.hasClients) return;
-    final target = (_ctrl.offset + delta).clamp(0.0, _ctrl.position.maxScrollExtent);
-    _ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    final target = (_ctrl.offset + delta).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
+    _ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -1131,7 +1279,10 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
         _EditorialSectionHeader(
           kicker: widget.kicker,
           title: widget.title,
-          trailing: _RowArrows(onPrev: () => _scrollBy(-620), onNext: () => _scrollBy(620)),
+          trailing: _RowArrows(
+            onPrev: () => _scrollBy(-620),
+            onNext: () => _scrollBy(620),
+          ),
         ),
         const SizedBox(height: 14),
         SizedBox(
@@ -1157,6 +1308,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                 child: DesktopMediaCard(
                   title: s.title,
                   subtitle: sub,
+                  subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
                   poster: s.poster,
                   rating: s.rating,
                   isFavorite: widget.library.isFavorite(s.imdbId),
@@ -1281,7 +1433,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
   Widget build(BuildContext context) {
     final p = widget.item;
     final art = p.media.fanart ?? p.media.poster;
-    final frac = p.durationSecs > 0 ? (p.positionSecs / p.durationSecs).clamp(0.0, 1.0) : 0.0;
+    final frac = p.durationSecs > 0
+        ? (p.positionSecs / p.durationSecs).clamp(0.0, 1.0)
+        : 0.0;
     final epLabel = p.season != null && p.episode != null
         ? 'S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')} · '
         : '';
@@ -1294,7 +1448,13 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
     );
   }
 
-  Widget _buildCard(BuildContext context, WatchProgressItem p, String? art, double frac, String epLabel) {
+  Widget _buildCard(
+    BuildContext context,
+    WatchProgressItem p,
+    String? art,
+    double frac,
+    String epLabel,
+  ) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1309,7 +1469,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.xl),
             border: Border.all(
-              color: _hovered ? const Color(0x48FFFFFF) : PhoenixColors.glassRim,
+              color: _hovered
+                  ? const Color(0x48FFFFFF)
+                  : PhoenixColors.glassRim,
             ),
           ),
           child: ClipRRect(
@@ -1338,8 +1500,12 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               height: 24,
                               decoration: BoxDecoration(
                                 color: PhoenixColors.glassSmoke,
-                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.glassRimStrong),
+                                borderRadius: BorderRadius.circular(
+                                  PhoenixRadius.sm,
+                                ),
+                                border: Border.all(
+                                  color: PhoenixColors.glassRimStrong,
+                                ),
                               ),
                               child: const Icon(
                                 Icons.info_outline_rounded,
@@ -1359,10 +1525,18 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               height: 24,
                               decoration: BoxDecoration(
                                 color: PhoenixColors.glassSmoke,
-                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.glassRimStrong),
+                                borderRadius: BorderRadius.circular(
+                                  PhoenixRadius.sm,
+                                ),
+                                border: Border.all(
+                                  color: PhoenixColors.glassRimStrong,
+                                ),
                               ),
-                              child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ),
@@ -1393,7 +1567,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                         [
                           if (epLabel.isNotEmpty) epLabel.replaceAll(' · ', ''),
                           '${formatTimestamp(p.positionSecs)} / ${formatTimestamp(p.durationSecs)}',
-                          if (p.sourceLabel != null && p.sourceLabel!.isNotEmpty) p.sourceLabel!,
+                          if (p.sourceLabel != null &&
+                              p.sourceLabel!.isNotEmpty)
+                            p.sourceLabel!,
                         ].join('  ·  '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1417,7 +1593,9 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                               FractionallySizedBox(
                                 alignment: Alignment.centerLeft,
                                 widthFactor: frac,
-                                child: const ColoredBox(color: PhoenixColors.accent),
+                                child: const ColoredBox(
+                                  color: PhoenixColors.accent,
+                                ),
                               ),
                             ],
                           ),
@@ -1448,11 +1626,18 @@ class _RowArrows extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        PhoenixGlassButton(icon: Icons.chevron_left_rounded, onTap: onPrev, height: 36),
+        PhoenixGlassButton(
+          icon: Icons.chevron_left_rounded,
+          onTap: onPrev,
+          height: 36,
+        ),
         const SizedBox(width: 6),
-        PhoenixGlassButton(icon: Icons.chevron_right_rounded, onTap: onNext, height: 36),
+        PhoenixGlassButton(
+          icon: Icons.chevron_right_rounded,
+          onTap: onNext,
+          height: 36,
+        ),
       ],
     );
   }
 }
-

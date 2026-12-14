@@ -4,7 +4,8 @@
 //! |---|---|
 //! | Genre fit (lift-adjusted preference of the candidate's genres) | 3.0 |
 //! | Genre-pair fit (sub-genre, e.g. Sci-Fi + Thriller) | 1.5 |
-//! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise) | 3.0 |
+//! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise, themes) | 3.0 |
+//! | Theme fit (the user's favourite themes: vampires, heists, time travel…) | 2.0 |
 //! | Favourite director/creator | 2.0 |
 //! | Favourite actors | 1.2 |
 //! | Favourite writers (non-makers) | 0.6 |
@@ -19,7 +20,9 @@
 //! trades a little score for variety across sub-genres, directors and franchises.
 
 use crate::taste::{LikeOrigin, LikedTitle, TasteProfile, key};
-use phoenix_catalog::{TitleProfile, franchise_stem, genre_similarity_sets, same_franchise};
+use phoenix_catalog::{
+    TitleProfile, franchise_stem, genre_similarity_sets, is_concept_key, same_franchise,
+};
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
@@ -96,6 +99,7 @@ struct NormalizedProfile {
     writers: HashSet<String>,
     cast: HashSet<String>,
     stem: String,
+    themes: HashSet<String>,
     is_animation: bool,
     is_documentary: bool,
 }
@@ -123,6 +127,7 @@ impl NormalizedProfile {
             writers,
             cast: norm_set(&p.cast),
             stem: franchise_stem(&p.title),
+            themes: p.themes.iter().filter(|t| !t.is_empty()).cloned().collect(),
             is_animation,
             is_documentary,
         }
@@ -159,6 +164,15 @@ fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim
     if franchise {
         s += 0.25;
     }
+    // Shared themes: a curated concept counts 1, a niche Wikidata id ½.
+    let shared_theme: f32 = a
+        .themes
+        .intersection(&b.themes)
+        .map(|t| if is_concept_key(t) { 1.0 } else { 0.5 })
+        .sum::<f32>()
+        .min(1.0);
+    s += 0.30 * shared_theme;
+    let theme_link = shared_theme >= 1.0;
     if a.is_animation != b.is_animation {
         s *= 0.30;
     }
@@ -168,7 +182,7 @@ fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim
     ItemSim {
         total: s,
         genre,
-        has_link: same_maker || shared_cast > 0 || shared_writer || franchise,
+        has_link: same_maker || shared_cast > 0 || shared_writer || franchise || theme_link,
         same_franchise: franchise,
     }
 }
@@ -281,6 +295,12 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .iter()
         .map(|k| taste.writers.get(k).copied().unwrap_or(0.0))
         .sum();
+    let theme_sum: f32 = norm
+        .themes
+        .iter()
+        .map(|k| taste.themes.get(k).copied().unwrap_or(0.0))
+        .sum();
+    let theme_fit = saturate(theme_sum, 0.35);
     let maker_fit = saturate(maker_sum, 2.0);
     let cast_fit = saturate(cast_sum, 2.0);
     let writer_fit = saturate(writer_sum, 2.0);
@@ -329,6 +349,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let mut score = 3.0 * genre_fit
         + 1.5 * pair_fit
         + 3.0 * neighbor_fit
+        + 2.0 * theme_fit
         + 2.0 * maker_fit
         + 1.2 * cast_fit
         + 0.6 * writer_fit
@@ -820,5 +841,57 @@ mod tests {
     fn empty_history_has_nothing_to_personalize() {
         let taste = TasteProfile::learn(&[], ContentKind::Movie, NOW);
         assert!(taste.is_empty());
+    }
+
+    fn vampire_fan() -> TasteProfile {
+        let vamp = |id: &str, genres: &[&str]| {
+            let mut p = prof(id, genres, 7.5);
+            p.themes = vec!["vampire".into()];
+            p
+        };
+        let history = vec![
+            (
+                watched("sinners", "Sinners"),
+                vamp("sinners", &["Action", "Drama", "Horror"]),
+            ),
+            (
+                watched("nosferatu", "Nosferatu"),
+                vamp("nosferatu", &["Fantasy", "Horror"]),
+            ),
+            (
+                watched("blade", "Blade"),
+                vamp("blade", &["Action", "Horror"]),
+            ),
+            (
+                watched("up", "Up"),
+                prof("up", &["Adventure", "Comedy"], 8.3),
+            ),
+        ];
+        TasteProfile::learn(&history, ContentKind::Movie, NOW)
+    }
+
+    #[test]
+    fn a_favourite_theme_lifts_titles_that_have_it() {
+        let taste = vampire_fan();
+        let plain = prof("plain", &["Horror", "Mystery"], 7.4);
+        let mut themed = prof("themed", &["Horror", "Mystery"], 7.2);
+        themed.themes = vec!["vampire".into()];
+        let ranked = rank(&taste, vec![(plain, ()), (themed, ())], 2);
+        assert_eq!(ids(&ranked), ["themed", "plain"]);
+    }
+
+    #[test]
+    fn a_shared_theme_explains_the_pick_by_the_watched_title() {
+        let taste = vampire_fan();
+        // A vampire comedy shares no genre with most of the history but the theme.
+        let mut wwdits = prof("wwdits", &["Comedy", "Horror"], 7.7);
+        wwdits.themes = vec!["vampire".into()];
+        let ranked = rank(&taste, vec![(wwdits, ())], 1);
+        assert_eq!(ids(&ranked), ["wwdits"]);
+        assert!(
+            matches!(&ranked[0].reason, Reason::BecauseYouWatched(t) if ["Sinners", "Nosferatu", "Blade"].contains(&t.as_str())),
+            "{:?}",
+            ranked[0].reason
+        );
     }
 }

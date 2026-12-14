@@ -6,8 +6,14 @@
 //! - [`taste`]: turns the history into a [`TasteProfile`] (what, how much, how recently).
 //! - [`rank`]: scores catalog candidates against it, explains each pick, diversifies.
 //! - [`Recommender`]: gathers candidates from the catalog (the user's top genres,
-//!   favourite directors/creators and actors, top franchise, popular titles), with an
-//!   in-memory `Arc`-backed cache so recomputing after every favourite toggle is cheap.
+//!   favourite directors/creators and actors, top franchise, popular titles, and the
+//!   best-known titles of their favourite themes when this device already has those
+//!   lists), with an in-memory `Arc`-backed cache so recomputing after every favourite
+//!   toggle is cheap.
+//!
+//! Themes come only from what the device already knows
+//! (`CatalogClient::attach_known_themes`, `known_theme_titles`): picks never ask
+//! Wikidata anything, so it never learns the user's history.
 //!
 //! Weights and their rationale are documented in the module headers.
 
@@ -43,6 +49,10 @@ const MAX_CACHED_SIMILAR: usize = 64;
 const MAX_HISTORY: usize = 40;
 /// Thin people/franchise search hits hydrated per request.
 const MAX_HYDRATE: usize = 16;
+/// Favourite themes whose best-known titles join the candidates.
+const MAX_THEMES: usize = 2;
+/// Theme-list titles hydrated per request.
+const MAX_THEME_HYDRATE: usize = 12;
 
 /// One personal pick.
 #[derive(Debug, Clone, PartialEq)]
@@ -222,7 +232,8 @@ impl Recommender {
             Err(_) => return Vec::new(),
         };
         if !missing.is_empty() {
-            let fetched = self.catalog.profiled_titles(kind, &missing).await;
+            let mut fetched = self.catalog.profiled_titles(kind, &missing).await;
+            self.catalog.attach_known_themes(&mut fetched).await;
             if let Ok(mut cache) = self.profiles.lock() {
                 evict_profiles_if_needed(&mut cache, missing.len());
                 let now = Instant::now();
@@ -278,7 +289,9 @@ impl Recommender {
             }
             let catalog = Arc::clone(&self.catalog);
             set.spawn(async move {
-                let items = Arc::new(catalog.discover(kind, &src).await);
+                let mut items = catalog.discover(kind, &src).await;
+                catalog.attach_known_themes(&mut items).await;
+                let items = Arc::new(items);
                 (idx, key, items)
             });
         }
@@ -376,7 +389,14 @@ impl Recommender {
                 sources.push(DiscoverSource::Search(stem));
             }
         }
-        let pages = self.listings(kind, sources).await;
+        let themes = taste.top_themes(MAX_THEMES);
+        let (pages, theme_lists) = tokio::join!(self.listings(kind, sources), async {
+            let mut lists = Vec::with_capacity(themes.len());
+            for t in &themes {
+                lists.push((t.clone(), self.catalog.known_theme_titles(kind, t).await));
+            }
+            lists
+        });
 
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
         let rich: HashSet<&str> = pages
@@ -404,7 +424,43 @@ impl Recommender {
                 }
             }
         }
+        // Best-known titles of the favourite themes (round-robin), not already
+        // listed or seen; each remembers which theme list found it.
+        let mut theme_of: HashMap<String, String> = HashMap::new();
+        let mut theme_ids: Vec<String> = Vec::with_capacity(MAX_THEME_HYDRATE);
+        let longest = theme_lists.iter().map(|(_, l)| l.len()).max().unwrap_or(0);
+        'themes: for i in 0..longest {
+            for (theme, list) in &theme_lists {
+                let Some(id) = list.get(i) else { continue };
+                if rich.contains(id.as_str())
+                    || taste.seen.contains(id)
+                    || thin_seen.contains(id.as_str())
+                    || theme_of.contains_key(id)
+                {
+                    continue;
+                }
+                theme_of.insert(id.clone(), theme.clone());
+                theme_ids.push(id.clone());
+                if theme_ids.len() >= MAX_THEME_HYDRATE {
+                    break 'themes;
+                }
+            }
+        }
+        thin_ids.extend(theme_ids);
         let hydrated = self.hydrate(kind, &thin_ids).await;
+        // A theme-list hit has that theme even when its own facets aren't known.
+        let tagged: Vec<(TitleProfile, &Title)> = hydrated
+            .iter()
+            .filter_map(|p| {
+                let theme = theme_of.get(&p.profile.imdb_id)?;
+                if p.profile.themes.contains(theme) {
+                    return None;
+                }
+                let mut profile = p.profile.clone();
+                profile.themes.push(theme.clone());
+                Some((profile, &p.title))
+            })
+            .collect();
 
         // Pass borrowed `&TitleProfile` and `&Title` into ranking so only the
         // `limit` winning picks are cloned.
@@ -413,6 +469,12 @@ impl Recommender {
             .flat_map(|page| page.iter())
             .filter(|p| p.is_rich() && p.title.kind() == kind)
             .map(|p| (&p.profile, &p.title))
+            .chain(
+                tagged
+                    .iter()
+                    .filter(|(_, t)| t.kind() == kind)
+                    .map(|(p, t)| (p, *t)),
+            )
             .chain(
                 hydrated
                     .iter()
@@ -424,6 +486,7 @@ impl Recommender {
             ?kind,
             pool = candidates.len(),
             liked = taste.liked.len(),
+            ?themes,
             "for_you: ranking"
         );
         rank::rank_borrowed(&taste, candidates, limit)

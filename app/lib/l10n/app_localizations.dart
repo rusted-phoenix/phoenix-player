@@ -986,6 +986,12 @@ abstract class AppLocalizations {
   /// **'Because you watched {title}'**
   String becauseYouWatched(String title);
 
+  /// Short recommendation reason under a narrow poster card: close match to a watched or favorited title (the full sentence shows on hover)
+  ///
+  /// In en, this message translates to:
+  /// **'Like {title}'**
+  String pickLike(String title);
+
   /// Recommendation reason: close match to a favorited (unwatched) title
   ///
   /// In en, this message translates to:

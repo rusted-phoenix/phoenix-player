@@ -958,7 +958,9 @@ void main() {
 
       expect(find.text('Top picks for you'), findsOneWidget);
       expect(find.text('Picked Movie'), findsOneWidget);
-      expect(find.text('Because you watched Dune'), findsOneWidget); // per-card reason
+      // Short per-card reason; the full sentence is the hover tooltip.
+      expect(find.text('Like Dune'), findsOneWidget);
+      expect(find.byTooltip('Because you watched Dune'), findsOneWidget);
       expect(find.text('New releases'), findsOneWidget);
       expect(find.text('Fresh Release'), findsOneWidget);
       expect(find.text('Because you watched Arrival'), findsNothing); // no separate rail
@@ -2560,7 +2562,7 @@ void main() {
 
         expect(find.text('Top picks for you'), findsOneWidget);
         expect(find.text('Picked Mobile Movie'), findsOneWidget);
-        expect(find.text('Because you watched Dune'), findsOneWidget);
+        expect(find.text('Like Dune'), findsOneWidget); // short per-card reason
         expect(find.text('Because you watched Arrival'), findsNothing);
         expect(find.text('Series picked for you'), findsOneWidget);
         expect(find.text('Picked Mobile Series'), findsOneWidget);
@@ -2820,6 +2822,21 @@ void main() {
       expect(pickReasonLabel(de, 'because_you_liked', ['Dune'], 'x'), 'Weil dir Dune gefallen hat');
       expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
       expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
+    });
+
+    test('cards get a short pick reason that keeps the title readable', () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(pickReasonShort(en, 'because_you_watched', ['Demon Slayer: Kimetsu no Yaiba'], 'x'),
+          'Like Demon Slayer');
+      expect(pickReasonShort(en, 'because_you_liked', ['Dune'], 'x'), 'Like Dune');
+      expect(pickReasonShort(en, 'from', ['Denis Villeneuve'], 'x'), 'From Denis Villeneuve');
+      expect(pickReasonShort(lookupAppLocalizations(const Locale('de')), 'because_you_watched', ['Dune'], 'x'),
+          'Wie Dune');
+      // Short or one-word main titles keep their subtitle.
+      expect(shortTitle('Mission: Impossible'), 'Mission: Impossible');
+      expect(shortTitle('Alien: Romulus'), 'Alien: Romulus');
+      expect(shortTitle('Spider-Man: Across the Spider-Verse'), 'Spider-Man');
+      expect(shortTitle('Star Wars: Episode IV - A New Hope'), 'Star Wars');
     });
 
     test('track labels follow the active UI language', () {

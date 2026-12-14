@@ -296,7 +296,7 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
         title: context.l10n.homeTopPicks,
         items: [for (final r in d) r.movie],
         subtitles: [
-          for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason),
+          for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
         onTap: (m) => context.push('/movie', extra: m),
       ),
@@ -339,7 +339,7 @@ class _MobileForYouShowsSection extends ConsumerWidget {
         title: context.l10n.homeSeriesForYou,
         items: [for (final r in d) r.show_],
         subtitles: [
-          for (final r in d) pickReasonLabel(context.l10n, r.reasonKind, r.reasonValues, r.reason),
+          for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
         onTap: (s) => context.push('/show', extra: s),
       ),

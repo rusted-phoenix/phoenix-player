@@ -528,6 +528,11 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String pickLike(String title) {
+    return 'Come $title';
+  }
+
+  @override
   String becauseYouLiked(String title) {
     return 'Perché ti è piaciuto $title';
   }

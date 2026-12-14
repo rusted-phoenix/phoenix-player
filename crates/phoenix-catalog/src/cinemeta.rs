@@ -761,6 +761,7 @@ pub(crate) fn meta_profile(m: &CinemetaMeta) -> Option<TitleProfile> {
         writers: clean_names(m.writer.clone()),
         cast: clean_names(m.cast.clone()),
         countries,
+        themes: themes::sorted(themes::text_keys(&m.name, m.description.as_deref())),
     })
 }
 

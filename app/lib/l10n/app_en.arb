@@ -424,6 +424,15 @@
       }
     }
   },
+  "pickLike": "Like {title}",
+  "@pickLike": {
+    "description": "Short recommendation reason under a narrow poster card: close match to a watched or favorited title (the full sentence shows on hover)",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "becauseYouLiked": "Because you liked {title}",
   "@becauseYouLiked": {
     "description": "Recommendation reason: close match to a favorited (unwatched) title",

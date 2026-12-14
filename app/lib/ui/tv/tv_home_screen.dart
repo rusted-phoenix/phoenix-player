@@ -264,7 +264,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     if (hasHistory) {
       add('picks', l.homeTopPicks, _CardShape.poster, [
         for (final r in ref.watch(recommendedMoviesProvider).value ?? const <discover.RecommendedMovie>[])
-          _movieItem(l, r.movie, pickReasonLabel(l, r.reasonKind, r.reasonValues, r.reason)),
+          _movieItem(l, r.movie, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
     add('top10', l.homeTopTen, _CardShape.poster, [
@@ -277,7 +277,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     if (hasHistory) {
       add('showPicks', l.homeSeriesForYou, _CardShape.poster, [
         for (final r in ref.watch(recommendedShowsProvider).value ?? const <discover.RecommendedShow>[])
-          _showItem(l, r.show_, pickReasonLabel(l, r.reasonKind, r.reasonValues, r.reason)),
+          _showItem(l, r.show_, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
     add('topRated', l.homeTopRated, _CardShape.poster, [

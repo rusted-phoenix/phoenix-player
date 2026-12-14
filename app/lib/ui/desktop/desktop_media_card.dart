@@ -29,10 +29,14 @@ class DesktopMediaCard extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onToggleWatched,
     this.posterOnly = false,
+    this.subtitleTooltip,
   });
 
   final String title;
   final String subtitle;
+
+  /// Shown on hover over [subtitle] (its long form, e.g. a full pick reason).
+  final String? subtitleTooltip;
   final String? poster;
   final double? rating;
   final bool isFavorite;
@@ -56,15 +60,23 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         context,
         title: widget.title,
         actions: [
-          TvAction(icon: Icons.info_outline_rounded, label: l.details, onSelected: widget.onTap),
           TvAction(
-            icon: widget.isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            icon: Icons.info_outline_rounded,
+            label: l.details,
+            onSelected: widget.onTap,
+          ),
+          TvAction(
+            icon: widget.isFavorite
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
             iconColor: widget.isFavorite ? PhoenixColors.favorite : null,
             label: widget.isFavorite ? l.removeFromFavorites : l.addToFavorites,
             onSelected: widget.onToggleFavorite,
           ),
           TvAction(
-            icon: widget.isWatched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+            icon: widget.isWatched
+                ? Icons.check_circle_rounded
+                : Icons.check_circle_outline_rounded,
             label: widget.isWatched ? l.markUnwatched : l.markWatched,
             onSelected: widget.onToggleWatched,
           ),
@@ -77,7 +89,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
   Widget build(BuildContext context) {
     // The rim keeps its colour on hover: a bright 1 px line around a tilted
     // card aliased and crawled along the edge.
-    final borderColor = widget.isWatched ? PhoenixColors.borderAccent : PhoenixColors.glassRim;
+    final borderColor = widget.isWatched
+        ? PhoenixColors.borderAccent
+        : PhoenixColors.glassRim;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -123,7 +137,10 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _PosterImage(url: widget.poster, dimmed: widget.isWatched && !_hovered),
+                    _PosterImage(
+                      url: widget.poster,
+                      dimmed: widget.isWatched && !_hovered,
+                    ),
                     // Subtle hover scrim
                     AnimatedOpacity(
                       duration: const Duration(milliseconds: 140),
@@ -134,7 +151,11 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             stops: [0.0, 0.55, 1.0],
-                            colors: [Color(0x28000000), Color(0x00000000), Color(0xBA050608)],
+                            colors: [
+                              Color(0x28000000),
+                              Color(0x00000000),
+                              Color(0xBA050608),
+                            ],
                           ),
                         ),
                       ),
@@ -155,7 +176,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: const Color(0xCC0A0B0F),
-                              border: Border.all(color: const Color(0x52FFFFFF)),
+                              border: Border.all(
+                                color: const Color(0x52FFFFFF),
+                              ),
                             ),
                             child: const Icon(
                               Icons.play_arrow_rounded,
@@ -172,11 +195,18 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         top: 8,
                         left: 8,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: const Color(0xCC070709),
-                            borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                            border: Border.all(color: PhoenixColors.borderAccent),
+                            borderRadius: BorderRadius.circular(
+                              PhoenixRadius.sm,
+                            ),
+                            border: Border.all(
+                              color: PhoenixColors.borderAccent,
+                            ),
                           ),
                           child: const Icon(
                             Icons.check_rounded,
@@ -198,7 +228,12 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 140),
                         // TV: the remote can't reach them; they only show the state.
-                        opacity: (_hovered && !isTvUi) || widget.isFavorite || widget.isWatched ? 1 : 0,
+                        opacity:
+                            (_hovered && !isTvUi) ||
+                                widget.isFavorite ||
+                                widget.isWatched
+                            ? 1
+                            : 0,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -208,7 +243,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                                   : Icons.visibility_outlined,
                               active: widget.isWatched,
                               activeColor: PhoenixColors.accent,
-                              tooltip: widget.isWatched ? context.l10n.markUnwatched : context.l10n.markWatched,
+                              tooltip: widget.isWatched
+                                  ? context.l10n.markUnwatched
+                                  : context.l10n.markWatched,
                               onTap: widget.onToggleWatched,
                             ),
                             const SizedBox(width: 5),
@@ -218,7 +255,9 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                                   : Icons.favorite_border_rounded,
                               active: widget.isFavorite,
                               activeColor: PhoenixColors.favorite,
-                              tooltip: widget.isFavorite ? context.l10n.removeFavorite : context.l10n.addToFavoritesTooltip,
+                              tooltip: widget.isFavorite
+                                  ? context.l10n.removeFavorite
+                                  : context.l10n.addToFavoritesTooltip,
                               onTap: widget.onToggleFavorite,
                             ),
                           ],
@@ -246,15 +285,18 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             ),
           ),
           const SizedBox(height: 2.5),
-          Text(
-            widget.subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: PhoenixColors.textMuted,
-              fontSize: PhoenixType.caption,
-              fontFeatures: [FontFeature.tabularFigures()],
-              height: 1.15,
+          _withTooltip(
+            widget.subtitleTooltip,
+            Text(
+              widget.subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: PhoenixColors.textMuted,
+                fontSize: PhoenixType.caption,
+                fontFeatures: [FontFeature.tabularFigures()],
+                height: 1.15,
+              ),
             ),
           ),
         ],
@@ -291,7 +333,9 @@ class _PosterPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     return const ColoredBox(
       color: PhoenixColors.glassPopover,
-      child: Center(child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28)),
+      child: Center(
+        child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28),
+      ),
     );
   }
 }
@@ -334,7 +378,9 @@ class _MicroOverlayActionState extends State<_MicroOverlayAction> {
             width: 26,
             height: 26,
             decoration: BoxDecoration(
-              color: _hovered ? const Color(0xE614161D) : const Color(0xC2070709),
+              color: _hovered
+                  ? const Color(0xE614161D)
+                  : const Color(0xC2070709),
               borderRadius: BorderRadius.circular(PhoenixRadius.sm),
               border: Border.all(
                 color: widget.active
@@ -348,8 +394,8 @@ class _MicroOverlayActionState extends State<_MicroOverlayAction> {
               color: widget.active
                   ? widget.activeColor
                   : _hovered
-                      ? Colors.white
-                      : const Color(0xCCFFFFFF),
+                  ? Colors.white
+                  : const Color(0xCCFFFFFF),
             ),
           ),
         ),
@@ -357,3 +403,12 @@ class _MicroOverlayActionState extends State<_MicroOverlayAction> {
     );
   }
 }
+
+Widget _withTooltip(String? message, Widget child) =>
+    message == null || message.isEmpty
+    ? child
+    : Tooltip(
+        message: message,
+        waitDuration: const Duration(milliseconds: 400),
+        child: child,
+      );

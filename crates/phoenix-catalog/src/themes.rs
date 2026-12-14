@@ -603,6 +603,42 @@ pub(crate) fn candidate_keys(
     keys
 }
 
+/// `keys` as a sorted list.
+pub(crate) fn sorted(keys: HashSet<String>) -> Vec<String> {
+    let mut v: Vec<String> = keys.into_iter().collect();
+    v.sort_unstable();
+    v
+}
+
+/// Theme keys worth learning a taste from: every curated concept, and niche
+/// genres/subjects whose name is known and not generic ("drama film", "love").
+pub(crate) fn profile_keys(facets: &[Facet]) -> HashSet<String> {
+    facets
+        .iter()
+        .filter_map(|f| match concept_of_qid(&f.qid) {
+            Some(c) => Some(c.key.to_owned()),
+            None => f
+                .label
+                .as_deref()
+                .filter(|l| !is_generic(l, f.genre))
+                .map(|_| f.qid.clone()),
+        })
+        .collect()
+}
+
+/// Wikidata ids of a theme key: a concept's ids, or the key itself.
+pub(crate) fn qids_of_key(key: &str) -> Vec<String> {
+    CONCEPTS.iter().find(|c| c.key == key).map_or_else(
+        || vec![key.to_owned()],
+        |c| c.qids.iter().map(|q| (*q).to_owned()).collect(),
+    )
+}
+
+/// Whether a theme key is a curated concept (vs. a niche Wikidata id).
+pub fn is_concept_key(key: &str) -> bool {
+    !(key.starts_with('Q') && key[1..].bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Theme keys the word list finds in a title and its plot blurb.
 pub(crate) fn text_keys(title: &str, description: Option<&str>) -> HashSet<String> {
     text_concepts(title, description)
@@ -763,5 +799,24 @@ mod tests {
         // A single niche genre is a hint, not a link on its own.
         let niche = candidate_keys(&["Q21401869".into()], "Y", None);
         assert!(theme_score(&seed, &niche) < THEME_LINK_THRESHOLD);
+    }
+
+    #[test]
+    fn profile_keys_keep_concepts_and_named_niche_themes_only() {
+        let f = |qid: &str, label: Option<&str>, genre: bool| Facet {
+            qid: qid.into(),
+            label: label.map(str::to_owned),
+            genre,
+        };
+        let keys = profile_keys(&[
+            f("Q2137852", None, true),                    // vampire film: concept
+            f("Q21401869", Some("flashback film"), true), // niche, named
+            f("Q130232", Some("drama film"), true),       // generic
+            f("Q999999", None, false),                    // name unknown yet
+        ]);
+        assert_eq!(sorted(keys), ["Q21401869", "vampire"]);
+        assert!(is_concept_key("vampire") && !is_concept_key("Q21401869"));
+        assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
+        assert_eq!(qids_of_key("Q5"), ["Q5"]);
     }
 }

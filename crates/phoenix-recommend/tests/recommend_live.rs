@@ -239,3 +239,84 @@ async fn review_user_scenarios_live() {
         "a brief < 10% stream test should not generate picks"
     );
 }
+
+/// Picks follow a favourite theme once the device knows it (from opening the
+/// titles, as watching them in the app does): more vampire films than for the
+/// same history on a device that knows no themes.
+#[tokio::test]
+#[ignore = "hits the live Cinemeta and Wikidata APIs"]
+async fn favourite_theme_shapes_picks_live() {
+    const VAMPIRE: &[&str] = &[
+        "tt0110148",
+        "tt0120611",
+        "tt0116367",
+        "tt0013442",
+        "tt0103874",
+        "tt0320691",
+        "tt1139797",
+        "tt3416742",
+        "tt0093605",
+        "tt0389722",
+        "tt1099212",
+        "tt1714915",
+        "tt0091149",
+        "tt0359013",
+        "tt0175142",
+        "tt0816556",
+        "tt1596365",
+        "tt0848537",
+    ];
+    let n = now();
+    let watched = |days: i64| Signals {
+        watched: true,
+        last_activity: n - days * 86_400,
+        ..Signals::default()
+    };
+    let history = vec![
+        h("tt31193180", "Sinners", ContentKind::Movie, watched(2)),
+        h("tt5040012", "Nosferatu", ContentKind::Movie, watched(9)),
+        h(
+            "tt0093437",
+            "The Lost Boys",
+            ContentKind::Movie,
+            watched(20),
+        ),
+        h("tt1375666", "Inception", ContentKind::Movie, watched(30)),
+        h("tt0113277", "Heat", ContentKind::Movie, watched(40)),
+    ];
+    let run = |dir: Option<std::path::PathBuf>, open: bool| {
+        let history = history.clone();
+        async move {
+            let catalog = Arc::new(CatalogClient::with_options(None, dir).unwrap());
+            if open {
+                for e in &history {
+                    let _ = catalog
+                        .similar_movies(&e.imdb_id, &std::collections::HashSet::new(), 10)
+                        .await;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            }
+            let rec = Recommender::new(Arc::clone(&catalog));
+            let t = std::time::Instant::now();
+            let picks = rec.for_you(ContentKind::Movie, &history, n, 20).await;
+            println!("--- themes known: {open} ({:?})", t.elapsed());
+            for p in &picks {
+                println!("{} — {}", name(&p.title), p.reason.label());
+            }
+            picks
+                .iter()
+                .filter(|p| VAMPIRE.contains(&p.title.imdb_id()))
+                .count()
+        }
+    };
+    let dir = std::env::temp_dir().join(format!("phoenix-theme-picks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let without = run(None, false).await;
+    let with = run(Some(dir.clone()), true).await;
+    println!("vampire picks: without themes {without}, with {with}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        with > without && with >= 3,
+        "without {without}, with {with}"
+    );
+}

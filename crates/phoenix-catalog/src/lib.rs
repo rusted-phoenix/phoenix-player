@@ -24,6 +24,7 @@ pub use discover::{DiscoverSource, ProfiledTitle, Title};
 pub use similar::{
     TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets, same_franchise,
 };
+pub use themes::is_concept_key;
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
@@ -404,6 +405,40 @@ impl CatalogClient {
         .await
     }
 
+    /// Adds the Wikidata themes this device already knows to `items`' profiles
+    /// (their plot-blurb themes are there from the start). Asks no one, so it
+    /// is safe for personal features: Wikidata never learns the user's history
+    /// or picks.
+    pub async fn attach_known_themes(&self, items: &mut [ProfiledTitle]) {
+        let ids: Vec<String> = items.iter().map(|p| p.profile.imdb_id.clone()).collect();
+        let known = wikidata::known_facets(&self.facets, &ids).await;
+        for p in items {
+            let Some(facets) = known.get(&p.profile.imdb_id) else {
+                continue;
+            };
+            let mut keys: std::collections::HashSet<String> = p.profile.themes.drain(..).collect();
+            keys.extend(themes::profile_keys(facets));
+            p.profile.themes = themes::sorted(keys);
+        }
+    }
+
+    /// The best-known titles of `kind` with theme `key` (as `TitleProfile::themes`
+    /// holds it), only if this device already has that list; never fetched
+    /// here. Empty otherwise.
+    pub async fn known_theme_titles(&self, kind: ContentKind, key: &str) -> Vec<String> {
+        let ctx = wikidata::Ctx {
+            http: self.http.clone(),
+            cache: Arc::clone(&self.cache),
+            cooldown: Arc::clone(&self.cooldown),
+            store: Arc::clone(&self.facets),
+        };
+        let kind = match kind {
+            ContentKind::Movie => "movie",
+            ContentKind::Show => "series",
+        };
+        wikidata::cached_titles_with(&ctx, &themes::qids_of_key(key), kind).await
+    }
+
     /// Looks up, in the background, the themes of titles the user is looking
     /// at (a browse page, a rail), so opening one of them shows "More Like
     /// This" without waiting for Wikidata. Remembered titles cost nothing;
@@ -746,6 +781,43 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn known_themes_join_blurb_themes_without_asking_anyone() {
+        let client = CatalogClient::with_options(None, None).unwrap();
+        client.facets.remember_for_test("tt1", "Q2137852");
+        let title = |id: &str| ProfiledTitle {
+            profile: similar::TitleProfile {
+                imdb_id: id.into(),
+                themes: vec!["heist".into()],
+                ..similar::TitleProfile::default()
+            },
+            released_unix: None,
+            title: Title::Show(phoenix_core::ShowSummary {
+                imdb_id: id.into(),
+                title: id.into(),
+                year: None,
+                num_seasons: 1,
+                rating: None,
+                images: phoenix_core::Images::default(),
+            }),
+        };
+        let mut items = vec![title("tt1"), title("tt2")];
+        client.attach_known_themes(&mut items).await;
+        assert_eq!(items[0].profile.themes, ["heist", "vampire"]);
+        assert_eq!(
+            items[1].profile.themes,
+            ["heist"],
+            "unknown title: blurb only"
+        );
+        // No list on this device: nothing, and nothing was fetched.
+        assert!(
+            client
+                .known_theme_titles(ContentKind::Movie, "vampire")
+                .await
+                .is_empty()
+        );
     }
 }
 

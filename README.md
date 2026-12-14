@@ -109,7 +109,8 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 - "More Like This" also asks Wikidata (`query.wikidata.org`) what the open title is about
   (vampires, heists, time travel…). It sends only IMDb ids: of that title, of the
   suggestions it considers, and of titles in public catalog lists you browse (looked up
-  ahead of time); never your searches, your personal picks or your history.
+  ahead of time); never your searches, your personal picks or your history. Personal
+  picks use only the themes the app already knows this way and send nothing.
 - A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
   release exists and, if so, offers it. Nothing is downloaded or installed on its own:
   only when you press **Update now** does the app download the new version from GitHub,

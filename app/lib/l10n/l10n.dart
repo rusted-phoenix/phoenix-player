@@ -31,7 +31,8 @@ const List<LocalizationsDelegate<dynamic>> phoenixLocalizationsDelegates = [
 /// otherwise the first supported OS locale in [systemLocales], else English.
 Locale resolveUiLocale(String? uiLanguage, List<Locale> systemLocales) {
   bool supported(String? code) =>
-      code != null && AppLocalizations.supportedLocales.any((l) => l.languageCode == code);
+      code != null &&
+      AppLocalizations.supportedLocales.any((l) => l.languageCode == code);
   final saved = uiLanguage?.trim().toLowerCase();
   if (supported(saved)) return Locale(saved!);
   for (final l in systemLocales) {
@@ -67,7 +68,8 @@ String genreLabel(AppLocalizations l, String genre) {
     'thriller' => l.genreThriller,
     'war' => l.genreWar,
     'western' => l.genreWestern,
-    _ => genre.isEmpty ? genre : '${genre[0].toUpperCase()}${genre.substring(1)}',
+    _ =>
+      genre.isEmpty ? genre : '${genre[0].toUpperCase()}${genre.substring(1)}',
   };
 }
 
@@ -87,16 +89,54 @@ String showStatusLabel(AppLocalizations l, String status) {
 /// [values] come from the bridge (`because_you_watched` / `because_you_liked` /
 /// `from` / `starring` / `genres`); [fallback] is Rust's English label for
 /// unknown kinds.
-String pickReasonLabel(AppLocalizations l, String kind, List<String> values, String fallback) {
+String pickReasonLabel(
+  AppLocalizations l,
+  String kind,
+  List<String> values,
+  String fallback,
+) {
   final first = values.isEmpty ? '' : values.first;
   return switch (kind) {
     'because_you_watched' when first.isNotEmpty => l.becauseYouWatched(first),
     'because_you_liked' when first.isNotEmpty => l.becauseYouLiked(first),
     'from' when first.isNotEmpty => l.reasonFrom(first),
     'starring' when first.isNotEmpty => l.reasonStarring(first),
-    'genres' when values.isNotEmpty => values.map((g) => genreLabel(l, g)).join(' · '),
+    'genres' when values.isNotEmpty =>
+      values.map((g) => genreLabel(l, g)).join(' · '),
     _ => fallback,
   };
+}
+
+/// Short "why this pick" line for narrow cards: "Like Dune" instead of
+/// "Because you watched Dune: Part Two" (show [pickReasonLabel] as a tooltip).
+String pickReasonShort(
+  AppLocalizations l,
+  String kind,
+  List<String> values,
+  String fallback,
+) {
+  final first = values.isEmpty ? '' : values.first;
+  return switch (kind) {
+    'because_you_watched' ||
+    'because_you_liked' when first.isNotEmpty => l.pickLike(shortTitle(first)),
+    _ => pickReasonLabel(l, kind, values, fallback),
+  };
+}
+
+/// A title without its subtitle ("Demon Slayer: Kimetsu no Yaiba" → "Demon
+/// Slayer", "Mission: Impossible" stays) for tight spaces.
+String shortTitle(String title) {
+  final t = title.trim();
+  for (final sep in const [': ', ' - ', ' – ', ' — ']) {
+    final i = t.indexOf(sep);
+    if (i >= 3 && t.length - i - sep.length >= 3) {
+      final head = t.substring(0, i).trim();
+      // Keep one-word series names that read as a title on their own only when
+      // the rest is long ("Mission: Impossible" has a short, meaningful rest).
+      if (t.length - i - sep.length > 12 || head.contains(' ')) return head;
+    }
+  }
+  return t;
 }
 
 /// Translated language name for the English names used across the app

@@ -529,6 +529,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String pickLike(String title) {
+    return 'Wie $title';
+  }
+
+  @override
   String becauseYouLiked(String title) {
     return 'Weil dir $title gefallen hat';
   }

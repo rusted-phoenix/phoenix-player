@@ -252,10 +252,14 @@ async fn post(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
     crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
 }
 
+fn get_url(query: &str) -> Result<url::Url, CatalogError> {
+    url::Url::parse_with_params(ENDPOINT, &[("format", "json"), ("query", query)])
+        .map_err(|e| CatalogError::Upstream(e.to_string()))
+}
+
 /// Runs `query` as a cached GET (short queries, shared cache entries).
 async fn get(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
-    let url = url::Url::parse_with_params(ENDPOINT, &[("format", "json"), ("query", query)])
-        .map_err(|e| CatalogError::Upstream(e.to_string()))?;
+    let url = get_url(query)?;
     let url = url.as_str();
     fetch_cached_request(
         &ctx.cache,
@@ -635,6 +639,31 @@ pub(crate) fn spawn_titles_with(
     })
 }
 
+/// The best-known titles of `kind` with a theme (`qids`) **only if this device
+/// already has the list** (from "More Like This" or [`prefetch`]); never asks
+/// Wikidata, so personal features can use it without telling anyone.
+pub(crate) async fn cached_titles_with(ctx: &Ctx, qids: &[String], kind: &str) -> Vec<String> {
+    let Some(q) = titles_query(qids, kind) else {
+        return Vec::new();
+    };
+    let Ok(url) = get_url(&q) else {
+        return Vec::new();
+    };
+    match ctx.cache.peek(url.as_str(), LIST_TTL).await {
+        Some(body) => parse_titles(&body).unwrap_or_default(),
+        None => Vec::new(),
+    }
+}
+
+/// Facets this device already knows for `ids` (nothing is fetched).
+pub(crate) async fn known_facets(
+    store: &FacetStore,
+    ids: &[String],
+) -> HashMap<String, Vec<Facet>> {
+    store.ensure_loaded().await;
+    store.lookup(ids).0
+}
+
 /// Starts filling the store for `ids` in the background (nothing waits).
 pub(crate) fn spawn_fill(ctx: Ctx, ids: Vec<String>) {
     tokio::spawn(async move {
@@ -644,7 +673,8 @@ pub(crate) fn spawn_fill(ctx: Ctx, ids: Vec<String>) {
 
 /// Looks up the themes of titles the user is looking at (a browse page, a
 /// rail) ahead of time, and warms the theme lists of the curated concepts
-/// they have, so opening one of them doesn't wait for Wikidata.
+/// they have (with those titles' themes), so opening one of them doesn't wait
+/// for Wikidata.
 pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
     tokio::spawn(async move {
         if !fetch_missing(&ctx, &ids).await {
@@ -659,10 +689,18 @@ pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
                 concepts.push(c);
             }
         }
+        let mut listed: Vec<String> = Vec::new();
         for c in concepts {
             let qids: Vec<String> = c.qids.iter().map(|q| (*q).to_owned()).collect();
             // Cached for a week, so each concept costs one query per week.
-            let _ = spawn_titles_with(ctx.clone(), qids, kind).await;
+            if let Ok(Some(ids)) = spawn_titles_with(ctx.clone(), qids, kind).await {
+                listed.extend(ids);
+            }
+        }
+        // Their themes too (public, remembered a month), so personal picks can
+        // use these lists without asking Wikidata anything.
+        if !listed.is_empty() {
+            fetch_missing(&ctx, &listed).await;
         }
     });
 }

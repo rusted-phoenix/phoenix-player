@@ -16,6 +16,11 @@
 //! | Abandoned (< 10 %, untouched 14+ days, nothing else) | −0.8 |
 //! | Details page opened only | 0.0 (browsing is not watching or liking) |
 //!
+//! Themes (`TitleProfile::themes`: "vampire", "heist", niche Wikidata genres)
+//! become a preference too: the share of positive engagement on titles with
+//! that theme (curated concepts × 1.0, niche ids × 0.6), kept when it is at
+//! least 8 % and either two liked titles share it or it is 20 % on its own.
+//!
 //! Watch signals (marked watched, episodes watched, playback progress) take
 //! their max rather than stacking, so a title with both a watched checkmark and
 //! leftover progress is never double-counted. Recency multiplies by
@@ -33,6 +38,10 @@ const UNKNOWN_AGE_DAYS: f32 = 90.0;
 const MIN_POSITIVE_PROGRESS: f32 = 0.10;
 /// Minimum playback fraction before a title can honestly say "Because you watched …".
 const MIN_WATCHED_ANCHOR_PROGRESS: f32 = 0.20;
+/// Smallest share of positive engagement that makes a theme a preference.
+const MIN_THEME_SHARE: f32 = 0.08;
+/// Share at which a theme counts even from a single liked title.
+const SOLO_THEME_SHARE: f32 = 0.20;
 
 /// What the user did with one title in the app.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -208,6 +217,9 @@ pub struct TasteProfile {
     pub cast: HashMap<String, f32>,
     /// Writer affinity (excluding people already counted as makers).
     pub writers: HashMap<String, f32>,
+    /// Theme preference: share of positive engagement on titles with the theme
+    /// (0–1, see the module header).
+    pub themes: HashMap<String, f32>,
     /// Production-country share of positive engagement (0–1).
     pub countries: HashMap<String, f32>,
     /// Weighted mean release year of liked titles.
@@ -243,6 +255,7 @@ impl TasteProfile {
         let mut genre_mass: HashMap<String, f32> = HashMap::new();
         let mut pair_mass: HashMap<String, f32> = HashMap::new();
         let mut country_mass: HashMap<String, f32> = HashMap::new();
+        let mut theme_mass: HashMap<String, (f32, u32)> = HashMap::new();
         let mut positive_total = 0.0_f32;
         let mut anim = 0.0_f32;
         let mut docs = 0.0_f32;
@@ -335,6 +348,14 @@ impl TasteProfile {
                         *country_mass.entry(ck).or_default() += w;
                     }
                 }
+                let mut theme_seen: HashSet<&str> = HashSet::new();
+                for th in &profile.themes {
+                    if !th.is_empty() && theme_seen.insert(th.as_str()) {
+                        let m = theme_mass.entry(th.clone()).or_default();
+                        m.0 += w;
+                        m.1 += 1;
+                    }
+                }
                 if genres.iter().any(|g| g == "animation") {
                     anim += w;
                 }
@@ -389,6 +410,17 @@ impl TasteProfile {
             for (c, m) in country_mass {
                 t.countries.insert(c, m / positive_total);
             }
+            for (th, (m, n)) in theme_mass {
+                let factor = if phoenix_catalog::is_concept_key(&th) {
+                    1.0
+                } else {
+                    0.6
+                };
+                let share = m / positive_total;
+                if share >= MIN_THEME_SHARE && (n >= 2 || share >= SOLO_THEME_SHARE) {
+                    t.themes.insert(th, share * factor);
+                }
+            }
             t.animation_share = anim / positive_total;
             t.documentary_share = docs / positive_total;
         }
@@ -430,6 +462,13 @@ impl TasteProfile {
     /// Positively preferred genres, best first.
     pub fn top_genres(&self, n: usize) -> Vec<String> {
         let mut v: Vec<(&String, &f32)> = self.genres.iter().filter(|(_, w)| **w > 0.0).collect();
+        v.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        v.into_iter().take(n).map(|(k, _)| k.clone()).collect()
+    }
+
+    /// The `n` strongest themes (curated concept keys or Wikidata ids).
+    pub fn top_themes(&self, n: usize) -> Vec<String> {
+        let mut v: Vec<(&String, &f32)> = self.themes.iter().filter(|(_, w)| **w > 0.0).collect();
         v.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
         v.into_iter().take(n).map(|(k, _)| k.clone()).collect()
     }
@@ -700,5 +739,38 @@ mod tests {
         assert!(t.quality_bar.is_some_and(|r| (r - 8.2).abs() < 1e-4));
         assert!(t.year_mean.is_some_and(|y| (y - 2024.0).abs() < 1e-4));
         assert!((t.year_std - 6.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn themes_shared_by_liked_titles_become_a_preference() {
+        let watched = Signals {
+            watched: true,
+            last_activity: NOW - D,
+            ..Signals::default()
+        };
+        let themed = |id: &str, themes: &[&str]| {
+            let mut p = prof(id, &["Horror"]);
+            p.themes = themes.iter().map(|s| (*s).to_owned()).collect();
+            (entry(id, ContentKind::Movie, watched.clone()), p)
+        };
+        let history = vec![
+            themed("a", &["vampire", "Q21401869"]),
+            themed("b", &["vampire", "Q21401869"]),
+            themed("c", &["heist"]),
+            themed("d", &[]),
+            themed("e", &[]),
+            themed("f", &[]),
+        ];
+        let t = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let vampire = t.themes["vampire"];
+        assert!(
+            (vampire - 2.0 / 6.0).abs() < 1e-3,
+            "share of liked titles: {vampire}"
+        );
+        // A niche Wikidata id counts for less than a curated concept.
+        assert!(t.themes["Q21401869"] < vampire);
+        // One heist film in six is not a taste yet.
+        assert!(!t.themes.contains_key("heist"));
+        assert_eq!(t.top_themes(1), ["vampire"]);
     }
 }

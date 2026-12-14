@@ -69,6 +69,11 @@ pub struct TitleProfile {
     pub cast: Vec<String>,
     /// Production countries.
     pub countries: Vec<String>,
+    /// What the title is about: curated theme keys (`"vampire"`, `"heist"`) and
+    /// niche Wikidata genre/subject ids, sorted. From the plot blurb when the
+    /// profile is built, plus Wikidata facets this device already knows
+    /// ([`crate::CatalogClient::attach_known_themes`]); never fetched for it.
+    pub themes: Vec<String>,
 }
 
 /// A candidate title with the sources that found it and the payload to return.
@@ -438,6 +443,7 @@ mod tests {
             writers: strs(&["Christopher Nolan"]),
             cast: strs(&["Matt Damon", "Tom Holland", "Anne Hathaway"]),
             countries: strs(&["United Kingdom", "United States"]),
+            themes: Vec::new(),
         }
     }
 

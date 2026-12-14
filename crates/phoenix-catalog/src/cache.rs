@@ -268,6 +268,24 @@ impl ResponseCache {
         Some(Lookup::Leader(tx))
     }
 
+    /// Cached bytes for `key` within `ttl` (memory, then disk), without
+    /// fetching anything.
+    pub(crate) async fn peek(&self, key: &str, ttl: Duration) -> Option<Arc<[u8]>> {
+        if let Ok(g) = self.inner.lock()
+            && let Some((at, entry_ttl, bytes)) = g.entries.get(key)
+            && at.elapsed() < (*entry_ttl).min(ttl)
+        {
+            return Some(Arc::clone(bytes));
+        }
+        let dir = self.disk_dir.clone()?;
+        let k = key.to_owned();
+        tokio::task::spawn_blocking(move || read_disk_entry(&dir, &k, ttl))
+            .await
+            .ok()
+            .flatten()
+            .map(|(bytes, _)| bytes)
+    }
+
     /// Returns cached bytes for `key` using the cache's default TTL.
     #[cfg(test)]
     pub(crate) async fn get_or_fetch<E, F, Fut>(&self, key: &str, fetch: F) -> Result<Arc<[u8]>, E>
@@ -491,6 +509,30 @@ mod tests {
         }
         let len = cache.inner.lock().unwrap().entries.len();
         assert!(len <= 4, "cache grew past bound: {len}");
+    }
+
+    #[tokio::test]
+    async fn peek_reads_memory_and_disk_but_never_fetches() {
+        let dir = unique_temp_dir("peek");
+        let cache = ResponseCache::with_disk_dir(Duration::from_secs(60), 16, Some(dir.clone()));
+        let ttl = Duration::from_secs(3600);
+        assert!(cache.peek("k", ttl).await.is_none());
+        cache
+            .get_or_fetch_with_ttl("k", ttl, || async {
+                Ok::<_, ()>(Arc::<[u8]>::from(&b"v"[..]))
+            })
+            .await
+            .unwrap();
+        assert_eq!(cache.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        for _ in 0..40 {
+            if dir.join(disk_cache_filename("k")).is_file() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let fresh = ResponseCache::with_disk_dir(Duration::from_secs(60), 16, Some(dir.clone()));
+        assert_eq!(fresh.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
