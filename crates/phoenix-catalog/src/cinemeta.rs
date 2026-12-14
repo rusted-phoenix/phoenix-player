@@ -909,10 +909,17 @@ const POOL_TTL: Duration = Duration::from_secs(30 * 60);
 const POOL_MAX: usize = 16;
 
 /// One scored-ready candidate of a pool.
+#[derive(Clone)]
 struct PoolEntry<T> {
     profile: TitleProfile,
     sources: u8,
+    /// Themes from its title and plot (word list) and from the theme lists
+    /// that found it; known without waiting for Wikidata.
+    base_themes: HashSet<String>,
+    /// `base_themes` plus its Wikidata genres and subjects, when known.
     themes: HashSet<String>,
+    /// Whether its Wikidata facets were known when `themes` was made.
+    facets_known: bool,
     item: T,
 }
 
@@ -921,6 +928,51 @@ pub(crate) struct SimilarPool<T> {
     seed: TitleProfile,
     seed_themes: Vec<themes::SeedTheme>,
     entries: Vec<PoolEntry<T>>,
+    /// Some candidates' Wikidata facets were still being fetched.
+    pending: bool,
+}
+
+impl<T: Clone> SimilarPool<T> {
+    /// A copy with the candidates' themes updated from the store, if the
+    /// background lookup has answered since; `None` when nothing changed.
+    fn refreshed(&self, store: &wikidata::FacetStore) -> Option<Self> {
+        let waiting: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|e| !e.facets_known)
+            .map(|e| e.profile.imdb_id.clone())
+            .collect();
+        let (known, missing) = store.lookup(&waiting);
+        if known.is_empty() {
+            return None;
+        }
+        let entries = self
+            .entries
+            .iter()
+            .map(|e| match known.get(&e.profile.imdb_id) {
+                Some(facets) => {
+                    let mut e = e.clone();
+                    e.themes = with_facets(&e.base_themes, facets);
+                    e.facets_known = true;
+                    e
+                }
+                None => e.clone(),
+            })
+            .collect();
+        Some(Self {
+            seed: self.seed.clone(),
+            seed_themes: self.seed_themes.clone(),
+            entries,
+            pending: !missing.is_empty(),
+        })
+    }
+}
+
+/// `base` plus the theme keys of Wikidata `facets`.
+fn with_facets(base: &HashSet<String>, facets: &[themes::Facet]) -> HashSet<String> {
+    let mut keys = base.clone();
+    keys.extend(facets.iter().map(|f| themes::key_of_qid(&f.qid)));
+    keys
 }
 
 /// A cached pool and when it was built.
@@ -990,6 +1042,17 @@ pub(crate) struct SimilarCtx<'a, T> {
     pub pools: &'a PoolCache<T>,
 }
 
+impl<T> SimilarCtx<'_, T> {
+    fn wikidata(&self) -> wikidata::Ctx {
+        wikidata::Ctx {
+            http: self.http.clone(),
+            cache: Arc::clone(self.cache),
+            cooldown: Arc::clone(self.cooldown),
+            store: Arc::clone(self.facets),
+        }
+    }
+}
+
 /// "More Like This" for a movie (`kind = "movie"`) or show (`kind = "series"`),
 /// at most `limit` titles, never one in `exclude` (watched titles).
 ///
@@ -1007,6 +1070,14 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
 ) -> Result<Vec<T>, CatalogError> {
     let key = format!("{base}|{kind}|{seed_id}");
     let pool = match ctx.pools.get(&key) {
+        Some(pool) if pool.pending => match pool.refreshed(ctx.facets) {
+            Some(fresh) => {
+                let fresh = Arc::new(fresh);
+                ctx.pools.put(key, Arc::clone(&fresh));
+                fresh
+            }
+            None => pool,
+        },
         Some(pool) => pool,
         None => {
             let (pool, complete) = build_pool(ctx, base, kind, seed_id, convert).await?;
@@ -1045,8 +1116,9 @@ fn rank_pool<T: Clone>(pool: &SimilarPool<T>, exclude: &HashSet<String>, limit: 
 /// Gathers and describes every candidate for a seed: Cinemeta lists and
 /// searches and Wikidata theme searches in parallel, hydration of thin hits,
 /// and every candidate's themes. Wikidata never holds Cinemeta up: each of its
-/// steps waits at most `wikidata::BUDGET`. Returns the pool and whether every
-/// Wikidata step answered in time.
+/// steps waits at most `wikidata::BUDGET`, and candidates' own themes are
+/// never waited for. Returns the pool and whether the seed's themes and theme
+/// lists answered in time.
 #[allow(clippy::too_many_lines)]
 async fn build_pool<T: Send + 'static>(
     ctx: &SimilarCtx<'_, T>,
@@ -1056,11 +1128,7 @@ async fn build_pool<T: Send + 'static>(
     convert: fn(CinemetaMeta) -> Option<T>,
 ) -> Result<(SimilarPool<T>, bool), CatalogError> {
     let (http, cache, cooldown) = (ctx.http, ctx.cache, ctx.cooldown);
-    let wctx = wikidata::Ctx {
-        http: http.clone(),
-        cache: Arc::clone(cache),
-        cooldown: Arc::clone(cooldown),
-    };
+    let wctx = ctx.wikidata();
     let started = tokio::time::Instant::now();
     let facets_task = wikidata::spawn_seed_facets(wctx.clone(), seed_id.to_owned());
     let seed_meta = get_meta(http, cache, cooldown, base, kind, seed_id).await?;
@@ -1095,7 +1163,12 @@ async fn build_pool<T: Send + 'static>(
     );
     let theme_tasks: Vec<_> = themes::search_themes(&seed_themes)
         .into_iter()
-        .map(|t| wikidata::spawn_titles_with(wctx.clone(), t.qids.clone(), kind))
+        .map(|t| {
+            (
+                t.key.clone(),
+                wikidata::spawn_titles_with(wctx.clone(), t.qids.clone(), kind),
+            )
+        })
         .collect();
     let themes_deadline = tokio::time::Instant::now() + wikidata::BUDGET;
 
@@ -1130,10 +1203,20 @@ async fn build_pool<T: Send + 'static>(
 
     // Theme hits already in the pool just gain the flag; the rest are ids only
     // and need a full meta (best known first, every theme in turn).
+    // A title a theme search found has that theme, whatever its facets say.
     let mut theme_lists: Vec<Vec<String>> = Vec::with_capacity(theme_tasks.len());
-    for task in theme_tasks {
+    let mut list_themes: HashMap<String, HashSet<String>> = HashMap::new();
+    for (theme_key, task) in theme_tasks {
         match wikidata::wait_until(task, themes_deadline).await {
-            Some(ids) => theme_lists.push(ids),
+            Some(ids) => {
+                for id in &ids {
+                    list_themes
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(theme_key.clone());
+                }
+                theme_lists.push(ids);
+            }
             None => complete = false,
         }
     }
@@ -1166,11 +1249,15 @@ async fn build_pool<T: Send + 'static>(
         .collect();
     to_hydrate.extend(theme_only.iter().cloned());
 
-    // Every candidate's themes (remembered per title), looked up while the
-    // hydration runs.
+    // Candidates' Wikidata themes: whatever the store already knows (titles
+    // seen before or prefetched); the rest is fetched in the background
+    // without waiting, and a later visit picks it up (`SimilarPool::refreshed`).
     let all_ids: Vec<String> = pool.keys().chain(theme_only.iter()).cloned().collect();
-    let facets_task = wikidata::spawn_facets_of(wctx, Arc::clone(ctx.facets), all_ids);
-    let batch_deadline = tokio::time::Instant::now() + wikidata::BUDGET;
+    let (facets_by_id, missing_facets) = ctx.facets.lookup(&all_ids);
+    let pending = !missing_facets.is_empty();
+    if pending {
+        wikidata::spawn_fill(wctx, missing_facets);
+    }
     let hydrated = async {
         let sem = Arc::new(Semaphore::new(SIMILAR_HYDRATE_CONCURRENCY));
         let mut tasks = tokio::task::JoinSet::new();
@@ -1197,9 +1284,6 @@ async fn build_pool<T: Send + 'static>(
         full
     }
     .await;
-    let facets_by_id = wikidata::wait_until(facets_task, batch_deadline).await;
-    complete &= facets_by_id.is_some();
-    let facets_by_id = facets_by_id.unwrap_or_default();
     for (id, full) in hydrated {
         match pool.get_mut(&id) {
             Some((_, existing)) => *existing = full,
@@ -1209,21 +1293,24 @@ async fn build_pool<T: Send + 'static>(
         }
     }
 
-    let no_facets: Vec<String> = Vec::new();
     let entries: Vec<PoolEntry<T>> = pool
         .into_iter()
         .filter_map(|(id, (sources, meta))| {
             let profile = meta_profile(&meta)?;
-            let themes = themes::candidate_keys(
-                facets_by_id.get(&id).unwrap_or(&no_facets),
-                &meta.name,
-                meta.description.as_deref(),
-            );
+            let mut base_themes = themes::text_keys(&meta.name, meta.description.as_deref());
+            if let Some(keys) = list_themes.get(&id) {
+                base_themes.extend(keys.iter().cloned());
+            }
+            let facets = facets_by_id.get(&id);
+            let themes =
+                facets.map_or_else(|| base_themes.clone(), |f| with_facets(&base_themes, f));
             let item = convert(meta)?;
             Some(PoolEntry {
                 profile,
                 sources,
+                base_themes,
                 themes,
+                facets_known: facets.is_some(),
                 item,
             })
         })
@@ -1232,6 +1319,7 @@ async fn build_pool<T: Send + 'static>(
         seed = %seed.imdb_id,
         pool = entries.len(),
         complete,
+        pending,
         ms = started.elapsed().as_millis(),
         "similar: pool built"
     );
@@ -1240,6 +1328,7 @@ async fn build_pool<T: Send + 'static>(
             seed,
             seed_themes,
             entries,
+            pending,
         },
         complete,
     ))
@@ -1434,7 +1523,9 @@ mod tests {
                 ..TitleProfile::default()
             },
             sources: FROM_GENRE,
+            base_themes: HashSet::new(),
             themes: HashSet::new(),
+            facets_known: true,
             item: id.to_owned(),
         }
     }
@@ -1454,6 +1545,7 @@ mod tests {
                 pool_entry("tt2", 7.0),
                 pool_entry("tt3", 6.0),
             ],
+            pending: false,
         };
         assert_eq!(rank_pool(&pool, &HashSet::new(), 10), ["tt1", "tt2", "tt3"]);
         let watched: HashSet<String> = ["tt1".to_owned()].into();
@@ -1468,10 +1560,34 @@ mod tests {
             seed: TitleProfile::default(),
             seed_themes: Vec::new(),
             entries: Vec::new(),
+            pending: false,
         });
         cache.put("k".into(), pool);
         assert!(cache.get("k").is_some());
         cache.clear();
         assert!(cache.get("k").is_none());
+    }
+
+    #[tokio::test]
+    async fn pending_pool_picks_up_themes_found_later() {
+        let store = wikidata::FacetStore::new(None);
+        let mut waiting = pool_entry("tt5", 7.0);
+        waiting.facets_known = false;
+        let pool = SimilarPool {
+            seed: TitleProfile::default(),
+            seed_themes: Vec::new(),
+            entries: vec![pool_entry("tt1", 8.0), waiting],
+            pending: true,
+        };
+        assert!(pool.refreshed(&store).is_none(), "nothing new yet");
+        store.remember_for_test("tt5", "Q2137852");
+        let fresh = pool.refreshed(&store).unwrap();
+        assert!(!fresh.pending);
+        let e = fresh
+            .entries
+            .iter()
+            .find(|e| e.profile.imdb_id == "tt5")
+            .unwrap();
+        assert!(e.facets_known && e.themes.contains("vampire"));
     }
 }

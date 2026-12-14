@@ -404,6 +404,33 @@ impl CatalogClient {
         .await
     }
 
+    /// Looks up, in the background, the themes of titles the user is looking
+    /// at (a browse page, a rail), so opening one of them shows "More Like
+    /// This" without waiting for Wikidata. Remembered titles cost nothing;
+    /// must be called inside a Tokio runtime.
+    pub fn prefetch_themes(&self, imdb_ids: &[String], kind: ContentKind) {
+        let ids: Vec<String> = imdb_ids
+            .iter()
+            .map(|id| id.trim())
+            .filter(|id| is_valid_imdb_id(id))
+            .map(str::to_owned)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let ctx = wikidata::Ctx {
+            http: self.http.clone(),
+            cache: Arc::clone(&self.cache),
+            cooldown: Arc::clone(&self.cooldown),
+            store: Arc::clone(&self.facets),
+        };
+        let kind = match kind {
+            ContentKind::Movie => "movie",
+            ContentKind::Show => "series",
+        };
+        wikidata::prefetch(ctx, ids, kind);
+    }
+
     /// One discovery listing with ranking metadata (best effort: a failing
     /// source yields an empty list).
     pub async fn discover(&self, kind: ContentKind, source: &DiscoverSource) -> Vec<ProfiledTitle> {

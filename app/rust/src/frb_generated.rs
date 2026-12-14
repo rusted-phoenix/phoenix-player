@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1213396565;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1989491640;
 
 // Section: executor
 
@@ -1911,6 +1911,44 @@ fn wire__crate__api__catalog__pick_best_source_impl(
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__catalog__prefetch_themes_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "prefetch_themes",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_imdb_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_movies = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::catalog::prefetch_themes(api_imdb_ids, api_movies).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -4710,67 +4748,68 @@ fn pde_ffi_dispatcher_primary_impl(
         51 => {
             wire__crate__api__phone_setup__phone_setup_stop_impl(port, ptr, rust_vec_len, data_len)
         }
-        54 => wire__crate__api__stream__queue_download_impl(port, ptr, rust_vec_len, data_len),
-        55 => {
+        54 => wire__crate__api__catalog__prefetch_themes_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__stream__queue_download_impl(port, ptr, rust_vec_len, data_len),
+        56 => {
             wire__crate__api__discover__recommended_movies_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        70 => {
+        57 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
+        71 => {
             wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
         }
-        71 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        72 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        82 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => {
+        84 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        84 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        85 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        87 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        88 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        91 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => {
+        92 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -4814,21 +4853,21 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__phone_setup__phone_setup_trakt_code_impl(ptr, rust_vec_len, data_len)
         }
         53 => wire__crate__api__catalog__pick_best_source_impl(ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__discover__reset_recommendations_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__store__save_watch_progress_impl(ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__sources__sources_provider_status_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        74 => {
+        59 => wire__crate__api__discover__reset_recommendations_impl(ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__store__save_watch_progress_impl(ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__sources__sources_provider_status_impl(ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        75 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        75 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

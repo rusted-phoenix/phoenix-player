@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `query`
+// These functions are ignored because they are not marked as `pub`: `current_watched_ids`, `query`, `watched_ids`
 
 /// One page of movies. Pass 1 first, then the returned `next_page`.
 Future<MoviePage> listMovies({
@@ -45,15 +45,28 @@ Future<MovieItem> movieDetail({required String imdbId}) =>
 Future<ShowDetail> showDetail({required String imdbId}) =>
     RustLib.instance.api.crateApiCatalogShowDetail(imdbId: imdbId);
 
-/// "More Like This" movies for a movie, best match first (genres, director,
-/// cast, franchise, year, rating; see `phoenix_catalog::CatalogClient::similar_movies`).
+/// "More Like This" movies for a movie, best match first (genres, themes,
+/// director, cast, franchise, year, rating; see
+/// `phoenix_catalog::CatalogClient::similar_movies`), without watched titles.
 Future<List<MovieItem>> similarMovies({required String imdbId}) =>
     RustLib.instance.api.crateApiCatalogSimilarMovies(imdbId: imdbId);
 
-/// "More Like This" shows for a show, best match first (genres, creators, cast,
-/// franchise, year, rating; see `phoenix_catalog::CatalogClient::similar_shows`).
+/// "More Like This" shows for a show, best match first (genres, themes,
+/// creators, cast, franchise, year, rating; see
+/// `phoenix_catalog::CatalogClient::similar_shows`), without shows marked watched.
 Future<List<ShowItem>> similarShows({required String imdbId}) =>
     RustLib.instance.api.crateApiCatalogSimilarShows(imdbId: imdbId);
+
+/// Looks up, in the background, what the titles on screen are about, so
+/// opening one shows "More Like This" without waiting (see
+/// `phoenix_catalog::CatalogClient::prefetch_themes`). Returns at once.
+Future<void> prefetchThemes({
+  required List<String> imdbIds,
+  required bool movies,
+}) => RustLib.instance.api.crateApiCatalogPrefetchThemes(
+  imdbIds: imdbIds,
+  movies: movies,
+);
 
 /// The years the Newest list offers for movies (`movies == true`) or shows,
 /// newest first, from the catalog's manifest. Newest shows one year at a time

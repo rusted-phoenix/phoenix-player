@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../src/rust/api/catalog.dart' as catalog;
@@ -33,6 +35,19 @@ class BrowsePage {
   bool get hasMore => nextPage != null;
 }
 
+/// Looks up in the background what these titles are about (Wikidata themes,
+/// remembered per title), so opening one shows "More Like This" without
+/// waiting. Only for public lists (catalog pages, Home's shared rails), never
+/// search results or personal picks: Wikidata learns nothing about the user.
+/// Fire and forget; does nothing without the Rust bridge (tests).
+void prefetchThemes(Iterable<String> imdbIds, {required bool movies}) {
+  final ids = [for (final id in imdbIds) if (id.isNotEmpty) id];
+  if (ids.isEmpty) return;
+  try {
+    unawaited(catalog.prefetchThemes(imdbIds: ids, movies: movies).catchError((Object _) {}));
+  } catch (_) {}
+}
+
 /// Loads pages of movies/shows from the Rust catalog client.
 class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   BrowseNotifier(this.query);
@@ -52,6 +67,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           keywords: keywords,
           genre: query.genre,
         );
+        if (keywords == null) prefetchThemes(p.items.map((m) => m.imdbId), movies: true);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);
       case BrowseKind.shows:
         final p = await catalog.listShows(
@@ -60,6 +76,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           keywords: keywords,
           genre: query.genre,
         );
+        if (keywords == null) prefetchThemes(p.items.map((s) => s.imdbId), movies: false);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);
     }
   }

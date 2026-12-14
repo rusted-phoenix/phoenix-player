@@ -139,3 +139,36 @@ async fn more_like_this_is_fast_when_cached_live() {
     assert_eq!(after_restart.len(), first.len());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// First visits: titles whose themes were looked up ahead of time (as the app
+/// does for every list on screen) open about as fast as without Wikidata.
+#[tokio::test]
+#[ignore = "hits the live Cinemeta and Wikidata APIs"]
+async fn first_visit_after_prefetch_is_fast_live() {
+    let dir = std::env::temp_dir().join(format!("phoenix-prefetch-live-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let client = CatalogClient::with_options(None, Some(dir.clone())).unwrap();
+    let none = HashSet::new();
+    // Not prefetched: Alien, Heat, The Matrix.
+    for id in ["tt0078748", "tt0113277", "tt0133093"] {
+        let t = std::time::Instant::now();
+        let r = client.similar_movies(id, &none, 20).await.unwrap();
+        println!("cold      {id}: {:?} ({} titles)", t.elapsed(), r.len());
+    }
+    // Prefetched like a browse page: Pulp Fiction, Se7en, The Thing, Jaws.
+    let page: Vec<String> = ["tt0110912", "tt0114369", "tt0084787", "tt0073195"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    client.prefetch_themes(&page, phoenix_core::ContentKind::Movie);
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let mut total = std::time::Duration::ZERO;
+    for id in &page {
+        let t = std::time::Instant::now();
+        let r = client.similar_movies(id, &none, 20).await.unwrap();
+        total += t.elapsed();
+        println!("prefetch  {id}: {:?} ({} titles)", t.elapsed(), r.len());
+    }
+    println!("prefetched average {:?}", total / 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}

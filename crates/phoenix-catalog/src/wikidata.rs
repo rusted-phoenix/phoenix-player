@@ -2,19 +2,25 @@
 //! fine genres (`P136`) and main subjects (`P921`) by IMDb id (`P345`), and
 //! the best-known titles with a given theme. See `themes.rs`.
 //!
+//! Speed: every title's themes live in a [`FacetStore`] (memory + one JSON
+//! file, 30 days), filled in batches: ahead of time for titles the user is
+//! looking at ([`prefetch`]) and in the background for "More Like This"
+//! candidates. Names of Wikidata ids are fetched separately (inline they make
+//! a batch 3–5× slower) and kept for good. Theme lists are cached for a week.
+//!
 //! Every lookup is best effort: a failure or timeout yields nothing and "More
-//! Like This" falls back to the word list and catalog metadata. Answers are
-//! cached for a week (themes of a title rarely change).
+//! Like This" falls back to the word list and catalog metadata.
 
 use crate::CatalogError;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::fetch_cached_request;
-use crate::themes::Facet;
-use serde::Deserialize;
-use std::collections::HashMap;
+use crate::themes::{self, Facet};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 /// Wikidata's public SPARQL endpoint.
@@ -25,19 +31,21 @@ const USER_AGENT: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/rusted-phoenix/phoenix-player)"
 );
-/// How long answers are cached.
-const TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+/// How long theme lists are cached.
+const LIST_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Per-request timeout. Generous: a slow answer still lands in the cache for
 /// next time, while the rail itself waits at most [`BUDGET`].
 const TIMEOUT: Duration = Duration::from_secs(25);
-/// How long "More Like This" waits for each Wikidata step. Answers usually
-/// take 0.2–1 s, but cold queries sometimes take ~10 s; those finish in the
-/// background and are cached for the next visit.
+/// How long "More Like This" waits for a Wikidata step it needs (the open
+/// title's themes, theme lists). Answers usually take 0.2–1 s, but cold
+/// queries sometimes take ~10 s; those finish in the background.
 pub(crate) const BUDGET: Duration = Duration::from_secs(2);
 /// Most titles one theme search returns (best known first).
 pub(crate) const THEME_TITLES_LIMIT: usize = 30;
-/// Most IMDb ids per facets batch.
-const MAX_BATCH: usize = 300;
+/// Most IMDb ids per facets batch (~1 s for 100 cold).
+const MAX_BATCH: usize = 150;
+/// Most Wikidata ids per names batch.
+const MAX_LABEL_BATCH: usize = 300;
 
 /// Wikidata item types of movies.
 const FILM_TYPES: &[&str] = &["Q11424", "Q24869", "Q202866"];
@@ -82,37 +90,6 @@ fn bindings(body: &[u8]) -> Result<Vec<HashMap<String, SparqlValue>>, CatalogErr
     Ok(parsed.results.bindings)
 }
 
-/// Fine genres and main subjects of the title with IMDb id `imdb_id`.
-pub(crate) fn facets_query(imdb_id: &str) -> Option<String> {
-    crate::is_valid_imdb_id(imdb_id).then(|| {
-        format!(
-            "SELECT ?p ?x ?l WHERE {{ ?item wdt:P345 \"{imdb_id}\" . \
-             {{ ?item wdt:P136 ?x . BIND(\"g\" AS ?p) }} UNION \
-             {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} \
-             OPTIONAL {{ ?x rdfs:label ?l . FILTER(LANG(?l) = \"en\") }} }}"
-        )
-    })
-}
-
-/// Parses a [`facets_query`] answer; duplicate ids are dropped.
-pub(crate) fn parse_facets(body: &[u8]) -> Result<Vec<Facet>, CatalogError> {
-    let mut out: Vec<Facet> = Vec::new();
-    for b in bindings(body)? {
-        let Some(qid) = b.get("x").and_then(|v| qid_of(&v.value)) else {
-            continue;
-        };
-        if out.iter().any(|f| f.qid == qid) {
-            continue;
-        }
-        out.push(Facet {
-            qid: qid.to_owned(),
-            label: b.get("l").map(|v| v.value.clone()),
-            genre: b.get("p").is_some_and(|v| v.value == "g"),
-        });
-    }
-    Ok(out)
-}
-
 /// The best-known titles (most Wikipedia articles) of `kind` ("movie" or
 /// "series") with any of `qids` as genre or subject. `None` when no id is valid.
 pub(crate) fn titles_query(qids: &[String], kind: &str) -> Option<String> {
@@ -153,7 +130,8 @@ pub(crate) fn parse_titles(body: &[u8]) -> Result<Vec<String>, CatalogError> {
     Ok(out)
 }
 
-/// Genre and subject ids of every title in `imdb_ids` (invalid ids skipped).
+/// Genres (`?p = "g"`) and subjects (`"s"`) of every title in `imdb_ids`
+/// (invalid ids skipped); no names, which would make it several times slower.
 pub(crate) fn batch_query(imdb_ids: &[String]) -> Option<String> {
     let values: Vec<String> = imdb_ids
         .iter()
@@ -165,14 +143,16 @@ pub(crate) fn batch_query(imdb_ids: &[String]) -> Option<String> {
         return None;
     }
     Some(format!(
-        "SELECT ?imdb ?x WHERE {{ VALUES ?imdb {{ {} }} ?item wdt:P345 ?imdb ; wdt:P136|wdt:P921 ?x . }}",
+        "SELECT ?imdb ?p ?x WHERE {{ VALUES ?imdb {{ {} }} ?item wdt:P345 ?imdb . \
+         {{ ?item wdt:P136 ?x . BIND(\"g\" AS ?p) }} UNION \
+         {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} }}",
         values.join(" ")
     ))
 }
 
-/// Parses a [`batch_query`] answer into IMDb id → Wikidata ids.
-pub(crate) fn parse_batch(body: &[u8]) -> Result<HashMap<String, Vec<String>>, CatalogError> {
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+/// Parses a [`batch_query`] answer into IMDb id → facets without names.
+pub(crate) fn parse_batch(body: &[u8]) -> Result<HashMap<String, Vec<Facet>>, CatalogError> {
+    let mut out: HashMap<String, Vec<Facet>> = HashMap::new();
     for b in bindings(body)? {
         let (Some(id), Some(qid)) = (
             b.get("imdb").map(|v| v.value.trim().to_owned()),
@@ -180,30 +160,45 @@ pub(crate) fn parse_batch(body: &[u8]) -> Result<HashMap<String, Vec<String>>, C
         ) else {
             continue;
         };
+        let genre = b.get("p").is_some_and(|v| v.value == "g");
         let list = out.entry(id).or_default();
-        if !list.iter().any(|q| q == qid) {
-            list.push(qid.to_owned());
+        if !list.iter().any(|f| f.qid == qid) {
+            list.push(Facet {
+                qid: qid.to_owned(),
+                label: None,
+                genre,
+            });
         }
     }
     Ok(out)
 }
 
-/// Runs `query` as a cached GET (short queries, shared cache entries).
-async fn get(
-    http: &reqwest::Client,
-    cache: &ResponseCache,
-    cooldown: &HostCooldown,
-    query: &str,
-) -> Result<Arc<[u8]>, CatalogError> {
-    let url = url::Url::parse_with_params(ENDPOINT, &[("format", "json"), ("query", query)])
-        .map_err(|e| CatalogError::Upstream(e.to_string()))?;
-    let url = url.as_str();
-    fetch_cached_request(cache, cooldown, url, url, TTL, Some(TIMEOUT), || {
-        http.get(url)
-            .header(reqwest::header::USER_AGENT, USER_AGENT)
-            .header(reqwest::header::ACCEPT, "application/sparql-results+json")
-    })
-    .await
+/// English names of Wikidata ids (invalid ids skipped).
+pub(crate) fn labels_query(qids: &[String]) -> Option<String> {
+    let values: Vec<String> = qids
+        .iter()
+        .filter(|q| is_qid(q))
+        .take(MAX_LABEL_BATCH)
+        .map(|q| format!("wd:{q}"))
+        .collect();
+    if values.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "SELECT ?x ?l WHERE {{ VALUES ?x {{ {} }} ?x rdfs:label ?l . FILTER(LANG(?l) = \"en\") }}",
+        values.join(" ")
+    ))
+}
+
+/// Parses a [`labels_query`] answer into Wikidata id → name.
+pub(crate) fn parse_labels(body: &[u8]) -> Result<HashMap<String, String>, CatalogError> {
+    let mut out = HashMap::new();
+    for b in bindings(body)? {
+        if let (Some(qid), Some(l)) = (b.get("x").and_then(|v| qid_of(&v.value)), b.get("l")) {
+            out.insert(qid.to_owned(), l.value.clone());
+        }
+    }
+    Ok(out)
 }
 
 /// Shared handles a background Wikidata lookup needs.
@@ -211,14 +206,370 @@ async fn get(
 pub(crate) struct Ctx {
     /// HTTP client.
     pub http: reqwest::Client,
-    /// Response cache (memory + disk).
+    /// Response cache (memory + disk), for theme lists.
     pub cache: Arc<ResponseCache>,
     /// Per-host rate-limit cooldowns.
     pub cooldown: Arc<HostCooldown>,
+    /// Every title's themes.
+    pub store: Arc<FacetStore>,
+}
+
+/// Runs `query` as a POST (uncached: the [`FacetStore`] keeps the answers).
+async fn post(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
+    let host = HostCooldown::host_key(ENDPOINT);
+    if let Some(ref h) = host
+        && let Some(rem) = ctx.cooldown.remaining_secs(h)
+    {
+        return Err(CatalogError::Upstream(format!(
+            "{h}: rate-limited (cooldown {rem}s)"
+        )));
+    }
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("format", "json")
+        .append_pair("query", query)
+        .finish();
+    let resp = ctx
+        .http
+        .post(ENDPOINT)
+        .timeout(TIMEOUT)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
+        .header(reqwest::header::ACCEPT, "application/sparql-results+json")
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .body(body)
+        .send()
+        .await?;
+    if let Some(ref h) = host {
+        let retry = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        ctx.cooldown.record_http_status(h, resp.status(), retry);
+    }
+    let resp = resp.error_for_status()?;
+    crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
+}
+
+/// Runs `query` as a cached GET (short queries, shared cache entries).
+async fn get(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
+    let url = url::Url::parse_with_params(ENDPOINT, &[("format", "json"), ("query", query)])
+        .map_err(|e| CatalogError::Upstream(e.to_string()))?;
+    let url = url.as_str();
+    fetch_cached_request(
+        &ctx.cache,
+        &ctx.cooldown,
+        url,
+        url,
+        LIST_TTL,
+        Some(TIMEOUT),
+        || {
+            ctx.http
+                .get(url)
+                .header(reqwest::header::USER_AGENT, USER_AGENT)
+                .header(reqwest::header::ACCEPT, "application/sparql-results+json")
+        },
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Per-title store
+// ---------------------------------------------------------------------------
+
+/// How long a title's themes are remembered (they rarely change).
+const FACET_TTL_SECS: i64 = 30 * 24 * 3600;
+/// Most titles remembered (≈ 60 bytes each on disk).
+const FACET_MAX_ENTRIES: usize = 30_000;
+/// Most Wikidata names remembered.
+const LABEL_MAX_ENTRIES: usize = 50_000;
+/// File name of the store inside the catalog disk cache folder (not a
+/// `.cache` file, so the response-cache pruning leaves it alone).
+const FACET_FILE: &str = "wikidata_themes.json";
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// A facet as stored: `"g:Q123"` (genre) or `"s:Q456"` (subject).
+fn encode(f: &Facet) -> String {
+    format!("{}:{}", if f.genre { 'g' } else { 's' }, f.qid)
+}
+
+fn decode(s: &str, labels: &HashMap<String, String>) -> Option<Facet> {
+    let (kind, qid) = s.split_once(':')?;
+    is_qid(qid).then(|| Facet {
+        qid: qid.to_owned(),
+        label: labels.get(qid).filter(|l| !l.is_empty()).cloned(),
+        genre: kind == "g",
+    })
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct DiskFacets {
+    /// IMDb id → (fetched at, encoded facets); empty means "none".
+    #[serde(default)]
+    titles: HashMap<String, (i64, Vec<String>)>,
+    /// Wikidata id → English name (empty: Wikidata has none).
+    #[serde(default)]
+    labels: HashMap<String, String>,
+}
+
+#[derive(Debug, Default)]
+struct FacetMap {
+    loaded: bool,
+    data: DiskFacets,
+    /// Ids a running batch is fetching.
+    in_flight: HashSet<String>,
+}
+
+/// Every title's Wikidata genres and subjects (and the names of those ids),
+/// remembered per title (memory + one JSON file), so a title seen once is not
+/// asked about again for a month, whatever other titles share its rail.
+#[derive(Debug)]
+pub(crate) struct FacetStore {
+    inner: Mutex<FacetMap>,
+    path: Option<PathBuf>,
+    /// Woken whenever a batch finishes.
+    changed: Notify,
+}
+
+impl FacetStore {
+    /// A store saved in `dir` (memory only when `None`).
+    pub(crate) fn new(dir: Option<&Path>) -> Self {
+        Self {
+            inner: Mutex::new(FacetMap::default()),
+            path: dir.map(|d| d.join(FACET_FILE)),
+            changed: Notify::new(),
+        }
+    }
+
+    /// Reads the file once (off the async threads).
+    async fn ensure_loaded(&self) {
+        if self.inner.lock().map_or(true, |g| g.loaded) {
+            return;
+        }
+        let path = self.path.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let bytes = std::fs::read(path?).ok()?;
+            serde_json::from_slice::<DiskFacets>(&bytes).ok()
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        if let Ok(mut g) = self.inner.lock()
+            && !g.loaded
+        {
+            g.loaded = true;
+            let now = now_secs();
+            for (id, entry) in read.titles {
+                if now - entry.0 < FACET_TTL_SECS {
+                    g.data.titles.entry(id).or_insert(entry);
+                }
+            }
+            for (qid, label) in read.labels {
+                g.data.labels.entry(qid).or_insert(label);
+            }
+        }
+    }
+
+    /// Facets (with known names) of the fresh entries among `ids`, and the
+    /// ids still unknown.
+    pub(crate) fn lookup(&self, ids: &[String]) -> (HashMap<String, Vec<Facet>>, Vec<String>) {
+        let now = now_secs();
+        let mut known = HashMap::new();
+        let mut missing = Vec::new();
+        let Ok(g) = self.inner.lock() else {
+            return (known, ids.to_vec());
+        };
+        for id in ids {
+            match g.data.titles.get(id) {
+                Some((at, enc)) if now - at < FACET_TTL_SECS => {
+                    let facets = enc
+                        .iter()
+                        .filter_map(|s| decode(s, &g.data.labels))
+                        .collect();
+                    known.insert(id.clone(), facets);
+                }
+                _ => missing.push(id.clone()),
+            }
+        }
+        (known, missing)
+    }
+
+    /// Marks the unknown, not-yet-fetching ids among `ids` as fetching and
+    /// returns them.
+    fn claim(&self, ids: &[String]) -> Vec<String> {
+        let (_, missing) = self.lookup(ids);
+        let Ok(mut g) = self.inner.lock() else {
+            return Vec::new();
+        };
+        missing
+            .into_iter()
+            .filter(|id| g.in_flight.insert(id.clone()))
+            .collect()
+    }
+
+    fn release(&self, ids: &[String]) {
+        if let Ok(mut g) = self.inner.lock() {
+            for id in ids {
+                g.in_flight.remove(id);
+            }
+        }
+        self.changed.notify_waiters();
+    }
+
+    fn is_fetching(&self, id: &str) -> bool {
+        self.inner.lock().is_ok_and(|g| g.in_flight.contains(id))
+    }
+
+    /// Non-concept ids among `facets` whose names are not known yet (concepts
+    /// don't need names, see `themes::seed_themes`).
+    fn unnamed(&self, facets: &[Facet]) -> Vec<String> {
+        let Ok(g) = self.inner.lock() else {
+            return Vec::new();
+        };
+        facets
+            .iter()
+            .filter(|f| !themes::is_concept_qid(&f.qid) && !g.data.labels.contains_key(&f.qid))
+            .map(|f| f.qid.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// Remembers a batch answer for `asked` (ids without facets are stored as
+    /// empty) and saves the file in the background.
+    fn remember(&self, asked: &[String], found: &HashMap<String, Vec<Facet>>) {
+        let now = now_secs();
+        if let Ok(mut g) = self.inner.lock() {
+            for id in asked {
+                let enc = found
+                    .get(id)
+                    .map(|fs| fs.iter().map(encode).collect())
+                    .unwrap_or_default();
+                g.data.titles.insert(id.clone(), (now, enc));
+            }
+            if g.data.titles.len() > FACET_MAX_ENTRIES {
+                let mut ages: Vec<(i64, String)> = g
+                    .data
+                    .titles
+                    .iter()
+                    .map(|(k, (at, _))| (*at, k.clone()))
+                    .collect();
+                ages.sort_unstable();
+                let drop_n = g.data.titles.len() - FACET_MAX_ENTRIES * 3 / 4;
+                for (_, k) in ages.into_iter().take(drop_n) {
+                    g.data.titles.remove(&k);
+                }
+            }
+        }
+        self.save();
+    }
+
+    /// Remembers names for `asked` (ids without an English name as empty).
+    fn remember_labels(&self, asked: &[String], found: &HashMap<String, String>) {
+        if let Ok(mut g) = self.inner.lock() {
+            if g.data.labels.len() > LABEL_MAX_ENTRIES {
+                g.data.labels.clear();
+            }
+            for q in asked {
+                let l = found.get(q).cloned().unwrap_or_default();
+                g.data.labels.insert(q.clone(), l);
+            }
+        }
+        self.save();
+    }
+
+    /// Test helper: `imdb_id` has the genre `qid`.
+    #[cfg(test)]
+    pub(crate) fn remember_for_test(&self, imdb_id: &str, qid: &str) {
+        let mut found = HashMap::new();
+        found.insert(
+            imdb_id.to_owned(),
+            vec![Facet {
+                qid: qid.to_owned(),
+                label: None,
+                genre: true,
+            }],
+        );
+        self.remember(&[imdb_id.to_owned()], &found);
+    }
+
+    fn save(&self) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        let Some(bytes) = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|g| serde_json::to_vec(&g.data).ok())
+        else {
+            return;
+        };
+        tokio::task::spawn_blocking(move || {
+            let tmp = path.with_extension("json.part");
+            if std::fs::write(&tmp, &bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        });
+    }
+}
+
+/// Fetches the facets of the unknown ids among `ids` (and the names of new
+/// ids), unless another batch is already on them. `false` if Wikidata failed.
+async fn fetch_missing(ctx: &Ctx, ids: &[String]) -> bool {
+    ctx.store.ensure_loaded().await;
+    let claimed = ctx.store.claim(ids);
+    let mut ok = true;
+    let mut new_facets: Vec<Facet> = Vec::new();
+    for chunk in claimed.chunks(MAX_BATCH) {
+        let res = match batch_query(chunk) {
+            Some(q) => post(ctx, &q).await.and_then(|b| parse_batch(&b)),
+            None => Ok(HashMap::new()),
+        };
+        match res {
+            Ok(found) => {
+                ctx.store.remember(chunk, &found);
+                new_facets.extend(found.into_values().flatten());
+            }
+            Err(e) => {
+                tracing::debug!(n = chunk.len(), error = %e, "wikidata: batch facets failed");
+                ok = false;
+                break;
+            }
+        }
+    }
+    ctx.store.release(&claimed);
+    let unnamed = ctx.store.unnamed(&new_facets);
+    if !unnamed.is_empty() {
+        fetch_labels(ctx, &unnamed).await;
+    }
+    ok
+}
+
+async fn fetch_labels(ctx: &Ctx, qids: &[String]) {
+    for chunk in qids.chunks(MAX_LABEL_BATCH) {
+        let Some(q) = labels_query(chunk) else {
+            continue;
+        };
+        match post(ctx, &q).await.and_then(|b| parse_labels(&b)) {
+            Ok(found) => ctx.store.remember_labels(chunk, &found),
+            Err(e) => {
+                tracing::debug!(error = %e, "wikidata: names failed");
+                return;
+            }
+        }
+    }
 }
 
 /// Waits for a background lookup until `deadline`; `None` when it is not done
-/// (or failed). A slower one keeps running and fills the cache, so the next
+/// (or failed). A slower one keeps running and fills the caches, so the next
 /// request for the same title has it.
 pub(crate) async fn wait_until<T>(
     handle: JoinHandle<Option<T>>,
@@ -234,26 +585,39 @@ pub(crate) async fn wait_until<T>(
     }
 }
 
-/// Starts looking up the seed's Wikidata facets (empty when Wikidata doesn't
-/// know the title or fails).
+/// Starts getting the open title's facets with names: straight from the store
+/// when it is known (usually, thanks to [`prefetch`]), else one small lookup.
+/// `None` when Wikidata fails.
 pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<Vec<Facet>>> {
     tokio::spawn(async move {
-        let q = facets_query(&imdb_id)?;
-        match get(&ctx.http, &ctx.cache, &ctx.cooldown, &q)
-            .await
-            .and_then(|b| parse_facets(&b))
-        {
-            Ok(f) => Some(f),
-            Err(e) => {
-                tracing::debug!(%imdb_id, error = %e, "wikidata: facets failed");
-                None
+        ctx.store.ensure_loaded().await;
+        let ids = [imdb_id.clone()];
+        loop {
+            // Make the wait below catch a batch that finishes meanwhile.
+            let changed = ctx.store.changed.notified();
+            let (mut known, _) = ctx.store.lookup(&ids);
+            if let Some(facets) = known.remove(&imdb_id) {
+                let unnamed = ctx.store.unnamed(&facets);
+                if unnamed.is_empty() {
+                    return Some(facets);
+                }
+                fetch_labels(&ctx, &unnamed).await;
+                let (mut known, _) = ctx.store.lookup(&ids);
+                return known.remove(&imdb_id);
+            }
+            if ctx.store.is_fetching(&imdb_id) {
+                changed.await;
+                continue;
+            }
+            if !fetch_missing(&ctx, &ids).await {
+                return None;
             }
         }
     })
 }
 
 /// Starts looking up the best-known titles of `kind` with a theme (`qids`),
-/// as IMDb ids (empty on failure).
+/// as IMDb ids (`None` on failure).
 pub(crate) fn spawn_titles_with(
     ctx: Ctx,
     qids: Vec<String>,
@@ -261,10 +625,7 @@ pub(crate) fn spawn_titles_with(
 ) -> JoinHandle<Option<Vec<String>>> {
     tokio::spawn(async move {
         let q = titles_query(&qids, kind)?;
-        match get(&ctx.http, &ctx.cache, &ctx.cooldown, &q)
-            .await
-            .and_then(|b| parse_titles(&b))
-        {
+        match get(&ctx, &q).await.and_then(|b| parse_titles(&b)) {
             Ok(ids) => Some(ids),
             Err(e) => {
                 tracing::debug!(?qids, error = %e, "wikidata: theme titles failed");
@@ -274,211 +635,67 @@ pub(crate) fn spawn_titles_with(
     })
 }
 
-/// How long a title's themes are remembered (they rarely change).
-const FACET_TTL_SECS: i64 = 30 * 24 * 3600;
-/// Most titles remembered (≈ 60 bytes each on disk).
-const FACET_MAX_ENTRIES: usize = 30_000;
-/// File name of the theme store inside the catalog disk cache folder (not a
-/// `.cache` file, so the response-cache pruning leaves it alone).
-const FACET_FILE: &str = "wikidata_themes.json";
-
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+/// Starts filling the store for `ids` in the background (nothing waits).
+pub(crate) fn spawn_fill(ctx: Ctx, ids: Vec<String>) {
+    tokio::spawn(async move {
+        fetch_missing(&ctx, &ids).await;
+    });
 }
 
-#[derive(Debug, Default)]
-struct FacetMap {
-    loaded: bool,
-    /// IMDb id → (fetched at, Wikidata ids); an empty list means "none".
-    map: HashMap<String, (i64, Vec<String>)>,
-}
-
-/// Every title's Wikidata ids, remembered per title (memory + one JSON file),
-/// so a title seen once is never asked about again for a month, whatever
-/// other titles share its rail.
-#[derive(Debug)]
-pub(crate) struct FacetStore {
-    inner: Mutex<FacetMap>,
-    path: Option<PathBuf>,
-}
-
-impl FacetStore {
-    /// A store saved in `dir` (memory only when `None`).
-    pub(crate) fn new(dir: Option<&Path>) -> Self {
-        Self {
-            inner: Mutex::new(FacetMap::default()),
-            path: dir.map(|d| d.join(FACET_FILE)),
-        }
-    }
-
-    /// Reads the file once (off the async threads).
-    async fn ensure_loaded(&self) {
-        if self.inner.lock().map_or(true, |g| g.loaded) {
+/// Looks up the themes of titles the user is looking at (a browse page, a
+/// rail) ahead of time, and warms the theme lists of the curated concepts
+/// they have, so opening one of them doesn't wait for Wikidata.
+pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
+    tokio::spawn(async move {
+        if !fetch_missing(&ctx, &ids).await {
             return;
         }
-        let path = self.path.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            let bytes = std::fs::read(path?).ok()?;
-            serde_json::from_slice::<HashMap<String, (i64, Vec<String>)>>(&bytes).ok()
-        })
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-        if let Ok(mut g) = self.inner.lock()
-            && !g.loaded
-        {
-            g.loaded = true;
-            let now = now_secs();
-            for (id, entry) in read {
-                if now - entry.0 < FACET_TTL_SECS {
-                    g.map.entry(id).or_insert(entry);
-                }
+        let (known, _) = ctx.store.lookup(&ids);
+        let mut concepts: Vec<&'static themes::Concept> = Vec::new();
+        for f in known.values().flatten() {
+            if let Some(c) = themes::concept_of_qid(&f.qid)
+                && !concepts.iter().any(|k| k.key == c.key)
+            {
+                concepts.push(c);
             }
         }
-    }
-
-    /// Known ids among `ids` (fresh entries only) and the ones still to fetch.
-    fn split(&self, ids: &[String]) -> (HashMap<String, Vec<String>>, Vec<String>) {
-        let now = now_secs();
-        let mut known = HashMap::new();
-        let mut missing = Vec::new();
-        let Ok(g) = self.inner.lock() else {
-            return (known, ids.to_vec());
-        };
-        for id in ids {
-            match g.map.get(id) {
-                Some((at, qids)) if now - at < FACET_TTL_SECS => {
-                    known.insert(id.clone(), qids.clone());
-                }
-                _ => missing.push(id.clone()),
-            }
+        for c in concepts {
+            let qids: Vec<String> = c.qids.iter().map(|q| (*q).to_owned()).collect();
+            // Cached for a week, so each concept costs one query per week.
+            let _ = spawn_titles_with(ctx.clone(), qids, kind).await;
         }
-        (known, missing)
-    }
-
-    /// Remembers an answer for `asked` (ids without facets are stored as empty)
-    /// and writes the file in the background.
-    fn remember(&self, asked: &[String], found: &HashMap<String, Vec<String>>) {
-        let now = now_secs();
-        let snapshot = {
-            let Ok(mut g) = self.inner.lock() else { return };
-            for id in asked {
-                let qids = found.get(id).cloned().unwrap_or_default();
-                g.map.insert(id.clone(), (now, qids));
-            }
-            if g.map.len() > FACET_MAX_ENTRIES {
-                let mut ages: Vec<(i64, String)> =
-                    g.map.iter().map(|(k, (at, _))| (*at, k.clone())).collect();
-                ages.sort_unstable();
-                let drop_n = g.map.len() - FACET_MAX_ENTRIES * 3 / 4;
-                for (_, k) in ages.into_iter().take(drop_n) {
-                    g.map.remove(&k);
-                }
-            }
-            if self.path.is_none() {
-                return;
-            }
-            serde_json::to_vec(&g.map).ok()
-        };
-        if let (Some(path), Some(bytes)) = (self.path.clone(), snapshot) {
-            tokio::task::spawn_blocking(move || {
-                let tmp = path.with_extension("json.part");
-                if std::fs::write(&tmp, &bytes).is_ok() {
-                    let _ = std::fs::rename(&tmp, &path);
-                }
-            });
-        }
-    }
-}
-
-/// Starts getting the genre and subject ids of `ids`: remembered ones at once,
-/// the rest in one POST (the id list is too long for a URL). The answer is
-/// remembered even when the caller stopped waiting.
-pub(crate) fn spawn_facets_of(
-    ctx: Ctx,
-    store: Arc<FacetStore>,
-    mut ids: Vec<String>,
-) -> JoinHandle<Option<HashMap<String, Vec<String>>>> {
-    tokio::spawn(async move {
-        ids.sort_unstable();
-        ids.dedup();
-        store.ensure_loaded().await;
-        let (mut known, missing) = store.split(&ids);
-        for chunk in missing.chunks(MAX_BATCH) {
-            let Some(q) = batch_query(chunk) else {
-                continue;
-            };
-            let body = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("format", "json")
-                .append_pair("query", &q)
-                .finish();
-            let http = &ctx.http;
-            let res = async {
-                if let Some(h) = HostCooldown::host_key(ENDPOINT)
-                    && ctx.cooldown.remaining_secs(&h).is_some()
-                {
-                    return Err(CatalogError::Upstream("wikidata: cooling down".into()));
-                }
-                let resp = http
-                    .post(ENDPOINT)
-                    .timeout(TIMEOUT)
-                    .header(reqwest::header::USER_AGENT, USER_AGENT)
-                    .header(reqwest::header::ACCEPT, "application/sparql-results+json")
-                    .header(
-                        reqwest::header::CONTENT_TYPE,
-                        "application/x-www-form-urlencoded",
-                    )
-                    .body(body)
-                    .send()
-                    .await?;
-                if let Some(h) = HostCooldown::host_key(ENDPOINT) {
-                    let retry = resp
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok());
-                    ctx.cooldown.record_http_status(&h, resp.status(), retry);
-                }
-                let resp = resp.error_for_status()?;
-                let bytes = crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await?;
-                parse_batch(&bytes)
-            }
-            .await;
-            match res {
-                Ok(found) => {
-                    store.remember(chunk, &found);
-                    known.extend(found);
-                }
-                Err(e) => {
-                    tracing::debug!(n = chunk.len(), error = %e, "wikidata: batch facets failed");
-                    return None;
-                }
-            }
-        }
-        Some(known)
-    })
+    });
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
-    const FACETS: &str = include_str!("../tests/fixtures/wikidata_facets.json");
     const TITLES: &str = include_str!("../tests/fixtures/wikidata_titles.json");
     const BATCH: &str = include_str!("../tests/fixtures/wikidata_batch.json");
+    const LABELS: &str = include_str!("../tests/fixtures/wikidata_labels.json");
+
+    fn facet(qid: &str, genre: bool) -> Facet {
+        Facet {
+            qid: qid.into(),
+            label: None,
+            genre,
+        }
+    }
 
     #[test]
     fn queries_only_take_valid_ids() {
-        assert!(facets_query("tt0110148").is_some());
-        assert!(facets_query("tt1\" } DELETE {").is_none());
         assert!(titles_query(&["Q2137852".into(), "x\"".into()], "movie").is_some());
         assert!(titles_query(&["bad".into()], "movie").is_none());
-        let q = batch_query(&["tt1".into(), "nope".into()]).unwrap();
-        assert!(q.contains("\"tt1\"") && !q.contains("nope"));
+        let q = batch_query(&["tt1".into(), "tt1\" } DELETE {".into()]).unwrap();
+        assert!(q.contains("\"tt1\"") && !q.contains("DELETE"));
         assert!(batch_query(&[]).is_none());
+        assert!(
+            labels_query(&["Q1".into(), "x".into()])
+                .unwrap()
+                .contains("wd:Q1 }")
+        );
         // Series searches use series item types, movies film types.
         assert!(
             titles_query(&["Q1".into()], "series")
@@ -493,15 +710,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_real_facets_answer() {
-        let facets = parse_facets(FACETS.as_bytes()).unwrap();
-        let vampire = facets.iter().find(|f| f.qid == "Q2137852").unwrap();
-        assert!(vampire.genre);
-        assert_eq!(vampire.label.as_deref(), Some("vampire film"));
-        assert!(facets.iter().any(|f| !f.genre && f.qid == "Q46721"));
-    }
-
-    #[test]
     fn parses_real_titles_answer_best_known_first() {
         let ids = parse_titles(TITLES.as_bytes()).unwrap();
         assert!(ids.len() >= 10);
@@ -509,46 +717,73 @@ mod tests {
     }
 
     #[test]
-    fn parses_real_batch_answer() {
+    fn parses_real_batch_answer_with_genre_and_subject() {
         let map = parse_batch(BATCH.as_bytes()).unwrap();
-        assert!(map.len() >= 2);
-        assert!(map.values().all(|qs| qs.iter().all(|q| is_qid(q))));
+        let interview = &map["tt0110148"];
+        assert!(interview.iter().any(|f| f.qid == "Q2137852" && f.genre)); // vampire film
+        assert!(interview.iter().any(|f| f.qid == "Q46721" && !f.genre)); // vampire
+        assert!(map.values().flatten().all(|f| is_qid(&f.qid)));
+    }
+
+    #[test]
+    fn parses_real_labels_answer() {
+        let labels = parse_labels(LABELS.as_bytes()).unwrap();
+        assert_eq!(
+            labels.get("Q2137852").map(String::as_str),
+            Some("vampire film")
+        );
     }
 
     #[tokio::test]
-    async fn facet_store_remembers_answers_and_misses_and_survives_restart() {
+    async fn store_remembers_facets_misses_and_names_across_restarts() {
         let dir = std::env::temp_dir().join(format!("phoenix-facets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FacetStore::new(Some(&dir));
         store.ensure_loaded().await;
         let ids: Vec<String> = vec!["tt1".into(), "tt2".into()];
-        let (known, missing) = store.split(&ids);
-        assert!(known.is_empty() && missing == ids);
+        assert_eq!(store.claim(&ids), ids);
+        assert!(store.claim(&ids).is_empty(), "already being fetched");
+        assert!(store.is_fetching("tt1"));
 
         let mut found = HashMap::new();
-        found.insert("tt1".to_owned(), vec!["Q2137852".to_owned()]);
+        found.insert(
+            "tt1".to_owned(),
+            vec![facet("Q2137852", true), facet("Q21401869", true)],
+        );
         store.remember(&ids, &found);
-        let (known, missing) = store.split(&ids);
+        store.release(&ids);
+        // The concept needs no name; the niche genre does.
+        assert_eq!(store.unnamed(&found["tt1"]), ["Q21401869"]);
+        let mut names = HashMap::new();
+        names.insert("Q21401869".to_owned(), "flashback film".to_owned());
+        store.remember_labels(&["Q21401869".to_owned()], &names);
+
+        let (known, missing) = store.lookup(&ids);
         assert!(
             missing.is_empty(),
             "a title without themes is remembered too"
         );
-        assert_eq!(known["tt1"], ["Q2137852"]);
         assert!(known["tt2"].is_empty());
+        let niche = known["tt1"].iter().find(|f| f.qid == "Q21401869").unwrap();
+        assert_eq!(niche.label.as_deref(), Some("flashback film"));
+        assert!(niche.genre);
 
         // Written in the background; a new store reads it back.
         let file = dir.join(FACET_FILE);
+        let mut again = None;
         for _ in 0..100 {
-            if file.exists() {
-                break;
-            }
             tokio::time::sleep(Duration::from_millis(10)).await;
+            if file.exists() {
+                let s = FacetStore::new(Some(&dir));
+                s.ensure_loaded().await;
+                if s.lookup(&ids).1.is_empty() && s.unnamed(&found["tt1"]).is_empty() {
+                    again = Some(s);
+                    break;
+                }
+            }
         }
-        let again = FacetStore::new(Some(&dir));
-        again.ensure_loaded().await;
-        let (known, missing) = again.split(&ids);
-        assert!(missing.is_empty());
-        assert_eq!(known["tt1"], ["Q2137852"]);
+        let again = again.expect("store file read back");
+        assert_eq!(again.lookup(&ids).0["tt1"].len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

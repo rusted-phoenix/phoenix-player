@@ -6,6 +6,7 @@ use super::types::{
 };
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
+use phoenix_core::ContentKind;
 use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
 use std::collections::HashSet;
 
@@ -118,6 +119,23 @@ pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
             .similar_shows(&imdb_id, &exclude, SIMILAR_LIMIT)
             .await?;
         Ok(shows.into_iter().map(ShowItem::from).collect())
+    })
+    .await
+}
+
+/// Looks up, in the background, what the titles on screen are about, so
+/// opening one shows "More Like This" without waiting (see
+/// `phoenix_catalog::CatalogClient::prefetch_themes`). Returns at once.
+pub async fn prefetch_themes(imdb_ids: Vec<String>, movies: bool) -> Result<()> {
+    let catalog = state()?.catalog.clone();
+    let kind = if movies {
+        ContentKind::Movie
+    } else {
+        ContentKind::Show
+    };
+    run(async move {
+        catalog.prefetch_themes(&imdb_ids, kind);
+        Ok(())
     })
     .await
 }

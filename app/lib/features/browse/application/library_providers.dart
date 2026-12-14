@@ -128,6 +128,8 @@ final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {
   ]);
   final trending = (results[0] as MoviePage).items;
   final shows = (results[1] as ShowPage).items;
+  prefetchThemes(trending.map((m) => m.imdbId), movies: true);
+  prefetchThemes(shows.map((s) => s.imdbId), movies: false);
   return HomeFeed(
     spotlight: trending.take(5).toList(),
     topTenMovies: trending.take(10).toList(),
@@ -135,10 +137,16 @@ final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {
   );
 });
 
+/// [movies] after starting a background theme lookup for them.
+List<MovieItem> _withThemes(List<MovieItem> movies) {
+  prefetchThemes(movies.map((m) => m.imdbId), movies: true);
+  return movies;
+}
+
 /// Home "New Releases": popular movies released in the last ~5 months.
 final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
   try {
-    return await discover.newReleaseMovies();
+    return _withThemes(await discover.newReleaseMovies());
   } catch (_) {
     return const [];
   }
@@ -147,7 +155,7 @@ final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
 /// Home "Top Rated on IMDb": well-voted classics by their real IMDb rating.
 final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
   try {
-    return await discover.topRatedMovies();
+    return _withThemes(await discover.topRatedMovies());
   } catch (_) {
     return const [];
   }

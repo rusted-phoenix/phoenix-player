@@ -59,11 +59,16 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
 - Best-known titles with a theme: order by `wikibase:sitelinks`, filter films by `P31` in
   film / feature film / animated film, series by television series / miniseries /
   animated (television) series / web series / anime television series.
-- GET with `format=json` for short queries, POST (form body) for the candidate batch (up to
-  300 ids). Send a descriptive `User-Agent` with a contact URL.
-- Speed varies: usually 0.2–1 s, a cold query sometimes ~10 s. The app waits at most 2 s
-  per step and lets the answer land in its cache for next time; each title's themes are
-  remembered for 30 days, so only new titles are looked up.
+- GET with `format=json` for theme lists (cached a week), POST (form body) for batches of
+  titles (up to 150 ids). Send a descriptive `User-Agent` with a contact URL.
+- Ask for names (`rdfs:label`) in a separate query: inline `OPTIONAL` labels made a
+  100-title batch 3–5× slower (≈1 s → 3–5 s). Names are needed only for ids outside the
+  curated concepts (generic-genre filter) and are kept for good.
+- Speed varies: usually 0.2–1 s, a cold query sometimes ~10 s. Each title's themes are
+  remembered for 30 days (`wikidata_themes.json`), filled ahead of time for titles in
+  public lists on screen. "More Like This" waits at most 2 s for the open title's themes
+  and its theme lists, never for the candidates' themes (filled in the background and
+  used on the next visit).
 - Fixtures: `crates/phoenix-catalog/tests/fixtures/wikidata_*.json`.
 
 ## User-Configured Stream Addons: Stremio Stream Protocol

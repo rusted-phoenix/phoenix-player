@@ -365,6 +365,16 @@ fn concept_by_qid() -> &'static HashMap<&'static str, &'static Concept> {
     })
 }
 
+/// The curated concept a Wikidata id belongs to, if any.
+pub(crate) fn concept_of_qid(qid: &str) -> Option<&'static Concept> {
+    concept_by_qid().get(qid).copied()
+}
+
+/// True when a Wikidata id belongs to a curated concept (needs no name).
+pub(crate) fn is_concept_qid(qid: &str) -> bool {
+    concept_by_qid().contains_key(qid)
+}
+
 /// The theme key of a Wikidata id: its concept's key, or the id itself.
 pub(crate) fn key_of_qid(qid: &str) -> String {
     concept_by_qid()
@@ -578,6 +588,7 @@ pub(crate) fn search_themes(themes: &[SeedTheme]) -> Vec<&SeedTheme> {
 }
 
 /// A candidate's theme keys from its Wikidata ids plus the word list.
+#[cfg(test)]
 pub(crate) fn candidate_keys(
     qids: &[String],
     title: &str,
@@ -590,6 +601,14 @@ pub(crate) fn candidate_keys(
             .map(|c| c.key.to_owned()),
     );
     keys
+}
+
+/// Theme keys the word list finds in a title and its plot blurb.
+pub(crate) fn text_keys(title: &str, description: Option<&str>) -> HashSet<String> {
+    text_concepts(title, description)
+        .into_iter()
+        .map(|c| c.key.to_owned())
+        .collect()
 }
 
 /// How much theme a candidate shares with the seed: the strongest shared theme

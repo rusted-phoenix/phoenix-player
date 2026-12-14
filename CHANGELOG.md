@@ -20,8 +20,9 @@ also its release notes on GitHub.
   watched, or movies you played to the end). Movies you're partway through still show.
 - More Like This now knows what a title is about, not only its genres: a vampire film
   brings up other vampire films, a heist film other heists, a zombie series other zombie
-  series. To learn these themes the app looks up the open title on Wikidata (only which
-  title is open, nothing about you).
+  series. To learn these themes the app asks Wikidata about the titles in the public lists
+  you browse and the title you open (nothing about you), and remembers the answers, so the
+  suggestions show up as quickly as before.
 
 ## [1.2.1] - 2026-12-13
 
