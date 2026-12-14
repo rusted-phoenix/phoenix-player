@@ -5,16 +5,6 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Changed
-
-- Your movie and series picks on Home now notice the themes you keep coming back to: watch
-  a few vampire films or heist films and more of them show up, with the film they're like
-  named under each one. This uses only what the app has already learned on your device;
-  nothing about your history is sent anywhere.
-- The reason under a pick is shorter ("Like Demon Slayer" instead of "Because you watched
-  Demon Slayer: Kimetsu no Yaiba"), so you can read which title it means. Hover it on a
-  computer for the full sentence.
-
 ## [1.3.0] - 2026-12-14
 
 ### Added
@@ -35,6 +25,13 @@ also its release notes on GitHub.
   series. To learn these themes the app asks Wikidata about the titles in the public lists
   you browse and the title you open (nothing about you), and remembers the answers, so the
   suggestions show up as quickly as before.
+- Your movie and series picks on Home now notice the themes you keep coming back to: watch
+  a few vampire films or heist films and more of them show up, with the film they're like
+  named under each one. This uses only what the app has already learned on your device;
+  nothing about your history is sent anywhere.
+- The reason under a pick is shorter ("Like Demon Slayer" instead of "Because you watched
+  Demon Slayer: Kimetsu no Yaiba"), so you can read which title it means. Hover it on a
+  computer for the full sentence.
 
 ### Fixed
 
