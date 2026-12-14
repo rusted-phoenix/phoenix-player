@@ -605,7 +605,7 @@
   "clearCacheConfirmBody": "Löscht {size} heruntergeladene Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.",
   "clearCacheConfirmBodyUnknown": "Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.",
   "personalRecommendations": "Persönliche Empfehlungen",
-  "personalRecommendationsSubtitle": "Setzt dein gelerntes Geschmacksprofil zurück, sodass „Top-Tipps für dich“ neu beginnt. Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.",
+  "personalRecommendationsSubtitle": "Berechnet „Top-Tipps für dich“ neu aus allem, was du angesehen, favorisiert oder synchronisiert hast. Deine Bibliothek bleibt unverändert.",
   "resetRecommendations": "Empfehlungen zurücksetzen",
   "resetRecommendationsConfirmTitle": "Empfehlungen zurücksetzen?",
   "resetRecommendationsConfirmBody": "Berechnet „Top-Tipps für dich“ von Grund auf neu, aus allem, was du angesehen, favorisiert oder synchronisiert hast. An deiner Bibliothek ändert sich nichts.",

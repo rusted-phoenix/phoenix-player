@@ -2282,7 +2282,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Remet à zéro votre profil de goûts pour que « Sélection pour vous » reparte de zéro. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+      'Recalcule « Sélection pour vous » à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.';
 
   @override
   String get resetRecommendations => 'Réinitialiser les recommandations';

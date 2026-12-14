@@ -605,7 +605,7 @@
   "clearCacheConfirmBody": "Supprime {size} de vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.",
   "clearCacheConfirmBodyUnknown": "Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.",
   "personalRecommendations": "Recommandations personnelles",
-  "personalRecommendationsSubtitle": "Remet à zéro votre profil de goûts pour que « Sélection pour vous » reparte de zéro. Vos favoris, titres vus et Reprendre la lecture sont conservés.",
+  "personalRecommendationsSubtitle": "Recalcule « Sélection pour vous » à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.",
   "resetRecommendations": "Réinitialiser les recommandations",
   "resetRecommendationsConfirmTitle": "Réinitialiser les recommandations ?",
   "resetRecommendationsConfirmBody": "Recalcule entièrement vos sélections personnalisées à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.",

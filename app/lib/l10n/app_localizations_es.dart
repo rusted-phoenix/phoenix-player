@@ -2279,7 +2279,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Pone a cero tu perfil de gustos para que «Lo mejor para ti» empiece de nuevo. Se conservan los favoritos, vistos y Seguir viendo.';
+      'Vuelve a calcular «Lo mejor para ti» con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.';
 
   @override
   String get resetRecommendations => 'Restablecer recomendaciones';

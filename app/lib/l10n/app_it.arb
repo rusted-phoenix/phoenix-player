@@ -605,7 +605,7 @@
   "clearCacheConfirmBody": "Elimina {size} di video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.",
   "clearCacheConfirmBodyUnknown": "Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.",
   "personalRecommendations": "Consigli personali",
-  "personalRecommendationsSubtitle": "Azzera il tuo profilo di gusti così «I consigli per te» riparte da capo. Preferiti, visti e Continua a guardare vengono mantenuti.",
+  "personalRecommendationsSubtitle": "Ricalcola «I consigli per te» da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.",
   "resetRecommendations": "Reimposta consigli",
   "resetRecommendationsConfirmTitle": "Reimpostare i consigli?",
   "resetRecommendationsConfirmBody": "Ricalcola da zero i consigli personalizzati da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.",

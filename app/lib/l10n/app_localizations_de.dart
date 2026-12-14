@@ -2269,7 +2269,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Setzt dein gelerntes Geschmacksprofil zurück, sodass „Top-Tipps für dich“ neu beginnt. Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+      'Berechnet „Top-Tipps für dich“ neu aus allem, was du angesehen, favorisiert oder synchronisiert hast. Deine Bibliothek bleibt unverändert.';
 
   @override
   String get resetRecommendations => 'Empfehlungen zurücksetzen';

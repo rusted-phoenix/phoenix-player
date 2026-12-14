@@ -2254,7 +2254,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.';
+      'Works out Top picks again from everything you\'ve watched, favorited or synced. Your library doesn\'t change.';
 
   @override
   String get resetRecommendations => 'Reset recommendations';

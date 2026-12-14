@@ -3737,7 +3737,7 @@ abstract class AppLocalizations {
   /// No description provided for @personalRecommendationsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.'**
+  /// **'Works out Top picks again from everything you\'ve watched, favorited or synced. Your library doesn\'t change.'**
   String get personalRecommendationsSubtitle;
 
   /// No description provided for @resetRecommendations.

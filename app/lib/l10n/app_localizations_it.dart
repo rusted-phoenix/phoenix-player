@@ -2277,7 +2277,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Azzera il tuo profilo di gusti così «I consigli per te» riparte da capo. Preferiti, visti e Continua a guardare vengono mantenuti.';
+      'Ricalcola «I consigli per te» da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.';
 
   @override
   String get resetRecommendations => 'Reimposta consigli';

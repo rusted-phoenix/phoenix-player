@@ -1828,7 +1828,7 @@
   },
   "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept.",
   "personalRecommendations": "Personal recommendations",
-  "personalRecommendationsSubtitle": "Zeroes your learned taste so Top picks starts over. Favorites, watched list and Continue watching are kept.",
+  "personalRecommendationsSubtitle": "Works out Top picks again from everything you've watched, favorited or synced. Your library doesn't change.",
   "resetRecommendations": "Reset recommendations",
   "resetRecommendationsConfirmTitle": "Reset recommendations?",
   "resetRecommendationsConfirmBody": "Works out Top picks again from scratch, from everything you've watched, favorited or synced. Nothing in your library changes.",

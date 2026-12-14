@@ -791,8 +791,19 @@ fn an_empty_library_here_never_empties_trakt() {
     let synced: HashSet<String> = ["tt1", "tt2"].map(String::from).into();
     let plan = plan_list(&[], &titles(&["tt1", "tt2"]), Some(&synced), key_of);
     assert!(plan.remove_remote.is_empty());
-    // Not imported back either: they were removed here.
-    assert!(plan.import.is_empty());
+    // Imported back: held back but still remembered, they would all be removed
+    // on Trakt by the first sync after a title is added here again.
+    assert_eq!(ids_of(&plan.import), ["tt1", "tt2"]);
+    let here: HashSet<String> = ids_of(&plan.import).into_iter().map(String::from).collect();
+    let next = next_synced(["tt1", "tt2"].map(String::from), &here, Some(&synced));
+    let plan = plan_list(
+        &titles(&["tt1", "tt2", "tt3"]),
+        &titles(&["tt1", "tt2"]),
+        Some(&next),
+        key_of,
+    );
+    assert!(plan.remove_remote.is_empty());
+    assert_eq!(ids_of(&plan.push), ["tt3"]);
     // The other way round is allowed: the last title removed on another device.
     let plan = plan_list(&titles(&["tt1"]), &[], Some(&synced), key_of);
     assert_eq!(ids_of(&plan.remove_local), ["tt1"]);

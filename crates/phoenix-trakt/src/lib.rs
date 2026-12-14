@@ -1574,8 +1574,11 @@ impl<T> ListPlan<T> {
 /// title removed on one device is removed on Trakt and then on every other
 /// device, instead of being sent back by the next device that still has it.
 /// When the list here is empty while `synced` is not, nothing is removed on
-/// Trakt (a library emptied by accident must not empty Trakt's history; titles
-/// removed here one by one were removed on Trakt right away). A Trakt list that
+/// Trakt: Trakt's titles are imported back instead (a library emptied by
+/// accident must not empty Trakt's history; titles removed here one by one were
+/// removed on Trakt right away). Merely holding them back would not do: they
+/// stay remembered, so the first title added here later would make the next
+/// sync remove them all on Trakt. A Trakt list that
 /// comes back empty by mistake costs nothing lasting: the next sync, which no
 /// longer remembers those titles, imports them again.
 pub fn plan_list<T, K, F>(
@@ -1605,9 +1608,9 @@ where
         if local_keys.contains(&k) {
             continue;
         }
-        if !synced.contains(&k) {
+        if hold_remote || !synced.contains(&k) {
             plan.import.push(m.clone());
-        } else if !hold_remote {
+        } else {
             plan.remove_remote.push(m.clone());
         }
     }

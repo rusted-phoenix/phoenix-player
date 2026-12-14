@@ -605,7 +605,7 @@
   "clearCacheConfirmBody": "Borra {size} de vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.",
   "clearCacheConfirmBodyUnknown": "Borra todo el vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.",
   "personalRecommendations": "Recomendaciones personales",
-  "personalRecommendationsSubtitle": "Pone a cero tu perfil de gustos para que «Lo mejor para ti» empiece de nuevo. Se conservan los favoritos, vistos y Seguir viendo.",
+  "personalRecommendationsSubtitle": "Vuelve a calcular «Lo mejor para ti» con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.",
   "resetRecommendations": "Restablecer recomendaciones",
   "resetRecommendationsConfirmTitle": "¿Restablecer las recomendaciones?",
   "resetRecommendationsConfirmBody": "Vuelve a calcular desde cero tus recomendaciones con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.",
