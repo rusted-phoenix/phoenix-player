@@ -2265,11 +2265,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Azzera l’algoritmo dei consigli e nasconde le sezioni personalizzate finché non guardi o aggiungi ai preferiti qualcosa di nuovo. I tuoi preferiti, visti e Continua a guardare rimangono intatti.';
+      'Ricalcola da zero i consigli personalizzati da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.';
 
   @override
-  String get recommendationsResetDone =>
-      'Consigli reimpostati — impareranno da ciò che guarderai o aggiungerai ai preferiti d’ora in poi.';
+  String get recommendationsResetDone => 'I consigli vengono ricalcolati.';
 
   @override
   String resetRecommendationsFailed(String error) {

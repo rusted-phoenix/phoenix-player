@@ -2268,11 +2268,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Pone a cero el algoritmo de recomendaciones y oculta las secciones personalizadas hasta que veas o marques algo nuevo como favorito. Tus favoritos, vistos y Seguir viendo se conservan.';
+      'Vuelve a calcular desde cero tus recomendaciones con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.';
 
   @override
   String get recommendationsResetDone =>
-      'Recomendaciones restablecidas: volverán a aprender de lo próximo que veas o añadas a favoritos.';
+      'Las recomendaciones se están calculando de nuevo.';
 
   @override
   String resetRecommendationsFailed(String error) {

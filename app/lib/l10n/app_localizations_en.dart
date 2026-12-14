@@ -2242,11 +2242,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.';
+      'Works out Top picks again from scratch, from everything you\'ve watched, favorited or synced. Nothing in your library changes.';
 
   @override
   String get recommendationsResetDone =>
-      'Recommendations reset — Top picks will learn from what you watch and favorite next.';
+      'Top picks are being worked out again.';
 
   @override
   String resetRecommendationsFailed(String error) {

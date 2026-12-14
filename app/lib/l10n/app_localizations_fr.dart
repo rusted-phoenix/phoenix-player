@@ -2271,11 +2271,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Remet à zéro l’algorithme de recommandation et masque les sélections personnalisées jusqu’à ce que vous regardiez ou ajoutiez un nouveau favori. Vos favoris, titres vus et Reprendre la lecture sont conservés.';
+      'Recalcule entièrement vos sélections personnalisées à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.';
 
   @override
   String get recommendationsResetDone =>
-      'Recommandations réinitialisées — elles apprendront de vos prochains visionnages et favoris.';
+      'Les recommandations sont en cours de recalcul.';
 
   @override
   String resetRecommendationsFailed(String error) {

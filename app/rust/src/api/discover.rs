@@ -89,22 +89,16 @@ fn kind_of(k: MediaKind) -> ContentKind {
 
 /// Merges everything the store knows about the user's real watch/favorite
 /// activity into one entry per title. Details-page views are intentionally
-/// excluded so casual browsing never shapes recommendations.
-///
-/// When `reset_at` is set, only signals recorded strictly after `reset_at`
-/// feed the taste profile; pre-reset watched titles stay marked `seen_only` so
-/// already-watched items are not recommended back.
+/// excluded so casual browsing never shapes recommendations. Everything counts,
+/// however it got into the library (toggled here or synced from an account).
 fn merge_history(
     favorites: Vec<StoredMedia>,
     watched: Vec<StoredMedia>,
     episode_keys: Vec<String>,
     episode_dates: BTreeMap<String, i64>,
     progress: Vec<WatchProgress>,
-    reset_at: Option<i64>,
 ) -> Vec<HistoryEntry> {
-    let after_reset = |ts: i64| reset_at.is_none_or(|r| ts > r);
     let mut by_id: HashMap<String, HistoryEntry> = HashMap::new();
-    let mut pre_reset_seen: HashMap<String, ContentKind> = HashMap::new();
 
     fn slot<'a>(
         map: &'a mut HashMap<String, HistoryEntry>,
@@ -125,63 +119,36 @@ fn merge_history(
     }
 
     for m in favorites {
-        if after_reset(m.added_at) {
-            let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
-            e.signals.favorite = true;
-            e.signals.last_activity = e.signals.last_activity.max(m.added_at);
-        }
+        let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
+        e.signals.favorite = true;
+        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
     }
     for m in watched {
-        let kind = kind_of(m.kind);
-        if after_reset(m.added_at) {
-            let e = slot(&mut by_id, &m.imdb_id, kind, &m.title);
-            e.signals.watched = true;
-            e.signals.last_activity = e.signals.last_activity.max(m.added_at);
-        } else {
-            pre_reset_seen.entry(m.imdb_id).or_insert(kind);
-        }
+        let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
+        e.signals.watched = true;
+        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
     }
     for p in progress {
-        let kind = kind_of(p.media.kind);
         #[allow(clippy::cast_possible_truncation)]
         let f = p.fraction() as f32;
-        if after_reset(p.updated_at) {
-            let e = slot(&mut by_id, &p.media.imdb_id, kind, &p.media.title);
-            e.signals.progress = Some(e.signals.progress.map_or(f, |old| old.max(f)));
-            e.signals.last_activity = e.signals.last_activity.max(p.updated_at);
-        } else if f >= 0.10 {
-            pre_reset_seen.entry(p.media.imdb_id).or_insert(kind);
-        }
+        let e = slot(
+            &mut by_id,
+            &p.media.imdb_id,
+            kind_of(p.media.kind),
+            &p.media.title,
+        );
+        e.signals.progress = Some(e.signals.progress.map_or(f, |old| old.max(f)));
+        e.signals.last_activity = e.signals.last_activity.max(p.updated_at);
     }
     for key in episode_keys {
         if let Some((show_id, _, _)) = parse_episode_watched_key(&key) {
-            let ep_ts = episode_dates.get(&key).copied();
-            let active = match reset_at {
-                None => true,
-                Some(r) => ep_ts.is_some_and(|ts| ts > r),
-            };
-            if active {
-                let e = slot(&mut by_id, &show_id, ContentKind::Show, "");
-                e.kind = ContentKind::Show;
-                e.signals.episodes_watched = e.signals.episodes_watched.saturating_add(1);
-                if let Some(ts) = ep_ts {
-                    e.signals.last_activity = e.signals.last_activity.max(ts);
-                }
-            } else {
-                pre_reset_seen.entry(show_id).or_insert(ContentKind::Show);
+            let e = slot(&mut by_id, &show_id, ContentKind::Show, "");
+            e.kind = ContentKind::Show;
+            e.signals.episodes_watched = e.signals.episodes_watched.saturating_add(1);
+            if let Some(&ts) = episode_dates.get(&key) {
+                e.signals.last_activity = e.signals.last_activity.max(ts);
             }
         }
-    }
-    for (id, kind) in pre_reset_seen {
-        by_id.entry(id.clone()).or_insert_with(|| HistoryEntry {
-            imdb_id: id,
-            kind,
-            title: String::new(),
-            signals: Signals {
-                seen_only: true,
-                ..Signals::default()
-            },
-        });
     }
     by_id.into_values().collect()
 }
@@ -194,24 +161,22 @@ fn history() -> Result<Vec<HistoryEntry>> {
         store.list_watched_episodes(None),
         store.list_watched_episode_dates(),
         store.list_all_progress(),
-        store.recommendations_reset_at(),
     ))
 }
 
-/// Returns whether there is any post-reset positive activity (favorites,
-/// watched titles/episodes, or >= 10 % playback progress) to personalize from.
+/// Returns whether there is any positive activity (favorites, watched
+/// titles/episodes, or >= 10 % playback progress) to personalize from.
 #[flutter_rust_bridge::frb(sync)]
 pub fn has_recommendation_history() -> Result<bool> {
     Ok(state()?.store.has_recommendation_history())
 }
 
-/// Resets the personal recommendation algorithm to zero and clears cached
-/// recommendation profiles, without removing Favorites, Watched, or Continue Watching.
+/// Forces the personal picks to be worked out again from scratch: drops the
+/// recommender's cached title profiles and lists. Nothing in the library is
+/// changed or ignored.
 #[flutter_rust_bridge::frb(sync)]
 pub fn reset_recommendations() -> Result<()> {
-    let st = state()?;
-    st.store.reset_recommendations()?;
-    st.recommender.clear_cache();
+    state()?.recommender.clear_cache();
     Ok(())
 }
 
@@ -377,7 +342,6 @@ mod tests {
             ],
             ep_dates,
             vec![progress],
-            None,
         );
         merged.sort_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
         let ids: Vec<&str> = merged.iter().map(|e| e.imdb_id.as_str()).collect();
@@ -391,39 +355,28 @@ mod tests {
     }
 
     #[test]
-    fn merge_history_respects_reset_cutoff_while_preserving_seen_only_watched() {
+    fn merge_history_counts_old_and_synced_history_in_full() {
+        // A Trakt import a while ago: all of it shapes taste, none is "seen only".
         let mut ep_dates = BTreeMap::new();
         ep_dates.insert("tt_old_show:S01E01".into(), 400);
-        ep_dates.insert("tt_new_show:S01E01".into(), 1200);
         let merged = merge_history(
-            vec![
-                media("tt_old_fav", MediaKind::Movie, 300),
-                media("tt_new_fav", MediaKind::Movie, 1100),
-            ],
+            vec![media("tt_old_fav", MediaKind::Movie, 300)],
             vec![media("tt_old_watched", MediaKind::Movie, 500)],
-            vec![
-                "tt_old_show:S01E01".into(),
-                "tt_legacy_show:S01E01".into(),
-                "tt_new_show:S01E01".into(),
-            ],
+            vec!["tt_old_show:S01E01".into(), "tt_legacy_show:S01E01".into()],
             ep_dates,
             vec![],
-            Some(1000),
         );
         let by_id: HashMap<&str, &HistoryEntry> =
             merged.iter().map(|e| (e.imdb_id.as_str(), e)).collect();
-        // Pre-reset favorite is ignored completely.
-        assert!(!by_id.contains_key("tt_old_fav"));
-        // Pre-reset watched items stay seen_only (0 engagement, still excluded from picks).
-        assert!(by_id["tt_old_watched"].signals.seen_only);
-        assert!(by_id["tt_old_show"].signals.seen_only);
-        assert!(by_id["tt_legacy_show"].signals.seen_only);
-        assert_eq!(engagement(&by_id["tt_old_watched"].signals, 1500), 0.0);
-        // Post-reset items drive recommendations normally.
-        assert!(by_id["tt_new_fav"].signals.favorite);
-        assert!(!by_id["tt_new_fav"].signals.seen_only);
-        assert_eq!(by_id["tt_new_show"].signals.episodes_watched, 1);
-        assert_eq!(by_id["tt_new_show"].signals.last_activity, 1200);
-        assert!(engagement(&by_id["tt_new_show"].signals, 1500) > 1.0);
+        assert!(by_id["tt_old_fav"].signals.favorite);
+        for id in [
+            "tt_old_fav",
+            "tt_old_watched",
+            "tt_old_show",
+            "tt_legacy_show",
+        ] {
+            assert!(!by_id[id].signals.seen_only, "{id}");
+            assert!(engagement(&by_id[id].signals, 1500) > 0.5, "{id}");
+        }
     }
 }

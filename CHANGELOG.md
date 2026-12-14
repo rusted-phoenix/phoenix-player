@@ -5,6 +5,13 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- Top picks on Home learn from everything you've watched again, including what came
+  from Trakt. Settings → Reset recommendations used to make the picks ignore all your
+  earlier history; it now only works the picks out again from scratch. If you reset
+  before, your earlier history counts again after this update.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

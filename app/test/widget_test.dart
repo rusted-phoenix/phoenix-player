@@ -2002,7 +2002,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(resetCalls, 1);
       expect(find.text('RESET_EPOCH:1'), findsOneWidget);
-      expect(find.textContaining('Recommendations reset'), findsOneWidget);
+      expect(find.textContaining('Top picks are being worked out again'), findsOneWidget);
     });
   });
 

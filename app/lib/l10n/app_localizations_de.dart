@@ -2257,11 +2257,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Setzt den Empfehlungsalgorithmus auf null und blendet „Top-Tipps für dich“ aus, bis du etwas Neues ansiehst oder favorisierst. Deine Favoriten, Gesehen-Liste und Weiterschauen bleiben erhalten.';
+      'Berechnet „Top-Tipps für dich“ von Grund auf neu, aus allem, was du angesehen, favorisiert oder synchronisiert hast. An deiner Bibliothek ändert sich nichts.';
 
   @override
-  String get recommendationsResetDone =>
-      'Empfehlungen zurückgesetzt — Top-Tipps lernen ab jetzt neu.';
+  String get recommendationsResetDone => 'Top-Tipps werden neu berechnet.';
 
   @override
   String resetRecommendationsFailed(String error) {

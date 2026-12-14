@@ -57,8 +57,9 @@ pub struct Signals {
     /// Unix seconds of the latest activity on the title; `0` = unknown (e.g.
     /// legacy watched-episode keys without a date), treated as ~90 days old.
     pub last_activity: i64,
-    /// Already watched/saved before a recommendation reset: excluded from
-    /// candidates (`seen`) but contributes zero weight to the taste profile.
+    /// Known to be seen but not to shape taste: excluded from candidates
+    /// (`seen`) with zero weight in the taste profile. The app sets it for
+    /// nothing today; kept for callers that want to hide a title only.
     pub seen_only: bool,
 }
 
@@ -442,7 +443,7 @@ impl TasteProfile {
     }
 
     /// Adds extra IMDb ids (e.g. watched history beyond the hydration cap, or
-    /// pre-reset watched items) to the `seen` set so they are never recommended.
+    /// seen-only items) to the `seen` set so they are never recommended.
     pub fn add_seen(&mut self, ids: impl IntoIterator<Item = String>) {
         self.seen.extend(ids);
     }

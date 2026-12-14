@@ -3743,13 +3743,13 @@ abstract class AppLocalizations {
   /// No description provided for @resetRecommendationsConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'Zeroes the recommendation algorithm and hides Top picks until you watch or favorite something new. Your favorites, watched list and Continue watching stay intact.'**
+  /// **'Works out Top picks again from scratch, from everything you\'ve watched, favorited or synced. Nothing in your library changes.'**
   String get resetRecommendationsConfirmBody;
 
   /// No description provided for @recommendationsResetDone.
   ///
   /// In en, this message translates to:
-  /// **'Recommendations reset — Top picks will learn from what you watch and favorite next.'**
+  /// **'Top picks are being worked out again.'**
   String get recommendationsResetDone;
 
   /// No description provided for @resetRecommendationsFailed.

@@ -155,7 +155,7 @@ impl Recommender {
     }
 
     /// Catalog metadata for the most engaged history titles (cached with TTL).
-    /// Zero-engagement entries (e.g. view-only or pre-reset `seen_only`) are
+    /// Zero-engagement entries (e.g. `seen_only`) are
     /// skipped so they never consume hydration slots.
     async fn history_profiles(
         &self,
