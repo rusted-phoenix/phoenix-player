@@ -5,6 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
+use librqbit::spawn_utils::BlockingSpawner;
 use librqbit::{CreateTorrentOptions, create_torrent};
 use phoenix_core::FileHint;
 use phoenix_torrent::{EngineConfig, RqbitEngine, StreamState, TorrentEngine, TorrentInput};
@@ -25,9 +26,13 @@ async fn file_on_disk(dir: &Path, name: &str, salt: u8) -> Vec<u8> {
     let data: Vec<u8> = (0..FILE_SIZE).map(|i| (i % 241) as u8 ^ salt).collect();
     let path = dir.join(name);
     std::fs::write(&path, &data).unwrap();
-    let made = create_torrent(&path, CreateTorrentOptions::default())
-        .await
-        .unwrap();
+    let made = create_torrent(
+        &path,
+        CreateTorrentOptions::default(),
+        &BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
     made.as_bytes().unwrap().to_vec()
 }
 

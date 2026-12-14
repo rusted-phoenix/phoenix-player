@@ -5,6 +5,11 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Torrents also connect over uTP, the connection most other BitTorrent apps prefer, so
+  streams find more people to download from and shared downloads reach more people.
+
 ### Fixed
 
 - Top picks on Home learn from everything you've watched again, including what came

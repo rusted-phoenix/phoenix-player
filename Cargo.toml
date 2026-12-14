@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "app/rust"]
-exclude = ["patches/librqbit", "patches/librqbit-dht", "patches/rust_cast"]
+exclude = ["patches/librqbit", "patches/librqbit-utp", "patches/rust_cast"]
 
 [workspace.package]
 version = "1.0.0"
@@ -32,13 +32,14 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 if-addrs = "0.14"
 fs4 = "1.1"
-librqbit = { version = "8.1", default-features = false, features = ["rust-tls"] }
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
 rand = "0.9"
 regex = "1"
 ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+socket2 = "0.6"
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
@@ -62,10 +63,9 @@ codegen-units = 1
 strip = "symbols"
 
 [patch.crates-io]
-# Finished torrents keep seeding: peers get time to ask for pieces, known peers are
-# retried (see patches/librqbit/PHOENIX-PATCH.md).
+# Finished torrents try known peers again (see patches/librqbit/PHOENIX-PATCH.md).
 librqbit = { path = "patches/librqbit" }
-# Windows UDP WSAECONNRESET (os error 10054) resilience for connectionless DHT.
-librqbit-dht = { path = "patches/librqbit-dht" }
+# uTP keeps working after a Windows UDP error for one datagram (os error 10054).
+librqbit-utp = { path = "patches/librqbit-utp" }
 # Chromecast LOAD with side-loaded WebVTT subtitle tracks (see patches/rust_cast/PHOENIX-PATCH.md).
 rust_cast = { path = "patches/rust_cast" }

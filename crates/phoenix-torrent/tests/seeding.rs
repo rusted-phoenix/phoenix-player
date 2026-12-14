@@ -1,13 +1,14 @@
-//! A finished torrent keeps seeding (patched librqbit, `patches/librqbit`): a peer that
-//! connects gets time to ask for pieces before it is dropped, and peers the seeder knows
-//! are tried again while it shares. Two sessions on loopback, no DHT, no trackers:
+//! A finished torrent keeps seeding: a peer it connects to gets time to ask for pieces
+//! (librqbit 9 no longer drops it at once), and peers the seeder knows are tried again
+//! while it shares (patched librqbit, `patches/librqbit`). Two sessions on loopback, no DHT, no trackers:
 //! the torrents are made here from synthetic files.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
+use librqbit::spawn_utils::BlockingSpawner;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ManagedTorrent,
-    Session, SessionOptions, create_torrent,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ListenerMode,
+    ListenerOptions, ManagedTorrent, Session, SessionOptions, create_torrent,
 };
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -28,9 +29,13 @@ async fn file_on_disk(dir: &Path, name: &str, salt: u8) -> Vec<u8> {
     let data: Vec<u8> = (0..FILE_SIZE).map(|i| (i % 239) as u8 ^ salt).collect();
     let path = dir.join(name);
     std::fs::write(&path, &data).unwrap();
-    let made = create_torrent(&path, CreateTorrentOptions::default())
-        .await
-        .unwrap();
+    let made = create_torrent(
+        &path,
+        CreateTorrentOptions::default(),
+        &BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
     made.as_bytes().unwrap().to_vec()
 }
 
@@ -43,15 +48,21 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// A session with no DHT and no UPnP; it accepts peers on `listen` when given.
+/// A session with no DHT, no UPnP and no local discovery; it accepts peers over TCP on
+/// loopback port `listen` when given.
 async fn session(dir: &Path, listen: Option<u16>, retry: Option<Duration>) -> Arc<Session> {
     Session::new_with_opts(
         dir.to_path_buf(),
         SessionOptions {
-            disable_dht: true,
-            disable_dht_persistence: true,
-            listen_port_range: listen.map(|p| p..p + 1),
-            enable_upnp_port_forwarding: false,
+            dht: None,
+            disable_local_service_discovery: true,
+            listen: listen.map(|p| ListenerOptions {
+                mode: ListenerMode::TcpOnly,
+                listen_addr: (Ipv4Addr::LOCALHOST, p).into(),
+                enable_upnp_port_forwarding: false,
+                ipv4_only: true,
+                ..Default::default()
+            }),
             seed_peer_retry_interval: retry,
             ..Default::default()
         },
@@ -183,9 +194,14 @@ async fn a_finished_torrent_tries_known_peers_again() {
     let leech_dir = temp_dir("out-leech");
     let torrent = file_on_disk(&seed_dir, "Tears.Of.Steel.Seed.mkv", 2).await;
 
-    // The seeder knows the peer's address, but nothing listens there yet, so its first
-    // try fails. Before the patch a finished torrent never tried a peer again.
+    // The seeder knows the peer's address, but its first try fails: whatever answers
+    // there hangs up at once. Before the patch a finished torrent never tried a peer
+    // again. (Nothing listening at all is timing-dependent on Windows, where a refused
+    // loopback connect takes about 2 s.)
     let leech_port = free_port();
+    let rejecter = tokio::net::TcpListener::bind(local(leech_port))
+        .await
+        .unwrap();
     let seeder = session(&seed_dir, None, Some(Duration::from_secs(1))).await;
     let seeding = add(&seeder, &torrent, &seed_dir, vec![local(leech_port)]).await;
     seeding.wait_until_initialized().await.unwrap();
@@ -193,7 +209,14 @@ async fn a_finished_torrent_tries_known_peers_again() {
         seeding.stats().finished
     })
     .await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (conn, _) = tokio::time::timeout(Duration::from_secs(30), rejecter.accept())
+        .await
+        .expect("the seeder never tried the peer")
+        .unwrap();
+    drop(conn);
+    drop(rejecter);
+    // Let the seeder see the failure and give up on the peer.
+    tokio::time::sleep(Duration::from_millis(500)).await;
 
     // Now the peer listens, but has no way to find the seeder by itself.
     let leecher = session(&leech_dir, Some(leech_port), None).await;

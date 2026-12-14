@@ -314,7 +314,7 @@ async fn stream_file(
         return (status, out, Body::empty()).into_response();
     }
 
-    let mut stream = match handle.clone().stream(file) {
+    let mut stream = match handle.clone().stream(file).await {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(torrent, file, error = %e, "failed to open torrent stream");
@@ -328,7 +328,7 @@ async fn stream_file(
         }
     }
     let piece_len = handle
-        .with_metadata(|m| u64::from(m.lengths.default_piece_length()))
+        .with_metadata(|m| u64::from(m.lengths().default_piece_length()))
         .unwrap_or(0);
     let shadow_handle = Arc::clone(&handle);
     let speed_handle = Arc::clone(&handle);
@@ -339,7 +339,15 @@ async fn stream_file(
         piece_len,
         (torrent, file),
         Arc::clone(&state.durations),
-        Box::new(move || Arc::clone(&shadow_handle).stream(file)),
+        // Shadows are opened from inside a read, so only if librqbit can open one at
+        // once (a stream slot is free); otherwise the next re-plan tries again.
+        Box::new(move || {
+            let fut = std::pin::pin!(Arc::clone(&shadow_handle).stream(file));
+            match fut.poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                std::task::Poll::Ready(r) => r,
+                std::task::Poll::Pending => Err(anyhow::anyhow!("no free stream slot right now")),
+            }
+        }),
         Box::new(move || {
             speed_handle
                 .stats()

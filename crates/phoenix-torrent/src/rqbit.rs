@@ -13,13 +13,14 @@ use async_trait::async_trait;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, Magnet, ManagedTorrent, Session,
-    SessionOptions, SessionPersistenceConfig, TorrentStats, TorrentStatsState, torrent_from_bytes,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListenerMode,
+    ListenerOptions, Magnet, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStats, TorrentStatsState, torrent_from_bytes,
 };
 use phoenix_core::{FileEntry, FileHint, pick_video_file};
 use rand::RngCore;
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::num::NonZeroU32;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,6 +48,11 @@ const KILL_SWITCH_POLL: Duration = Duration::from_secs(1);
 /// How often a running, finished torrent tries the peers it knows again (patched
 /// librqbit): leechers come and go, and upstream tries each address only once.
 const SEED_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// librqbit's limit on blocking work (disk reads and writes). Every open librqbit
+/// stream also holds one slot for as long as it is open, and the read-ahead opens up
+/// to 32 per player connection, so librqbit's default of 8 would stall downloads.
+const BLOCKING_SLOTS: usize = 256;
 
 fn random_hex(num_bytes: usize) -> String {
     let mut buf = vec![0u8; num_bytes];
@@ -164,7 +170,8 @@ fn is_safe_relative_path(path: &Path) -> bool {
 pub struct EngineConfig {
     /// Where torrent data is written.
     pub download_dir: PathBuf,
-    /// TCP port range for incoming peer connections (`None` = librqbit default).
+    /// Port range for incoming peer connections over TCP and uTP; the first free port
+    /// is used (`None` = any free port).
     pub listen_port_range: Option<std::ops::Range<u16>>,
     /// Try UPnP port forwarding on the router.
     pub enable_upnp: bool,
@@ -218,6 +225,58 @@ impl EngineConfig {
             seed_retry_interval: Some(SEED_RETRY_INTERVAL),
         }
     }
+}
+
+/// Ports of `range` free for both TCP and UDP right now (uTP listens on UDP on the same
+/// port), in order. With no range, port 0: the OS picks one.
+fn listen_port_candidates(range: Option<std::ops::Range<u16>>) -> Vec<u16> {
+    let Some(range) = range else {
+        return vec![0];
+    };
+    range.filter(|&p| port_is_free(p)).collect()
+}
+
+/// Whether librqbit can listen on `port`: binds a dual-stack `[::]` socket (as librqbit
+/// does; IPv4 `0.0.0.0` when the machine has no IPv6) for TCP and for UDP, without
+/// address reuse. On Windows a dual-stack socket only collides with other dual-stack
+/// ones, and librqbit's TCP listener reuses addresses, so it would share a port another
+/// app instance already listens on (only its uTP bind fails then).
+fn port_is_free(port: u16) -> bool {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let bind = |ty: Type, proto: Protocol| -> std::io::Result<()> {
+        match Socket::new(Domain::IPV6, ty, Some(proto)) {
+            Ok(s) => {
+                s.set_only_v6(false)?;
+                s.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())
+            }
+            Err(_) => Socket::new(Domain::IPV4, ty, Some(proto))?
+                .bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)).into()),
+        }
+    };
+    bind(Type::STREAM, Protocol::TCP).is_ok() && bind(Type::DGRAM, Protocol::UDP).is_ok()
+}
+
+/// Starts the librqbit session on the first port of `range` it can listen on (the
+/// probe in [`listen_port_candidates`] can race with other programs).
+async fn start_session(
+    download_dir: &Path,
+    range: Option<std::ops::Range<u16>>,
+    opts: impl Fn(u16) -> SessionOptions,
+) -> Result<Arc<Session>, TorrentError> {
+    let mut last_error = None;
+    for port in listen_port_candidates(range).into_iter().take(5) {
+        match Session::new_with_opts(download_dir.to_path_buf(), opts(port)).await {
+            Ok(session) => return Ok(session),
+            Err(e) => {
+                tracing::warn!(port, error = %e, "couldn't start the torrent session");
+                last_error = Some(e);
+            }
+        }
+    }
+    Err(match last_error {
+        Some(e) => TorrentError::Engine(format!("can't start the torrent session: {e:#}")),
+        None => TorrentError::Engine("no free port to listen for peers".into()),
+    })
 }
 
 /// Streaming torrent engine backed by a librqbit [`Session`].
@@ -276,31 +335,29 @@ pub fn rewrite_url_for_lan(local_url: &str, lan_ip: Ipv4Addr) -> String {
         .replacen("http://localhost:", &format!("http://{lan_ip}:"), 1)
 }
 
-fn file_list(info: &librqbit::TorrentMetaV1Info<librqbit::ByteBufOwned>) -> Vec<FileEntry> {
-    match info.iter_file_details() {
-        Ok(iter) => iter
-            .enumerate()
-            .map(|(index, d)| FileEntry {
+fn file_list(
+    info: &librqbit::ValidatedTorrentMetaV1Info<librqbit::ByteBufOwned>,
+) -> Vec<FileEntry> {
+    info.iter_file_details()
+        .enumerate()
+        .map(|(index, d)| {
+            let parts = d.filename.to_vec();
+            FileEntry {
                 index,
-                path: d
-                    .filename
-                    .to_vec()
-                    .map(|parts| parts.join("/"))
-                    .or_else(|_| d.filename.to_string())
-                    .unwrap_or_else(|_| format!("file-{index}")),
+                path: if parts.is_empty() {
+                    format!("file-{index}")
+                } else {
+                    parts.join("/")
+                },
                 size: d.len,
-            })
-            .collect(),
-        Err(e) => {
-            tracing::warn!(error = %e, "couldn't list torrent files");
-            Vec::new()
-        }
-    }
+            }
+        })
+        .collect()
 }
 
 fn map_state(s: TorrentStatsState) -> StreamState {
     match s {
-        TorrentStatsState::Initializing => StreamState::Initializing,
+        TorrentStatsState::Initializing { .. } => StreamState::Initializing,
         TorrentStatsState::Live => StreamState::Live,
         TorrentStatsState::Paused => StreamState::Paused,
         TorrentStatsState::Error => StreamState::Error,
@@ -368,25 +425,41 @@ impl RqbitEngine {
             ),
             None => Default::default(),
         };
-        let mut opts = SessionOptions {
-            listen_port_range: config.listen_port_range.clone(),
-            enable_upnp_port_forwarding: config.enable_upnp,
-            // Avoid colliding on a persisted UDP port (e.g. 61444, os error 10048)
-            // across quick restarts or multiple instances while keeping DHT active.
-            disable_dht_persistence: true,
-            persistence: session_dir
-                .clone()
-                .map(|folder| SessionPersistenceConfig::Json {
-                    folder: Some(folder),
+        let session_opts = |listen_port: u16| {
+            let mut opts = SessionOptions {
+                // Peers connect over TCP and uTP (most other clients prefer uTP).
+                listen: Some(ListenerOptions {
+                    mode: ListenerMode::TcpAndUtp,
+                    listen_addr: (Ipv6Addr::UNSPECIFIED, listen_port).into(),
+                    enable_upnp_port_forwarding: config.enable_upnp,
+                    ..Default::default()
                 }),
-            fastresume: session_dir.is_some(),
-            seed_peer_retry_interval: config.seed_retry_interval,
-            ..Default::default()
+                // No saved DHT state: avoids colliding on a persisted UDP port (e.g.
+                // 61444, os error 10048) across quick restarts or several instances.
+                dht: Some(DhtSessionConfig {
+                    persistence: None,
+                    ..Default::default()
+                }),
+                persistence: session_dir
+                    .clone()
+                    .map(|folder| SessionPersistenceConfig::Json {
+                        folder: Some(folder),
+                    }),
+                fastresume: session_dir.is_some(),
+                seed_peer_retry_interval: config.seed_retry_interval,
+                runtime_worker_threads: Some(BLOCKING_SLOTS),
+                ..Default::default()
+            };
+            opts.ratelimits.download_bps = config.download_limit_bps.and_then(NonZeroU32::new);
+            opts.ratelimits.upload_bps = config.upload_limit_bps.and_then(NonZeroU32::new);
+            opts
         };
-        opts.ratelimits.download_bps = config.download_limit_bps.and_then(NonZeroU32::new);
-        opts.ratelimits.upload_bps = config.upload_limit_bps.and_then(NonZeroU32::new);
-
-        let session = Session::new_with_opts(config.download_dir.clone(), opts).await?;
+        let session = start_session(
+            &config.download_dir,
+            config.listen_port_range.clone(),
+            session_opts,
+        )
+        .await?;
 
         let listener = TcpListener::bind(("0.0.0.0", config.http_port))
             .await
@@ -606,11 +679,9 @@ impl RqbitEngine {
     fn input_info_hash(input: &TorrentInput) -> Option<Id20> {
         match input {
             TorrentInput::Magnet(url) => Magnet::parse(url.trim()).ok()?.as_id20(),
-            TorrentInput::TorrentBytes(bytes) => {
-                torrent_from_bytes::<librqbit::ByteBufOwned>(bytes.as_slice())
-                    .ok()
-                    .map(|t| t.info_hash)
-            }
+            TorrentInput::TorrentBytes(bytes) => torrent_from_bytes(bytes.as_slice())
+                .ok()
+                .map(|t| t.info_hash),
         }
     }
 
@@ -1024,11 +1095,7 @@ impl TorrentEngine for RqbitEngine {
 
         match listed {
             AddTorrentResponse::ListOnly(list) => Ok(TorrentListing {
-                name: list
-                    .info
-                    .name
-                    .as_ref()
-                    .map(|n| String::from_utf8_lossy(n.as_ref()).into_owned()),
+                name: list.info.name().map(|n| n.into_owned()),
                 files: file_list(&list.info),
             }),
             AddTorrentResponse::AlreadyManaged(_, h) | AddTorrentResponse::Added(_, h) => {
@@ -1097,8 +1164,8 @@ impl TorrentEngine for RqbitEngine {
                 (
                     l.download_speed.mbps * MIB,
                     l.upload_speed.mbps * MIB,
-                    u32::try_from(p.live).unwrap_or(u32::MAX),
-                    u32::try_from(p.seen).unwrap_or(u32::MAX),
+                    p.live,
+                    p.seen,
                 )
             })
             .unwrap_or_default();
@@ -1164,8 +1231,8 @@ impl TorrentEngine for RqbitEngine {
                         (
                             l.download_speed.mbps * MIB,
                             l.upload_speed.mbps * MIB,
-                            u32::try_from(p.live).unwrap_or(u32::MAX),
-                            u32::try_from(p.seen).unwrap_or(u32::MAX),
+                            p.live,
+                            p.seen,
                         )
                     })
                     .unwrap_or_default();
@@ -1361,8 +1428,37 @@ impl TorrentEngine for RqbitEngine {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// A socket bound the way librqbit binds its listeners (dual-stack `[::]`; TCP with
+    /// address reuse).
+    fn like_librqbit(ty: socket2::Type, proto: socket2::Protocol) -> (socket2::Socket, u16) {
+        let s = socket2::Socket::new(socket2::Domain::IPV6, ty, Some(proto)).unwrap();
+        s.set_only_v6(false).unwrap();
+        if proto == socket2::Protocol::TCP {
+            s.set_reuse_address(true).unwrap();
+        }
+        s.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())
+            .unwrap();
+        let port = s.local_addr().unwrap().as_socket().unwrap().port();
+        (s, port)
+    }
+
+    // A second app instance (dual-stack sockets) used to look free to an IPv4 probe, and
+    // the new session then shared its TCP port and had no uTP.
+    #[test]
+    fn listen_ports_another_instance_holds_are_skipped() {
+        let (tcp, tcp_port) = like_librqbit(socket2::Type::STREAM, socket2::Protocol::TCP);
+        tcp.listen(8).unwrap();
+        assert!(listen_port_candidates(Some(tcp_port..tcp_port + 1)).is_empty());
+
+        let (_udp, udp_port) = like_librqbit(socket2::Type::DGRAM, socket2::Protocol::UDP);
+        assert!(listen_port_candidates(Some(udp_port..udp_port + 1)).is_empty());
+
+        assert_eq!(listen_port_candidates(None), vec![0]);
+    }
 
     fn stats_of(
         state: TorrentStatsState,
@@ -1403,7 +1499,12 @@ mod tests {
             0
         );
         assert_eq!(
-            outstanding_of(&stats_of(TorrentStatsState::Initializing, 1000, 0, false)),
+            outstanding_of(&stats_of(
+                TorrentStatsState::Initializing { paused: false },
+                1000,
+                0,
+                false
+            )),
             0
         );
     }
