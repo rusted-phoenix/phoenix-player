@@ -853,6 +853,22 @@
       }
     }
   },
+  "syncRemovedHere": "{count, plural, =1{1 removed here} other{{count} removed here}}",
+  "@syncRemovedHere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncRemovedOnTrakt": "{count, plural, =1{1 removed on Trakt} other{{count} removed on Trakt}}",
+  "@syncRemovedOnTrakt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "syncNotFound": "{count} not found on Trakt",
   "@syncNotFound": {
     "placeholders": {

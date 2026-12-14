@@ -16,6 +16,12 @@ also its release notes on GitHub.
   from Trakt. Settings → Reset recommendations used to make the picks ignore all your
   earlier history; it now only works the picks out again from scratch. If you reset
   before, your earlier history counts again after this update.
+- Trakt: a movie, episode or bookmark removed on one device is now removed on Trakt and
+  then on your other devices, instead of coming back at the next sync. A title removed
+  while offline is removed from Trakt at the next sync.
+- Watched and Bookmarks sort by the date Trakt has for each title, so "Recently added"
+  shows the same order on every device. Titles added at the same moment are sorted by
+  name.
 
 ## [1.3.0] - 2026-12-14
 

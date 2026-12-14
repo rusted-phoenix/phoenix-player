@@ -130,6 +130,9 @@ pub struct TraktMedia {
     pub title: String,
     /// Release year if known.
     pub year: Option<u16>,
+    /// When Trakt last saw it watched (`last_watched_at`) or put it on the
+    /// watchlist (`listed_at`), Unix seconds; `None` for titles from here.
+    pub at: Option<i64>,
 }
 
 /// One watched episode of a TV series (identified by show IMDb id + S/E).
@@ -988,17 +991,27 @@ impl TraktClient {
         wanted.sort_unstable();
         wanted.dedup();
         let mut by_trakt_id = HashMap::new();
-        for imdb in wanted.into_iter().take(MAX_LOOKUPS) {
+        let mut unresolved = HashSet::new();
+        for (i, imdb) in wanted.into_iter().enumerate() {
+            if i >= MAX_LOOKUPS {
+                unresolved.insert(imdb.to_owned());
+                continue;
+            }
             match self.show_trakt_id(token, imdb).await {
                 Ok(Some(id)) => {
                     by_trakt_id.insert(id, imdb.to_owned());
                 }
                 Ok(None) => {}
                 // A failed lookup only costs a re-send; the sync goes on.
-                Err(e) => tracing::warn!(error = %e, imdb, "trakt show lookup failed"),
+                Err(e) => {
+                    tracing::warn!(error = %e, imdb, "trakt show lookup failed");
+                    unresolved.insert(imdb.to_owned());
+                }
             }
         }
-        Ok(parse_watched_shows_full(&v, &by_trakt_id))
+        let mut out = parse_watched_shows_full(&v, &by_trakt_id);
+        out.unresolved = unresolved;
+        Ok(out)
     }
 
     /// Trakt id of the show with this IMDb id, if Trakt knows it.
@@ -1276,6 +1289,10 @@ pub struct TraktWatchedShows {
     pub episodes: Vec<TraktEpisode>,
     /// Every show with at least one watched episode.
     pub shows: Vec<TraktWatchedShow>,
+    /// Shows asked about (IMDb ids) that are not in the list by IMDb id and could
+    /// not be looked up this time: whether Trakt has history for them is unknown,
+    /// so a sync must not take them for removed.
+    pub unresolved: HashSet<String>,
 }
 
 /// Parses `/sync/watched/shows` into individual watched episodes (skipping shows
@@ -1343,6 +1360,7 @@ pub fn parse_watched_shows_full(
                 imdb_id: imdb.to_owned(),
                 title: show["title"].as_str().unwrap_or_default().to_owned(),
                 year: show["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
+                at: None,
             },
             fully_watched: aired > 0 && regular.len() as u64 >= aired,
             last_watched_at: entry["last_watched_at"].as_str().and_then(parse_trakt_time),
@@ -1489,6 +1507,10 @@ pub fn parse_media_list(v: &Value, kind: TraktKind) -> Vec<TraktMedia> {
                         imdb_id: imdb.to_owned(),
                         title: m["title"].as_str().unwrap_or_default().to_owned(),
                         year: m["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
+                        at: e["last_watched_at"]
+                            .as_str()
+                            .or_else(|| e["listed_at"].as_str())
+                            .and_then(parse_trakt_time),
                     })
                 })
                 .collect()
@@ -1518,6 +1540,104 @@ pub fn plan_two_way(
         .cloned()
         .collect();
     (import, push)
+}
+
+/// What a sync does with one list ([`plan_list`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListPlan<T> {
+    /// On Trakt only and new: add here.
+    pub import: Vec<T>,
+    /// Here only and new: send to Trakt.
+    pub push: Vec<T>,
+    /// Both had it at the last sync and Trakt no longer does: remove here.
+    pub remove_local: Vec<T>,
+    /// Both had it at the last sync and it is no longer here: remove on Trakt.
+    pub remove_remote: Vec<T>,
+}
+
+impl<T> ListPlan<T> {
+    /// Keeps only the items `keep` accepts, in all four parts.
+    pub fn retain(&mut self, keep: impl Fn(&T) -> bool) {
+        self.import.retain(&keep);
+        self.push.retain(&keep);
+        self.remove_local.retain(&keep);
+        self.remove_remote.retain(&keep);
+    }
+}
+
+/// Three-way plan for one list: `local` and `remote` now, `synced` = the keys
+/// both sides had after the last sync (`None` before the first one, which then
+/// only adds on both sides).
+///
+/// An item on one side only was either added there (not in `synced`: copy it
+/// across) or removed on the other side (in `synced`: remove it here too). So a
+/// title removed on one device is removed on Trakt and then on every other
+/// device, instead of being sent back by the next device that still has it.
+/// When the list here is empty while `synced` is not, nothing is removed on
+/// Trakt (a library emptied by accident must not empty Trakt's history; titles
+/// removed here one by one were removed on Trakt right away). A Trakt list that
+/// comes back empty by mistake costs nothing lasting: the next sync, which no
+/// longer remembers those titles, imports them again.
+pub fn plan_list<T, K, F>(
+    local: &[T],
+    remote: &[T],
+    synced: Option<&HashSet<K>>,
+    key: F,
+) -> ListPlan<T>
+where
+    T: Clone,
+    K: Eq + std::hash::Hash,
+    F: Fn(&T) -> K,
+{
+    let empty = HashSet::new();
+    let synced = synced.unwrap_or(&empty);
+    let hold_remote = !synced.is_empty() && local.is_empty();
+    let local_keys: HashSet<K> = local.iter().map(&key).collect();
+    let remote_keys: HashSet<K> = remote.iter().map(&key).collect();
+    let mut plan = ListPlan {
+        import: Vec::new(),
+        push: Vec::new(),
+        remove_local: Vec::new(),
+        remove_remote: Vec::new(),
+    };
+    for m in remote {
+        let k = key(m);
+        if local_keys.contains(&k) {
+            continue;
+        }
+        if !synced.contains(&k) {
+            plan.import.push(m.clone());
+        } else if !hold_remote {
+            plan.remove_remote.push(m.clone());
+        }
+    }
+    for m in local {
+        let k = key(m);
+        if remote_keys.contains(&k) {
+            continue;
+        }
+        if synced.contains(&k) {
+            plan.remove_local.push(m.clone());
+        } else {
+            plan.push.push(m.clone());
+        }
+    }
+    plan
+}
+
+/// Keys to remember for a list after a sync: what Trakt had (`remote`) that is
+/// here now or was synced before. A title removed here stays remembered until
+/// Trakt drops it too (its removal may still be on the way); a title sent to
+/// Trakt is remembered once a later sync sees it there.
+pub fn next_synced<K: Eq + std::hash::Hash + Clone>(
+    remote: impl IntoIterator<Item = K>,
+    local_after: &HashSet<K>,
+    synced: Option<&HashSet<K>>,
+) -> HashSet<K> {
+    remote
+        .into_iter()
+        .filter(|k| local_after.contains(k) || synced.is_some_and(|s| s.contains(k)))
+        .collect()
 }
 
 /// The signed-in Trakt session: tokens in the secret store, refreshed on demand.

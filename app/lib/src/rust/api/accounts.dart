@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `change_key`, `current_oscom`, `current_trakt`, `drop_phone`, `episode_change_key`, `key`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `note_changes`, `push_episodes_in_background`, `push_toggle_in_background`, `recent_changes`, `relogin_opensubtitles`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `set_current_oscom`, `set_current_trakt`, `sync_with_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_device_auth`, `trakt`
+// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `change_key`, `changed_dates`, `current_oscom`, `current_trakt`, `drop_phone`, `episode_change_key`, `episode_key`, `imdb_ids`, `key`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `media_key`, `note_changes`, `push_episodes_in_background`, `push_toggle_in_background`, `recent_changes`, `relogin_opensubtitles`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `set_current_oscom`, `set_current_trakt`, `sync_with_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_device_auth`, `trakt`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingTraktAuth`, `SavedOsLogin`, `SavedTraktApp`, `TraktList`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -59,10 +59,12 @@ void traktCancelAuth() =>
 Future<void> traktDisconnect() =>
     RustLib.instance.api.crateApiAccountsTraktDisconnect();
 
-/// Two-way, additive sync: Bookmarks ↔ Trakt watchlist (movies + shows),
-/// Watched movies ↔ Trakt history, watched episodes ↔ Trakt history, and shows
-/// marked watched as a whole ↔ shows Trakt has watched to the end. Nothing is
-/// deleted on either side.
+/// Two-way sync: Bookmarks ↔ Trakt watchlist (movies + shows), watched movies ↔
+/// Trakt history, watched episodes ↔ Trakt history, and shows marked watched as
+/// a whole ↔ shows Trakt has watched to the end. A title added on one side is
+/// copied to the other; one removed on one side since the last sync is removed
+/// on the other too (`phoenix_trakt::plan_list`). Watched titles and Bookmarks
+/// take Trakt's dates, so every device lists them in the same order.
 Future<TraktSyncReportItem> traktSyncNow() =>
     RustLib.instance.api.crateApiAccountsTraktSyncNow();
 
@@ -287,6 +289,14 @@ class TraktSyncReportItem {
   /// Local items Trakt could not match to a title (sent again on every sync).
   final int notFound;
 
+  /// Bookmarks, watched titles and episodes removed here because they were
+  /// removed on Trakt (by another device) since the last sync.
+  final int removedHere;
+
+  /// Bookmarks, watched movies and episodes removed on Trakt because they were
+  /// removed here since the last sync and Trakt still had them.
+  final int removedOnTrakt;
+
   const TraktSyncReportItem({
     required this.importedBookmarks,
     required this.importedWatched,
@@ -297,6 +307,8 @@ class TraktSyncReportItem {
     required this.pushedEpisodes,
     required this.pushedShows,
     required this.notFound,
+    required this.removedHere,
+    required this.removedOnTrakt,
   });
 
   static Future<TraktSyncReportItem> default_() =>
@@ -312,7 +324,9 @@ class TraktSyncReportItem {
       pushedWatched.hashCode ^
       pushedEpisodes.hashCode ^
       pushedShows.hashCode ^
-      notFound.hashCode;
+      notFound.hashCode ^
+      removedHere.hashCode ^
+      removedOnTrakt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -327,5 +341,7 @@ class TraktSyncReportItem {
           pushedWatched == other.pushedWatched &&
           pushedEpisodes == other.pushedEpisodes &&
           pushedShows == other.pushedShows &&
-          notFound == other.notFound;
+          notFound == other.notFound &&
+          removedHere == other.removedHere &&
+          removedOnTrakt == other.removedOnTrakt;
 }

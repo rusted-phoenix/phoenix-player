@@ -285,6 +285,8 @@
   "syncMoviesSent": "{count, plural, =1{1 película enviada} other{{count} películas enviadas}}",
   "syncEpisodesSent": "{count, plural, =1{1 episodio enviado} other{{count} episodios enviados}}",
   "syncShowsSent": "{count, plural, =1{1 serie vista enviada} other{{count} series vistas enviadas}}",
+  "syncRemovedHere": "{count, plural, =1{1 eliminado aquí} other{{count} eliminados aquí}}",
+  "syncRemovedOnTrakt": "{count, plural, =1{1 eliminado en Trakt} other{{count} eliminados en Trakt}}",
   "syncNotFound": "{count, plural, =1{1 no encontrado en Trakt} other{{count} no encontrados en Trakt}}",
   "syncAlreadyInSync": "Ya está sincronizado",
   "syncSummary": "Sincronizado: {parts}",

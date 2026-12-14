@@ -419,6 +419,15 @@ class LibraryEntry {
   String? get fanart => stored.fanart;
 }
 
+/// Recently added order: newest first; titles added at the same second (a sync
+/// import without dates) by title, so every device lists them alike.
+int compareRecentlyAdded(LibraryEntry a, LibraryEntry b) {
+  final byDate = b.stored.addedAt.compareTo(a.stored.addedAt);
+  if (byDate != 0) return byDate;
+  final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  return byTitle != 0 ? byTitle : a.id.compareTo(b.id);
+}
+
 /// Canonical per-episode watched key matching `phoenix-store` (`tt12345:S01E02`).
 String episodeWatchedKey(String showImdbId, int season, int episode) =>
     '${showImdbId.trim()}:S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
@@ -464,21 +473,28 @@ class LibraryNotifier extends Notifier<LibraryState> {
   /// Reloads Favorites, Watched & watched episodes from Rust storage.
   void reload() {
     final disk = _loadFromStore();
-    // Same titles and episodes as in memory: the merged state would be identical
-    // (known entries are kept as they are), so don't notify every watcher.
-    if (_sameKeys(disk.favorites, state.favorites) &&
-        _sameKeys(disk.watched, state.watched) &&
+    // Same titles, dates and episodes as in memory: the merged state would be
+    // identical, so don't notify every watcher.
+    if (_sameEntries(disk.favorites, state.favorites) &&
+        _sameEntries(disk.watched, state.watched) &&
         setEquals(disk.watchedEpisodes, state.watchedEpisodes)) {
       return;
     }
-    // Preserve in-memory full MovieItem references when already known.
+    // Preserve in-memory full MovieItem references when already known, with the
+    // date on disk (a Trakt sync dates titles as Trakt does).
+    LibraryEntry merged(LibraryEntry fromDisk, LibraryEntry? known) {
+      if (known == null) return fromDisk;
+      final at = fromDisk.stored.addedAt;
+      return known.stored.addedAt == at ? known : known.addedAt(at);
+    }
+
     final mergedFavs = <String, LibraryEntry>{};
     for (final e in disk.favorites.entries) {
-      mergedFavs[e.key] = state.favorites[e.key] ?? e.value;
+      mergedFavs[e.key] = merged(e.value, state.favorites[e.key]);
     }
     final mergedWatched = <String, LibraryEntry>{};
     for (final e in disk.watched.entries) {
-      mergedWatched[e.key] = state.watched[e.key] ?? e.value;
+      mergedWatched[e.key] = merged(e.value, state.watched[e.key]);
     }
     state = LibraryState(
       favorites: mergedFavs,
@@ -494,8 +510,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       ? entry
       : entry.addedAt(DateTime.now().millisecondsSinceEpoch ~/ 1000);
 
-  static bool _sameKeys(Map<String, LibraryEntry> a, Map<String, LibraryEntry> b) =>
-      a.length == b.length && a.keys.every(b.containsKey);
+  static bool _sameEntries(Map<String, LibraryEntry> a, Map<String, LibraryEntry> b) =>
+      a.length == b.length &&
+      a.entries.every((e) => b[e.key]?.stored.addedAt == e.value.stored.addedAt);
 
   void toggleFavorite(LibraryEntry entry) {
     final next = Map<String, LibraryEntry>.from(state.favorites);

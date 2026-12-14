@@ -752,6 +752,26 @@ void main() {
       expect(parseLaunchPlayRequest(['--play', 'magnet:?x', '--imdb', 'tt42'])!.imdbId, 'tt42');
     });
 
+    test('Recently added lists newest first, then same-second titles by name', () {
+      LibraryEntry entry(String id, String title, int addedAt) => LibraryEntry.fromStored(
+            StoredMediaItem(
+              imdbId: id,
+              isMovie: true,
+              title: title,
+              numSeasons: 0,
+              addedAt: addedAt,
+            ),
+          );
+      // A sync import without dates gives a batch one time: the order must not
+      // depend on the device (map order), or Watched differs between devices.
+      final sorted = [
+        entry('tt3', 'Tears of Steel', 100),
+        entry('tt1', 'big buck bunny', 100),
+        entry('tt2', 'Sintel', 200),
+      ]..sort(compareRecentlyAdded);
+      expect(sorted.map((e) => e.id), ['tt2', 'tt1', 'tt3']);
+    });
+
     test('library reload with unchanged titles does not notify watchers', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -2855,6 +2875,8 @@ void main() {
         int notFound = 0,
         int showsIn = 0,
         int showsOut = 0,
+        int removedHere = 0,
+        int removedOnTrakt = 0,
       }) =>
           accounts_api.TraktSyncReportItem(
             importedBookmarks: 0,
@@ -2866,6 +2888,8 @@ void main() {
             pushedEpisodes: episodes,
             pushedShows: showsOut,
             notFound: notFound,
+            removedHere: removedHere,
+            removedOnTrakt: removedOnTrakt,
           );
       expect(describeTraktSync(report(movies: 38, episodes: 1)),
           'Synced: 38 movies sent, 1 episode sent');
@@ -2874,6 +2898,9 @@ void main() {
       expect(describeTraktSync(report()), 'Already in sync');
       expect(describeTraktSync(report(showsIn: 2, showsOut: 1)),
           'Synced: 2 shows marked watched, 1 watched show sent');
+      // Removals made on another device reach this one, and the other way round.
+      expect(describeTraktSync(report(removedHere: 1, removedOnTrakt: 3)),
+          'Synced: 1 removed here, 3 removed on Trakt');
       currentL10n = lookupAppLocalizations(const Locale('de'));
       expect(describeTraktSync(report(movies: 1, episodes: 3)),
           'Synchronisiert: 1 Film gesendet, 3 Folgen gesendet');

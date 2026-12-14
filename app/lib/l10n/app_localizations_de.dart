@@ -1110,6 +1110,28 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String syncRemovedHere(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hier entfernt',
+      one: '1 hier entfernt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String syncRemovedOnTrakt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count auf Trakt entfernt',
+      one: '1 auf Trakt entfernt',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String syncNotFound(int count) {
     return '$count nicht auf Trakt gefunden';
   }

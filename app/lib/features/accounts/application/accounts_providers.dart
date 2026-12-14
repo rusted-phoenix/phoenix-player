@@ -89,6 +89,8 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
     if (r.pushedWatched > 0) l.syncMoviesSent(r.pushedWatched),
     if (r.pushedEpisodes > 0) l.syncEpisodesSent(r.pushedEpisodes),
     if (r.pushedShows > 0) l.syncShowsSent(r.pushedShows),
+    if (r.removedHere > 0) l.syncRemovedHere(r.removedHere),
+    if (r.removedOnTrakt > 0) l.syncRemovedOnTrakt(r.removedOnTrakt),
     if (r.notFound > 0) l.syncNotFound(r.notFound),
   ];
   return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));

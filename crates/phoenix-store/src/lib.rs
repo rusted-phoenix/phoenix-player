@@ -145,6 +145,24 @@ pub enum MediaKind {
     Show,
 }
 
+/// What the last finished sync with an account saw on both sides, per list,
+/// so the next sync can tell a title added on one side from one removed on the
+/// other (see `phoenix_trakt::plan_list`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncedSets {
+    /// Account the sets belong to (another account starts over).
+    pub account: String,
+    /// Bookmarked titles (IMDb ids).
+    pub favorites: BTreeSet<String>,
+    /// Watched movies (IMDb ids).
+    pub movies: BTreeSet<String>,
+    /// Shows marked watched as a whole (IMDb ids).
+    pub shows: BTreeSet<String>,
+    /// Watched episodes (`tt…:S01E02` keys).
+    pub episodes: BTreeSet<String>,
+}
+
 /// Lightweight persisted snapshot of a movie or show for offline Library rendering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredMedia {
@@ -327,6 +345,45 @@ pub trait AppStore: Send + Sync {
     /// Zero-allocation check for whether any positive signal (favorite, watched
     /// title/episode, or `>= 10%` playback progress) exists.
     fn has_recommendation_history(&self) -> bool;
+
+    /// Removes these favorites (IMDb ids); returns how many were there.
+    fn remove_favorites(&self, imdb_ids: &[String]) -> Result<usize, StoreError>;
+    /// Removes these watched titles (IMDb ids), episodes untouched; returns how
+    /// many were there.
+    fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError>;
+    /// Removes these watched-episode keys; returns how many were there.
+    fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError>;
+    /// Sets when favorites were added (`(imdb_id, unix_secs)`, missing ids
+    /// skipped); returns how many changed.
+    fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
+    /// Sets when watched titles were watched (`(imdb_id, unix_secs)`, missing ids
+    /// skipped); returns how many changed.
+    fn redate_watched(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
+    /// What the last account sync saw on both sides, if one finished.
+    fn synced_sets(&self) -> Option<SyncedSets>;
+    /// Saves (or with `None` forgets) what an account sync saw on both sides.
+    fn set_synced_sets(&self, sets: Option<SyncedSets>) -> Result<(), StoreError>;
+}
+
+/// Removes `ids` from `map`; returns how many were there.
+fn remove_ids(map: &mut BTreeMap<String, StoredMedia>, ids: &[String]) -> usize {
+    ids.iter()
+        .filter(|id| map.remove(id.as_str()).is_some())
+        .count()
+}
+
+/// Sets `added_at` of the entries in `dates` that differ; returns how many changed.
+fn redate(map: &mut BTreeMap<String, StoredMedia>, dates: &[(String, i64)]) -> usize {
+    let mut changed = 0;
+    for (id, at) in dates {
+        if let Some(m) = map.get_mut(id.as_str())
+            && m.added_at != *at
+        {
+            m.added_at = *at;
+            changed += 1;
+        }
+    }
+    changed
 }
 
 /// Inserts `items` whose IMDb id is not in `map` yet; returns how many were added.
@@ -358,6 +415,7 @@ struct StoreData {
     watched_episodes: BTreeSet<String>,
     watched_episode_dates: BTreeMap<String, i64>,
     progress: BTreeMap<String, WatchProgress>,
+    synced_sets: Option<SyncedSets>,
 }
 
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
@@ -872,6 +930,61 @@ impl AppStore for JsonFileStore {
             || g.watched_episodes
                 .iter()
                 .any(|k| parse_episode_watched_key(k).is_some())
+    }
+
+    fn remove_favorites(&self, imdb_ids: &[String]) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let n = remove_ids(&mut g.favorites, imdb_ids);
+            (n, n > 0)
+        })
+    }
+
+    fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let n = remove_ids(&mut g.watched, imdb_ids);
+            (n, n > 0)
+        })
+    }
+
+    fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let mut n = 0;
+            for k in keys {
+                if g.watched_episodes.remove(k) {
+                    g.watched_episode_dates.remove(k);
+                    n += 1;
+                }
+            }
+            (n, n > 0)
+        })
+    }
+
+    fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let n = redate(&mut g.favorites, dates);
+            (n, n > 0)
+        })
+    }
+
+    fn redate_watched(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
+        self.write_and_persist(|g| {
+            let n = redate(&mut g.watched, dates);
+            (n, n > 0)
+        })
+    }
+
+    fn synced_sets(&self) -> Option<SyncedSets> {
+        self.state.read().ok()?.synced_sets.clone()
+    }
+
+    fn set_synced_sets(&self, sets: Option<SyncedSets>) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            if g.synced_sets == sets {
+                return ((), false);
+            }
+            g.synced_sets = sets;
+            ((), true)
+        })
     }
 }
 
@@ -1733,6 +1846,76 @@ mod tests {
         let raw = std::fs::read_to_string(&file).unwrap();
         assert!(!raw.contains("recommendations_reset_at"));
         assert_eq!(store.list_watched().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_removals_redates_and_synced_sets_persist() {
+        let dir = temp_path("sync-sets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let store = JsonFileStore::open(&path).unwrap();
+        store
+            .add_watched(vec![sample_movie("tt1"), sample_movie("tt2")])
+            .unwrap();
+        store.add_favorites(vec![sample_movie("tt3")]).unwrap();
+        store
+            .add_watched_episodes(vec!["tt9:S01E01".into(), "tt9:S01E02".into()])
+            .unwrap();
+
+        // Trakt's dates replace the import time, so every device sorts alike.
+        let n = store
+            .redate_watched(&[("tt2".into(), 500), ("tt1".into(), 100), ("tt7".into(), 9)])
+            .unwrap();
+        assert_eq!(n, 1, "tt1 already had 100, tt7 isn't here");
+        let order: Vec<_> = store
+            .list_watched()
+            .into_iter()
+            .map(|m| m.imdb_id)
+            .collect();
+        assert_eq!(order, ["tt2", "tt1"]);
+        assert_eq!(store.redate_favorites(&[("tt3".into(), 7)]).unwrap(), 1);
+        assert_eq!(store.list_favorites()[0].added_at, 7);
+
+        assert_eq!(
+            store.remove_watched(&["tt1".into(), "tt8".into()]).unwrap(),
+            1
+        );
+        assert_eq!(store.remove_favorites(&["tt3".into()]).unwrap(), 1);
+        assert_eq!(
+            store
+                .remove_watched_episodes(&["tt9:S01E02".into(), "tt9:S09E09".into()])
+                .unwrap(),
+            1
+        );
+        assert!(
+            !store
+                .list_watched_episode_dates()
+                .contains_key("tt9:S01E02")
+        );
+
+        let sets = SyncedSets {
+            account: "someone".into(),
+            movies: ["tt2".to_owned()].into(),
+            episodes: ["tt9:S01E01".to_owned()].into(),
+            ..SyncedSets::default()
+        };
+        store.set_synced_sets(Some(sets.clone())).unwrap();
+        drop(store);
+        let store = JsonFileStore::open(&path).unwrap();
+        assert_eq!(store.synced_sets(), Some(sets));
+        assert_eq!(
+            store
+                .list_watched()
+                .into_iter()
+                .map(|m| m.imdb_id)
+                .collect::<Vec<_>>(),
+            ["tt2"]
+        );
+        assert!(store.list_favorites().is_empty());
+        assert_eq!(store.list_watched_episodes(None), ["tt9:S01E01"]);
+        store.set_synced_sets(None).unwrap();
+        assert_eq!(store.synced_sets(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

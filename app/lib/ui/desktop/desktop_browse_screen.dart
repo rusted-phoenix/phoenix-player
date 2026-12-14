@@ -391,7 +391,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
     }).toList();
     switch (_sort) {
       case _LibrarySort.recent:
-        entries.sort((a, b) => b.stored.addedAt.compareTo(a.stored.addedAt));
+        entries.sort(compareRecentlyAdded);
       case _LibrarySort.title:
         entries.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       case _LibrarySort.rating:

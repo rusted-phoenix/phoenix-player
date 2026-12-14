@@ -244,10 +244,13 @@ async fn serve() -> (String, Mock) {
                     record(&m, "/search/imdb", &h, json!(id));
                     let hits = if id == "tt0000777" {
                         json!([{ "type": "show", "show": { "title": "Snapshot Show", "ids": { "trakt": 42, "imdb": "tt0000777" } } }])
+                    } else if id == "tt0000999" {
+                        // A lookup that fails (Trakt down for a moment).
+                        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))).into_response();
                     } else {
                         json!([])
                     };
-                    axum::Json(hits)
+                    axum::Json(hits).into_response()
                 },
             ),
         )
@@ -581,6 +584,7 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
         imdb_id: id.into(),
         title: String::new(),
         year: None,
+        at: None,
     };
     let sent = [movie("tt1727587"), movie("tt0000111")];
     let added = client.add_to_history("tok", &sent).await.unwrap();
@@ -712,6 +716,121 @@ fn parses_watchlist_and_skips_entries_without_imdb() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].imdb_id, "tt33764258");
     assert_eq!(items[0].year, Some(2026));
+    assert_eq!(items[0].at, None);
+}
+
+#[test]
+fn media_lists_carry_trakts_dates() {
+    // `/sync/watched/movies` and `/sync/watchlist/movies` entries (trimmed).
+    let watched: Value = serde_json::from_str(
+        r#"[{"plays":2,"last_watched_at":"2026-12-13T18:47:00.000Z","last_updated_at":"2026-12-13T18:47:00.000Z",
+             "movie":{"title":"Sintel","year":2010,"ids":{"trakt":1,"imdb":"tt1727587"}}}]"#,
+    )
+    .unwrap();
+    let listed: Value = serde_json::from_str(
+        r#"[{"rank":1,"id":7,"listed_at":"2026-01-02T03:04:05.000Z","notes":null,"type":"movie",
+             "movie":{"title":"Tears of Steel","year":2012,"ids":{"trakt":2,"imdb":"tt2285752"}}}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        parse_media_list(&watched, TraktKind::Movie)[0].at,
+        parse_trakt_time("2026-12-13T18:47:00.000Z")
+    );
+    assert_eq!(
+        parse_media_list(&listed, TraktKind::Movie)[0].at,
+        parse_trakt_time("2026-01-02T03:04:05Z")
+    );
+}
+
+fn titles(ids: &[&str]) -> Vec<TraktMedia> {
+    ids.iter()
+        .map(|id| TraktMedia {
+            kind: TraktKind::Movie,
+            imdb_id: (*id).into(),
+            title: String::new(),
+            year: None,
+            at: None,
+        })
+        .collect()
+}
+
+fn ids_of(items: &[TraktMedia]) -> Vec<&str> {
+    items.iter().map(|m| m.imdb_id.as_str()).collect()
+}
+
+fn key_of(m: &TraktMedia) -> String {
+    m.imdb_id.clone()
+}
+
+#[test]
+fn a_title_removed_on_another_device_is_removed_here_not_sent_back() {
+    // Last sync: both had tt1 and tt2. Since then another device removed tt2 on
+    // Trakt and this device removed tt1; tt3 was added here, tt4 on Trakt.
+    let synced: HashSet<String> = ["tt1", "tt2"].map(String::from).into();
+    let local = titles(&["tt2", "tt3"]);
+    let remote = titles(&["tt1", "tt4"]);
+    let plan = plan_list(&local, &remote, Some(&synced), key_of);
+    assert_eq!(ids_of(&plan.remove_local), ["tt2"]);
+    assert_eq!(ids_of(&plan.remove_remote), ["tt1"]);
+    assert_eq!(ids_of(&plan.push), ["tt3"]);
+    assert_eq!(ids_of(&plan.import), ["tt4"]);
+}
+
+#[test]
+fn first_sync_only_adds_on_both_sides() {
+    let local = titles(&["tt2", "tt3"]);
+    let remote = titles(&["tt1", "tt2"]);
+    let plan = plan_list(&local, &remote, None, key_of);
+    assert_eq!(ids_of(&plan.import), ["tt1"]);
+    assert_eq!(ids_of(&plan.push), ["tt3"]);
+    assert!(plan.remove_local.is_empty() && plan.remove_remote.is_empty());
+}
+
+#[test]
+fn an_empty_library_here_never_empties_trakt() {
+    let synced: HashSet<String> = ["tt1", "tt2"].map(String::from).into();
+    let plan = plan_list(&[], &titles(&["tt1", "tt2"]), Some(&synced), key_of);
+    assert!(plan.remove_remote.is_empty());
+    // Not imported back either: they were removed here.
+    assert!(plan.import.is_empty());
+    // The other way round is allowed: the last title removed on another device.
+    let plan = plan_list(&titles(&["tt1"]), &[], Some(&synced), key_of);
+    assert_eq!(ids_of(&plan.remove_local), ["tt1"]);
+    assert!(plan.push.is_empty());
+}
+
+#[test]
+fn synced_keys_follow_trakt_and_keep_pending_removals() {
+    let before: HashSet<String> = ["tt1", "tt2"].map(String::from).into();
+    let here: HashSet<String> = ["tt3", "tt4"].map(String::from).into();
+    // Trakt still has tt1 (removed here, removal under way) and tt3 (both
+    // sides); tt4 was just sent and is remembered once Trakt lists it.
+    let next = next_synced(
+        ["tt1", "tt3", "tt5"].map(String::from),
+        &here,
+        Some(&before),
+    );
+    let want: HashSet<String> = ["tt1", "tt3"].map(String::from).into();
+    assert_eq!(next, want);
+    // A second sync, Trakt has caught up: tt1 is gone for good.
+    let next = next_synced(["tt3", "tt4"].map(String::from), &here, Some(&next));
+    assert_eq!(next, here);
+}
+
+#[test]
+fn list_plan_retain_filters_every_part() {
+    let synced: HashSet<String> = ["tt1", "tt2"].map(String::from).into();
+    let mut plan = plan_list(
+        &titles(&["tt2", "tt3"]),
+        &titles(&["tt1", "tt4"]),
+        Some(&synced),
+        key_of,
+    );
+    plan.retain(|m| m.imdb_id == "tt3");
+    assert_eq!(ids_of(&plan.push), ["tt3"]);
+    assert!(
+        plan.import.is_empty() && plan.remove_local.is_empty() && plan.remove_remote.is_empty()
+    );
 }
 
 #[test]
@@ -721,6 +840,7 @@ fn two_way_plan_is_additive_by_kind_and_id() {
         imdb_id: id.into(),
         title: id.into(),
         year: None,
+        at: None,
     };
     let local = [m(TraktKind::Movie, "tt1"), m(TraktKind::Show, "tt2")];
     let remote = [
@@ -745,12 +865,14 @@ fn items_body_splits_movies_and_shows() {
             imdb_id: "tt1".into(),
             title: String::new(),
             year: None,
+            at: None,
         },
         TraktMedia {
             kind: TraktKind::Show,
             imdb_id: "tt2".into(),
             title: String::new(),
             year: None,
+            at: None,
         },
     ]);
     assert_eq!(b["movies"][0]["ids"]["imdb"], "tt1");
@@ -895,6 +1017,21 @@ async fn watched_shows_asks_for_seasons_and_finds_fully_watched_shows() {
     );
     assert_eq!(shows.shows.len(), 1);
     assert!(!shows.shows[0].fully_watched);
+    assert!(shows.unresolved.is_empty());
+}
+
+#[tokio::test]
+async fn shows_whose_lookup_failed_are_reported_unresolved() {
+    let (base, _mock) = serve().await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    // tt0000888: Trakt doesn't know it (resolved: no history); tt0000999: the
+    // lookup fails, so a sync can't tell whether its history was removed.
+    let shows = client
+        .watched_shows_for("tok", &["tt0000888".into(), "tt0000999".into()])
+        .await
+        .unwrap();
+    let want: HashSet<String> = ["tt0000999".to_owned()].into();
+    assert_eq!(shows.unresolved, want);
 }
 
 #[test]
@@ -953,6 +1090,7 @@ fn watched_shows_plan_imports_finished_shows_and_never_marks_new_seasons() {
         imdb_id: id.into(),
         title: id.into(),
         year: None,
+        at: None,
     };
     let remote = |id: &str, full: bool, last: i64| TraktWatchedShow {
         media: show(id),
@@ -992,6 +1130,7 @@ async fn marking_a_show_watched_adds_only_its_unwatched_aired_episodes() {
         imdb_id: id.into(),
         title: String::new(),
         year: None,
+        at: None,
     };
     let added = client
         .add_show_to_history("tok", &show("tt0000666"))
@@ -1044,6 +1183,7 @@ async fn large_history_adds_are_sent_in_chunks_and_counted_together() {
             imdb_id: format!("tt9{i:06}"),
             title: String::new(),
             year: None,
+            at: None,
         })
         .collect();
     let added = client.add_to_history("tok", &movies).await.unwrap();

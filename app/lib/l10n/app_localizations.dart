@@ -1814,6 +1814,18 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 watched show sent} other{{count} watched shows sent}}'**
   String syncShowsSent(int count);
 
+  /// No description provided for @syncRemovedHere.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 removed here} other{{count} removed here}}'**
+  String syncRemovedHere(int count);
+
+  /// No description provided for @syncRemovedOnTrakt.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 removed on Trakt} other{{count} removed on Trakt}}'**
+  String syncRemovedOnTrakt(int count);
+
   /// No description provided for @syncNotFound.
   ///
   /// In en, this message translates to:

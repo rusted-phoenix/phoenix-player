@@ -269,7 +269,7 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
     final library = ref.watch(libraryProvider);
     // Newest first, like desktop's default Library sort.
     final entries = (_watched ? library.watched.values : library.favorites.values).toList()
-      ..sort((a, b) => b.stored.addedAt.compareTo(a.stored.addedAt));
+      ..sort(compareRecentlyAdded);
 
     // The grid scrolls under the header, which frosts over it.
     return MobileGlassHeaderPage(

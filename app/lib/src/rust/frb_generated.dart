@@ -4040,8 +4040,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TraktSyncReportItem dco_decode_trakt_sync_report_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return TraktSyncReportItem(
       importedBookmarks: dco_decode_u_32(arr[0]),
       importedWatched: dco_decode_u_32(arr[1]),
@@ -4052,6 +4052,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pushedEpisodes: dco_decode_u_32(arr[6]),
       pushedShows: dco_decode_u_32(arr[7]),
       notFound: dco_decode_u_32(arr[8]),
+      removedHere: dco_decode_u_32(arr[9]),
+      removedOnTrakt: dco_decode_u_32(arr[10]),
     );
   }
 
@@ -5423,6 +5425,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_pushedEpisodes = sse_decode_u_32(deserializer);
     var var_pushedShows = sse_decode_u_32(deserializer);
     var var_notFound = sse_decode_u_32(deserializer);
+    var var_removedHere = sse_decode_u_32(deserializer);
+    var var_removedOnTrakt = sse_decode_u_32(deserializer);
     return TraktSyncReportItem(
       importedBookmarks: var_importedBookmarks,
       importedWatched: var_importedWatched,
@@ -5433,6 +5437,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pushedEpisodes: var_pushedEpisodes,
       pushedShows: var_pushedShows,
       notFound: var_notFound,
+      removedHere: var_removedHere,
+      removedOnTrakt: var_removedOnTrakt,
     );
   }
 
@@ -6585,6 +6591,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.pushedEpisodes, serializer);
     sse_encode_u_32(self.pushedShows, serializer);
     sse_encode_u_32(self.notFound, serializer);
+    sse_encode_u_32(self.removedHere, serializer);
+    sse_encode_u_32(self.removedOnTrakt, serializer);
   }
 
   @protected
