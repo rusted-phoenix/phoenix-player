@@ -282,8 +282,21 @@ jobs:
           PHOENIX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
-            --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          # Maven Central / the Gradle plugin portal sometimes refuse shared runners
+          # ("429 Too Many Requests"). Wait and try again on download errors only;
+          # a real build error fails at once.
+          set -o pipefail
+          for wait in 60 180 300 0; do
+            if flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
+                --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER" 2>&1 | tee "$RUNNER_TEMP/apk-build.log"; then
+              break
+            fi
+            if [ "$wait" = 0 ] || ! grep -qE "Too Many Requests|status code (429|5[0-9][0-9])|Could not GET|Could not HEAD|Connection reset|timed out" "$RUNNER_TEMP/apk-build.log"; then
+              exit 1
+            fi
+            echo "::warning::Android build hit a download error; retrying in ${wait}s"
+            sleep "$wait"
+          done
           mkdir -p ../release-android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../release-android/Phoenix-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
