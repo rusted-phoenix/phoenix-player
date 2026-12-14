@@ -18,6 +18,7 @@ use crate::themes::{self, Facet};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -88,6 +89,38 @@ fn is_qid(s: &str) -> bool {
 fn bindings(body: &[u8]) -> Result<Vec<HashMap<String, SparqlValue>>, CatalogError> {
     let parsed: SparqlResponse = serde_json::from_slice(body)?;
     Ok(parsed.results.bindings)
+}
+
+/// Fine genres and main subjects of one title, with their English names (for
+/// one title the names cost little; see [`batch_query`] for many).
+pub(crate) fn facets_query(imdb_id: &str) -> Option<String> {
+    crate::is_valid_imdb_id(imdb_id).then(|| {
+        format!(
+            "SELECT ?p ?x ?l WHERE {{ ?item wdt:P345 \"{imdb_id}\" . \
+             {{ ?item wdt:P136 ?x . BIND(\"g\" AS ?p) }} UNION \
+             {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} \
+             OPTIONAL {{ ?x rdfs:label ?l . FILTER(LANG(?l) = \"en\") }} }}"
+        )
+    })
+}
+
+/// Parses a [`facets_query`] answer; duplicate ids are dropped.
+pub(crate) fn parse_facets(body: &[u8]) -> Result<Vec<Facet>, CatalogError> {
+    let mut out: Vec<Facet> = Vec::new();
+    for b in bindings(body)? {
+        let Some(qid) = b.get("x").and_then(|v| qid_of(&v.value)) else {
+            continue;
+        };
+        if out.iter().any(|f| f.qid == qid) {
+            continue;
+        }
+        out.push(Facet {
+            qid: qid.to_owned(),
+            label: b.get("l").map(|v| v.value.clone()),
+            genre: b.get("p").is_some_and(|v| v.value == "g"),
+        });
+    }
+    Ok(out)
 }
 
 /// The best-known titles (most Wikipedia articles) of `kind` ("movie" or
@@ -214,8 +247,20 @@ pub(crate) struct Ctx {
     pub store: Arc<FacetStore>,
 }
 
+/// Requests started (tests check that private features never ask).
+#[cfg(test)]
+pub(crate) static REQUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Wikidata's host, as cooldowns key it.
+#[cfg(test)]
+pub(crate) fn host() -> Option<String> {
+    HostCooldown::host_key(ENDPOINT)
+}
+
 /// Runs `query` as a POST (uncached: the [`FacetStore`] keeps the answers).
 async fn post(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
+    #[cfg(test)]
+    REQUESTS.fetch_add(1, Ordering::SeqCst);
     let host = HostCooldown::host_key(ENDPOINT);
     if let Some(ref h) = host
         && let Some(rem) = ctx.cooldown.remaining_secs(h)
@@ -259,6 +304,8 @@ fn get_url(query: &str) -> Result<url::Url, CatalogError> {
 
 /// Runs `query` as a cached GET (short queries, shared cache entries).
 async fn get(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
+    #[cfg(test)]
+    REQUESTS.fetch_add(1, Ordering::SeqCst);
     let url = get_url(query)?;
     let url = url.as_str();
     fetch_cached_request(
@@ -291,6 +338,13 @@ const LABEL_MAX_ENTRIES: usize = 50_000;
 /// File name of the store inside the catalog disk cache folder (not a
 /// `.cache` file, so the response-cache pruning leaves it alone).
 const FACET_FILE: &str = "wikidata_themes.json";
+/// Changes are written at most this often (batches arrive in bursts while
+/// browsing; one write covers them all).
+const SAVE_DELAY: Duration = if cfg!(test) {
+    Duration::from_millis(10)
+} else {
+    Duration::from_millis(500)
+};
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()
@@ -339,6 +393,10 @@ pub(crate) struct FacetStore {
     path: Option<PathBuf>,
     /// Woken whenever a batch finishes.
     changed: Notify,
+    /// A delayed save is scheduled.
+    save_scheduled: AtomicBool,
+    /// Held while the file is written, so writes never overlap.
+    writing: Mutex<()>,
 }
 
 impl FacetStore {
@@ -348,6 +406,8 @@ impl FacetStore {
             inner: Mutex::new(FacetMap::default()),
             path: dir.map(|d| d.join(FACET_FILE)),
             changed: Notify::new(),
+            save_scheduled: AtomicBool::new(false),
+            writing: Mutex::new(()),
         }
     }
 
@@ -448,7 +508,7 @@ impl FacetStore {
 
     /// Remembers a batch answer for `asked` (ids without facets are stored as
     /// empty) and saves the file in the background.
-    fn remember(&self, asked: &[String], found: &HashMap<String, Vec<Facet>>) {
+    fn remember(self: &Arc<Self>, asked: &[String], found: &HashMap<String, Vec<Facet>>) {
         let now = now_secs();
         if let Ok(mut g) = self.inner.lock() {
             for id in asked {
@@ -476,7 +536,7 @@ impl FacetStore {
     }
 
     /// Remembers names for `asked` (ids without an English name as empty).
-    fn remember_labels(&self, asked: &[String], found: &HashMap<String, String>) {
+    fn remember_labels(self: &Arc<Self>, asked: &[String], found: &HashMap<String, String>) {
         if let Ok(mut g) = self.inner.lock() {
             if g.data.labels.len() > LABEL_MAX_ENTRIES {
                 g.data.labels.clear();
@@ -491,7 +551,7 @@ impl FacetStore {
 
     /// Test helper: `imdb_id` has the genre `qid`.
     #[cfg(test)]
-    pub(crate) fn remember_for_test(&self, imdb_id: &str, qid: &str) {
+    pub(crate) fn remember_for_test(self: &Arc<Self>, imdb_id: &str, qid: &str) {
         let mut found = HashMap::new();
         found.insert(
             imdb_id.to_owned(),
@@ -504,8 +564,25 @@ impl FacetStore {
         self.remember(&[imdb_id.to_owned()], &found);
     }
 
-    fn save(&self) {
-        let Some(path) = self.path.clone() else {
+    /// Schedules one write of the whole store in [`SAVE_DELAY`] (later
+    /// changes join it), serialized and written off the async threads.
+    fn save(self: &Arc<Self>) {
+        if self.path.is_none() || self.save_scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let store = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(SAVE_DELAY).await;
+            // Changes from here on schedule another write.
+            store.save_scheduled.store(false, Ordering::Release);
+            let _ = tokio::task::spawn_blocking(move || store.write_file()).await;
+        });
+    }
+
+    /// Writes the store atomically (temp file + rename).
+    fn write_file(&self) {
+        let Some(path) = &self.path else { return };
+        let Ok(_writing) = self.writing.lock() else {
             return;
         };
         let Some(bytes) = self
@@ -516,12 +593,10 @@ impl FacetStore {
         else {
             return;
         };
-        tokio::task::spawn_blocking(move || {
-            let tmp = path.with_extension("json.part");
-            if std::fs::write(&tmp, &bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
-        });
+        let tmp = path.with_extension("json.part");
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
     }
 }
 
@@ -589,6 +664,41 @@ pub(crate) async fn wait_until<T>(
     }
 }
 
+/// Fetches one title's facets and their names in a single request (half the
+/// time of a batch plus a names lookup) and remembers both. `false` if
+/// Wikidata failed or another lookup already has the title.
+async fn fetch_one_with_names(ctx: &Ctx, imdb_id: &str) -> bool {
+    let ids = [imdb_id.to_owned()];
+    let claimed = ctx.store.claim(&ids);
+    if claimed.is_empty() {
+        return true; // known meanwhile, or another lookup is on it
+    }
+    let res = match facets_query(imdb_id) {
+        Some(q) => post(ctx, &q).await.and_then(|b| parse_facets(&b)),
+        None => Ok(Vec::new()),
+    };
+    let ok = match res {
+        Ok(facets) => {
+            let named: Vec<String> = facets.iter().map(|f| f.qid.clone()).collect();
+            let labels: HashMap<String, String> = facets
+                .iter()
+                .filter_map(|f| f.label.clone().map(|l| (f.qid.clone(), l)))
+                .collect();
+            ctx.store.remember_labels(&named, &labels);
+            let mut found = HashMap::new();
+            found.insert(imdb_id.to_owned(), facets);
+            ctx.store.remember(&ids, &found);
+            true
+        }
+        Err(e) => {
+            tracing::debug!(imdb_id, error = %e, "wikidata: title facets failed");
+            false
+        }
+    };
+    ctx.store.release(&claimed);
+    ok
+}
+
 /// Starts getting the open title's facets with names: straight from the store
 /// when it is known (usually, thanks to [`prefetch`]), else one small lookup.
 /// `None` when Wikidata fails.
@@ -613,7 +723,7 @@ pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<
                 changed.await;
                 continue;
             }
-            if !fetch_missing(&ctx, &ids).await {
+            if !fetch_one_with_names(&ctx, &imdb_id).await {
                 return None;
             }
         }
@@ -711,6 +821,7 @@ mod tests {
     use super::*;
 
     const TITLES: &str = include_str!("../tests/fixtures/wikidata_titles.json");
+    const FACETS: &str = include_str!("../tests/fixtures/wikidata_facets.json");
     const BATCH: &str = include_str!("../tests/fixtures/wikidata_batch.json");
     const LABELS: &str = include_str!("../tests/fixtures/wikidata_labels.json");
 
@@ -776,7 +887,7 @@ mod tests {
     async fn store_remembers_facets_misses_and_names_across_restarts() {
         let dir = std::env::temp_dir().join(format!("phoenix-facets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let store = FacetStore::new(Some(&dir));
+        let store = Arc::new(FacetStore::new(Some(&dir)));
         store.ensure_loaded().await;
         let ids: Vec<String> = vec!["tt1".into(), "tt2".into()];
         assert_eq!(store.claim(&ids), ids);
@@ -823,5 +934,44 @@ mod tests {
         let again = again.expect("store file read back");
         assert_eq!(again.lookup(&ids).0["tt1"].len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_answers_is_saved_once_and_whole() {
+        let dir = std::env::temp_dir().join(format!("phoenix-facets-burst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Arc::new(FacetStore::new(Some(&dir)));
+        store.ensure_loaded().await;
+        let file = dir.join(FACET_FILE);
+        for i in 0..200 {
+            store.remember_for_test(&format!("tt{i}"), "Q2137852");
+            // One write is scheduled for the whole burst.
+            assert!(store.save_scheduled.load(Ordering::Acquire));
+        }
+        assert!(!file.exists(), "nothing written before the delay");
+        let mut ok = false;
+        for _ in 0..200 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            if let Ok(bytes) = std::fs::read(&file)
+                && let Ok(disk) = serde_json::from_slice::<DiskFacets>(&bytes)
+                && disk.titles.len() == 200
+            {
+                ok = true;
+                break;
+            }
+        }
+        assert!(ok, "every answer of the burst saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_real_one_title_answer_with_names() {
+        let facets = parse_facets(FACETS.as_bytes()).unwrap();
+        let vampire = facets.iter().find(|f| f.qid == "Q2137852").unwrap();
+        assert!(vampire.genre);
+        assert_eq!(vampire.label.as_deref(), Some("vampire film"));
+        assert!(facets.iter().any(|f| !f.genre), "main subjects too");
+        assert!(facets_query("tt0110148").unwrap().contains("rdfs:label"));
+        assert!(facets_query("tt1\" } DELETE {").is_none());
     }
 }

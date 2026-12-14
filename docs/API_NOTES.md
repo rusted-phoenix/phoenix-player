@@ -65,10 +65,13 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
   100-title batch 3–5× slower (≈1 s → 3–5 s). Names are needed only for ids outside the
   curated concepts (generic-genre filter) and are kept for good.
 - Speed varies: usually 0.2–1 s, a cold query sometimes ~10 s. Each title's themes are
-  remembered for 30 days (`wikidata_themes.json`), filled ahead of time for titles in
-  public lists on screen. "More Like This" waits at most 2 s for the open title's themes
-  and its theme lists, never for the candidates' themes (filled in the background and
-  used on the next visit).
+  remembered for 30 days (`wikidata_themes.json`, saved at most every 0.5 s), filled ahead
+  of time for titles in public lists on screen. An open title not known yet is asked
+  about in one query with names (`facets_query`: ~0.5–0.8 s, vs. a batch plus a names
+  query ~1–1.4 s). "More Like This" gives the open title's themes and its theme lists
+  2 s in total (catalog lookups run meanwhile), never waits for the candidates' themes
+  (filled in the background, used on the next visit), and for a title taken from the
+  user's history (Home "Because you watched") asks Wikidata nothing at all.
 - Fixtures: `crates/phoenix-catalog/tests/fixtures/wikidata_*.json`.
 
 ## User-Configured Stream Addons: Stremio Stream Protocol

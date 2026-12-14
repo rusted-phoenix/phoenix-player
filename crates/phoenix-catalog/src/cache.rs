@@ -48,30 +48,47 @@ struct InFlightGuard<'a> {
     tx: Option<InFlightTx>,
 }
 
+/// Inserts into the memory cache, first dropping expired entries and then the
+/// oldest quarter when it is full.
+fn insert_bounded(
+    g: &mut CacheInner,
+    key: String,
+    ttl: Duration,
+    bytes: Arc<[u8]>,
+    max_entries: usize,
+) {
+    if g.entries.len() >= max_entries {
+        g.entries
+            .retain(|_, (at, entry_ttl, _)| at.elapsed() < *entry_ttl);
+    }
+    if g.entries.len() >= max_entries {
+        // Evict the oldest quarter so we amortize eviction cost.
+        let drop_n = (max_entries / 4).max(1);
+        let mut ages: Vec<(Instant, String)> = g
+            .entries
+            .iter()
+            .map(|(k, (at, _, _))| (*at, k.clone()))
+            .collect();
+        ages.sort_unstable_by_key(|(at, _)| *at);
+        for (_, k) in ages.into_iter().take(drop_n) {
+            g.entries.remove(&k);
+        }
+    }
+    g.entries.insert(key, (Instant::now(), ttl, bytes));
+}
+
 impl InFlightGuard<'_> {
     fn finish(mut self, value: Option<Arc<[u8]>>, ttl: Duration, max_entries: usize) {
         if let Ok(mut g) = self.inner.lock() {
             g.in_flight.remove(&self.key);
             if let Some(ref bytes) = value {
-                if g.entries.len() >= max_entries {
-                    g.entries
-                        .retain(|_, (at, entry_ttl, _)| at.elapsed() < *entry_ttl);
-                }
-                if g.entries.len() >= max_entries {
-                    // Evict the oldest quarter so we amortize eviction cost.
-                    let drop_n = (max_entries / 4).max(1);
-                    let mut ages: Vec<(Instant, String)> = g
-                        .entries
-                        .iter()
-                        .map(|(k, (at, _, _))| (*at, k.clone()))
-                        .collect();
-                    ages.sort_unstable_by_key(|(at, _)| *at);
-                    for (_, k) in ages.into_iter().take(drop_n) {
-                        g.entries.remove(&k);
-                    }
-                }
-                g.entries
-                    .insert(self.key.clone(), (Instant::now(), ttl, Arc::clone(bytes)));
+                insert_bounded(
+                    &mut g,
+                    self.key.clone(),
+                    ttl,
+                    Arc::clone(bytes),
+                    max_entries,
+                );
             }
         }
         if let Some(tx) = self.tx.take() {
@@ -269,7 +286,8 @@ impl ResponseCache {
     }
 
     /// Cached bytes for `key` within `ttl` (memory, then disk), without
-    /// fetching anything.
+    /// fetching anything and without waiting for a fetch in flight. A disk
+    /// hit is kept in memory, so the next peek costs no file read.
     pub(crate) async fn peek(&self, key: &str, ttl: Duration) -> Option<Arc<[u8]>> {
         if let Ok(g) = self.inner.lock()
             && let Some((at, entry_ttl, bytes)) = g.entries.get(key)
@@ -279,11 +297,21 @@ impl ResponseCache {
         }
         let dir = self.disk_dir.clone()?;
         let k = key.to_owned();
-        tokio::task::spawn_blocking(move || read_disk_entry(&dir, &k, ttl))
-            .await
-            .ok()
-            .flatten()
-            .map(|(bytes, _)| bytes)
+        let (bytes, remaining) =
+            tokio::task::spawn_blocking(move || read_disk_entry(&dir, &k, ttl))
+                .await
+                .ok()
+                .flatten()?;
+        if let Ok(mut g) = self.inner.lock() {
+            insert_bounded(
+                &mut g,
+                key.to_owned(),
+                remaining,
+                Arc::clone(&bytes),
+                self.max_entries,
+            );
+        }
+        Some(bytes)
     }
 
     /// Returns cached bytes for `key` using the cache's default TTL.
@@ -531,6 +559,9 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let fresh = ResponseCache::with_disk_dir(Duration::from_secs(60), 16, Some(dir.clone()));
+        assert_eq!(fresh.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        // Kept in memory now: found even with the file gone.
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(fresh.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
         let _ = std::fs::remove_dir_all(&dir);
     }

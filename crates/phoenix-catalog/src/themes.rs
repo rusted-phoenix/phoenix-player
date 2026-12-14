@@ -509,17 +509,29 @@ fn normalize_text(text: &str) -> String {
     out
 }
 
+/// Every concept's words, normalized once (`normalize_text`).
+fn concept_phrases() -> &'static [(&'static Concept, Vec<String>)] {
+    static PHRASES: std::sync::OnceLock<Vec<(&'static Concept, Vec<String>)>> =
+        std::sync::OnceLock::new();
+    PHRASES.get_or_init(|| {
+        CONCEPTS
+            .iter()
+            .map(|c| (c, c.words.iter().map(|w| normalize_text(w)).collect()))
+            .collect()
+    })
+}
+
 /// Concepts whose words appear in `title` or `description`.
 pub(crate) fn text_concepts(title: &str, description: Option<&str>) -> Vec<&'static Concept> {
-    let text = normalize_text(&format!("{title} {}", description.unwrap_or("")));
-    CONCEPTS
+    let mut raw = String::with_capacity(title.len() + 1 + description.map_or(0, str::len));
+    raw.push_str(title);
+    raw.push(' ');
+    raw.push_str(description.unwrap_or(""));
+    let text = normalize_text(&raw);
+    concept_phrases()
         .iter()
-        .filter(|c| {
-            c.words.iter().any(|w| {
-                let phrase = normalize_text(w);
-                text.contains(phrase.as_str())
-            })
-        })
+        .filter(|(_, phrases)| phrases.iter().any(|p| text.contains(p.as_str())))
+        .map(|(c, _)| *c)
         .collect()
 }
 

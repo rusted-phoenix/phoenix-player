@@ -349,25 +349,12 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<Movie>, CatalogError> {
-        let imdb_id = imdb_id.trim();
-        if !is_valid_imdb_id(imdb_id) {
-            return Err(CatalogError::NotFound);
-        }
-        let base = self.stremio_base();
-        let ctx = cinemeta::SimilarCtx {
-            http: &self.http,
-            cache: &self.cache,
-            cooldown: &self.cooldown,
-            facets: &self.facets,
-            pools: &self.movie_pools,
-        };
-        cinemeta::similar_titles(
-            &ctx,
-            &base,
-            "movie",
+        self.similar(
             imdb_id,
+            "movie",
             exclude,
             limit,
+            false,
             cinemeta::meta_to_movie,
         )
         .await
@@ -381,6 +368,68 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.similar(
+            imdb_id,
+            "series",
+            exclude,
+            limit,
+            false,
+            cinemeta::meta_to_show_summary,
+        )
+        .await
+    }
+
+    /// [`Self::similar_movies`] for a title taken from the user's history (a
+    /// "Because you watched" rail nobody opened): uses only the themes this
+    /// device already knows, so Wikidata never learns what the user watched.
+    pub async fn similar_movies_from_history(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+    ) -> Result<Vec<Movie>, CatalogError> {
+        self.similar(
+            imdb_id,
+            "movie",
+            exclude,
+            limit,
+            true,
+            cinemeta::meta_to_movie,
+        )
+        .await
+    }
+
+    /// [`Self::similar_shows`] for a title taken from the user's history; see
+    /// [`Self::similar_movies_from_history`].
+    pub async fn similar_shows_from_history(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.similar(
+            imdb_id,
+            "series",
+            exclude,
+            limit,
+            true,
+            cinemeta::meta_to_show_summary,
+        )
+        .await
+    }
+
+    async fn similar<T: Clone + Send + Sync + 'static>(
+        &self,
+        imdb_id: &str,
+        kind: &'static str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        local_only: bool,
+        convert: fn(cinemeta::CinemetaMeta) -> Option<T>,
+    ) -> Result<Vec<T>, CatalogError>
+    where
+        Self: PoolsFor<T>,
+    {
         let imdb_id = imdb_id.trim();
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
@@ -391,18 +440,10 @@ impl CatalogClient {
             cache: &self.cache,
             cooldown: &self.cooldown,
             facets: &self.facets,
-            pools: &self.show_pools,
+            pools: self.pools(),
+            local_only,
         };
-        cinemeta::similar_titles(
-            &ctx,
-            &base,
-            "series",
-            imdb_id,
-            exclude,
-            limit,
-            cinemeta::meta_to_show_summary,
-        )
-        .await
+        cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
     }
 
     /// Adds the Wikidata themes this device already knows to `items`' profiles
@@ -639,6 +680,23 @@ impl CatalogClient {
     }
 }
 
+/// The "More Like This" pool cache for one result type.
+trait PoolsFor<T> {
+    fn pools(&self) -> &cinemeta::PoolCache<T>;
+}
+
+impl PoolsFor<Movie> for CatalogClient {
+    fn pools(&self) -> &cinemeta::PoolCache<Movie> {
+        &self.movie_pools
+    }
+}
+
+impl PoolsFor<ShowSummary> for CatalogClient {
+    fn pools(&self) -> &cinemeta::PoolCache<ShowSummary> {
+        &self.show_pools
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -818,6 +876,48 @@ mod tests {
                 .await
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn history_rails_never_ask_wikidata() {
+        use std::sync::atomic::Ordering;
+        let client = CatalogClient::with_options(None, None).unwrap();
+        // Both hosts "rate-limited": every request fails at once, nothing is sent.
+        for host in [
+            cache::HostCooldown::host_key(DEFAULT_CATALOG_BASE),
+            wikidata::host(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            client.cooldown.record_http_status(
+                &host,
+                reqwest::StatusCode::TOO_MANY_REQUESTS,
+                Some("600"),
+            );
+        }
+        let before = wikidata::REQUESTS.load(Ordering::SeqCst);
+        let none = HashSet::new();
+        let _ = client
+            .similar_movies_from_history("tt0110148", &none, 10)
+            .await;
+        let _ = client
+            .similar_shows_from_history("tt0903747", &none, 10)
+            .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(wikidata::REQUESTS.load(Ordering::SeqCst), before);
+
+        // The rail of a title the user opened does ask about it.
+        let _ = client.similar_movies("tt0110148", &none, 10).await;
+        let mut asked = false;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            if wikidata::REQUESTS.load(Ordering::SeqCst) > before {
+                asked = true;
+                break;
+            }
+        }
+        assert!(asked);
     }
 }
 

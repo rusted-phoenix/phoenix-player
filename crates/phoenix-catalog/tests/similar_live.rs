@@ -118,8 +118,9 @@ async fn more_like_this_is_fast_when_cached_live() {
     let filtered = client.similar_movies(id, &watched, 20).await.unwrap();
     let rerank = t.elapsed();
 
-    // Let background writes land, then simulate an app restart.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // Let background writes land (theme memory: within 0.5 s), then simulate an
+    // app restart.
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     let restarted = CatalogClient::with_options(None, Some(dir.clone())).unwrap();
     let t = std::time::Instant::now();
     let after_restart = restarted.similar_movies(id, &none, 20).await.unwrap();

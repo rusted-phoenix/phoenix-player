@@ -499,7 +499,9 @@ impl Recommender {
     }
 
     /// "Because you watched X": titles similar to the user's most engaging
-    /// recently watched title (any kind), minus everything already seen.
+    /// recently watched title (any kind), minus everything already seen. Uses
+    /// only themes already on the device (`*_from_history`): the anchor comes
+    /// from the history, so Wikidata must not hear about it.
     pub async fn because_you_watched(
         &self,
         history: &[HistoryEntry],
@@ -525,7 +527,7 @@ impl Recommender {
                 let fetched: Vec<Title> = match anchor.kind {
                     ContentKind::Movie => self
                         .catalog
-                        .similar_movies(&anchor.imdb_id, &HashSet::new(), limit + 12)
+                        .similar_movies_from_history(&anchor.imdb_id, &HashSet::new(), limit + 12)
                         .await
                         .ok()?
                         .into_iter()
@@ -533,7 +535,7 @@ impl Recommender {
                         .collect(),
                     ContentKind::Show => self
                         .catalog
-                        .similar_shows(&anchor.imdb_id, &HashSet::new(), limit + 12)
+                        .similar_shows_from_history(&anchor.imdb_id, &HashSet::new(), limit + 12)
                         .await
                         .ok()?
                         .into_iter()

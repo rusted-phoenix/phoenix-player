@@ -777,8 +777,11 @@ const SEARCH_TAKE: usize = 10;
 const MAX_HYDRATE: usize = 10;
 /// Max theme hits (Wikidata ids only) hydrated with a full meta request.
 const MAX_THEME_HYDRATE: usize = 20;
-/// Max concurrent `/meta` hydrations inside `similar_titles`.
-const SIMILAR_HYDRATE_CONCURRENCY: usize = 6;
+/// Least time theme lists get after the seed's themes arrive (see `build_pool`).
+const THEME_LIST_GRACE: Duration = Duration::from_millis(400);
+/// Max concurrent `/meta` hydrations inside `similar_titles` (thin hits and
+/// theme hits share it; ~30 requests, so 10 means about three rounds).
+const SIMILAR_HYDRATE_CONCURRENCY: usize = 10;
 
 /// A catalog body's metas; any failure is logged and yields an empty list so
 /// one dead candidate source never breaks the whole rail.
@@ -1041,6 +1044,10 @@ pub(crate) struct SimilarCtx<'a, T> {
     pub cooldown: &'a Arc<HostCooldown>,
     pub facets: &'a Arc<wikidata::FacetStore>,
     pub pools: &'a PoolCache<T>,
+    /// The seed comes from the user's history, not from them opening it: use
+    /// only themes already on the device and ask Wikidata nothing (privacy).
+    /// Such pools are not cached, so opening the title later gets the full one.
+    pub local_only: bool,
 }
 
 impl<T> SimilarCtx<'_, T> {
@@ -1085,13 +1092,52 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
             let pool = Arc::new(pool);
             // A pool built while Wikidata was slow lacks themes; don't keep it,
             // the next visit finds the (now cached) answers.
-            if complete {
+            if complete && !ctx.local_only {
                 ctx.pools.put(key, Arc::clone(&pool));
             }
             pool
         }
     };
     Ok(rank_pool(&pool, exclude, limit))
+}
+
+/// Starts full `/meta` lookups for `ids` (at most `sem` at a time).
+fn spawn_hydration<T>(
+    ctx: &SimilarCtx<'_, T>,
+    base: &str,
+    kind: &'static str,
+    ids: Vec<String>,
+    sem: &Arc<Semaphore>,
+) -> tokio::task::JoinSet<(Result<CinemetaMeta, CatalogError>, String)> {
+    let mut tasks = tokio::task::JoinSet::new();
+    for id in ids {
+        let http = ctx.http.clone();
+        let cache = Arc::clone(ctx.cache);
+        let cooldown = Arc::clone(ctx.cooldown);
+        let base = base.to_owned();
+        let sem = Arc::clone(sem);
+        tasks.spawn(async move {
+            let _permit = sem.acquire_owned().await.ok();
+            (
+                get_meta(&http, &cache, &cooldown, &base, kind, &id).await,
+                id,
+            )
+        });
+    }
+    tasks
+}
+
+/// Collects finished `/meta` lookups (failures dropped).
+async fn join_hydration(
+    mut tasks: tokio::task::JoinSet<(Result<CinemetaMeta, CatalogError>, String)>,
+) -> Vec<(String, CinemetaMeta)> {
+    let mut full = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        if let Ok((Ok(meta), id)) = joined {
+            full.push((id, meta));
+        }
+    }
+    full
 }
 
 /// Ranks a pool without the excluded ids (pure, no network).
@@ -1116,10 +1162,11 @@ fn rank_pool<T: Clone>(pool: &SimilarPool<T>, exclude: &HashSet<String>, limit: 
 
 /// Gathers and describes every candidate for a seed: Cinemeta lists and
 /// searches and Wikidata theme searches in parallel, hydration of thin hits,
-/// and every candidate's themes. Wikidata never holds Cinemeta up: each of its
-/// steps waits at most `wikidata::BUDGET`, and candidates' own themes are
-/// never waited for. Returns the pool and whether the seed's themes and theme
-/// lists answered in time.
+/// and every candidate's themes. Wikidata never holds Cinemeta up: the seed's
+/// themes and the theme lists together get `wikidata::BUDGET` from the start
+/// (thin hits are hydrated meanwhile), and candidates' own themes are never
+/// waited for. Returns the pool and whether the seed's themes and theme lists
+/// answered in time.
 #[allow(clippy::too_many_lines)]
 async fn build_pool<T: Send + 'static>(
     ctx: &SimilarCtx<'_, T>,
@@ -1131,7 +1178,19 @@ async fn build_pool<T: Send + 'static>(
     let (http, cache, cooldown) = (ctx.http, ctx.cache, ctx.cooldown);
     let wctx = ctx.wikidata();
     let started = tokio::time::Instant::now();
-    let facets_task = wikidata::spawn_seed_facets(wctx.clone(), seed_id.to_owned());
+    let wikidata_deadline = started + wikidata::BUDGET;
+    let facets_task = if ctx.local_only {
+        let store = Arc::clone(ctx.facets);
+        let ids = [seed_id.to_owned()];
+        tokio::spawn(async move {
+            wikidata::known_facets(&store, &ids)
+                .await
+                .into_values()
+                .next()
+        })
+    } else {
+        wikidata::spawn_seed_facets(wctx.clone(), seed_id.to_owned())
+    };
     let seed_meta = get_meta(http, cache, cooldown, base, kind, seed_id).await?;
     let seed = meta_profile(&seed_meta).ok_or(CatalogError::NotFound)?;
 
@@ -1149,29 +1208,6 @@ async fn build_pool<T: Send + 'static>(
             (src.flag, metas)
         });
     }
-
-    let facets = wikidata::wait_until(facets_task, started + wikidata::BUDGET).await;
-    let mut complete = facets.is_some();
-    let seed_themes = themes::seed_themes(
-        facets.as_deref().unwrap_or_default(),
-        &seed.title,
-        seed_meta.description.as_deref(),
-    );
-    tracing::debug!(
-        seed = %seed.imdb_id,
-        themes = ?seed_themes.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
-        "similar: seed themes"
-    );
-    let theme_tasks: Vec<_> = themes::search_themes(&seed_themes)
-        .into_iter()
-        .map(|t| {
-            (
-                t.key.clone(),
-                wikidata::spawn_titles_with(wctx.clone(), t.qids.clone(), kind),
-            )
-        })
-        .collect();
-    let themes_deadline = tokio::time::Instant::now() + wikidata::BUDGET;
 
     // Merge by IMDb id, OR-ing source flags and keeping the richest meta.
     let mut pool: HashMap<String, (u8, CinemetaMeta)> = HashMap::new();
@@ -1201,6 +1237,55 @@ async fn build_pool<T: Send + 'static>(
             }
         }
     }
+
+    // Hydrate the best thin search hits (people/title searches return only
+    // id/name/poster) so they can be scored on genres, rating and credits;
+    // started now, so they load while Wikidata answers. Person hits first,
+    // then by search rank; skip titles *about* a seed person.
+    thin.sort_by_key(|(flag, rank, _)| (u8::from(*flag != FROM_PERSON), *rank));
+    let seed_people = similar::seed_people_lower(&seed);
+    let thin_ids: Vec<String> = thin
+        .into_iter()
+        .map(|(_, _, id)| id)
+        .filter(|id| {
+            pool.get(id).is_some_and(|(_, m)| {
+                !has_genres(m) && !similar::is_about_people(&seed_people, &m.name)
+            })
+        })
+        .take(MAX_HYDRATE)
+        .collect();
+    let sem = Arc::new(Semaphore::new(SIMILAR_HYDRATE_CONCURRENCY));
+    let thin_tasks = spawn_hydration(ctx, base, kind, thin_ids, &sem);
+
+    let facets = wikidata::wait_until(facets_task, wikidata_deadline).await;
+    let mut complete = facets.is_some();
+    let seed_themes = themes::seed_themes(
+        facets.as_deref().unwrap_or_default(),
+        &seed.title,
+        seed_meta.description.as_deref(),
+    );
+    tracing::debug!(
+        seed = %seed.imdb_id,
+        themes = ?seed_themes.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+        "similar: seed themes"
+    );
+    let theme_tasks: Vec<_> = themes::search_themes(&seed_themes)
+        .into_iter()
+        .map(|t| {
+            let task = if ctx.local_only {
+                let (wctx, qids) = (wctx.clone(), t.qids.clone());
+                tokio::spawn(async move {
+                    let ids = wikidata::cached_titles_with(&wctx, &qids, kind).await;
+                    (!ids.is_empty()).then_some(ids)
+                })
+            } else {
+                wikidata::spawn_titles_with(wctx.clone(), t.qids.clone(), kind)
+            };
+            (t.key.clone(), task)
+        })
+        .collect();
+    // Lists usually come from the cache; one asked for late still gets a moment.
+    let themes_deadline = wikidata_deadline.max(tokio::time::Instant::now() + THEME_LIST_GRACE);
 
     // Theme hits already in the pool just gain the flag; the rest are ids only
     // and need a full meta (best known first, every theme in turn).
@@ -1233,22 +1318,7 @@ async fn build_pool<T: Send + 'static>(
     }
     theme_only.truncate(MAX_THEME_HYDRATE);
 
-    // Hydrate the best thin search hits (people/title searches return only
-    // id/name/poster) so they can be scored on genres, rating and credits.
-    // Person hits first, then by search rank; skip titles *about* a seed person.
-    thin.sort_by_key(|(flag, rank, _)| (u8::from(*flag != FROM_PERSON), *rank));
-    let seed_people = similar::seed_people_lower(&seed);
-    let mut to_hydrate: Vec<String> = thin
-        .into_iter()
-        .map(|(_, _, id)| id)
-        .filter(|id| {
-            pool.get(id).is_some_and(|(_, m)| {
-                !has_genres(m) && !similar::is_about_people(&seed_people, &m.name)
-            })
-        })
-        .take(MAX_HYDRATE)
-        .collect();
-    to_hydrate.extend(theme_only.iter().cloned());
+    let theme_tasks = spawn_hydration(ctx, base, kind, theme_only.clone(), &sem);
 
     // Candidates' Wikidata themes: whatever the store already knows (titles
     // seen before or prefetched); the rest is fetched in the background
@@ -1256,35 +1326,12 @@ async fn build_pool<T: Send + 'static>(
     let all_ids: Vec<String> = pool.keys().chain(theme_only.iter()).cloned().collect();
     let (facets_by_id, missing_facets) = ctx.facets.lookup(&all_ids);
     let pending = !missing_facets.is_empty();
-    if pending {
+    if pending && !ctx.local_only {
         wikidata::spawn_fill(wctx, missing_facets);
     }
-    let hydrated = async {
-        let sem = Arc::new(Semaphore::new(SIMILAR_HYDRATE_CONCURRENCY));
-        let mut tasks = tokio::task::JoinSet::new();
-        for id in to_hydrate {
-            let http = http.clone();
-            let cache = Arc::clone(cache);
-            let cooldown = Arc::clone(cooldown);
-            let base = base.to_owned();
-            let sem = Arc::clone(&sem);
-            tasks.spawn(async move {
-                let _permit = sem.acquire_owned().await.ok();
-                (
-                    get_meta(&http, &cache, &cooldown, &base, kind, &id).await,
-                    id,
-                )
-            });
-        }
-        let mut full: Vec<(String, CinemetaMeta)> = Vec::new();
-        while let Some(joined) = tasks.join_next().await {
-            if let Ok((Ok(meta), id)) = joined {
-                full.push((id, meta));
-            }
-        }
-        full
-    }
-    .await;
+    let (mut hydrated, theme_hydrated) =
+        tokio::join!(join_hydration(thin_tasks), join_hydration(theme_tasks));
+    hydrated.extend(theme_hydrated);
     for (id, full) in hydrated {
         match pool.get_mut(&id) {
             Some((_, existing)) => *existing = full,
@@ -1298,7 +1345,8 @@ async fn build_pool<T: Send + 'static>(
         .into_iter()
         .filter_map(|(id, (sources, meta))| {
             let profile = meta_profile(&meta)?;
-            let mut base_themes = themes::text_keys(&meta.name, meta.description.as_deref());
+            // The profile already has the plot-blurb themes.
+            let mut base_themes: HashSet<String> = profile.themes.iter().cloned().collect();
             if let Some(keys) = list_themes.get(&id) {
                 base_themes.extend(keys.iter().cloned());
             }
@@ -1571,7 +1619,7 @@ mod tests {
 
     #[tokio::test]
     async fn pending_pool_picks_up_themes_found_later() {
-        let store = wikidata::FacetStore::new(None);
+        let store = Arc::new(wikidata::FacetStore::new(None));
         let mut waiting = pool_entry("tt5", 7.0);
         waiting.facets_known = false;
         let pool = SimilarPool {
