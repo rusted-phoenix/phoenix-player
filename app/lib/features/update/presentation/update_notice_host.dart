@@ -8,15 +8,20 @@ import '../../../app/top_route.dart';
 import '../../../l10n/l10n.dart';
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
 import '../../../ui/theme/phoenix_theme.dart';
+import '../../../src/rust/api/update.dart' as update_api;
 import '../../browse/application/library_providers.dart';
+import '../application/update_installer.dart';
 import '../application/update_providers.dart';
+import 'update_status_row.dart' show installUpdateLabel, updateInstallErrorText;
 
 /// Wait after launch before checking, so the check never competes with startup.
 const Duration kStartupUpdateCheckDelay = Duration(seconds: 5);
 
 /// Runs one update check shortly after launch (when Settings → Check for updates is
-/// on) and shows a snack bar with a Download action if a newer release exists. Never
-/// interrupts the player; Settings shows the same result.
+/// on) and shows a snack bar if a newer release exists: Update now where the app can
+/// install it (ADR 0032), Download (release page) elsewhere. Then tells when the update
+/// is ready to install, or why it stopped. Never interrupts the player; Settings shows
+/// the same state.
 class UpdateNoticeHost extends ConsumerStatefulWidget {
   const UpdateNoticeHost({
     super.key,
@@ -43,6 +48,8 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
   @override
   void initState() {
     super.initState();
+    // Installer / APK of an earlier update: installed by now (or abandoned).
+    unawaited(ref.read(updatePlatformProvider).cleanUp());
     if (ref.read(settingsProvider).checkForUpdates) {
       _timer = Timer(kStartupUpdateCheckDelay, () => unawaited(_check()));
     }
@@ -68,26 +75,63 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
     final version = result.latestVersion ?? '';
     final url = result.releaseUrl;
     final l = currentL10n;
+    final inApp = result.installMethod != update_api.UpdateInstallMethod.releasePage;
+    _snack(
+      l.updateAvailableSnack(version),
+      inApp
+          ? SnackBarAction(
+              label: l.updateNow,
+              textColor: PhoenixColors.accent,
+              onPressed: () => unawaited(ref.read(updateInstallProvider.notifier).start()),
+            )
+          : url == null
+              ? null
+              : SnackBarAction(
+                  label: l.downloadUpdate,
+                  textColor: PhoenixColors.accent,
+                  onPressed: () => unawaited(openExternalLink(url)),
+                ),
+    );
+  }
+
+  /// Download finished or stopped: say so wherever the user is (not over the player).
+  void _onInstallChanged(UpdateInstallState? before, UpdateInstallState now) {
+    if (_onPlayer || before == null) return;
+    final l = currentL10n;
+    if (now.ready && !before.ready && now.error == null) {
+      final method = ref.read(updateCheckProvider).value?.installMethod;
+      if (method == null) return;
+      _snack(
+        l.updateReady(now.version ?? ''),
+        SnackBarAction(
+          label: installUpdateLabel(l, method),
+          textColor: PhoenixColors.accent,
+          onPressed: () => unawaited(ref.read(updateInstallProvider.notifier).install()),
+        ),
+      );
+    } else if (now.error != null && now.error != before.error) {
+      _snack(updateInstallErrorText(l, now.error!), null);
+    }
+  }
+
+  void _snack(String text, SnackBarAction? action) {
     widget.messengerKey.currentState?.showSnackBar(
       SnackBar(
         backgroundColor: PhoenixColors.glassPopover,
         behavior: SnackBarBehavior.floating,
         content: Text(
-          l.updateAvailableSnack(version),
+          text,
           style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
         ),
         duration: const Duration(seconds: 15),
-        action: url == null
-            ? null
-            : SnackBarAction(
-                label: l.downloadUpdate,
-                textColor: PhoenixColors.accent,
-                onPressed: () => unawaited(openExternalLink(url)),
-              ),
+        action: action,
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    ref.listen(updateInstallProvider, _onInstallChanged);
+    return widget.child;
+  }
 }

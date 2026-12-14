@@ -17,6 +17,9 @@ dependencies:
   material_ui: ^1.1.0
   phoenix_bridge:
     path: rust_builder
+  # Sparkle 2 for in-app updates on macOS (does nothing elsewhere).
+  phoenix_sparkle:
+    path: packages/phoenix_sparkle
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7

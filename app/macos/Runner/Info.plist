@@ -28,5 +28,20 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- In-app updates with Sparkle 2 (ADR 0032, app/packages/phoenix_sparkle).
+	     GitHub redirects releases/latest to the newest published release. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/rusted-phoenix/phoenix-player/releases/latest/download/appcast.xml</string>
+	<!-- Same key as UPDATE_PUBLIC_KEY in crates/phoenix-update (tools/new-update-key.ps1). -->
+	<key>SUPublicEDKey</key>
+	<string>wE/br2yCBrjqecV7Tq0d9hvil9vDQph11Bn4wjd4fyU=</string>
+	<!-- The app is sandboxed: Sparkle installs through its launcher XPC service. -->
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<!-- The app's own check finds releases; Sparkle only installs when asked. -->
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
 </dict>
 </plist>

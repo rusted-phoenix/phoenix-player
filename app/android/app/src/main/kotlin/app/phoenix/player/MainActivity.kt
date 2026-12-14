@@ -92,6 +92,30 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // In-app updates (lib/features/update/application/update_installer.dart).
+        val updateChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
+        AppUpdateInstaller.onStatus = { status, message ->
+            runOnUiThread {
+                updateChannel.invokeMethod("installStatus", mapOf("status" to status, "message" to message))
+            }
+        }
+        updateChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "install" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("bad_args", "path missing", null)
+                    } else {
+                        AppUpdateInstaller.install(this, path) { error ->
+                            runOnUiThread {
+                                if (error == null) result.success(null) else result.error("install", error, null)
+                            }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         // Trakt OAuth PKCE custom-scheme callback bridge.
         authChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUTH_CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->
@@ -255,6 +279,7 @@ class MainActivity : FlutterActivity() {
         const val DEVICE_CHANNEL = "app.phoenix.player/device"
         const val AUTH_CHANNEL = "app.phoenix.player/auth"
         const val WATCH_NEXT_CHANNEL = "app.phoenix.player/watchnext"
+        const val UPDATE_CHANNEL = "app.phoenix.player/update"
         const val ENABLE_IMPELLER_FLAG = "--enable-impeller="
     }
 }

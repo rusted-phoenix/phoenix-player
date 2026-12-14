@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 385697580;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1213396565;
 
 // Section: executor
 
@@ -2510,6 +2510,45 @@ fn wire__crate__api__stream__start_stream_impl(
         },
     )
 }
+fn wire__crate__api__update__start_update_download_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "start_update_download",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_current_version = <String>::sse_decode(&mut deserializer);
+            let api_dir = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::update::start_update_download(
+                            api_current_version,
+                            api_dir,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__stream__stop_stream_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3210,6 +3249,38 @@ fn wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
         },
     )
 }
+fn wire__crate__api__update__update_download_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "update_download_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::update::update_download_status())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: dart2rust
 
@@ -3859,6 +3930,19 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<crate::api::update::UpdateFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::update::UpdateFailure>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::phone_setup::PhoneSetupInfoItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4443,10 +4527,76 @@ impl SseDecode for crate::api::update::UpdateCheckItem {
         let mut var_updateAvailable = <bool>::sse_decode(deserializer);
         let mut var_latestVersion = <Option<String>>::sse_decode(deserializer);
         let mut var_releaseUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_installMethod =
+            <crate::api::update::UpdateInstallMethod>::sse_decode(deserializer);
         return crate::api::update::UpdateCheckItem {
             update_available: var_updateAvailable,
             latest_version: var_latestVersion,
             release_url: var_releaseUrl,
+            install_method: var_installMethod,
+        };
+    }
+}
+
+impl SseDecode for crate::api::update::UpdateDownloadPhase {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::update::UpdateDownloadPhase::Idle,
+            1 => crate::api::update::UpdateDownloadPhase::Verifying,
+            2 => crate::api::update::UpdateDownloadPhase::Downloading,
+            3 => crate::api::update::UpdateDownloadPhase::Ready,
+            4 => crate::api::update::UpdateDownloadPhase::Failed,
+            _ => unreachable!("Invalid variant for UpdateDownloadPhase: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::update::UpdateDownloadStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_phase = <crate::api::update::UpdateDownloadPhase>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_downloaded = <u64>::sse_decode(deserializer);
+        let mut var_total = <u64>::sse_decode(deserializer);
+        let mut var_path = <Option<String>>::sse_decode(deserializer);
+        let mut var_failure = <Option<crate::api::update::UpdateFailure>>::sse_decode(deserializer);
+        return crate::api::update::UpdateDownloadStatus {
+            phase: var_phase,
+            version: var_version,
+            downloaded: var_downloaded,
+            total: var_total,
+            path: var_path,
+            failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::update::UpdateFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::update::UpdateFailure::Network,
+            1 => crate::api::update::UpdateFailure::Verification,
+            2 => crate::api::update::UpdateFailure::Storage,
+            3 => crate::api::update::UpdateFailure::NotAvailable,
+            _ => unreachable!("Invalid variant for UpdateFailure: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::update::UpdateInstallMethod {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::update::UpdateInstallMethod::ReleasePage,
+            1 => crate::api::update::UpdateInstallMethod::WindowsInstaller,
+            2 => crate::api::update::UpdateInstallMethod::AndroidPackage,
+            3 => crate::api::update::UpdateInstallMethod::Sparkle,
+            _ => unreachable!("Invalid variant for UpdateInstallMethod: {}", inner),
         };
     }
 }
@@ -4572,51 +4722,57 @@ fn pde_ffi_dispatcher_primary_impl(
         66 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
         67 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
         69 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        70 => {
+            wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
+        }
+        71 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        81 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => {
+        83 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        84 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        86 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        87 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        90 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
+        91 => {
+            wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -4664,15 +4820,15 @@ fn pde_ffi_dispatcher_sync_impl(
         63 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
         64 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
         68 => wire__crate__api__sources__sources_provider_status_impl(ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        73 => {
+        72 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        74 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        74 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5588,6 +5744,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateCheckItem {
             self.update_available.into_into_dart().into_dart(),
             self.latest_version.into_into_dart().into_dart(),
             self.release_url.into_into_dart().into_dart(),
+            self.install_method.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5600,6 +5757,101 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::update::UpdateCheckItem>
     for crate::api::update::UpdateCheckItem
 {
     fn into_into_dart(self) -> crate::api::update::UpdateCheckItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateDownloadPhase {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Idle => 0.into_dart(),
+            Self::Verifying => 1.into_dart(),
+            Self::Downloading => 2.into_dart(),
+            Self::Ready => 3.into_dart(),
+            Self::Failed => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::update::UpdateDownloadPhase
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::update::UpdateDownloadPhase>
+    for crate::api::update::UpdateDownloadPhase
+{
+    fn into_into_dart(self) -> crate::api::update::UpdateDownloadPhase {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateDownloadStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.phase.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
+            self.downloaded.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.path.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::update::UpdateDownloadStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::update::UpdateDownloadStatus>
+    for crate::api::update::UpdateDownloadStatus
+{
+    fn into_into_dart(self) -> crate::api::update::UpdateDownloadStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateFailure {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Network => 0.into_dart(),
+            Self::Verification => 1.into_dart(),
+            Self::Storage => 2.into_dart(),
+            Self::NotAvailable => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::update::UpdateFailure
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::update::UpdateFailure>
+    for crate::api::update::UpdateFailure
+{
+    fn into_into_dart(self) -> crate::api::update::UpdateFailure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateInstallMethod {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::ReleasePage => 0.into_dart(),
+            Self::WindowsInstaller => 1.into_dart(),
+            Self::AndroidPackage => 2.into_dart(),
+            Self::Sparkle => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::update::UpdateInstallMethod
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::update::UpdateInstallMethod>
+    for crate::api::update::UpdateInstallMethod
+{
+    fn into_into_dart(self) -> crate::api::update::UpdateInstallMethod {
         self
     }
 }
@@ -6115,6 +6367,16 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for Option<crate::api::update::UpdateFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::update::UpdateFailure>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::phone_setup::PhoneSetupInfoItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6483,6 +6745,74 @@ impl SseEncode for crate::api::update::UpdateCheckItem {
         <bool>::sse_encode(self.update_available, serializer);
         <Option<String>>::sse_encode(self.latest_version, serializer);
         <Option<String>>::sse_encode(self.release_url, serializer);
+        <crate::api::update::UpdateInstallMethod>::sse_encode(self.install_method, serializer);
+    }
+}
+
+impl SseEncode for crate::api::update::UpdateDownloadPhase {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::update::UpdateDownloadPhase::Idle => 0,
+                crate::api::update::UpdateDownloadPhase::Verifying => 1,
+                crate::api::update::UpdateDownloadPhase::Downloading => 2,
+                crate::api::update::UpdateDownloadPhase::Ready => 3,
+                crate::api::update::UpdateDownloadPhase::Failed => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::update::UpdateDownloadStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::update::UpdateDownloadPhase>::sse_encode(self.phase, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+        <u64>::sse_encode(self.downloaded, serializer);
+        <u64>::sse_encode(self.total, serializer);
+        <Option<String>>::sse_encode(self.path, serializer);
+        <Option<crate::api::update::UpdateFailure>>::sse_encode(self.failure, serializer);
+    }
+}
+
+impl SseEncode for crate::api::update::UpdateFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::update::UpdateFailure::Network => 0,
+                crate::api::update::UpdateFailure::Verification => 1,
+                crate::api::update::UpdateFailure::Storage => 2,
+                crate::api::update::UpdateFailure::NotAvailable => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::update::UpdateInstallMethod {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::update::UpdateInstallMethod::ReleasePage => 0,
+                crate::api::update::UpdateInstallMethod::WindowsInstaller => 1,
+                crate::api::update::UpdateInstallMethod::AndroidPackage => 2,
+                crate::api::update::UpdateInstallMethod::Sparkle => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

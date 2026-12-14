@@ -2299,9 +2299,12 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

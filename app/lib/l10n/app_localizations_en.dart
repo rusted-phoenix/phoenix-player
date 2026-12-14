@@ -2143,6 +2143,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadUpdate => 'Download';
 
   @override
+  String get updateNow => 'Update now';
+
+  @override
+  String get updateVerifying => 'Checking the update…';
+
+  @override
+  String updateDownloading(String version, int percent) {
+    return 'Downloading version $version… $percent%';
+  }
+
+  @override
+  String updateReady(String version) {
+    return 'Version $version is ready to install.';
+  }
+
+  @override
+  String get updateReadyRestartHint =>
+      'Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.';
+
+  @override
+  String get restartToUpdate => 'Restart to update';
+
+  @override
+  String get installUpdate => 'Install';
+
+  @override
+  String get updateFailedNetwork =>
+      'Couldn\'t download the update. Check your connection and try again.';
+
+  @override
+  String get updateFailedVerification =>
+      'The update didn\'t pass the safety check, so it wasn\'t installed.';
+
+  @override
+  String get updateFailedStorage =>
+      'Couldn\'t save the update. Free up some space and try again.';
+
+  @override
+  String get updateFailedNotAvailable => 'There\'s no update for this device.';
+
+  @override
+  String get updateInstallFailed => 'The update wasn\'t installed.';
+
+  @override
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version is available.';
   }

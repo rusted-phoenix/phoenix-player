@@ -3578,6 +3578,78 @@ abstract class AppLocalizations {
   /// **'Download'**
   String get downloadUpdate;
 
+  /// No description provided for @updateNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Update now'**
+  String get updateNow;
+
+  /// No description provided for @updateVerifying.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the update…'**
+  String get updateVerifying;
+
+  /// No description provided for @updateDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading version {version}… {percent}%'**
+  String updateDownloading(String version, int percent);
+
+  /// No description provided for @updateReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is ready to install.'**
+  String updateReady(String version);
+
+  /// No description provided for @updateReadyRestartHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.'**
+  String get updateReadyRestartHint;
+
+  /// No description provided for @restartToUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart to update'**
+  String get restartToUpdate;
+
+  /// No description provided for @installUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get installUpdate;
+
+  /// No description provided for @updateFailedNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t download the update. Check your connection and try again.'**
+  String get updateFailedNetwork;
+
+  /// No description provided for @updateFailedVerification.
+  ///
+  /// In en, this message translates to:
+  /// **'The update didn\'t pass the safety check, so it wasn\'t installed.'**
+  String get updateFailedVerification;
+
+  /// No description provided for @updateFailedStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the update. Free up some space and try again.'**
+  String get updateFailedStorage;
+
+  /// No description provided for @updateFailedNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'There\'s no update for this device.'**
+  String get updateFailedNotAvailable;
+
+  /// No description provided for @updateInstallFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The update wasn\'t installed.'**
+  String get updateInstallFailed;
+
   /// No description provided for @updateAvailableSnack.
   ///
   /// In en, this message translates to:

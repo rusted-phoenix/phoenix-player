@@ -32,7 +32,14 @@ import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/types.dart';
-import 'package:phoenix/src/rust/api/update.dart' show UpdateCheckItem;
+import 'package:phoenix/src/rust/api/update.dart'
+    show
+        UpdateCheckItem,
+        UpdateDownloadPhase,
+        UpdateDownloadStatus,
+        UpdateFailure,
+        UpdateInstallMethod;
+import 'package:phoenix/features/update/application/update_installer.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_downloads_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
@@ -2889,12 +2896,29 @@ void main() {
       updateAvailable: true,
       latestVersion: '0.2.0',
       releaseUrl: 'https://github.com/example/app/releases/tag/v0.2.0',
+      installMethod: UpdateInstallMethod.releasePage,
     );
-    const current = UpdateCheckItem(updateAvailable: false, latestVersion: '0.1.0');
+    const current = UpdateCheckItem(
+      updateAvailable: false,
+      latestVersion: '0.1.0',
+      installMethod: UpdateInstallMethod.releasePage,
+    );
+    UpdateCheckItem newerVia(UpdateInstallMethod method) => UpdateCheckItem(
+          updateAvailable: true,
+          latestVersion: '0.2.0',
+          releaseUrl: newer.releaseUrl,
+          installMethod: method,
+        );
 
-    Widget host({required UpdateChecker checker, required Widget child, List<String>? calls}) {
+    Widget host({
+      required UpdateChecker checker,
+      required Widget child,
+      List<String>? calls,
+      _FakeUpdatePlatform? platform,
+    }) {
       return ProviderScope(
         overrides: [
+          updatePlatformProvider.overrideWithValue(platform ?? _FakeUpdatePlatform()),
           appVersionProvider.overrideWith((ref) async => '0.1.0'),
           updateCheckerProvider.overrideWithValue((version) async {
             calls?.add(version);
@@ -2905,9 +2929,15 @@ void main() {
       );
     }
 
-    Widget settingsRow(UpdateChecker checker, {List<String>? calls}) => host(
+    Widget settingsRow(
+      UpdateChecker checker, {
+      List<String>? calls,
+      _FakeUpdatePlatform? platform,
+    }) =>
+        host(
           checker: checker,
           calls: calls,
+          platform: platform,
           child: MaterialApp(
             localizationsDelegates: phoenixLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -2947,6 +2977,74 @@ void main() {
       expect(find.text('Check now'), findsOneWidget, reason: 'can retry');
     });
 
+    testWidgets('Update now downloads, shows progress, then restarts to update', (tester) async {
+      final platform = _FakeUpdatePlatform();
+      await tester.pumpWidget(
+        settingsRow((_) async => newerVia(UpdateInstallMethod.windowsInstaller), platform: platform),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update now'), findsOneWidget);
+      expect(find.text('Download'), findsNothing, reason: 'installs in the app');
+
+      platform.next = _status(UpdateDownloadPhase.downloading, done: 50, total: 100);
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      expect(platform.started, ['0.1.0']);
+      await tester.pump(kUpdatePollInterval);
+      await tester.pump();
+      expect(find.text('Downloading version 0.2.0… 50%'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      platform.next = _status(UpdateDownloadPhase.ready, done: 100, total: 100, path: 'C:/t/setup.exe');
+      await tester.pump(kUpdatePollInterval);
+      await tester.pump();
+      expect(find.text('Version 0.2.0 is ready to install.'), findsOneWidget);
+      await tester.tap(find.text('Restart to update'));
+      await tester.pump();
+      expect(platform.installed, [(UpdateInstallMethod.windowsInstaller, 'C:/t/setup.exe')]);
+    });
+
+    testWidgets('a failed safety check is reported and can be retried', (tester) async {
+      final platform = _FakeUpdatePlatform();
+      await tester.pumpWidget(
+        settingsRow((_) async => newerVia(UpdateInstallMethod.androidPackage), platform: platform),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      platform.next = _status(UpdateDownloadPhase.failed, failure: UpdateFailure.verification);
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      await tester.pump(kUpdatePollInterval);
+      await tester.pump();
+      expect(
+        find.text("The update didn't pass the safety check, so it wasn't installed."),
+        findsOneWidget,
+      );
+      expect(platform.installed, isEmpty);
+      // Stopped polling; the button works again.
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      expect(platform.started, hasLength(2));
+      await tester.pump(kUpdatePollInterval);
+    });
+
+    testWidgets('macOS hands the update to Sparkle', (tester) async {
+      final platform = _FakeUpdatePlatform();
+      await tester.pumpWidget(
+        settingsRow((_) async => newerVia(UpdateInstallMethod.sparkle), platform: platform),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      expect(platform.sparkleOpened, 1);
+      expect(platform.started, isEmpty);
+    });
+
     Future<List<String>> pumpNoticeHost(
       WidgetTester tester, {
       required UpdateChecker checker,
@@ -2962,6 +3060,7 @@ void main() {
         ProviderScope(
           overrides: [
             settingsProvider.overrideWith(() => _FixedSettings(AppSettings(checkForUpdates: enabled))),
+            updatePlatformProvider.overrideWithValue(_FakeUpdatePlatform()),
             appVersionProvider.overrideWith((ref) async => '0.1.0'),
             updateCheckerProvider.overrideWithValue((version) async {
               calls.add(version);
@@ -2997,6 +3096,16 @@ void main() {
       expect(find.widgetWithText(SnackBarAction, 'Download'), findsOneWidget);
     });
 
+    testWidgets('startup notice offers Update now where the app can install', (tester) async {
+      await pumpNoticeHost(
+        tester,
+        checker: (_) async => newerVia(UpdateInstallMethod.windowsInstaller),
+        enabled: true,
+      );
+      expect(find.widgetWithText(SnackBarAction, 'Update now'), findsOneWidget);
+      expect(find.widgetWithText(SnackBarAction, 'Download'), findsNothing);
+    });
+
     testWidgets('no startup notice when up to date or switched off', (tester) async {
       var calls = await pumpNoticeHost(tester, checker: (_) async => current, enabled: true);
       expect(calls, ['0.1.0']);
@@ -3011,6 +3120,52 @@ void main() {
 }
 
 /// Settings with fixed values, without touching the Rust store.
+UpdateDownloadStatus _status(
+  UpdateDownloadPhase phase, {
+  int done = 0,
+  int total = 0,
+  String? path,
+  UpdateFailure? failure,
+}) =>
+    UpdateDownloadStatus(
+      phase: phase,
+      version: '0.2.0',
+      downloaded: BigInt.from(done),
+      total: BigInt.from(total),
+      path: path,
+      failure: failure,
+    );
+
+/// Records what the in-app updater asks the platform to do.
+class _FakeUpdatePlatform implements UpdatePlatform {
+  UpdateDownloadStatus next = _status(UpdateDownloadPhase.idle);
+  final started = <String>[];
+  final installed = <(UpdateInstallMethod, String)>[];
+  var sparkleOpened = 0;
+
+  @override
+  Future<void> startDownload(String currentVersion) async => started.add(currentVersion);
+
+  @override
+  Future<UpdateDownloadStatus> status() async => next;
+
+  @override
+  Future<void> install(UpdateInstallMethod method, String path) async =>
+      installed.add((method, path));
+
+  @override
+  Future<void> openSparkle() async => sparkleOpened++;
+
+  @override
+  Future<void> openReleasePage(String url) async {}
+
+  @override
+  Stream<int> get installStatuses => const Stream.empty();
+
+  @override
+  Future<void> cleanUp() async {}
+}
+
 class _FixedSettings extends SettingsNotifier {
   _FixedSettings(this.initial);
 

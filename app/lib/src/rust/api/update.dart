@@ -7,7 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `download`, `failure_of`, `installed_copy`, `set_status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Asks GitHub Releases whether a version newer than `current_version`
 /// (`1.2.3` or `1.2.3+45`) is published. Errors on network failures and rate limits;
@@ -16,6 +17,21 @@ Future<UpdateCheckItem> checkForUpdate({required String currentVersion}) =>
     RustLib.instance.api.crateApiUpdateCheckForUpdate(
       currentVersion: currentVersion,
     );
+
+/// The in-app update download's progress (poll it while it runs).
+Future<UpdateDownloadStatus> updateDownloadStatus() =>
+    RustLib.instance.api.crateApiUpdateUpdateDownloadStatus();
+
+/// Starts downloading the newest release's file for this device into `dir` (the app's
+/// cache folder) in the background, after checking the signed update list. Returns at
+/// once; poll [`update_download_status`]. Does nothing while a download is running.
+Future<void> startUpdateDownload({
+  required String currentVersion,
+  required String dir,
+}) => RustLib.instance.api.crateApiUpdateStartUpdateDownload(
+  currentVersion: currentVersion,
+  dir: dir,
+);
 
 /// Result of an update check.
 class UpdateCheckItem {
@@ -28,15 +44,22 @@ class UpdateCheckItem {
   /// github.com release page to open when an update is available.
   final String? releaseUrl;
 
+  /// How the available update can be installed (`ReleasePage` when none is available).
+  final UpdateInstallMethod installMethod;
+
   const UpdateCheckItem({
     required this.updateAvailable,
     this.latestVersion,
     this.releaseUrl,
+    required this.installMethod,
   });
 
   @override
   int get hashCode =>
-      updateAvailable.hashCode ^ latestVersion.hashCode ^ releaseUrl.hashCode;
+      updateAvailable.hashCode ^
+      latestVersion.hashCode ^
+      releaseUrl.hashCode ^
+      installMethod.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -45,5 +68,105 @@ class UpdateCheckItem {
           runtimeType == other.runtimeType &&
           updateAvailable == other.updateAvailable &&
           latestVersion == other.latestVersion &&
-          releaseUrl == other.releaseUrl;
+          releaseUrl == other.releaseUrl &&
+          installMethod == other.installMethod;
+}
+
+/// Where an in-app update download stands.
+enum UpdateDownloadPhase {
+  /// Nothing started.
+  idle,
+
+  /// Checking the signed update list.
+  verifying,
+
+  /// Downloading the file.
+  downloading,
+
+  /// Downloaded and verified: `path` is ready to install.
+  ready,
+
+  /// Stopped: see `failure`.
+  failed,
+}
+
+/// Progress of the in-app update download.
+class UpdateDownloadStatus {
+  /// Current phase.
+  final UpdateDownloadPhase phase;
+
+  /// Version being downloaded (`1.2.3`).
+  final String? version;
+
+  /// Bytes downloaded so far.
+  final BigInt downloaded;
+
+  /// File size in bytes (0 until known).
+  final BigInt total;
+
+  /// The verified file, when `phase` is `Ready`.
+  final String? path;
+
+  /// Why it stopped, when `phase` is `Failed`.
+  final UpdateFailure? failure;
+
+  const UpdateDownloadStatus({
+    required this.phase,
+    this.version,
+    required this.downloaded,
+    required this.total,
+    this.path,
+    this.failure,
+  });
+
+  @override
+  int get hashCode =>
+      phase.hashCode ^
+      version.hashCode ^
+      downloaded.hashCode ^
+      total.hashCode ^
+      path.hashCode ^
+      failure.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateDownloadStatus &&
+          runtimeType == other.runtimeType &&
+          phase == other.phase &&
+          version == other.version &&
+          downloaded == other.downloaded &&
+          total == other.total &&
+          path == other.path &&
+          failure == other.failure;
+}
+
+/// Why an in-app update download stopped (translated in Dart).
+enum UpdateFailure {
+  /// No connection, timeout, or GitHub answered with an error.
+  network,
+
+  /// The signature, the update list or the file's checksum didn't match.
+  verification,
+
+  /// The file couldn't be saved (disk full, no permission).
+  storage,
+
+  /// Nothing newer to install, or no file for this device.
+  notAvailable,
+}
+
+/// How an available update can be installed on this device.
+enum UpdateInstallMethod {
+  /// Only by hand: open the release page.
+  releasePage,
+
+  /// Download the installer, then run it silently and quit (Windows).
+  windowsInstaller,
+
+  /// Download the APK, then hand it to the system installer (Android).
+  androidPackage,
+
+  /// Ask Sparkle to install it (macOS).
+  sparkle,
 }

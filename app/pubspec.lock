@@ -716,6 +716,13 @@ packages:
       relative: true
     source: path
     version: "0.0.1"
+  phoenix_sparkle:
+    dependency: "direct main"
+    description:
+      path: "packages/phoenix_sparkle"
+      relative: true
+    source: path
+    version: "1.0.0"
   platform:
     dependency: transitive
     description:

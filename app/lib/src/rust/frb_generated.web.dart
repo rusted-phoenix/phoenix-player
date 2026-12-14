@@ -93,6 +93,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  UpdateFailure dco_decode_box_autoadd_update_failure(dynamic raw);
+
+  @protected
   WatchProgressItem dco_decode_box_autoadd_watch_progress_item(dynamic raw);
 
   @protected
@@ -234,6 +237,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  UpdateFailure? dco_decode_opt_box_autoadd_update_failure(dynamic raw);
+
+  @protected
   PhoneSetupInfoItem dco_decode_phone_setup_info_item(dynamic raw);
 
   @protected
@@ -324,6 +330,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateCheckItem dco_decode_update_check_item(dynamic raw);
 
   @protected
+  UpdateDownloadPhase dco_decode_update_download_phase(dynamic raw);
+
+  @protected
+  UpdateDownloadStatus dco_decode_update_download_status(dynamic raw);
+
+  @protected
+  UpdateFailure dco_decode_update_failure(dynamic raw);
+
+  @protected
+  UpdateInstallMethod dco_decode_update_install_method(dynamic raw);
+
+  @protected
   WatchProgressItem dco_decode_watch_progress_item(dynamic raw);
 
   @protected
@@ -395,6 +413,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UpdateFailure sse_decode_box_autoadd_update_failure(
+    SseDeserializer deserializer,
+  );
 
   @protected
   WatchProgressItem sse_decode_box_autoadd_watch_progress_item(
@@ -570,6 +593,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  UpdateFailure? sse_decode_opt_box_autoadd_update_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PhoneSetupInfoItem sse_decode_phone_setup_info_item(
     SseDeserializer deserializer,
   );
@@ -680,6 +708,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateCheckItem sse_decode_update_check_item(SseDeserializer deserializer);
 
   @protected
+  UpdateDownloadPhase sse_decode_update_download_phase(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UpdateDownloadStatus sse_decode_update_download_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UpdateFailure sse_decode_update_failure(SseDeserializer deserializer);
+
+  @protected
+  UpdateInstallMethod sse_decode_update_install_method(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   WatchProgressItem sse_decode_watch_progress_item(
     SseDeserializer deserializer,
   );
@@ -770,6 +816,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_update_failure(
+    UpdateFailure self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_watch_progress_item(
@@ -997,6 +1049,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_update_failure(
+    UpdateFailure? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_phone_setup_info_item(
     PhoneSetupInfoItem self,
     SseSerializer serializer,
@@ -1137,6 +1195,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_update_check_item(
     UpdateCheckItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_update_download_phase(
+    UpdateDownloadPhase self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_update_download_status(
+    UpdateDownloadStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_update_failure(UpdateFailure self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_update_install_method(
+    UpdateInstallMethod self,
     SseSerializer serializer,
   );
 

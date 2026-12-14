@@ -4,6 +4,8 @@
     <!-- Cast / DLNA discovery: receive SSDP and mDNS multicast replies on Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- In-app updates: hand the downloaded, verified APK to the system installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android TV: the same APK installs on TVs (no touchscreen, often Ethernet only). -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -51,6 +53,10 @@
                     android:path="/callback" />
             </intent-filter>
         </activity>
+        <!-- In-app update: the package installer's status (AppUpdateInstaller.kt). -->
+        <receiver
+            android:name=".UpdateInstallReceiver"
+            android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

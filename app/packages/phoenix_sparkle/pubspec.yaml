@@ -1,0 +1,18 @@
+name: phoenix_sparkle
+description: Sparkle 2 updater bridge for Phoenix Player on macOS (in-app updates).
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      macos:
+        pluginClass: PhoenixSparklePlugin

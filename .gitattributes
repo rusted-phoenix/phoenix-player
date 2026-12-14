@@ -5,3 +5,5 @@
 *.png binary
 *.jpg binary
 *.ico binary
+# Signed with the update key: must stay byte for byte.
+crates/phoenix-update/tests/fixtures/update_manifest_signed.* binary

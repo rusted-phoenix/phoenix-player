@@ -5,6 +5,15 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Updates now install from inside the app on Windows, Android and macOS. "Update now"
+  (in the update notice or Settings → Updates) downloads the new version, checks that it
+  really comes from Phoenix Player, and installs it: Windows closes the app, updates it
+  and opens it again; Android shows its install prompt (the first time it asks you to
+  allow installs from Phoenix Player); macOS opens its update window. On iPhone and with
+  the portable Windows zip, the button still opens the download page.
+
 ## [1.2.1] - 2026-12-13
 
 ### Added

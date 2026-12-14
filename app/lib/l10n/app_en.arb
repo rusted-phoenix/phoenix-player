@@ -1733,6 +1733,35 @@
   "updateCheckFailed": "Couldn't check for updates.",
   "checkNow": "Check now",
   "downloadUpdate": "Download",
+  "updateNow": "Update now",
+  "updateVerifying": "Checking the update…",
+  "updateDownloading": "Downloading version {version}… {percent}%",
+  "@updateDownloading": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "updateReady": "Version {version} is ready to install.",
+  "@updateReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReadyRestartHint": "Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.",
+  "restartToUpdate": "Restart to update",
+  "installUpdate": "Install",
+  "updateFailedNetwork": "Couldn't download the update. Check your connection and try again.",
+  "updateFailedVerification": "The update didn't pass the safety check, so it wasn't installed.",
+  "updateFailedStorage": "Couldn't save the update. Free up some space and try again.",
+  "updateFailedNotAvailable": "There's no update for this device.",
+  "updateInstallFailed": "The update wasn't installed.",
   "updateAvailableSnack": "Phoenix Player {version} is available.",
   "@updateAvailableSnack": {
     "placeholders": {

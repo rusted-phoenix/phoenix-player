@@ -1,0 +1,9 @@
+{
+  "version": "0.0.1",
+  "files": {
+    "Phoenix-android-arm64-v8a.apk": { "size": 7, "sha256": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d" },
+    "Phoenix-android-armeabi-v7a.apk": { "size": 7, "sha256": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d" },
+    "Phoenix-macos-arm64.dmg": { "size": 7, "sha256": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d" },
+    "Phoenix-windows-x64-setup.exe": { "size": 7, "sha256": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d" }
+  }
+}

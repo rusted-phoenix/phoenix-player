@@ -353,6 +353,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -360,6 +361,16 @@ jobs:
           merge-multiple: true
       - name: Move release notes out of the upload folder
         run: mv dist/release-notes.md "$RUNNER_TEMP/release-notes.md"
+      - name: Release version
+        run: bash tools/release-version.sh
+      # In-app updates (ADR 0032): the signed list of files the app checks before it
+      # installs anything, and the Sparkle feed for macOS. A release without them can
+      # only be installed by hand, so a missing key fails the run.
+      - name: Sign the update list and write the Sparkle feed
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          bash tools/update-manifest.sh dist "$BUILD_NAME" "$BUILD_NUMBER" "$RUNNER_TEMP/release-notes.md"
       - name: Generate SHA-256 checksums
         working-directory: dist
         run: |

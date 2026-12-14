@@ -2170,6 +2170,51 @@ class AppLocalizationsFr extends AppLocalizations {
   String get downloadUpdate => 'Télécharger';
 
   @override
+  String get updateNow => 'Mettre à jour';
+
+  @override
+  String get updateVerifying => 'Vérification de la mise à jour…';
+
+  @override
+  String updateDownloading(String version, int percent) {
+    return 'Téléchargement de la version $version… $percent %';
+  }
+
+  @override
+  String updateReady(String version) {
+    return 'La version $version est prête à être installée.';
+  }
+
+  @override
+  String get updateReadyRestartHint =>
+      'Phoenix Player se ferme, l’installe et se rouvre. Les téléchargements en cours reprennent ensuite.';
+
+  @override
+  String get restartToUpdate => 'Redémarrer et mettre à jour';
+
+  @override
+  String get installUpdate => 'Installer';
+
+  @override
+  String get updateFailedNetwork =>
+      'Impossible de télécharger la mise à jour. Vérifie ta connexion et réessaie.';
+
+  @override
+  String get updateFailedVerification =>
+      'La mise à jour n’a pas passé le contrôle de sécurité et n’a pas été installée.';
+
+  @override
+  String get updateFailedStorage =>
+      'Impossible d’enregistrer la mise à jour. Libère de l’espace et réessaie.';
+
+  @override
+  String get updateFailedNotAvailable =>
+      'Aucune mise à jour pour cet appareil.';
+
+  @override
+  String get updateInstallFailed => 'La mise à jour n’a pas été installée.';
+
+  @override
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version est disponible.';
   }

@@ -3,7 +3,16 @@
 //! Releases are tagged `vMAJOR.MINOR.PATCH` (see `tools/release-version.sh`). The check
 //! asks GitHub for the latest published release (drafts and pre-releases are never
 //! returned or offered), compares it with the running version and hands back the
-//! release page to open in the browser. Nothing is downloaded or installed here.
+//! release page to open in the browser. [`install`] downloads and verifies the
+//! platform's update file for in-app updates (ADR 0032).
+
+mod install;
+
+pub use install::{
+    APPCAST_ASSET, InstallMethod, MANIFEST_ASSET, ManifestFile, SIGNATURE_ASSET, UPDATE_PUBLIC_KEY,
+    UpdateDownloader, UpdateManifest, UpdatePackage, install_method, is_installed_windows_copy,
+    package_from, platform_asset, verify_manifest,
+};
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -21,8 +30,13 @@ pub const GITHUB_API: &str = "https://api.github.com";
 /// (`owner/name`), to try the "update available" path before this one has releases.
 pub const REPO_ENV: &str = "PHOENIX_UPDATE_REPO";
 
-/// Release pages must live here before the UI may open them.
-const RELEASE_PAGE_PREFIX: &str = "https://github.com/";
+/// Environment variable that points the check (and update downloads) at a local test
+/// API, `http://127.0.0.1:<port>` or `http://localhost:<port>` only. Update files are
+/// still checked against the built-in signing key.
+pub const API_ENV: &str = "PHOENIX_UPDATE_API";
+
+/// Release pages and update downloads must live here.
+pub(crate) const RELEASE_PAGE_PREFIX: &str = "https://github.com/";
 
 /// Generic client name: GitHub's API rejects requests without a `User-Agent`.
 const USER_AGENT: &str = "phoenix-player";
@@ -44,6 +58,21 @@ pub enum UpdateError {
     /// The running app's version is not `MAJOR.MINOR.PATCH`.
     #[error("invalid app version: {0:?}")]
     InvalidVersion(String),
+    /// The update list's signature doesn't match the built-in key.
+    #[error("update list signature is not valid")]
+    Signature,
+    /// The signed update list doesn't fit the release (version, file, address).
+    #[error("update list does not match the release: {0}")]
+    Manifest(String),
+    /// The release has no file for this platform (or no signed update list).
+    #[error("release has no update file for this platform")]
+    NoAsset,
+    /// The downloaded file's size or SHA-256 differs from the signed update list.
+    #[error("downloaded update does not match its checksum")]
+    Mismatch,
+    /// Writing the download failed.
+    #[error("update download could not be saved: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 /// A stable release version, `MAJOR.MINOR.PATCH`.
@@ -101,6 +130,19 @@ pub struct Release {
     pub url: String,
     /// Publication time (RFC 3339) if GitHub sent one.
     pub published_at: Option<String>,
+    /// Files attached to the release.
+    pub assets: Vec<ReleaseAsset>,
+}
+
+/// A file attached to a release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseAsset {
+    /// File name (`Phoenix-windows-x64-setup.exe`).
+    pub name: String,
+    /// Download URL (`browser_download_url`).
+    pub url: String,
+    /// Size in bytes as GitHub reports it (0 if unknown).
+    pub size: u64,
 }
 
 /// Outcome of an update check.
@@ -124,6 +166,16 @@ struct ApiRelease {
     #[serde(default)]
     prerelease: bool,
     published_at: Option<String>,
+    #[serde(default)]
+    assets: Vec<ApiAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
 }
 
 /// Parses GitHub's `GET /repos/{owner}/{repo}/releases/latest` response.
@@ -153,6 +205,15 @@ pub fn parse_latest_release(json: &str) -> Result<Option<Release>, UpdateError> 
         tag: api.tag_name,
         url: api.html_url,
         published_at: api.published_at,
+        assets: api
+            .assets
+            .into_iter()
+            .map(|a| ReleaseAsset {
+                name: a.name,
+                url: a.browser_download_url,
+                size: a.size,
+            })
+            .collect(),
     }))
 }
 
@@ -193,7 +254,14 @@ impl GitHubReleases {
         if let Some(repo) = &repo {
             tracing::info!(%repo, "update check uses {REPO_ENV}");
         }
-        Self::with_api(GITHUB_API, repo.as_deref().unwrap_or(GITHUB_REPO))
+        let api = api_override();
+        if let Some(api) = &api {
+            tracing::info!(%api, "update check uses {API_ENV}");
+        }
+        Self::with_api(
+            api.as_deref().unwrap_or(GITHUB_API),
+            repo.as_deref().unwrap_or(GITHUB_REPO),
+        )
     }
 
     /// Releases of `repo` (`owner/name`) on the API at `api_base` (tests use a local server).
@@ -211,6 +279,23 @@ impl GitHubReleases {
             ),
         })
     }
+}
+
+/// The loopback test API from [`API_ENV`], if set to one.
+pub(crate) fn api_override() -> Option<String> {
+    std::env::var(API_ENV)
+        .ok()
+        .map(|v| v.trim_end_matches('/').to_owned())
+        .filter(|v| is_loopback_api(v))
+}
+
+fn is_loopback_api(url: &str) -> bool {
+    ["http://127.0.0.1:", "http://localhost:"]
+        .iter()
+        .any(|prefix| {
+            url.strip_prefix(prefix)
+                .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+        })
 }
 
 /// `owner/name` with GitHub's allowed characters only (nothing that could change the URL).
@@ -314,6 +399,7 @@ mod tests {
             tag: tag.into(),
             url: format!("https://github.com/example/app/releases/tag/{tag}"),
             published_at: None,
+            assets: Vec::new(),
         }
     }
 
@@ -355,6 +441,22 @@ mod tests {
     }
 
     #[test]
+    fn accepts_only_loopback_test_apis() {
+        assert!(is_loopback_api("http://127.0.0.1:8080"));
+        assert!(is_loopback_api("http://localhost:1"));
+        for bad in [
+            "https://api.github.com",
+            "http://127.0.0.1",
+            "http://127.0.0.1:80/x",
+            "http://127.0.0.1:80@evil.example.test",
+            "http://localhost.example.test:80",
+            "http://10.0.0.1:80",
+        ] {
+            assert!(!is_loopback_api(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn parses_a_real_github_latest_release() {
         let release = parse_latest_release(LATEST).unwrap().unwrap();
         assert_eq!(release.version, v("10.5.2"));
@@ -367,6 +469,12 @@ mod tests {
             release.published_at.as_deref(),
             Some("2026-11-07T07:23:35Z")
         );
+        let deb = release.asset("fd-musl_10.5.2_amd64.deb").unwrap();
+        assert!(
+            deb.url
+                .starts_with("https://github.com/sharkdp/fd/releases/download/v10.5.2/")
+        );
+        assert!(deb.size > 0);
     }
 
     #[test]
