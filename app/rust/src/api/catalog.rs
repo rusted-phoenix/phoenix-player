@@ -6,6 +6,8 @@ use super::types::{
 };
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
+use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
+use std::collections::HashSet;
 
 fn query(page: u32, sort: SortBy, keywords: Option<String>, genre: Option<String>) -> ListQuery {
     ListQuery {
@@ -70,23 +72,51 @@ pub async fn show_detail(imdb_id: String) -> Result<ShowDetail> {
 /// How many "More Like This" titles the details screens show.
 const SIMILAR_LIMIT: usize = 20;
 
-/// "More Like This" movies for a movie, best match first (genres, director,
-/// cast, franchise, year, rating; see `phoenix_catalog::CatalogClient::similar_movies`).
+/// IMDb ids "More Like This" leaves out: titles marked watched (movies, and
+/// shows marked watched as a whole) and movies played to the end (>= 90 %).
+/// Half-watched movies and partly watched shows stay.
+fn watched_ids(watched: Vec<StoredMedia>, progress: Vec<WatchProgress>) -> HashSet<String> {
+    let mut ids: HashSet<String> = watched.into_iter().map(|m| m.imdb_id).collect();
+    ids.extend(
+        progress
+            .into_iter()
+            .filter(|p| p.media.kind == MediaKind::Movie && p.season.is_none() && p.is_completed())
+            .map(|p| p.media.imdb_id),
+    );
+    ids
+}
+
+/// The current watched set from the store.
+fn current_watched_ids() -> Result<HashSet<String>> {
+    let store = &state()?.store;
+    Ok(watched_ids(store.list_watched(), store.list_all_progress()))
+}
+
+/// "More Like This" movies for a movie, best match first (genres, themes,
+/// director, cast, franchise, year, rating; see
+/// `phoenix_catalog::CatalogClient::similar_movies`), without watched titles.
 pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
     let catalog = state()?.catalog.clone();
+    let exclude = current_watched_ids()?;
     run(async move {
-        let movies = catalog.similar_movies(&imdb_id, SIMILAR_LIMIT).await?;
+        let movies = catalog
+            .similar_movies(&imdb_id, &exclude, SIMILAR_LIMIT)
+            .await?;
         Ok(movies.into_iter().map(MovieItem::from).collect())
     })
     .await
 }
 
-/// "More Like This" shows for a show, best match first (genres, creators, cast,
-/// franchise, year, rating; see `phoenix_catalog::CatalogClient::similar_shows`).
+/// "More Like This" shows for a show, best match first (genres, themes,
+/// creators, cast, franchise, year, rating; see
+/// `phoenix_catalog::CatalogClient::similar_shows`), without shows marked watched.
 pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
     let catalog = state()?.catalog.clone();
+    let exclude = current_watched_ids()?;
     run(async move {
-        let shows = catalog.similar_shows(&imdb_id, SIMILAR_LIMIT).await?;
+        let shows = catalog
+            .similar_shows(&imdb_id, &exclude, SIMILAR_LIMIT)
+            .await?;
         Ok(shows.into_iter().map(ShowItem::from).collect())
     })
     .await
@@ -151,4 +181,57 @@ pub async fn fetch_episode_sources(
 pub fn pick_best_source(sources: Vec<SourceItem>, max_height: u32) -> Option<SourceItem> {
     let core: Vec<_> = sources.iter().map(SourceItem::to_core).collect();
     phoenix_core::best_source(&core, max_height).map(SourceItem::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media(id: &str, kind: MediaKind) -> StoredMedia {
+        StoredMedia {
+            imdb_id: id.into(),
+            kind,
+            title: String::new(),
+            year: None,
+            num_seasons: 0,
+            rating: None,
+            poster: None,
+            fanart: None,
+            added_at: 0,
+        }
+    }
+
+    fn progress(id: &str, kind: MediaKind, season: Option<u32>, pos: u64) -> WatchProgress {
+        WatchProgress {
+            key: format!("{id}#abc"),
+            media: media(id, kind),
+            season,
+            episode: season.map(|_| 1),
+            info_hash: None,
+            magnet: None,
+            file_index: None,
+            source_label: None,
+            position_secs: pos,
+            duration_secs: 100,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn watched_set_has_watched_titles_and_finished_movies_only() {
+        let ids = watched_ids(
+            vec![
+                media("tt1", MediaKind::Movie),
+                media("tt2", MediaKind::Show),
+            ],
+            vec![
+                progress("tt3", MediaKind::Movie, None, 95),   // finished
+                progress("tt4", MediaKind::Movie, None, 40),   // half-watched: stays
+                progress("tt5", MediaKind::Show, Some(1), 99), // one episode: show stays
+            ],
+        );
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort();
+        assert_eq!(ids, ["tt1", "tt2", "tt3"]);
+    }
 }

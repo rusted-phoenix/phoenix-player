@@ -1,0 +1,308 @@
+{
+  "head" : {
+    "vars" : [ "imdb", "links" ]
+  },
+  "results" : {
+    "bindings" : [ {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1099212"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "74"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1259571"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "62"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0480249"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "62"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0013442"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "60"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0338526"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "58"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0837562"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "58"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0103874"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "56"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0110148"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "56"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1325004"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "56"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1324999"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "54"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0187738"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "52"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1673434"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "50"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0120611"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "50"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0021814"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "48"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0320691"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "47"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0116367"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "47"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt2510894"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "47"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt31193180"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "47"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0359013"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "46"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt5220122"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "46"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt9848626"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "46"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt5108870"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "45"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1077368"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "44"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0311429"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "41"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1538403"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "41"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0079641"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "40"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt5040012"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "40"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0389722"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "39"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt0834001"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "39"
+      }
+    }, {
+      "imdb" : {
+        "type" : "literal",
+        "value" : "tt1611224"
+      },
+      "links" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#integer",
+        "type" : "literal",
+        "value" : "38"
+      }
+    } ]
+  }
+}

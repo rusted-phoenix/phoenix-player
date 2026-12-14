@@ -47,6 +47,25 @@ made-up ones.
 - **`trailers[].source`** is usually a bare YouTube video ID; prefix with
   `https://www.youtube.com/watch?v=` when not already an HTTP URL.
 
+## Wikidata themes for "More Like This" (`query.wikidata.org/sparql`)
+
+Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata.rs`).
+
+- Lookup by IMDb id: `?item wdt:P345 "tt…"`. Fine genres are `P136` ("vampire film"
+  `Q2137852`), main subjects `P921` ("vampire" `Q46721`). Films and series use different
+  genre items for one idea ("vampire television program" `Q101893835`), so the app folds
+  them into one concept key.
+- `P136` also lists broad genres ("drama film" `Q130232`); those are ignored.
+- Best-known titles with a theme: order by `wikibase:sitelinks`, filter films by `P31` in
+  film / feature film / animated film, series by television series / miniseries /
+  animated (television) series / web series / anime television series.
+- GET with `format=json` for short queries, POST (form body) for the candidate batch (up to
+  300 ids). Send a descriptive `User-Agent` with a contact URL.
+- Speed varies: usually 0.2–1 s, a cold query sometimes ~10 s. The app waits at most 2 s
+  per step and lets the answer land in its cache for next time; each title's themes are
+  remembered for 30 days, so only new titles are looked up.
+- Fixtures: `crates/phoenix-catalog/tests/fixtures/wikidata_*.json`.
+
 ## User-Configured Stream Addons: Stremio Stream Protocol
 
 Any Stremio-compatible stream addon URL (`https://addon.example/manifest.json` or

@@ -462,7 +462,7 @@ impl Recommender {
                 let fetched: Vec<Title> = match anchor.kind {
                     ContentKind::Movie => self
                         .catalog
-                        .similar_movies(&anchor.imdb_id, limit + 12)
+                        .similar_movies(&anchor.imdb_id, &HashSet::new(), limit + 12)
                         .await
                         .ok()?
                         .into_iter()
@@ -470,7 +470,7 @@ impl Recommender {
                         .collect(),
                     ContentKind::Show => self
                         .catalog
-                        .similar_shows(&anchor.imdb_id, limit + 12)
+                        .similar_shows(&anchor.imdb_id, &HashSet::new(), limit + 12)
                         .await
                         .ok()?
                         .into_iter()

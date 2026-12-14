@@ -235,12 +235,21 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   }
 });
 
+/// Watched titles (movies and whole shows). "More Like This" leaves them out
+/// in Rust, so the rails reload when this changes.
+final _watchedSignatureProvider = Provider<String>((ref) {
+  final watched = ref.watch(libraryProvider).watched.keys.toList()..sort();
+  return watched.join(',');
+});
+
 /// "More Like This" movies for a movie's IMDb id, ranked in Rust by genre
-/// overlap, director, cast, franchise, year and rating (`phoenix-catalog`
-/// `similar.rs`). Empty on failure so the rail simply hides.
+/// overlap, shared themes (Wikidata), director, cast, franchise, year and
+/// rating (`phoenix-catalog` `similar.rs`), without watched titles. Empty on
+/// failure so the rail simply hides.
 final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>, String>(
   (ref, imdbId) async {
     ref.cacheFor(perTitleCacheDuration);
+    ref.watch(_watchedSignatureProvider);
     try {
       return await catalog.similarMovies(imdbId: imdbId);
     } catch (_) {
@@ -254,6 +263,7 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
 final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, String>(
   (ref, imdbId) async {
     ref.cacheFor(perTitleCacheDuration);
+    ref.watch(_watchedSignatureProvider);
     try {
       return await catalog.similarShows(imdbId: imdbId);
     } catch (_) {

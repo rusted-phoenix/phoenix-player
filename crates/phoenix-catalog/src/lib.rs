@@ -16,6 +16,8 @@ mod cache;
 mod cinemeta;
 mod discover;
 mod similar;
+mod themes;
+mod wikidata;
 
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
@@ -25,6 +27,7 @@ pub use similar::{
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -218,6 +221,12 @@ pub struct CatalogClient {
     cache: Arc<ResponseCache>,
     cooldown: Arc<HostCooldown>,
     stremio_base: RwLock<String>,
+    /// Wikidata themes per title ("More Like This"), memory + disk.
+    facets: Arc<wikidata::FacetStore>,
+    /// Built "More Like This" pools (movies).
+    movie_pools: cinemeta::PoolCache<Movie>,
+    /// Built "More Like This" pools (shows).
+    show_pools: cinemeta::PoolCache<ShowSummary>,
 }
 
 impl CatalogClient {
@@ -244,6 +253,7 @@ impl CatalogClient {
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;
+        let facets = Arc::new(wikidata::FacetStore::new(disk_cache_dir.as_deref()));
         Ok(Self {
             http,
             cache: Arc::new(ResponseCache::with_disk_dir(
@@ -253,6 +263,9 @@ impl CatalogClient {
             )),
             cooldown: Arc::new(HostCooldown::default()),
             stremio_base: RwLock::new(stremio_base),
+            facets,
+            movie_pools: cinemeta::PoolCache::default(),
+            show_pools: cinemeta::PoolCache::default(),
         })
     }
 
@@ -277,6 +290,8 @@ impl CatalogClient {
             *cur = stremio_base;
         }
         self.cache.clear_memory();
+        self.movie_pools.clear();
+        self.show_pools.clear();
         Ok(true)
     }
 
@@ -322,12 +337,15 @@ impl CatalogClient {
     /// "More Like This" movies for `imdb_id`, best first (at most `limit`).
     ///
     /// Content-based: candidates come from every genre of the movie, its
-    /// director's and lead actors' filmographies and its franchise, scored on
-    /// genre overlap, shared people, year, rating and popularity (weights in
-    /// `similar.rs`). Empty when nothing qualifies.
+    /// director's and lead actors' filmographies, its franchise and the
+    /// best-known titles sharing its themes (Wikidata, `themes.rs`), scored on
+    /// genre overlap, themes, shared people, year, rating and popularity
+    /// (weights in `similar.rs`). IMDb ids in `exclude` (e.g. watched titles)
+    /// are left out. Empty when nothing qualifies.
     pub async fn similar_movies(
         &self,
         imdb_id: &str,
+        exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<Movie>, CatalogError> {
         let imdb_id = imdb_id.trim();
@@ -335,13 +353,19 @@ impl CatalogClient {
             return Err(CatalogError::NotFound);
         }
         let base = self.stremio_base();
+        let ctx = cinemeta::SimilarCtx {
+            http: &self.http,
+            cache: &self.cache,
+            cooldown: &self.cooldown,
+            facets: &self.facets,
+            pools: &self.movie_pools,
+        };
         cinemeta::similar_titles(
-            &self.http,
-            &self.cache,
-            &self.cooldown,
+            &ctx,
             &base,
             "movie",
             imdb_id,
+            exclude,
             limit,
             cinemeta::meta_to_movie,
         )
@@ -353,6 +377,7 @@ impl CatalogClient {
     pub async fn similar_shows(
         &self,
         imdb_id: &str,
+        exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
         let imdb_id = imdb_id.trim();
@@ -360,13 +385,19 @@ impl CatalogClient {
             return Err(CatalogError::NotFound);
         }
         let base = self.stremio_base();
+        let ctx = cinemeta::SimilarCtx {
+            http: &self.http,
+            cache: &self.cache,
+            cooldown: &self.cooldown,
+            facets: &self.facets,
+            pools: &self.show_pools,
+        };
         cinemeta::similar_titles(
-            &self.http,
-            &self.cache,
-            &self.cooldown,
+            &ctx,
             &base,
             "series",
             imdb_id,
+            exclude,
             limit,
             cinemeta::meta_to_show_summary,
         )

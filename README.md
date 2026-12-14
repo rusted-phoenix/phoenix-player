@@ -106,6 +106,9 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 
 - Requests go straight from your device to the catalog, subtitle, Trakt and addon
   addresses you set up. Nothing passes through a server of ours.
+- "More Like This" also asks Wikidata (`query.wikidata.org`) what the open title is about
+  (vampires, heists, time travel…). It sends only that title's IMDb id and those of the
+  suggestions it considers; nothing about you or your history.
 - A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
   release exists and, if so, offers it. Nothing is downloaded or installed on its own:
   only when you press **Update now** does the app download the new version from GitHub,

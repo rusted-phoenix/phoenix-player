@@ -4,14 +4,16 @@
 //! source, so recommendations are built from metadata the catalog already has.
 //! The orchestration in `cinemeta.rs` gathers a candidate pool from several
 //! independent sources (every genre of the seed, the director/creator's and lead
-//! actors' filmographies, and same-franchise titles); this module scores and
-//! orders that pool. It is pure (no I/O) so the algorithm is unit-tested.
+//! actors' filmographies, same-franchise titles, and the best-known titles that
+//! share the seed's themes, see `themes.rs`); this module scores and orders that
+//! pool. It is pure (no I/O) so the algorithm is unit-tested.
 //!
 //! Score of a candidate (higher is better):
 //!
 //! | Signal | Weight |
 //! |---|---|
 //! | Weighted genre overlap (rare genres such as War or Western count more than Drama) | 0–4.0 |
+//! | Shared themes ("vampire film", "time travel"; strongest full, each next half) | 3.0 per unit, ≈ 0–5.5 |
 //! | Same director (movies) / creator (shows; Cinemeta lists them as writers) | +2.4 |
 //! | Shared writer | +1.0 |
 //! | Shared top-billed cast (per actor, max 3) | +0.9 each |
@@ -22,12 +24,14 @@
 //! | Shared production country | +0.3 |
 //! | Found by more than one source | +0.35 per extra source |
 //!
-//! Then two guards: a format mismatch (animated ↔ live action, documentary ↔
-//! fiction) multiplies the score down hard, and a candidate with no genre in
-//! common *and* no person or franchise link is dropped. Finally a greedy
+//! Titles the user has already watched (`exclude`) never appear. Then two
+//! guards: a format mismatch (animated ↔ live action, documentary ↔ fiction)
+//! multiplies the score down hard, and a candidate with no genre in common
+//! *and* no person, franchise or theme link is dropped. Finally a greedy
 //! re-rank lowers titles from a director/franchise already picked, so a single
 //! filmography or franchise can't fill the whole rail.
 
+use crate::themes::{self, SeedTheme};
 use std::collections::HashSet;
 
 /// Bit flag: candidate came from a genre catalog of the seed.
@@ -36,6 +40,11 @@ pub(crate) const FROM_GENRE: u8 = 1;
 pub(crate) const FROM_PERSON: u8 = 1 << 1;
 /// Bit flag: candidate came from a franchise/title search.
 pub(crate) const FROM_TITLE: u8 = 1 << 2;
+/// Bit flag: candidate came from a Wikidata theme search.
+pub(crate) const FROM_THEME: u8 = 1 << 3;
+
+/// Score per unit of shared theme (one shared concept = 1 unit).
+const THEME_WEIGHT: f32 = 3.0;
 
 /// The metadata the ranking looks at, for the seed and every candidate.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -69,6 +78,8 @@ pub(crate) struct Candidate<T> {
     pub profile: TitleProfile,
     /// `FROM_*` bit set.
     pub sources: u8,
+    /// Theme keys (`themes::candidate_keys`).
+    pub themes: HashSet<String>,
     /// What the caller gets back (a `Movie`, a `ShowSummary`, …).
     pub item: T,
 }
@@ -233,10 +244,13 @@ struct Scored<T> {
     item: T,
 }
 
-/// Scores, filters and orders `candidates` for `seed`, returning at most `limit` items.
+/// Scores, filters and orders `candidates` for `seed` (with its `seed_themes`),
+/// leaving out the IMDb ids in `exclude`, and returns at most `limit` items.
 pub(crate) fn rank_similar<T>(
     seed: &TitleProfile,
+    seed_themes: &[SeedTheme],
     candidates: Vec<Candidate<T>>,
+    exclude: &HashSet<String>,
     limit: usize,
 ) -> Vec<T> {
     let seed_genres = lower_set(&seed.genres);
@@ -258,7 +272,10 @@ pub(crate) fn rank_similar<T>(
     let mut scored: Vec<Scored<T>> = Vec::with_capacity(candidates.len());
     for cand in candidates {
         let p = &cand.profile;
-        if p.imdb_id == seed.imdb_id || !seen.insert(p.imdb_id.clone()) {
+        if p.imdb_id == seed.imdb_id
+            || exclude.contains(&p.imdb_id)
+            || !seen.insert(p.imdb_id.clone())
+        {
             continue;
         }
         if p.genres.is_empty() || is_about_people(&seed_people, &p.title) {
@@ -272,7 +289,12 @@ pub(crate) fn rank_similar<T>(
         let shared_cast = count_shared(&seed_cast, &p.cast).min(3);
         let stem = franchise_stem(&p.title);
         let franchise = same_franchise(&seed_stem, &stem) && genre_sim > 0.0;
-        let linked = shared_dir || shared_writer || shared_cast > 0 || franchise;
+        let theme = themes::theme_score(seed_themes, &cand.themes);
+        let linked = shared_dir
+            || shared_writer
+            || shared_cast > 0
+            || franchise
+            || theme >= themes::THEME_LINK_THRESHOLD;
 
         // Relevance gate: no common genre and nothing else in common → noise.
         if genre_sim <= 0.0 && !linked {
@@ -282,7 +304,7 @@ pub(crate) fn rank_similar<T>(
             continue;
         }
 
-        let mut s = 4.0 * genre_sim;
+        let mut s = 4.0 * genre_sim + THEME_WEIGHT * theme;
         if shared_dir {
             s += 2.4;
         }
@@ -327,7 +349,7 @@ pub(crate) fn rank_similar<T>(
         if count_shared(&seed_countries, &p.countries) > 0 {
             s += 0.3;
         }
-        #[allow(clippy::cast_precision_loss)] // at most 3 bits
+        #[allow(clippy::cast_precision_loss)] // at most 4 bits
         {
             s += 0.35 * cand.sources.count_ones().saturating_sub(1) as f32;
         }
@@ -399,6 +421,7 @@ mod tests {
         Candidate {
             profile: p,
             sources,
+            themes: HashSet::new(),
             item,
         }
     }
@@ -455,6 +478,7 @@ mod tests {
         let seed = odyssey();
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![
                 cand(
                     profile("action-only", "Generic Action", &["Action", "Crime"]),
@@ -465,6 +489,7 @@ mod tests {
                     FROM_GENRE,
                 ),
             ],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked, ["full", "action-only"]);
@@ -482,11 +507,13 @@ mod tests {
         let stranger = profile("plain", "Space Trip", &["Adventure", "Drama", "Sci-Fi"]);
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![
                 cand(stranger, FROM_GENRE),
                 cand(damon, FROM_PERSON),
                 cand(nolan, FROM_PERSON),
             ],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked, ["nolan", "damon", "plain"]);
@@ -508,7 +535,9 @@ mod tests {
         live.rating = Some(6.6);
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![cand(animated, FROM_GENRE), cand(live, FROM_GENRE)],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked, ["live", "anim"]);
@@ -519,6 +548,7 @@ mod tests {
         let seed = odyssey();
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![
                 cand(profile("rom", "Love Story", &["Romance"]), FROM_GENRE),
                 cand(
@@ -528,6 +558,7 @@ mod tests {
                 cand(profile("thin", "No Metadata", &[]), FROM_PERSON),
                 cand(odyssey(), FROM_TITLE),
             ],
+            &HashSet::new(),
             10,
         );
         assert!(ranked.is_empty(), "got {ranked:?}");
@@ -545,7 +576,9 @@ mod tests {
         wire.rating = Some(9.3);
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![cand(wire, FROM_GENRE), cand(saul, FROM_PERSON)],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked, ["saul", "wire"]);
@@ -563,6 +596,7 @@ mod tests {
         knock_off.rating = Some(1.8);
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![
                 cand(knock_off, FROM_TITLE | FROM_GENRE),
                 cand(
@@ -571,6 +605,7 @@ mod tests {
                 ),
                 cand(profile("b", "Epic B", &["Action", "Adventure"]), FROM_GENRE),
             ],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked.last().map(String::as_str), Some("tt-knockoff"));
@@ -584,7 +619,9 @@ mod tests {
         let rated = profile("rated", "Known Epic", &["Action", "Adventure", "Drama"]);
         let ranked = rank_similar(
             &seed,
+            &[],
             vec![cand(unrated, FROM_GENRE), cand(rated, FROM_GENRE)],
+            &HashSet::new(),
             10,
         );
         assert_eq!(ranked, ["rated", "unrated"]);
@@ -608,10 +645,108 @@ mod tests {
             profile("other", "Heat Wave", &["Action", "Crime", "Drama"]),
             FROM_GENRE,
         ));
-        let ranked = rank_similar(&seed, cands, 5);
+        let ranked = rank_similar(&seed, &[], cands, &HashSet::new(), 5);
         assert_eq!(ranked.len(), 5);
         // The franchise still leads (it *is* the best match)...
         assert!(ranked[0].starts_with("dk") && ranked[1].starts_with("dk"));
         assert!(ranked.contains(&"other".to_owned()), "got {ranked:?}");
+    }
+    fn vampire_seed() -> (TitleProfile, Vec<SeedTheme>) {
+        let mut seed = profile("seed", "Twin Evil", &["Horror", "Drama"]);
+        seed.year = Some(2025);
+        let facets = vec![crate::themes::Facet {
+            qid: "Q2137852".into(),
+            label: Some("vampire film".into()),
+            genre: true,
+        }];
+        let themes = crate::themes::seed_themes(&facets, &seed.title, Some("Brothers return."));
+        (seed, themes)
+    }
+
+    fn themed(p: TitleProfile, sources: u8, keys: &[&str]) -> Candidate<String> {
+        let mut c = cand(p, sources);
+        c.themes = keys.iter().map(|k| (*k).to_owned()).collect();
+        c
+    }
+
+    #[test]
+    fn watched_titles_are_left_out_and_the_rail_stays_full() {
+        let seed = odyssey();
+        let cands: Vec<Candidate<String>> = (0..6)
+            .map(|i| {
+                let mut p = profile(
+                    &format!("t{i}"),
+                    &format!("Epic {i}"),
+                    &["Action", "Adventure"],
+                );
+                p.rating = Some(8.5 - 0.2 * i as f32);
+                cand(p, FROM_GENRE)
+            })
+            .collect();
+        let watched: HashSet<String> = ["t0".to_owned(), "t2".to_owned()].into();
+        let ranked = rank_similar(&seed, &[], cands, &watched, 4);
+        assert_eq!(ranked, ["t1", "t3", "t4", "t5"]);
+    }
+
+    #[test]
+    fn shared_theme_beats_a_better_rated_title_without_it() {
+        let (seed, themes) = vampire_seed();
+        let mut plain = profile("plain", "Generic Scare", &["Horror", "Drama"]);
+        plain.rating = Some(7.8);
+        let mut vamp = profile("vamp", "Night Hunger", &["Horror", "Fantasy"]);
+        vamp.rating = Some(6.9);
+        let ranked = rank_similar(
+            &seed,
+            &themes,
+            vec![
+                cand(plain, FROM_GENRE),
+                themed(vamp, FROM_THEME, &["vampire"]),
+            ],
+            &HashSet::new(),
+            10,
+        );
+        assert_eq!(ranked, ["vamp", "plain"]);
+    }
+
+    #[test]
+    fn a_shared_theme_links_titles_without_a_common_genre() {
+        // A vampire comedy belongs under a vampire horror film; a plain comedy doesn't.
+        let (seed, themes) = vampire_seed();
+        let ranked = rank_similar(
+            &seed,
+            &themes,
+            vec![
+                themed(
+                    profile("vcom", "Fang Club", &["Comedy"]),
+                    FROM_THEME,
+                    &["vampire"],
+                ),
+                cand(profile("com", "Office Party", &["Comedy"]), FROM_GENRE),
+            ],
+            &HashSet::new(),
+            10,
+        );
+        assert_eq!(ranked, ["vcom"]);
+    }
+
+    #[test]
+    fn theme_candidates_still_respect_the_format_guard() {
+        // An animated vampire romp sinks below a live-action vampire film.
+        let (seed, themes) = vampire_seed();
+        let mut anim = profile("anim", "Monster Hotel", &["Animation", "Comedy", "Fantasy"]);
+        anim.rating = Some(7.1);
+        anim.popularity = Some(9.0);
+        let live = profile("live", "Night Hunger", &["Horror", "Thriller"]);
+        let ranked = rank_similar(
+            &seed,
+            &themes,
+            vec![
+                themed(anim, FROM_THEME, &["vampire"]),
+                themed(live, FROM_THEME, &["vampire"]),
+            ],
+            &HashSet::new(),
+            10,
+        );
+        assert_eq!(ranked.first().map(String::as_str), Some("live"));
     }
 }

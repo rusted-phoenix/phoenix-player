@@ -14,6 +14,15 @@ also its release notes on GitHub.
   allow installs from Phoenix Player); macOS opens its update window. On iPhone and with
   the portable Windows zip, the button still opens the download page.
 
+### Changed
+
+- More Like This no longer shows movies and series you've already watched (marked
+  watched, or movies you played to the end). Movies you're partway through still show.
+- More Like This now knows what a title is about, not only its genres: a vampire film
+  brings up other vampire films, a heist film other heists, a zombie series other zombie
+  series. To learn these themes the app looks up the open title on Wikidata (only which
+  title is open, nothing about you).
+
 ## [1.2.1] - 2026-12-13
 
 ### Added
