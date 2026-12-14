@@ -13,6 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many titles each Home rail shows.
 const RAIL_LIMIT: usize = 20;
+/// How many personal picks (movies, series) Home shows: ten more than the other
+/// rails. They come from the same candidates, so this costs no extra requests,
+/// only ~0.5 ms more ranking.
+const PICKS_LIMIT: usize = RAIL_LIMIT + 10;
 
 /// A personal movie pick and why it was picked ("Because you watched Dune").
 #[derive(Debug, Clone)]
@@ -251,7 +255,7 @@ pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let history = history()?;
     run(async move {
         let picks = rec
-            .for_you(ContentKind::Movie, &history, now_unix(), RAIL_LIMIT)
+            .for_you(ContentKind::Movie, &history, now_unix(), PICKS_LIMIT)
             .await;
         Ok(picks
             .into_iter()
@@ -276,7 +280,7 @@ pub async fn recommended_shows() -> Result<Vec<RecommendedShow>> {
     let history = history()?;
     run(async move {
         let picks = rec
-            .for_you(ContentKind::Show, &history, now_unix(), RAIL_LIMIT)
+            .for_you(ContentKind::Show, &history, now_unix(), PICKS_LIMIT)
             .await;
         Ok(picks
             .into_iter()

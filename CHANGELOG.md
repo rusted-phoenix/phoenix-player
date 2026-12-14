@@ -36,6 +36,7 @@ also its release notes on GitHub.
   its episodes that are out, and watching (or marking) the last one you hadn't seen
   marks the whole series watched. Un-marking an episode takes the series' mark away.
   Series you marked watched before get their episodes checked when you next open them.
+- Your movie and series picks on Home now show 30 titles each instead of 20.
 
 ### Fixed
 
