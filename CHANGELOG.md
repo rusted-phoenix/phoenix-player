@@ -5,10 +5,6 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Fixed
-
-- Phones and the TV home screen now mark watched and favorite titles on posters the same way as desktop: a dimmed poster with a check mark for watched, and the eye and heart in the corner.
-
 ## [1.3.0] - 2026-12-14
 
 ### Added
@@ -46,6 +42,9 @@ also its release notes on GitHub.
 - "Keep sharing downloaded files" now really shares: finished movies and episodes upload
   to other people again instead of sitting at 0 connected peers. The app also checks back
   with people it already knows every few minutes.
+- Phones and the TV home screen now mark watched and favorite titles on posters the same
+  way as the computer app: a watched poster is dimmed with a check mark, and the eye and
+  heart show in its corner.
 
 ## [1.2.1] - 2026-12-13
 
