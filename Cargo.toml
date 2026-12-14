@@ -1,7 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "app/rust"]
-exclude = ["patches/librqbit", "patches/librqbit-utp", "patches/rust_cast"]
+exclude = [
+    "patches/librqbit",
+    "patches/librqbit-dualstack-sockets",
+    "patches/librqbit-utp",
+    "patches/rust_cast",
+]
 
 [workspace.package]
 version = "1.0.0"
@@ -65,6 +70,9 @@ strip = "symbols"
 [patch.crates-io]
 # Finished torrents try known peers again (see patches/librqbit/PHOENIX-PATCH.md).
 librqbit = { path = "patches/librqbit" }
+# Builds for iPhones: binding to a network interface uses the Apple calls on iOS too
+# (see patches/librqbit-dualstack-sockets/PHOENIX-PATCH.md).
+librqbit-dualstack-sockets = { path = "patches/librqbit-dualstack-sockets" }
 # uTP keeps working after a Windows UDP error for one datagram (os error 10054).
 librqbit-utp = { path = "patches/librqbit-utp" }
 # Chromecast LOAD with side-loaded WebVTT subtitle tracks (see patches/rust_cast/PHOENIX-PATCH.md).

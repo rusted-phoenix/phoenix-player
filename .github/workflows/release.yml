@@ -347,7 +347,18 @@ jobs:
         run: |
           xcodebuild -version
           flutter pub get
-          flutter build ios --release --no-codesign --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          # Flutter hides errors from Xcode's script steps (the Rust build) and prints a
+          # "select a Development Team" text instead, so keep the verbose log and show the
+          # real errors when the build fails.
+          log="$RUNNER_TEMP/flutter-build-ios.log"
+          if ! flutter build ios --release --no-codesign --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER" -v > "$log" 2>&1; then
+            echo "::group::Errors from the Xcode build"
+            grep -n -E 'error(\[E[0-9]+\])?:|error: |Command PhaseScriptExecution failed' "$log" | head -120 || true
+            echo "::endgroup::"
+            tail -150 "$log"
+            exit 1
+          fi
+          tail -15 "$log"
           rm -rf build/ios/ipa
           mkdir -p build/ios/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/

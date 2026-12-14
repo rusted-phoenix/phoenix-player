@@ -74,6 +74,8 @@ if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
 }
 rustup default stable-msvc
 rustup component add clippy rustfmt
+# For tools\check.ps1's iOS type check of the pure-Rust network crates.
+rustup target add aarch64-apple-ios
 if (-not $SkipAndroid) {
     rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 }

@@ -55,6 +55,16 @@ try {
         } else {
             Write-Host "`n(skipping unix-cfg clippy: needs the Android NDK and the x86_64-linux-android target)" -ForegroundColor Yellow
         }
+        # iOS: most of the app's Rust needs Apple's C compiler, but the torrent network
+        # crates are pure Rust and can be type-checked here. librqbit's socket helpers once
+        # compiled for macOS but not iOS, which only showed up in the Release run.
+        if ((rustup target list --installed) -contains 'aarch64-apple-ios') {
+            Invoke-Step 'cargo check (iOS network crates)' {
+                cargo check -p librqbit-dualstack-sockets -p librqbit-utp --target aarch64-apple-ios
+            }
+        } else {
+            Write-Host "`n(skipping the iOS check: rustup target add aarch64-apple-ios)" -ForegroundColor Yellow
+        }
         Invoke-Step 'cargo test' { cargo test --workspace }
     }
 
