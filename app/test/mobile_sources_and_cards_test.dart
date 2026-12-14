@@ -6,6 +6,7 @@ import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
+import 'package:phoenix/ui/theme/phoenix_poster_marks.dart';
 
 SourceItem _src({int seeds = 12, int peers = 0, String? provider}) => SourceItem(
       magnet: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
@@ -60,7 +61,8 @@ void main() {
     expect((taps, holds), (1, 1));
   });
 
-  testWidgets('a phone poster tile marks a watched title, like the desktop card', (tester) async {
+  testWidgets('a phone poster tile marks watched and favorite titles, like the desktop card',
+      (tester) async {
     const sintel = MovieItem(
       imdbId: 'tt0000001',
       title: 'Sintel',
@@ -72,10 +74,17 @@ void main() {
     );
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    var opened = 0;
     Widget tile(String? id) => SizedBox(
           width: 126,
           height: 206,
-          child: MobilePosterTile(title: 'Sintel', poster: null, rating: null, imdbId: id, onTap: () {}),
+          child: MobilePosterTile(
+            title: 'Sintel',
+            poster: null,
+            rating: null,
+            imdbId: id,
+            onTap: () => opened++,
+          ),
         );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -88,15 +97,31 @@ void main() {
       ),
     );
     final check = find.byIcon(Icons.check_rounded);
-    expect(check, findsNothing);
+    final eye = find.byIcon(Icons.visibility_rounded);
+    final heart = find.byIcon(Icons.favorite_rounded);
+    expect(find.byType(PosterStateMarks), findsNothing);
 
-    container.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(sintel));
+    final library = container.read(libraryProvider.notifier);
+    library.toggleWatched(LibraryEntry.movie(sintel));
     await tester.pump();
-    // Only the tile that knows its id shows the mark.
+    // Only the tile that knows its id shows the marks: check top-left, eye bottom-right.
     expect(check, findsOneWidget);
+    expect(eye, findsOneWidget);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
 
-    container.read(libraryProvider.notifier).toggleWatched(LibraryEntry.movie(sintel));
+    library.toggleFavorite(LibraryEntry.movie(sintel));
     await tester.pump();
+    expect(heart, findsOneWidget);
+    // The marks only show the state: a tap on them opens the title.
+    await tester.tap(eye);
+    expect(opened, 1);
+    expect(container.read(libraryProvider).isWatched('tt0000001'), isTrue);
+
+    library
+      ..toggleWatched(LibraryEntry.movie(sintel))
+      ..toggleFavorite(LibraryEntry.movie(sintel));
+    await tester.pump();
+    expect(find.byType(PosterStateMarks), findsNothing);
     expect(check, findsNothing);
   });
 }

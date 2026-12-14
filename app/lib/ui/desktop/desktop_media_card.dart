@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import '../tv/tv_widgets.dart' show TvAction, showTvActions;
 import '../../l10n/l10n.dart';
@@ -189,31 +190,12 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         ),
                       ),
                     ),
-                    // Subtle watched indicator dot top-left
+                    // Subtle watched badge top-left
                     if (widget.isWatched)
-                      Positioned(
+                      const Positioned(
                         top: 8,
                         left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xCC070709),
-                            borderRadius: BorderRadius.circular(
-                              PhoenixRadius.sm,
-                            ),
-                            border: Border.all(
-                              color: PhoenixColors.borderAccent,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.check_rounded,
-                            size: 11,
-                            color: PhoenixColors.accent,
-                          ),
-                        ),
+                        child: PosterWatchedBadge(),
                       ),
                     if (widget.rating != null)
                       Positioned(
@@ -234,33 +216,11 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                                 widget.isWatched
                             ? 1
                             : 0,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _MicroOverlayAction(
-                              icon: widget.isWatched
-                                  ? Icons.visibility_rounded
-                                  : Icons.visibility_outlined,
-                              active: widget.isWatched,
-                              activeColor: PhoenixColors.accent,
-                              tooltip: widget.isWatched
-                                  ? context.l10n.markUnwatched
-                                  : context.l10n.markWatched,
-                              onTap: widget.onToggleWatched,
-                            ),
-                            const SizedBox(width: 5),
-                            _MicroOverlayAction(
-                              icon: widget.isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              active: widget.isFavorite,
-                              activeColor: PhoenixColors.favorite,
-                              tooltip: widget.isFavorite
-                                  ? context.l10n.removeFavorite
-                                  : context.l10n.addToFavoritesTooltip,
-                              onTap: widget.onToggleFavorite,
-                            ),
-                          ],
+                        child: PosterStateMarks(
+                          isWatched: widget.isWatched,
+                          isFavorite: widget.isFavorite,
+                          onToggleWatched: widget.onToggleWatched,
+                          onToggleFavorite: widget.onToggleFavorite,
                         ),
                       ),
                     ),
@@ -314,12 +274,11 @@ class _PosterImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (url == null) return const _PosterPlaceholder();
-    // Dim watched posters in the image draw itself (a ColorFiltered wrapper
-    // costs an offscreen layer per card, and the Watched grid is all dimmed).
+    // Dimmed in the image draw itself (see kWatchedPosterDim).
     return PhoenixNetworkImage(
       imageUrl: url!,
       memCacheWidth: kPosterDecodeWidth,
-      color: dimmed ? const Color(0x55000000) : null,
+      color: dimmed ? kWatchedPosterDim : null,
       colorBlendMode: dimmed ? BlendMode.darken : null,
       errorWidget: (_, _, _) => const _PosterPlaceholder(),
     );
@@ -335,70 +294,6 @@ class _PosterPlaceholder extends StatelessWidget {
       color: PhoenixColors.glassPopover,
       child: Center(
         child: Icon(Icons.movie_outlined, color: Colors.white12, size: 28),
-      ),
-    );
-  }
-}
-
-class _MicroOverlayAction extends StatefulWidget {
-  const _MicroOverlayAction({
-    required this.icon,
-    required this.active,
-    required this.activeColor,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final bool active;
-  final Color activeColor;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  State<_MicroOverlayAction> createState() => _MicroOverlayActionState();
-}
-
-class _MicroOverlayActionState extends State<_MicroOverlayAction> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(
-              color: _hovered
-                  ? const Color(0xE614161D)
-                  : const Color(0xC2070709),
-              borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-              border: Border.all(
-                color: widget.active
-                    ? widget.activeColor.withValues(alpha: 0.65)
-                    : const Color(0x2AFFFFFF),
-              ),
-            ),
-            child: Icon(
-              widget.icon,
-              size: 13,
-              color: widget.active
-                  ? widget.activeColor
-                  : _hovered
-                  ? Colors.white
-                  : const Color(0xCCFFFFFF),
-            ),
-          ),
-        ),
       ),
     );
   }

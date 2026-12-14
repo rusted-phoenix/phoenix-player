@@ -15,6 +15,7 @@ import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
@@ -712,8 +713,9 @@ class _ContinueWatchingRail extends StatelessWidget {
 
 /// Sleek iOS-style rounded poster tile with Liquid Glass rating badge.
 ///
-/// Given an [imdbId], a watched title is marked like the desktop cards: the
-/// poster dimmed, an accent rim and a small check badge top-left.
+/// Given an [imdbId], watched and favorite titles carry the same marks as the
+/// desktop and TV cards (`phoenix_poster_marks.dart`), as state only: tapping
+/// anywhere opens the title.
 class MobilePosterTile extends ConsumerWidget {
   const MobilePosterTile({
     super.key,
@@ -743,14 +745,16 @@ class MobilePosterTile extends ConsumerWidget {
   /// Optional 1-line secondary label below the title (e.g. recommendation reason).
   final String? subtitle;
 
-  /// The title's id; when set, the tile shows whether it is marked watched.
+  /// The title's id; when set, the tile shows whether it is watched / a favorite.
   final String? imdbId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = imdbId;
-    // Per-tile select: a library change rebuilds only tiles whose mark flips.
-    final watched = id != null && ref.watch(libraryProvider.select((l) => l.isWatched(id)));
+    // Per-tile select: a library change rebuilds only tiles whose marks change.
+    final (watched, favorite) = id == null
+        ? (false, false)
+        : ref.watch(libraryProvider.select((l) => (l.isWatched(id), l.isFavorite(id))));
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -768,24 +772,16 @@ class MobilePosterTile extends ConsumerWidget {
                     border: Border.all(color: PhoenixGlass.rim),
                     borderRadius: BorderRadius.circular(PhoenixRadius.md),
                   ),
-                  // Watched: an accent rim drawn over the art, as on desktop.
                   child: Container(
-                    foregroundDecoration: watched
-                        ? BoxDecoration(
-                            border: Border.all(color: PhoenixColors.borderAccent),
-                            borderRadius: BorderRadius.circular(PhoenixRadius.md),
-                          )
-                        : null,
+                    foregroundDecoration: watched ? watchedPosterRim(PhoenixRadius.md) : null,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
                         if (poster != null)
-                          // Dimmed in the image draw itself (no offscreen layer
-                          // per tile; the Watched grid is all dimmed).
                           PhoenixNetworkImage(
                             imageUrl: poster!,
                             memCacheWidth: 320,
-                            color: watched ? const Color(0x55000000) : null,
+                            color: watched ? kWatchedPosterDim : null,
                             colorBlendMode: watched ? BlendMode.darken : null,
                             errorWidget: (_, _, _) => const Center(
                               child: Icon(Icons.movie_outlined, color: Colors.white24),
@@ -793,27 +789,15 @@ class MobilePosterTile extends ConsumerWidget {
                           )
                         else
                           const Center(child: Icon(Icons.movie_outlined, color: Colors.white24)),
-                        if (watched)
-                          Positioned(
-                            top: 7,
-                            left: 7,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xCC070709),
-                                borderRadius: BorderRadius.circular(PhoenixRadius.sm),
-                                border: Border.all(color: PhoenixColors.borderAccent),
-                              ),
-                              child: Icon(
-                                Icons.check_rounded,
-                                size: 11,
-                                color: PhoenixColors.accent,
-                                semanticLabel: context.l10n.navWatched,
-                              ),
-                            ),
-                          ),
+                        if (watched) const Positioned(top: 7, left: 7, child: PosterWatchedBadge()),
                         if (rating != null)
                           Positioned(top: 7, right: 7, child: RatingPill(rating: rating!)),
+                        if (watched || favorite)
+                          Positioned(
+                            right: 7,
+                            bottom: 7,
+                            child: PosterStateMarks(isWatched: watched, isFavorite: favorite),
+                          ),
                         if (progress != null)
                           Positioned(
                             left: 0,

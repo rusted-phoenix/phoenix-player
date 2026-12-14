@@ -7,7 +7,7 @@ also its release notes on GitHub.
 
 ### Fixed
 
-- On phones, posters on Home, in Browse, search, Library and More Like This now show when a title is marked watched (dimmed poster with a check mark), as on desktop.
+- Phones and the TV home screen now mark watched and favorite titles on posters the same way as desktop: a dimmed poster with a check mark for watched, and the eye and heart in the corner.
 
 ## [1.3.0] - 2026-12-14
 
