@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-14
+
 ### Added
 
 - Torrents also connect over uTP, the connection most other BitTorrent apps prefer, so
