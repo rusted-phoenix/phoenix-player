@@ -44,6 +44,10 @@ const MAX_SUBTITLE_BYTES: usize = 8 * 1024 * 1024;
 /// How often the VPN kill switch checks its interface.
 const KILL_SWITCH_POLL: Duration = Duration::from_secs(1);
 
+/// How often a running, finished torrent tries the peers it knows again (patched
+/// librqbit): leechers come and go, and upstream tries each address only once.
+const SEED_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
 fn random_hex(num_bytes: usize) -> String {
     let mut buf = vec![0u8; num_bytes];
     rand::rng().fill_bytes(&mut buf);
@@ -189,6 +193,10 @@ pub struct EngineConfig {
     /// (see [`TorrentEngine::set_sharing`]). Off: finished torrents nobody watches
     /// are paused.
     pub share_finished: bool,
+    /// How often a finished torrent tries the peers it knows again (`None` = never,
+    /// as upstream librqbit). Without it a shared torrent reaches each peer once and
+    /// then uploads only to peers that connect to us.
+    pub seed_retry_interval: Option<Duration>,
 }
 
 impl EngineConfig {
@@ -207,6 +215,7 @@ impl EngineConfig {
             keep_restored_streams: true,
             kill_switch_interface: None,
             share_finished: false,
+            seed_retry_interval: Some(SEED_RETRY_INTERVAL),
         }
     }
 }
@@ -371,6 +380,7 @@ impl RqbitEngine {
                     folder: Some(folder),
                 }),
             fastresume: session_dir.is_some(),
+            seed_peer_retry_interval: config.seed_retry_interval,
             ..Default::default()
         };
         opts.ratelimits.download_bps = config.download_limit_bps.and_then(NonZeroU32::new);

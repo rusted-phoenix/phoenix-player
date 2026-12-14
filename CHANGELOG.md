@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Fixed
+
+- "Keep sharing downloaded files" now really shares: finished movies and episodes upload
+  to other people again instead of sitting at 0 connected peers. The app also checks back
+  with people it already knows every few minutes.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

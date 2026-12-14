@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "app/rust"]
-exclude = ["patches/librqbit-dht", "patches/rust_cast"]
+exclude = ["patches/librqbit", "patches/librqbit-dht", "patches/rust_cast"]
 
 [workspace.package]
 version = "1.0.0"
@@ -62,6 +62,9 @@ codegen-units = 1
 strip = "symbols"
 
 [patch.crates-io]
+# Finished torrents keep seeding: peers get time to ask for pieces, known peers are
+# retried (see patches/librqbit/PHOENIX-PATCH.md).
+librqbit = { path = "patches/librqbit" }
 # Windows UDP WSAECONNRESET (os error 10054) resilience for connectionless DHT.
 librqbit-dht = { path = "patches/librqbit-dht" }
 # Chromecast LOAD with side-loaded WebVTT subtitle tracks (see patches/rust_cast/PHOENIX-PATCH.md).
