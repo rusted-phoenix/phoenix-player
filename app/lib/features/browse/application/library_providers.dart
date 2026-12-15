@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/provider_cache.dart';
+import '../../../app/serial_queue.dart';
+import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/discover.dart' as discover;
@@ -191,8 +193,8 @@ final tasteSignatureProvider = Provider<String>((ref) {
 /// the whole, possibly Trakt-sized, library.
 final _librarySignatureProvider = Provider<String>((ref) {
   final lib = ref.watch(libraryProvider);
-  final favs = lib.favorites.keys.toList()..sort();
-  final watched = lib.watched.keys.toList()..sort();
+  final favs = [for (final e in lib.favorites.values) '${e.id}@${e.stored.addedAt}']..sort();
+  final watched = [for (final e in lib.watched.values) '${e.id}@${e.stored.addedAt}']..sort();
   final episodes = lib.watchedEpisodes.toList()..sort();
   return '${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
 });
@@ -449,6 +451,30 @@ class LibraryState {
       watchedEpisodes.contains(episodeWatchedKey(showImdbId, season, episode));
 }
 
+/// Catalog previews without the native bridge keep their library in memory.
+/// With a store attached, publish a change only once the write succeeds.
+bool _persist(Ref ref, void Function() write) {
+  if (!RustLib.instance.initialized) return true;
+  try {
+    write();
+    return true;
+  } catch (e) {
+    debugPrint('Library write failed: $e');
+    ref.read(libraryWriteFailureProvider.notifier).report();
+    return false;
+  }
+}
+
+class LibraryWriteFailure extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void report() => state++;
+}
+
+final libraryWriteFailureProvider =
+    NotifierProvider<LibraryWriteFailure, int>(LibraryWriteFailure.new);
+
 class LibraryNotifier extends Notifier<LibraryState> {
   @override
   LibraryState build() => _loadFromStore();
@@ -521,14 +547,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } else {
       next[entry.id] = _stamped(entry);
     }
+    if (!_persist(ref, () => store.toggleFavorite(item: entry.stored))) return;
     state = LibraryState(
       favorites: next,
       watched: state.watched,
       watchedEpisodes: state.watchedEpisodes,
     );
-    try {
-      store.toggleFavorite(item: entry.stored);
-    } catch (_) {}
   }
 
   void toggleWatched(LibraryEntry entry) {
@@ -546,14 +570,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
           if (!k.startsWith(prefix)) k,
       };
     }
+    if (!_persist(ref, () => store.toggleWatched(item: entry.stored))) return;
     state = LibraryState(
       favorites: state.favorites,
       watched: next,
       watchedEpisodes: episodes,
     );
-    try {
-      store.toggleWatched(item: entry.stored);
-    } catch (_) {}
     // A whole show marked watched: its aired episodes follow.
     if (removed == null && !entry.isMovie) unawaited(fillShowEpisodes(entry.id));
   }
@@ -584,14 +606,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } else {
       next.add(key);
     }
+    if (!_persist(ref, () => store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode))) return;
     state = LibraryState(
       favorites: state.favorites,
       watched: state.watched,
       watchedEpisodes: next,
     );
-    try {
-      store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode);
-    } catch (_) {}
     unawaited(syncShowWatched(showImdbId));
   }
 
@@ -605,19 +625,19 @@ class LibraryNotifier extends Notifier<LibraryState> {
         next.remove(key);
       }
     }
+    if (!_persist(ref, () => store.setSeasonWatched(
+        showImdbId: showImdbId,
+        season: season,
+        episodes: episodes,
+        watched: watched,
+      ))) {
+      return;
+    }
     state = LibraryState(
       favorites: state.favorites,
       watched: state.watched,
       watchedEpisodes: next,
     );
-    try {
-      store.setSeasonWatched(
-        showImdbId: showImdbId,
-        season: season,
-        episodes: episodes,
-        watched: watched,
-      );
-    } catch (_) {}
     unawaited(syncShowWatched(showImdbId));
   }
 }
@@ -681,6 +701,28 @@ String sourceSummaryLabel(SourceItem source) {
   return parts.join(' · ');
 }
 
+/// Drop superseded checkpoints while a slow disk is busy. Completion,
+/// removal and a different torrent each start a new sequence.
+class ProgressWrites {
+  final _queue = SerialQueue();
+  String? _key;
+  void Function()? _supersede;
+
+  Future<bool> save(String key, bool completed, Future<bool> Function() write) {
+    if (_key == key) _supersede?.call();
+    var skipped = false;
+    _key = completed ? null : key;
+    _supersede = completed ? null : () => skipped = true;
+    return _queue.run(() async => !skipped && await write());
+  }
+
+  Future<void> remove(Future<void> Function() clear) {
+    _key = null;
+    _supersede = null;
+    return _queue.run(clear);
+  }
+}
+
 /// Persisted Continue Watching / Resume positions (scoped per specific torrent).
 class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
   @override
@@ -734,27 +776,44 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
     return null;
   }
 
-  void save(WatchProgressItem progress) {
+  final _writes = ProgressWrites();
+
+  Future<bool> save(WatchProgressItem progress) => _writes.save(
+    progress.key,
+    progress.durationSecs > 0 && progress.positionSecs / progress.durationSecs >= 0.90,
+    () => _save(progress),
+  );
+
+  Future<bool> _save(WatchProgressItem progress) async {
     try {
-      store.saveWatchProgress(progress: progress);
+      await store.saveWatchProgress(progress: progress);
     } catch (e) {
       debugPrint('saveWatchProgress failed: $e');
+      if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+      return false;
     }
-    refresh();
+    if (ref.mounted) refresh();
+    return true;
   }
 
-  /// Removes every saved position (one per torrent) of [card]'s movie or
-  /// episode, so dismissing its Continue Watching card doesn't bring up an
-  /// older torrent's card in its place.
+  /// Resolve the keys after earlier saves finish, including other torrents
+  /// for this movie or episode, so a dismissed card cannot reappear.
   void removeCard(WatchProgressItem card) {
     final scope = progressScopeKey(card);
-    final keys = {for (final p in state) if (progressScopeKey(p) == scope) p.key};
-    for (final key in keys) {
+    unawaited(_writes.remove(() async {
       try {
-        store.clearWatchProgress(key: key);
-      } catch (_) {}
-    }
-    state = [for (final p in state) if (!keys.contains(p.key)) p];
+        final keys = {card.key, for (final p in store.listContinueWatching())
+          if (progressScopeKey(p) == scope) p.key};
+        for (final key in keys) {
+          await store.clearWatchProgress(key: key);
+        }
+      } catch (e) {
+        debugPrint('clearWatchProgress failed: $e');
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+      } finally {
+        if (ref.mounted) refresh();
+      }
+    }));
   }
 }
 
@@ -1042,10 +1101,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   void _update(AppSettings next) {
-    state = next;
-    try {
-      store.saveSettings(settings: next.toStored());
-    } catch (_) {}
+    if (_persist(ref, () => store.saveSettings(settings: next.toStored()))) state = next;
   }
 
   void _invalidateSourceQueries({bool includeCatalog = false}) {

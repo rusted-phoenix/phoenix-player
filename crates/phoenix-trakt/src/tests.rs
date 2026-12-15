@@ -244,6 +244,8 @@ async fn serve() -> (String, Mock) {
                     record(&m, "/search/imdb", &h, json!(id));
                     let hits = if id == "tt0000777" {
                         json!([{ "type": "show", "show": { "title": "Snapshot Show", "ids": { "trakt": 42, "imdb": "tt0000777" } } }])
+                    } else if id == "tt0000998" {
+                        json!({"error": "missing list"})
                     } else if id == "tt0000999" {
                         // A lookup that fails (Trakt down for a moment).
                         return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))).into_response();
@@ -601,6 +603,82 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
     assert_eq!(
         client.add_to_history("tok", &[]).await.unwrap(),
         TraktAdded::default()
+    );
+}
+
+#[tokio::test]
+async fn sync_lists_reject_bad_pages_and_missing_episode_details() {
+    let app = axum::Router::new()
+        .route(
+            "/bad",
+            axum::routing::get(|| async { axum::Json(json!({})) }),
+        )
+        .route(
+            "/short",
+            axum::routing::get(|| async {
+                (
+                    [("x-pagination-item-count", "2")],
+                    axum::Json(json!([{"show":{"ids":{"trakt":1}}}])),
+                )
+            }),
+        )
+        .route(
+            "/pages",
+            axum::routing::get(|uri: axum::http::Uri| async move {
+                let items = if uri.query().unwrap_or("").contains("page=2") {
+                    json!([])
+                } else {
+                    json!([{"show":{"ids":{"trakt":1}}}])
+                };
+                ([("x-pagination-page-count", "2")], axum::Json(items))
+            }),
+        )
+        .route(
+            "/empty",
+            axum::routing::get(|| async { axum::Json(json!([])) }),
+        );
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("local Trakt server");
+    let client = TraktClient::new(cfg(&format!(
+        "http://{}",
+        socket.local_addr().expect("local Trakt server")
+    )))
+    .expect("local Trakt server");
+    let task = tokio::spawn(async move {
+        axum::serve(socket, app).await.expect("local Trakt server");
+    });
+    for path in ["/bad", "/short", "/pages"] {
+        assert!(matches!(
+            client.get_all_pages("test", path, &[]).await,
+            Err(TraktError::IncompleteList)
+        ));
+    }
+    assert_eq!(
+        client
+            .get_all_pages("test", "/empty", &[])
+            .await
+            .expect("local Trakt server"),
+        json!([])
+    );
+    assert!(!valid_sync_item(
+        "/sync/watched/shows",
+        &json!({"show":{"ids":{"trakt":1}}})
+    ));
+    task.abort();
+}
+
+#[test]
+fn episode_import_keeps_real_dates_and_missing_dates() {
+    let history = parse_watched_shows_full(
+        &json!([{"show":{"ids":{"imdb":"tt0000001"}},
+        "seasons":[{"number":1,"episodes":[{"number":1,"last_watched_at":"2026-12-13T18:47:00.000Z"},{"number":2}]}]}]),
+        &HashMap::new(),
+    );
+    assert_eq!(history.episode_dates.len(), 1);
+    assert_eq!(
+        history.episode_dates.get(&history.episodes[0]).copied(),
+        parse_trakt_time("2026-12-13T18:47:00.000Z")
     );
 }
 
@@ -1038,10 +1116,13 @@ async fn shows_whose_lookup_failed_are_reported_unresolved() {
     // tt0000888: Trakt doesn't know it (resolved: no history); tt0000999: the
     // lookup fails, so a sync can't tell whether its history was removed.
     let shows = client
-        .watched_shows_for("tok", &["tt0000888".into(), "tt0000999".into()])
+        .watched_shows_for(
+            "tok",
+            &["tt0000888".into(), "tt0000999".into(), "tt0000998".into()],
+        )
         .await
         .unwrap();
-    let want: HashSet<String> = ["tt0000999".to_owned()].into();
+    let want: HashSet<String> = ["tt0000999".to_owned(), "tt0000998".to_owned()].into();
     assert_eq!(shows.unresolved, want);
 }
 

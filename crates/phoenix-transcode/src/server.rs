@@ -118,7 +118,7 @@ pub(crate) struct JobEntry {
     /// The HLS conversion a Chromecast plays (one start at a time).
     pub(crate) hls: Option<HlsRun>,
     /// The whole-film conversion ([`Plan::whole_film`]).
-    pub(crate) film: Option<FilmState>,
+    pub(crate) film: Option<Arc<Mutex<FilmState>>>,
     /// DLNA time seeks the device made, with where the newest one went (seconds into
     /// the stream).
     pub(crate) time_seeks: (u64, f64),
@@ -146,12 +146,7 @@ impl JobEntry {
         if let Some(run) = self.hls.take() {
             run.token.cancel();
         }
-        if let Some(film) = self.film.take() {
-            for run in &film.runs {
-                run.token.cancel();
-            }
-            remove_dir_soon(film.dir);
-        }
+        self.film = None;
     }
 }
 
@@ -162,16 +157,37 @@ pub(crate) struct FilmState {
     /// First segment of every run started so far, newest last: fragmented-MP4 runs
     /// name their files after it ([`run_segment_name`]).
     firsts: Vec<u64>,
+    playlists: HashMap<u64, CachedPlaylist>,
+    last_prune: Option<u64>,
+    pruning: Arc<tokio::sync::Semaphore>,
+}
+
+impl Drop for FilmState {
+    fn drop(&mut self) {
+        for run in &self.runs {
+            run.token.cancel();
+        }
+        remove_dir_soon(std::mem::take(&mut self.dir));
+    }
 }
 
 impl FilmState {
+    fn begin_prune(&mut self, at: u64) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        if self.last_prune.is_some_and(|n| at.abs_diff(n) < 8) {
+            return None;
+        }
+        let permit = self.pruning.clone().try_acquire_owned().ok()?;
+        self.last_prune = Some(at);
+        Some(permit)
+    }
+
     /// Moves each run's frontier past the segments it has written.
     fn advance_frontiers(&mut self, plan: &Plan) {
         let fmp4 = plan.hls_fmp4();
         let count = plan.segment_count();
         for run in &mut self.runs {
             if plan.copies_key_frames() {
-                let Some(files) = read_run(&self.dir, plan, run.first) else {
+                let Some(files) = read_run(&mut self.playlists, &self.dir, plan, run.first) else {
                     continue;
                 };
                 while run.frontier < count && files.complete(plan, run.frontier) {
@@ -221,7 +237,11 @@ impl RunFiles {
             let complete = line.ends_with('\n');
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("#EXTINF:") {
-                length = rest.split(',').next().and_then(|l| l.parse::<f64>().ok());
+                length = rest
+                    .split(',')
+                    .next()
+                    .and_then(|l| l.parse::<f64>().ok())
+                    .filter(|n| n.is_finite() && *n > 0.0);
             } else if line == "#EXT-X-ENDLIST" {
                 out.ended = true;
             } else if !line.is_empty() && !line.starts_with('#') {
@@ -250,20 +270,54 @@ impl RunFiles {
         }
         let (from, to) = (plan.segment_start(n), plan.segment_end(n));
         let last = n + 1 >= plan.segment_count();
-        let names: Vec<&str> = self
-            .files
+        let start = self.files.partition_point(|(_, t)| *t < from - CUT_SLACK);
+        let names: Vec<&str> = self.files[start..]
             .iter()
-            .filter(|(_, t)| *t >= from - CUT_SLACK && (last || *t < to - CUT_SLACK))
+            .take_while(|(_, t)| last || *t < to - CUT_SLACK)
             .map(|(name, _)| name.as_str())
             .collect();
         (!names.is_empty()).then_some(names)
     }
 }
 
-/// [`RunFiles`] of the copied-video run from segment `first`, if it wrote its playlist.
-fn read_run(dir: &std::path::Path, plan: &Plan, first: u64) -> Option<RunFiles> {
-    let text = std::fs::read_to_string(dir.join(run_playlist_name(first))).ok()?;
-    Some(RunFiles::parse(&text, plan.run_key_frame(first)))
+struct CachedPlaylist {
+    len: u64,
+    modified: std::time::SystemTime,
+    files: Arc<RunFiles>,
+}
+
+/// Reuse the parsed playlist between frontier checks and waiting clients.
+/// A restarted run invalidates its entry even when the filesystem clock is coarse.
+fn read_run(
+    cache: &mut HashMap<u64, CachedPlaylist>,
+    dir: &std::path::Path,
+    plan: &Plan,
+    first: u64,
+) -> Option<Arc<RunFiles>> {
+    let path = dir.join(run_playlist_name(first));
+    let meta = path.metadata().ok()?;
+    let modified = meta.modified().ok();
+    if let Some(hit) = cache.get(&first)
+        && hit.len == meta.len()
+        && Some(hit.modified) == modified
+    {
+        return Some(hit.files.clone());
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let files = Arc::new(RunFiles::parse(&text, plan.run_key_frame(first)));
+    if let Some(modified) = modified
+        && text.len() as u64 == meta.len()
+    {
+        cache.insert(
+            first,
+            CachedPlaylist {
+                len: meta.len(),
+                modified,
+                files: files.clone(),
+            },
+        );
+    }
+    Some(files)
 }
 
 /// File name of whole-film segment `n` as the run from segment `first` writes it.
@@ -669,39 +723,43 @@ fn serve_film_playlist(
         return (StatusCode::OK, headers).into_response();
     }
     let first = plan.segment_at(start as f64);
-    let started = shared.jobs.lock().ok().and_then(|mut jobs| {
-        let entry = jobs.get_mut(&job)?;
-        let film = film_state(shared, job, entry)?;
-        if !film
-            .runs
-            .iter()
-            .any(|r| r.outcome.load(Ordering::Acquire) == RUNNING)
-        {
-            start_film_run(shared, job, film, first, plan, source_url);
-        }
-        Some(())
-    });
-    if started.is_none() {
+    let Some(state) = film_state(shared, job) else {
         return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(mut film) = state.lock() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    if !film
+        .runs
+        .iter()
+        .any(|r| r.outcome.load(Ordering::Acquire) == RUNNING)
+        && !start_film_run(shared, job, &mut film, first, plan, source_url)
+    {
+        return StatusCode::BAD_GATEWAY.into_response();
     }
     (StatusCode::OK, headers, playlist).into_response()
 }
 
-/// The job's whole-film state, made (with its folder) on first use.
-fn film_state<'a>(shared: &Shared, job: u64, entry: &'a mut JobEntry) -> Option<&'a mut FilmState> {
-    if entry.film.is_none() {
-        let dir = shared.work_dir.join(format!("{job}-film"));
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            tracing::warn!(error = %e, dir = %dir.display(), "could not create the conversion folder");
-            return None;
-        }
-        entry.film = Some(FilmState {
-            dir,
-            runs: Vec::new(),
-            firsts: Vec::new(),
-        });
-    }
-    entry.film.as_mut()
+/// Only hold the global lock to look up a job. Disk access and ffmpeg startup
+/// are serialized within each film, independently of every other job.
+fn film_state(shared: &Shared, job: u64) -> Option<Arc<Mutex<FilmState>>> {
+    let mut jobs = shared.jobs.lock().ok()?;
+    let entry = jobs.get_mut(&job)?;
+    Some(
+        entry
+            .film
+            .get_or_insert_with(|| {
+                Arc::new(Mutex::new(FilmState {
+                    dir: shared.work_dir.join(format!("{job}-film")),
+                    runs: Vec::new(),
+                    firsts: Vec::new(),
+                    playlists: HashMap::new(),
+                    last_prune: None,
+                    pruning: Arc::new(tokio::sync::Semaphore::new(1)),
+                }))
+            })
+            .clone(),
+    )
 }
 
 /// Starts ffmpeg writing segments from `first` on. Stops the other runs, except one
@@ -713,7 +771,11 @@ fn start_film_run(
     first: u64,
     plan: &Plan,
     source_url: &str,
-) {
+) -> bool {
+    if let Err(e) = std::fs::create_dir_all(&film.dir) {
+        tracing::warn!(error = %e, "could not create the conversion folder");
+        return false;
+    }
     film.runs.retain(|r| {
         let keep =
             r.started.elapsed() < FILM_RUN_GRACE && r.outcome.load(Ordering::Acquire) == RUNNING;
@@ -738,9 +800,10 @@ fn start_film_run(
         Ok(s) => s.process,
         Err(e) => {
             tracing::warn!(error = %e, "could not start ffmpeg");
-            return;
+            return false;
         }
     };
+    film.playlists.remove(&first);
     film.firsts.retain(|&f| f != first);
     film.firsts.push(first);
     let token = CancellationToken::new();
@@ -766,6 +829,7 @@ fn start_film_run(
             }
         }
     });
+    true
 }
 
 /// What a whole-film segment request does next.
@@ -802,15 +866,22 @@ async fn serve_film_segment(
     }
     let deadline = Instant::now() + SEGMENT_WAIT;
     loop {
-        let step = shared.jobs.lock().ok().and_then(|mut jobs| {
-            let entry = jobs.get_mut(&job)?;
-            let film = film_state(shared, job, entry)?;
-            film.advance_frontiers(plan);
-            Some(match wanted {
-                None => init_step(shared, job, film, plan, source_url),
-                Some(n) => segment_step(shared, job, film, n, plan, source_url),
+        let Some(state) = film_state(shared, job) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let step = {
+            let (shared, plan, url) = (shared.clone(), plan.clone(), source_url.to_owned());
+            tokio::task::spawn_blocking(move || {
+                let mut film = state.lock().ok()?;
+                film.advance_frontiers(&plan);
+                Some(match wanted {
+                    None => init_step(&shared, job, &mut film, &plan, &url),
+                    Some(n) => segment_step(&shared, job, &mut film, n, &plan, &url),
+                })
             })
-        });
+            .await
+            .unwrap_or(Some(FilmStep::Fail(StatusCode::INTERNAL_SERVER_ERROR)))
+        };
         match step {
             None => return StatusCode::NOT_FOUND.into_response(),
             Some(FilmStep::Fail(code)) => return code.into_response(),
@@ -839,7 +910,18 @@ async fn serve_film_segment(
                             tracing::warn!(job, n, "could not move a segment to film time");
                             return StatusCode::BAD_GATEWAY.into_response();
                         }
-                        tokio::spawn(prune_film(dir, plan.clone(), n));
+                        if let Some(state) = film_state(shared, job)
+                            && let Ok(mut film) = state.try_lock()
+                            && let Some(permit) = film.begin_prune(n)
+                        {
+                            let plan = plan.clone();
+                            let runs: Vec<_> =
+                                film.playlists.values().map(|p| p.files.clone()).collect();
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                prune_film(dir, plan, n, runs).await;
+                            });
+                        }
                         return (StatusCode::OK, headers, bytes).into_response();
                     }
                 }
@@ -883,7 +965,9 @@ fn init_step(
         {
             return FilmStep::Fail(StatusCode::BAD_GATEWAY);
         }
-        start_film_run(shared, job, film, 0, plan, source_url);
+        if !start_film_run(shared, job, film, 0, plan, source_url) {
+            return FilmStep::Fail(StatusCode::BAD_GATEWAY);
+        }
     }
     FilmStep::Wait
 }
@@ -901,7 +985,7 @@ fn segment_step(
     let fmp4 = plan.hls_fmp4();
     for &first in film.firsts.iter().rev().filter(|&&f| f <= n) {
         let paths = if plan.copies_key_frames() {
-            read_run(&film.dir, plan, first)
+            read_run(&mut film.playlists, &film.dir, plan, first)
                 .and_then(|run| {
                     run.segment(plan, n)
                         .map(|names| names.iter().map(|f| film.dir.join(f)).collect())
@@ -930,8 +1014,8 @@ fn segment_step(
             && r.frontier <= n
             && n <= r.frontier + FILM_WAIT_AHEAD
     });
-    if !coming {
-        start_film_run(shared, job, film, n, plan, source_url);
+    if !coming && !start_film_run(shared, job, film, n, plan, source_url) {
+        return FilmStep::Fail(StatusCode::BAD_GATEWAY);
     }
     FilmStep::Wait
 }
@@ -956,36 +1040,29 @@ async fn to_film_time(
 /// Deletes whole-film segments far from segment `at`, the one the device asked for
 /// last: more than [`HLS_KEEP_BEHIND`] behind or [`FILM_KEEP_AHEAD`] ahead (copied
 /// video: the key frame files that far from it in time).
-async fn prune_film(dir: PathBuf, plan: Plan, at: u64) {
+async fn prune_film(dir: PathBuf, plan: Plan, at: u64, runs: Vec<Arc<RunFiles>>) {
     let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
         return;
     };
     let behind = (HLS_KEEP_BEHIND * HLS_SEGMENT_SECS) as f64;
     let ahead = (FILM_KEEP_AHEAD * HLS_SEGMENT_SECS) as f64;
     let now = plan.segment_start(at);
+    let expired: std::collections::HashSet<&str> = runs
+        .iter()
+        .flat_map(|run| &run.files)
+        .filter(|(_, t)| *t < now - behind || *t > now + ahead)
+        .map(|(file, _)| file.as_str())
+        .collect();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };
-        if let Some(n) = film_segment_number(name)
-            && (n + HLS_KEEP_BEHIND < at || n > at + FILM_KEEP_AHEAD)
+        if expired.contains(name)
+            || film_segment_number(name)
+                .is_some_and(|n| n + HLS_KEEP_BEHIND < at || n > at + FILM_KEEP_AHEAD)
         {
             let _ = tokio::fs::remove_file(entry.path()).await;
-        }
-        // A copied-video run's playlist: its key frame files by time.
-        if let Some(first) = name
-            .strip_prefix("run-")
-            .and_then(|r| r.strip_suffix(".m3u8"))
-            .and_then(|f| f.parse::<u64>().ok())
-            && plan.copies_key_frames()
-            && let Ok(text) = tokio::fs::read_to_string(entry.path()).await
-        {
-            for (file, t) in RunFiles::parse(&text, plan.run_key_frame(first)).files {
-                if (t < now - behind || t > now + ahead) && !file.contains(['/', '\\']) {
-                    let _ = tokio::fs::remove_file(dir.join(file)).await;
-                }
-            }
         }
     }
 }
@@ -1152,6 +1229,74 @@ mod tests {
         ] {
             assert_eq!(film_segment_number(keep), None, "{keep}");
         }
+    }
+
+    #[tokio::test]
+    async fn missing_encoder_fails_promptly_and_playlists_are_cached_per_run()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::plan::{AudioAction, VideoAction};
+        let plan = Plan {
+            target: Target::Chromecast,
+            video: VideoAction::Copy,
+            hevc_copy: false,
+            audio_index: None,
+            audio: AudioAction::Copy,
+            duration_secs: Some(30.0),
+            cuts: Some(vec![0.0, 4.5, 10.427, 20.0].into()),
+        };
+        let shared = Shared {
+            secret: "test".into(),
+            jobs: Arc::new(Mutex::new(HashMap::from([(
+                1,
+                JobEntry::new(String::new(), plan.clone(), None),
+            )]))),
+            ffmpeg: Arc::new(PathBuf::from("missing-encoder.example.test/ffmpeg")),
+            encoder: VideoEncoder::X264,
+            hevc: false,
+            next_run: Arc::new(AtomicU64::new(0)),
+            work_dir: Arc::new(
+                std::env::temp_dir().join(format!("phoenix-test-{}", std::process::id())),
+            ),
+        };
+        let response = tokio::time::timeout(
+            Duration::from_secs(2),
+            serve_film_segment(
+                &Method::GET,
+                &shared,
+                1,
+                &segment_name(0, plan.hls_fmp4()),
+                &plan,
+                "test",
+            ),
+        )
+        .await?;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            serve_film_playlist(&Method::GET, &shared, 1, 0, &plan, "test").status(),
+            StatusCode::BAD_GATEWAY
+        );
+        let state = film_state(&shared, 1).ok_or("missing film fixture")?;
+        let mut film = state.lock().map_err(|_| "film lock poisoned")?;
+        let permit = film.begin_prune(1).ok_or("missing film fixture")?;
+        assert!(film.begin_prune(30).is_none());
+        drop(permit);
+        assert!(film.begin_prune(2).is_none());
+        assert!(film.begin_prune(30).is_some());
+        let dir = film.dir.clone();
+        let path = dir.join(run_playlist_name(0));
+        std::fs::write(&path, "#EXTINF:4.5,\nr0-k00000.ts\n")?;
+        let first = read_run(&mut film.playlists, &dir, &plan, 0).ok_or("missing film fixture")?;
+        assert!(Arc::ptr_eq(
+            &first,
+            &read_run(&mut film.playlists, &dir, &plan, 0).ok_or("missing film fixture")?
+        ));
+        std::fs::write(&path, "#EXTINF:4.5,\nr0-k00000.ts\n#EXT-X-ENDLIST\n")?;
+        assert!(
+            read_run(&mut film.playlists, &dir, &plan, 0)
+                .ok_or("missing film fixture")?
+                .ended
+        );
+        Ok(())
     }
 
     #[test]

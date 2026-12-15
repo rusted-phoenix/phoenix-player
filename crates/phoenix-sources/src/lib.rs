@@ -229,6 +229,7 @@ impl HostCooldown {
             .collect()
     }
 
+    #[cfg(test)]
     fn clear(&self) {
         if let Ok(mut g) = self.until.lock() {
             g.clear();
@@ -250,7 +251,14 @@ struct SourcesCacheInner {
 #[derive(Debug)]
 pub struct SourceAggregator {
     http: reqwest::Client,
-    config: RwLock<SourcesConfig>,
+    providers: RwLock<Arc<ProviderSet>>,
+}
+
+// All request state belongs to one configuration. A late reply can populate
+// only the old set, which goes away when its last caller finishes.
+#[derive(Debug, Default)]
+struct ProviderSet {
+    config: SourcesConfig,
     cooldown: Arc<HostCooldown>,
     cache: Mutex<SourcesCacheInner>,
 }
@@ -274,9 +282,10 @@ impl SourceAggregator {
         let normalized = normalize_config(config);
         Ok(Self {
             http,
-            config: RwLock::new(normalized),
-            cooldown: Arc::new(HostCooldown::default()),
-            cache: Mutex::new(SourcesCacheInner::default()),
+            providers: RwLock::new(Arc::new(ProviderSet {
+                config: normalized,
+                ..Default::default()
+            })),
         })
     }
 
@@ -284,23 +293,24 @@ impl SourceAggregator {
     /// Settings → Sources & Addons) and clears cached source lists and cooldowns.
     pub fn configure(&self, config: SourcesConfig) {
         let normalized = normalize_config(config);
-        if let Ok(mut g) = self.config.write() {
-            *g = normalized;
+        if let Ok(mut g) = self.providers.write()
+            && g.config != normalized
+        {
+            *g = Arc::new(ProviderSet {
+                config: normalized,
+                ..Default::default()
+            });
         }
-        if let Ok(mut c) = self.cache.lock() {
-            c.entries.clear();
-        }
-        self.cooldown.clear();
     }
 
     /// Returns whether at least one stream addon is configured.
     pub fn has_configured_providers(&self) -> bool {
-        !self.current_config().stremio_addons.is_empty()
+        !self.current_config().config.stremio_addons.is_empty()
     }
 
     /// Lists hosts currently in HTTP `429`/`403`/`503` cooldown as `(host, remaining_secs)`.
     pub fn cooling_down_hosts(&self) -> Vec<(String, u64)> {
-        self.cooldown.snapshot()
+        self.current_config().cooldown.snapshot()
     }
 
     /// Fetches and validates a Stremio addon's `/manifest.json`.
@@ -343,10 +353,15 @@ impl SourceAggregator {
             .map_err(|_| SourcesError::InvalidQuery("bundle response is not valid UTF-8".into()))
     }
 
-    fn current_config(&self) -> SourcesConfig {
-        self.config.read().map(|g| g.clone()).unwrap_or_default()
+    fn current_config(&self) -> Arc<ProviderSet> {
+        self.providers
+            .read()
+            .map(|g| Arc::clone(&g))
+            .unwrap_or_default()
     }
+}
 
+impl ProviderSet {
     async fn cached_or_fetch<F, Fut>(
         &self,
         key: &str,
@@ -448,22 +463,25 @@ impl SourceAggregator {
             None => fetch().await,
         }
     }
+}
 
+impl SourceAggregator {
     /// Queries all configured providers in parallel for a movie and returns a
     /// merged, deduplicated, peer-sorted list.
     pub async fn movie_sources(&self, imdb_id: &str) -> Result<Vec<TorrentSource>, SourcesError> {
         let imdb = normalize_imdb(imdb_id)?;
         let cfg = self.current_config();
-        if cfg.stremio_addons.is_empty() {
+        if cfg.config.stremio_addons.is_empty() {
             return Ok(Vec::new());
         }
         let key = format!("movie:{imdb}");
-        self.cached_or_fetch(&key, || async {
+        cfg.cached_or_fetch(&key, || async {
             let mut set: tokio::task::JoinSet<Vec<TorrentSource>> = tokio::task::JoinSet::new();
 
-            for addon in cfg.stremio_addons {
+            for addon in &cfg.config.stremio_addons {
+                let addon = addon.clone();
                 let http = self.http.clone();
-                let cooldown = Arc::clone(&self.cooldown);
+                let cooldown = Arc::clone(&cfg.cooldown);
                 let imdb = imdb.clone();
                 set.spawn(async move {
                     match tokio::time::timeout(
@@ -501,16 +519,17 @@ impl SourceAggregator {
     ) -> Result<Vec<TorrentSource>, SourcesError> {
         let imdb = normalize_imdb(imdb_id)?;
         let cfg = self.current_config();
-        if cfg.stremio_addons.is_empty() {
+        if cfg.config.stremio_addons.is_empty() {
             return Ok(Vec::new());
         }
         let key = format!("episode:{imdb}:{season}:{episode}");
-        self.cached_or_fetch(&key, || async {
+        cfg.cached_or_fetch(&key, || async {
             let mut set: tokio::task::JoinSet<Vec<TorrentSource>> = tokio::task::JoinSet::new();
 
-            for addon in cfg.stremio_addons {
+            for addon in &cfg.config.stremio_addons {
+                let addon = addon.clone();
                 let http = self.http.clone();
-                let cooldown = Arc::clone(&self.cooldown);
+                let cooldown = Arc::clone(&cfg.cooldown);
                 let imdb = imdb.clone();
                 set.spawn(async move {
                     match tokio::time::timeout(
@@ -1160,6 +1179,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unrelated_edits_preserve_cache_but_changed_providers_isolate_late_results()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let config = |name: &str| SourcesConfig {
+            stremio_addons: vec![format!("https://{name}.example.test")],
+        };
+        let agg = SourceAggregator::with_config(config("a"))?;
+        let a = agg.current_config();
+        agg.configure(config("a"));
+        assert!(Arc::ptr_eq(&a, &agg.current_config()));
+        agg.configure(config("b"));
+        let b = agg.current_config();
+        a.cache
+            .lock()
+            .map_err(|_| "cache lock poisoned")?
+            .entries
+            .insert("test".into(), (Instant::now(), Arc::from([])));
+        a.cooldown
+            .record_http_status("test", reqwest::StatusCode::TOO_MANY_REQUESTS, None);
+        assert!(
+            b.cache
+                .lock()
+                .map_err(|_| "cache lock poisoned")?
+                .entries
+                .is_empty()
+        );
+        assert!(agg.cooling_down_hosts().is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn clean_core_starts_with_zero_configured_providers() {
         let agg = SourceAggregator::new().unwrap();
         assert!(!agg.has_configured_providers());
@@ -1172,7 +1221,7 @@ mod tests {
         });
         assert!(agg.has_configured_providers());
         assert_eq!(
-            agg.current_config().stremio_addons,
+            agg.current_config().config.stremio_addons,
             vec!["https://addon.example.test".to_owned()]
         );
     }

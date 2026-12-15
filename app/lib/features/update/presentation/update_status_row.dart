@@ -43,7 +43,9 @@ class UpdateStatusRow extends ConsumerWidget {
     final String status;
     String? hint;
     var isError = false;
-    if (inApp && install.busy) {
+    if (inApp && install.installing) {
+      status = l.updateInstalling;
+    } else if (inApp && install.busy) {
       status = install.phase == update_api.UpdateDownloadPhase.verifying
           ? l.updateVerifying
           : l.updateDownloading(install.version ?? result.latestVersion ?? '', install.percent);

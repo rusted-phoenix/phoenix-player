@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/provider_cache.dart';
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/types.dart';
 
@@ -33,6 +34,21 @@ class BrowsePage {
   final int? nextPage;
 
   bool get hasMore => nextPage != null;
+
+  /// Catalog addons sometimes overlap pages or ignore the requested offset.
+  BrowsePage append(int page, List<Object> incoming, int? next) {
+    String id(Object item) => switch (item) {
+      MovieItem m => m.imdbId,
+      ShowItem s => s.imdbId,
+      _ => throw ArgumentError.value(item),
+    };
+    final seen = items.map(id).toSet();
+    final fresh = [for (final item in incoming) if (seen.add(id(item))) item];
+    return BrowsePage(
+      items: fresh.isEmpty ? items : [...items, ...fresh],
+      nextPage: fresh.isNotEmpty && next != null && next > page ? next : null,
+    );
+  }
 }
 
 /// Looks up in the background what these titles are about (Wikidata themes,
@@ -83,8 +99,11 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
 
   @override
   Future<BrowsePage> build() async {
+    ref.cacheFor(query.keywords.trim().isEmpty
+        ? perTitleCacheDuration
+        : const Duration(seconds: 30));
     final first = await _fetch(1);
-    return BrowsePage(items: first.items, nextPage: first.nextPage);
+    return const BrowsePage(items: [], nextPage: 1).append(1, first.items, first.nextPage);
   }
 
   /// Appends the next page (no-op while loading or at the end).
@@ -95,11 +114,8 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
     _loadingMore = true;
     try {
       final next = await _fetch(page);
-      state = AsyncData(BrowsePage(
-        items: [...current.items, ...next.items],
-        // An empty page ends the list.
-        nextPage: next.items.isEmpty ? null : next.nextPage,
-      ));
+      if (!ref.mounted || !identical(state.value, current)) return;
+      state = AsyncData(current.append(page, next.items, next.nextPage));
     } catch (_) {
       // Keep what we have; the user can scroll again to retry.
     } finally {
@@ -109,4 +125,4 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
 }
 
 final browseProvider =
-    AsyncNotifierProvider.family<BrowseNotifier, BrowsePage, BrowseQuery>(BrowseNotifier.new);
+    AsyncNotifierProvider.autoDispose.family<BrowseNotifier, BrowsePage, BrowseQuery>(BrowseNotifier.new);

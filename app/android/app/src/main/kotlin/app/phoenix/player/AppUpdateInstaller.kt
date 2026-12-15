@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-app updates (ADR 0032): hands an APK the Rust side downloaded and verified to
@@ -17,6 +18,17 @@ import java.io.File
  */
 object AppUpdateInstaller {
     private const val TAG = "PhoenixUpdate"
+    private const val IDLE = -1
+    private const val PREPARING = -2
+    private val active = AtomicInteger(IDLE)
+
+    fun isCurrent(sessionId: Int): Boolean = sessionId >= 0 && active.get() == sessionId
+
+    fun finish(sessionId: Int, status: Int, message: String?) {
+        if (sessionId >= 0 && active.compareAndSet(sessionId, IDLE)) {
+            onStatus?.invoke(status, message)
+        }
+    }
 
     /** Called with the installer's final status (`PackageInstaller.STATUS_*`) and message. */
     @Volatile
@@ -27,12 +39,17 @@ object AppUpdateInstaller {
      * UI thread; [done] gets null once the session is committed, or an error message.
      */
     fun install(context: Context, path: String, done: (String?) -> Unit) {
+        if (!active.compareAndSet(IDLE, PREPARING)) {
+            done("An installation is already pending")
+            return
+        }
         val app = context.applicationContext
         Thread {
             val error = try {
                 commit(app, File(path))
                 null
             } catch (e: Exception) {
+                active.compareAndSet(PREPARING, IDLE)
                 Log.w(TAG, "update install failed", e)
                 e.message ?: e.javaClass.simpleName
             }
@@ -47,24 +64,31 @@ object AppUpdateInstaller {
         params.setAppPackageName(context.packageName)
         params.setSize(apk.length())
         val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("update.apk", 0, apk.length()).use { output ->
-                    input.copyTo(output, 1 shl 16)
-                    session.fsync(output)
+        active.set(sessionId)
+        try {
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("update.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output, 1 shl 16)
+                        session.fsync(output)
+                    }
                 }
+                // Mutable: the installer adds the status extras. Explicit: Android 14+
+                // refuses mutable PendingIntents with implicit intents.
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val status = PendingIntent.getBroadcast(
+                    context,
+                    sessionId,
+                    Intent(context, UpdateInstallReceiver::class.java),
+                    flags,
+                )
+                session.commit(status.intentSender)
             }
-            // Mutable: the installer adds the status extras. Explicit: Android 14+
-            // refuses mutable PendingIntents with implicit intents.
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-            val status = PendingIntent.getBroadcast(
-                context,
-                sessionId,
-                Intent(context, UpdateInstallReceiver::class.java),
-                flags,
-            )
-            session.commit(status.intentSender)
+        } catch (e: Exception) {
+            active.compareAndSet(sessionId, IDLE)
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
         }
     }
 }
@@ -72,6 +96,8 @@ object AppUpdateInstaller {
 /** Receives the installer session's status: shows Android's prompt, reports the result. */
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (!AppUpdateInstaller.isCurrent(sessionId)) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
@@ -80,13 +106,17 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             } else {
                 intent.getParcelableExtra(Intent.EXTRA_INTENT)
             }
-            if (confirm != null) {
+            try {
+                requireNotNull(confirm)
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(confirm)
-                return
+            } catch (e: Exception) {
+                runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+                AppUpdateInstaller.finish(sessionId, PackageInstaller.STATUS_FAILURE, e.message)
             }
+            return
         }
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-        AppUpdateInstaller.onStatus?.invoke(status, message)
+        AppUpdateInstaller.finish(sessionId, status, message)
     }
 }

@@ -3620,6 +3620,24 @@ abstract class AppLocalizations {
   /// **'Version {version} is ready to install.'**
   String updateReady(String version);
 
+  /// No description provided for @libraryWriteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save your changes. Check the available disk space and try again.'**
+  String get libraryWriteFailed;
+
+  /// No description provided for @chooseEpisodeFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the video file for this episode'**
+  String get chooseEpisodeFile;
+
+  /// No description provided for @updateInstalling.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing update…'**
+  String get updateInstalling;
+
   /// No description provided for @updateReadyRestartHint.
   ///
   /// In en, this message translates to:

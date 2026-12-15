@@ -199,10 +199,11 @@ pub async fn import_sources_json(input: String) -> Result<SourcesImportSummary> 
         run(async move { Ok(sources.fetch_bundle_json(&url).await?) }).await?
     };
 
-    let mut settings = st.store.load_settings();
+    let previous = st.store.load_settings();
+    let mut settings = previous.clone();
     let summary = merge_bundle_into_settings(&raw_json, &mut settings)?;
     st.store.save_settings(settings.clone())?;
-    apply_sources_settings(st, &settings);
+    apply_sources_settings(st, &previous, &settings);
     Ok(summary)
 }
 
@@ -242,7 +243,8 @@ pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
     let st = state()?;
     let sources = st.sources.clone();
     let info = run(async move { Ok(sources.inspect_stremio_addon(&url).await?) }).await?;
-    let mut settings = st.store.load_settings();
+    let previous = st.store.load_settings();
+    let mut settings = previous.clone();
     add_inspected_addon(
         &mut settings,
         &info.base_url,
@@ -251,7 +253,7 @@ pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
         info.has_catalog,
     );
     st.store.save_settings(settings.clone())?;
-    apply_sources_settings(st, &settings);
+    apply_sources_settings(st, &previous, &settings);
     Ok(())
 }
 
@@ -261,7 +263,8 @@ pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
 pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) -> Result<()> {
     use phoenix_phone_setup::SourceKind;
     let st = state()?;
-    let mut settings = st.store.load_settings();
+    let previous = st.store.load_settings();
+    let mut settings = previous.clone();
     match kind {
         SourceKind::Stream => settings.stream_addons.retain(|u| u != url),
         SourceKind::Subtitles => settings.subtitle_addons.retain(|u| u != url),
@@ -272,7 +275,7 @@ pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) ->
         }
     }
     st.store.save_settings(settings.clone())?;
-    apply_sources_settings(st, &settings);
+    apply_sources_settings(st, &previous, &settings);
     Ok(())
 }
 

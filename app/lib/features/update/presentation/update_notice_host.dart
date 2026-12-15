@@ -98,7 +98,7 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
   void _onInstallChanged(UpdateInstallState? before, UpdateInstallState now) {
     if (_onPlayer || before == null) return;
     final l = currentL10n;
-    if (now.ready && !before.ready && now.error == null) {
+    if (now.ready && !before.ready && !before.installing && now.error == null) {
       final method = ref.read(updateCheckProvider).value?.installMethod;
       if (method == null) return;
       _snack(

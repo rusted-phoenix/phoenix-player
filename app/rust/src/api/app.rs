@@ -249,23 +249,44 @@ pub(crate) fn build_custom_subtitle_providers(
         .collect()
 }
 
-/// Applies source, catalog, and subtitle addon settings live without restart.
-pub(crate) fn apply_sources_settings(st: &AppState, settings: &StoredSettings) {
-    match st
-        .catalog
-        .configure(settings.custom_catalog_addon.as_deref())
-    {
-        Ok(true) => st.recommender.clear_cache(),
-        Ok(false) => {}
-        Err(e) => tracing::warn!(error = %e, "failed to apply catalog settings"),
+fn same_addons(before: &[String], after: &[String]) -> bool {
+    fn normalized(url: &str) -> &str {
+        url.trim().trim_end_matches('/')
     }
-    st.sources.configure(SourcesConfig {
-        stremio_addons: settings.stream_addons.clone(),
-    });
-    if let Ok(mut g) = st.custom_subtitle_addons.write() {
-        *g = build_custom_subtitle_providers(&settings.subtitle_addons);
+    before
+        .iter()
+        .map(|url| normalized(url))
+        .eq(after.iter().map(|url| normalized(url)))
+}
+
+/// Reconfigure only affected providers. Keep unrelated cached results and cooldowns.
+pub(crate) fn apply_sources_settings(
+    st: &AppState,
+    previous: &StoredSettings,
+    settings: &StoredSettings,
+) {
+    if previous.custom_catalog_addon != settings.custom_catalog_addon {
+        match st
+            .catalog
+            .configure(settings.custom_catalog_addon.as_deref())
+        {
+            Ok(true) => st.recommender.clear_cache(),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "failed to apply catalog settings"),
+        }
     }
-    st.subtitles.clear_cache();
+    if !same_addons(&previous.stream_addons, &settings.stream_addons) {
+        st.sources.configure(SourcesConfig {
+            stremio_addons: settings.stream_addons.clone(),
+        });
+    }
+    if !same_addons(&previous.subtitle_addons, &settings.subtitle_addons) {
+        let providers = build_custom_subtitle_providers(&settings.subtitle_addons);
+        if let Ok(mut g) = st.custom_subtitle_addons.write() {
+            *g = providers;
+        }
+        st.subtitles.clear_cache();
+    }
 }
 
 /// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).
@@ -473,6 +494,21 @@ fn open_secret_store(_data_root: &Path) -> Arc<dyn SecretStore> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn addon_cache_identity_preserves_order_and_ignores_trailing_slashes() {
+        let urls = [
+            "https://a.example.test".to_owned(),
+            "https://b.example.test".to_owned(),
+        ];
+        let formatted = urls.clone().map(|url| format!(" {url}/ "));
+        assert!(super::same_addons(&urls, &formatted));
+        assert!(!super::same_addons(&urls, &urls[..1]));
+        assert!(!super::same_addons(
+            &urls,
+            &[urls[1].clone(), urls[0].clone()]
+        ));
+    }
+
     use super::*;
 
     /// The keychain take-over on macOS must name every saved secret once.

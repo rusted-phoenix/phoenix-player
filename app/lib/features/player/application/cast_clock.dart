@@ -16,7 +16,10 @@ class CastClock {
   double get positionSecs => _secs;
 
   /// Playback (re)starts at [secs]: casting began, or a seek landed.
-  void start(double secs) => _secs = secs < 0 ? 0 : secs;
+  void start(double secs) {
+    _lastReport = null;
+    _secs = secs < 0 ? 0 : secs;
+  }
 
   /// One second passed; it counts only while the device plays.
   void tick({required bool playing}) {
@@ -25,12 +28,12 @@ class CastClock {
 
   /// One second passed and the device last reported [reportedSecs] (`null`:
   /// it doesn't report). A new report replaces the count; a repeated one is
-  /// the same old answer, so the clock counts on from where it is.
+  /// only interpolated across two normal poll intervals.
   void sync(int? reportedSecs, {required bool playing}) {
     if (reportedSecs != null && reportedSecs != _lastReport) {
-      _lastReport = reportedSecs;
       start(reportedSecs.toDouble());
-    } else {
+      _lastReport = reportedSecs;
+    } else if (reportedSecs == null || _secs < reportedSecs + 4) {
       tick(playing: playing);
     }
   }

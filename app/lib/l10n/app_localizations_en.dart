@@ -2186,6 +2186,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get libraryWriteFailed =>
+      'Could not save your changes. Check the available disk space and try again.';
+
+  @override
+  String get chooseEpisodeFile => 'Choose the video file for this episode';
+
+  @override
+  String get updateInstalling => 'Installing update…';
+
+  @override
   String get updateReadyRestartHint =>
       'Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.';
 

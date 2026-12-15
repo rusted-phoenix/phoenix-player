@@ -86,11 +86,11 @@ List<WatchProgressItem> listContinueWatching() =>
     RustLib.instance.api.crateApiStoreListContinueWatching();
 
 /// Saves playback progress (auto-marks watched and clears at >= 90%).
-void saveWatchProgress({required WatchProgressItem progress}) =>
+Future<void> saveWatchProgress({required WatchProgressItem progress}) =>
     RustLib.instance.api.crateApiStoreSaveWatchProgress(progress: progress);
 
 /// Clears a saved resume entry.
-void clearWatchProgress({required String key}) =>
+Future<void> clearWatchProgress({required String key}) =>
     RustLib.instance.api.crateApiStoreClearWatchProgress(key: key);
 
 /// Returns the torrent cache directory path and current disk usage in bytes.

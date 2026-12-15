@@ -2213,6 +2213,16 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get libraryWriteFailed =>
+      'Impossible d’enregistrer les modifications. Vérifiez l’espace disque disponible et réessayez.';
+
+  @override
+  String get chooseEpisodeFile => 'Choisissez le fichier vidéo de cet épisode';
+
+  @override
+  String get updateInstalling => 'Installation de la mise à jour…';
+
+  @override
   String get updateReadyRestartHint =>
       'Phoenix Player se ferme, l’installe et se rouvre. Les téléchargements en cours reprennent ensuite.';
 

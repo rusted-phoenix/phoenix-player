@@ -91,28 +91,36 @@ pub(crate) fn pause_saved_torrents(dir: &Path) -> HashSet<String> {
     running
 }
 
-/// Info-hashes (lowercase hex) of saved background downloads.
-pub(crate) fn load_downloads(dir: &Path) -> HashSet<String> {
-    std::fs::read(dir.join(DOWNLOADS_FILE))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Vec<String>>(&raw).ok())
-        .map(|v| v.into_iter().map(|h| h.to_ascii_lowercase()).collect())
-        .unwrap_or_default()
+/// Create an empty ownership record only when none exists, never truncate one.
+pub(crate) fn initialize_downloads(dir: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    match std::fs::File::create_new(dir.join(DOWNLOADS_FILE)) {
+        Ok(mut file) => file.write_all(b"[]"),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
-/// Saves the info-hashes of background downloads (sorted, so the file is stable).
-pub(crate) fn save_downloads(dir: &Path, hashes: &HashSet<String>) {
+/// Info-hashes (lowercase hex) of saved background downloads.
+pub(crate) fn load_downloads(dir: &Path) -> Option<HashSet<String>> {
+    let raw = std::fs::read(dir.join(DOWNLOADS_FILE)).ok()?;
+    let hashes: Vec<String> = serde_json::from_slice(&raw).ok()?;
+    hashes
+        .into_iter()
+        .map(|hash| {
+            (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| hash.to_ascii_lowercase())
+        })
+        .collect()
+}
+
+/// Saves a sorted snapshot. The caller serializes snapshots through the rename.
+pub(crate) fn save_downloads(dir: &Path, hashes: &HashSet<String>) -> std::io::Result<()> {
     let mut list: Vec<&String> = hashes.iter().collect();
     list.sort();
-    let result = serde_json::to_vec(&list)
-        .map_err(std::io::Error::other)
-        .and_then(|bytes| {
-            std::fs::create_dir_all(dir)?;
-            write_atomic(&dir.join(DOWNLOADS_FILE), &bytes)
-        });
-    if let Err(e) = result {
-        tracing::warn!(error = %e, "couldn't save the downloads list");
-    }
+    std::fs::create_dir_all(dir)?;
+    write_atomic(&dir.join(DOWNLOADS_FILE), &serde_json::to_vec(&list)?)
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -212,10 +220,17 @@ mod tests {
     #[test]
     fn downloads_list_round_trips() {
         let dir = temp_dir("downloads").join(SESSION_DIR_NAME);
-        assert!(load_downloads(&dir).is_empty());
-        let set = HashSet::from(["c333".to_owned(), "a111".to_owned()]);
-        save_downloads(&dir, &set);
-        assert_eq!(load_downloads(&dir), set);
+        assert!(load_downloads(&dir).is_none());
+        save_downloads(&dir, &HashSet::new()).expect("download fixture");
+        assert_eq!(load_downloads(&dir), Some(HashSet::new()));
+        let set = HashSet::from(["c".repeat(40), "a".repeat(40)]);
+        save_downloads(&dir, &set).expect("download fixture");
+        assert_eq!(load_downloads(&dir), Some(set));
+        for bad in ["[", r#"["truncated"]"#] {
+            std::fs::write(dir.join(DOWNLOADS_FILE), bad).expect("download fixture");
+            initialize_downloads(&dir).expect("download fixture");
+            assert!(load_downloads(&dir).is_none());
+        }
         let _ = std::fs::remove_dir_all(dir.parent().expect("parent"));
     }
 }

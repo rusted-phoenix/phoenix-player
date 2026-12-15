@@ -25,6 +25,7 @@ pub fn save_settings(settings: StoredSettingsItem) -> Result<()> {
     let st = state()?;
     let stored: StoredSettings = settings.into();
     let (down_bps, up_bps) = compute_rate_limits(&stored);
+    let previous = st.store.load_settings();
     st.store.save_settings(stored.clone())?;
     st.engine.set_rate_limits(down_bps, up_bps);
     st.engine
@@ -34,7 +35,7 @@ pub fn save_settings(settings: StoredSettingsItem) -> Result<()> {
     let share = sharing_on(&stored);
     st.runtime
         .spawn(async move { engine.set_sharing(share).await });
-    apply_sources_settings(st, &stored);
+    apply_sources_settings(st, &previous, &stored);
     Ok(())
 }
 
@@ -183,13 +184,11 @@ pub fn list_continue_watching() -> Result<Vec<WatchProgressItem>> {
 }
 
 /// Saves playback progress (auto-marks watched and clears at >= 90%).
-#[flutter_rust_bridge::frb(sync)]
 pub fn save_watch_progress(progress: WatchProgressItem) -> Result<()> {
     Ok(state()?.store.save_progress(progress.into())?)
 }
 
 /// Clears a saved resume entry.
-#[flutter_rust_bridge::frb(sync)]
 pub fn clear_watch_progress(key: String) -> Result<()> {
     Ok(state()?.store.clear_progress(&key)?)
 }

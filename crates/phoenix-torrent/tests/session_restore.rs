@@ -124,6 +124,68 @@ async fn downloaded_file_opens_from_its_magnet_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn damaged_queue_never_turns_downloads_into_disposable_streams() {
+    let dir = temp_dir("damaged-queue");
+    let (torrent, _) = seeded_file(&dir).await;
+    let engine = RqbitEngine::start(config(&dir, false)).await.unwrap();
+    engine
+        .queue_download_input(
+            &TorrentInput::TorrentBytes(torrent),
+            &FileHint::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    engine.shutdown().await;
+    drop(engine);
+    let path = dir.join(".phoenix-session/downloads.json");
+    for damage in ["truncated", "missing", "unreadable"] {
+        match damage {
+            "truncated" => std::fs::write(&path, "[").unwrap(),
+            "missing" => std::fs::remove_file(&path).unwrap(),
+            _ => std::fs::create_dir(&path).unwrap(),
+        }
+        let engine = RqbitEngine::start(config(&dir, false)).await.unwrap();
+        assert!(dir.join(FILE_NAME).exists());
+        assert_eq!(engine.list_managed().len(), 1);
+        assert_eq!(engine.storage_space().reclaimable_bytes, 0);
+        match damage {
+            "truncated" => assert_eq!(std::fs::read_to_string(&path).unwrap(), "["),
+            "missing" => assert!(!path.exists()),
+            _ => assert!(path.is_dir()),
+        }
+        engine.shutdown().await;
+        drop(engine);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_player_reference_closes_once_even_for_a_shared_torrent() {
+    let dir = temp_dir("balanced");
+    let (torrent, _) = seeded_file(&dir).await;
+    let engine = RqbitEngine::start(config(&dir, false)).await.unwrap();
+    let input = TorrentInput::TorrentBytes(torrent);
+    let hint = FileHint::default();
+    let current = engine
+        .start_stream_input(&input, &hint, None, false)
+        .await
+        .unwrap();
+    let next = engine
+        .start_stream_input(&input, &hint, None, false)
+        .await
+        .unwrap();
+    engine.stop_stream(&current.id, true).await.unwrap();
+    assert!(engine.stats(&next.id).is_ok());
+    engine.stop_stream(&next.id, true).await.unwrap();
+    assert!(engine.list_managed().is_empty());
+    assert!(!dir.join(FILE_NAME).exists());
+    engine.shutdown().await;
+    drop(engine);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn streams_go_at_restart_when_files_are_not_kept_but_downloads_stay() {
     let dir = temp_dir("not-kept");
     let stream_dir = dir.join("stream");

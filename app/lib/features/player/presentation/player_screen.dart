@@ -38,6 +38,7 @@ import '../../downloads/application/drop_providers.dart';
 import '../../sources/presentation/sources_section.dart' show friendlySourceError;
 import '../../cast/application/cast_error.dart';
 import '../application/cast_clock.dart';
+import '../application/cast_lifecycle.dart';
 import '../application/trakt_scrobble.dart';
 import '../application/device_decoders.dart';
 import '../application/keep_awake.dart';
@@ -329,6 +330,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Screen on while a video plays here or a cast runs (the phone is the TV's server).
   final KeepAwake _keepAwake = KeepAwake();
   bool _playingHere = false;
+  static final _casts = CastLifecycle(cast_api.castStop);
+  final _castOwner = Object();
   bool _castBusy = false;
   /// Estimated TV position (DLNA / Chromecast don't report it), for relative seeks.
   final CastClock _castClock = CastClock();
@@ -449,7 +452,68 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _scheduleHideControls();
   }
 
-  Future<void> _start(PlayRequest req) async {
+  int? _chosenFileIndex;
+
+  Future<StreamInfo> _openStream(PlayRequest req) async {
+    Future<StreamInfo> open(int? index) => stream.startStream(
+      magnet: req.source.magnet,
+      fileHint: req.source.fileHint,
+      season: req.season,
+      episode: req.episode,
+      fileIndex: index,
+      freeSpace: !_keepCacheAfterPlayback,
+    );
+    try {
+      return await open(req.fileIndex ?? req.source.fileIndex);
+    } catch (e) {
+      if (!'$e'.contains('episode_file_required') || _disposed || _closing || req != _active) {
+        rethrow;
+      }
+      _openingTimer?.cancel();
+      final listing = await stream.listTorrentFiles(magnetOrPath: req.source.magnet);
+      if (!mounted || _closing || req != _active) rethrow;
+      final videos = listing.files.where((file) => isEpisodeVideo(file.path)).toList();
+      if (videos.isEmpty) rethrow;
+      final index = await showDialog<int>(
+        context: context,
+        builder: (context) => PhoenixGlassAlert(
+          title: Text(context.l10n.chooseEpisodeFile),
+          content: SizedBox(
+            width: 480,
+            height: 320,
+            child: ListView.builder(
+              itemCount: videos.length,
+              itemBuilder: (context, i) => ListTile(
+                autofocus: i == 0,
+                title: Text(videos[i].path),
+                onTap: () => Navigator.of(context).pop(videos[i].index),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.l10n.cancel)),
+          ],
+        ),
+      );
+      if (index == null || !mounted || _closing || req != _active) rethrow;
+      _chosenFileIndex = index;
+      return open(index);
+    }
+  }
+
+  Future<void> _start(PlayRequest req, {
+    StreamInfo? previous,
+    StreamInfo? preload,
+    bool sharedPack = false,
+  }) async {
+    bool current() => !_disposed && !_closing && req == _active;
+    if (!current()) {
+      if (previous != null) await _finalizeStream(previous.id);
+      if (preload != null) await _finalizeStream(preload.id);
+      return;
+    }
+    _chosenFileIndex = null;
+    _lastSavedProgress = null;
     _didResumeSeek = false;
     _stall.reset();
     _stallReason = null;
@@ -487,23 +551,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       unawaited(_fetchOnlineSubtitles(req));
     }
     try {
-      // Also for a preloaded next episode: the engine reuses the torrent and resumes
-      // it if the prefetch paused it.
-      final info = await stream.startStream(
-        magnet: req.source.magnet,
-        fileHint: req.source.fileHint,
-        season: req.season,
-        episode: req.episode,
-        fileIndex: req.fileIndex ?? req.source.fileIndex,
-        // Short of room: earlier streams of this session may go, unless the
-        // user keeps downloaded files.
-        freeSpace: !_keepCacheAfterPlayback,
+      final info = await acquireStream<StreamInfo>(
+        previous: previous,
+        preload: preload,
+        sharedPack: sharedPack,
+        current: current,
+        release: (item) => _finalizeStream(item.id),
+        open: () => _openStream(req),
       );
+      if (info == null) return;
       if (req == _active) _openingTimer?.cancel();
-      if (_disposed || _closing || req != _active) {
-        if (!_streamTorrentInUse(info.id)) {
-          await stream.stopStream(id: info.id, deleteFiles: !_keepCacheAfterPlayback);
-        }
+      if (!current()) {
+        await _finalizeStream(info.id);
         return;
       }
       setState(() => _info = info);
@@ -513,17 +572,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       await _video.platform.future;
       if (_disposed || _closing || req != _active) return;
       await _tuneForStreaming();
+      if (!current()) return;
       _attachPerfStats();
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
       if (req.initialCastDevice != null) {
         await _startCastingTo(req.initialCastDevice!, info);
       } else {
-        _mediaOpened = true;
-        await _player.open(Media(info.url));
-        if (_playbackRate != 1.0) {
-          unawaited(_player.setRate(_playbackRate));
-        }
+        await _openLocal(info);
       }
     } catch (e) {
       if (!_disposed && !_closing && req == _active) {
@@ -590,7 +646,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final pos = _player.state.position.inSeconds;
     final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
     final next = cur.withSource(alt, resumePositionSecs: resume);
-    final oldId = _info?.id;
+    final previous = _info;
+    final preload = _preloadedNextInfo;
+    _preloadedNextInfo = null;
+    _nextRequest = null;
     final paused = _scrobbles.playingChanged(false);
     if (paused != null) _scrobble(paused);
     _poll?.cancel();
@@ -602,16 +661,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _stallReason = null;
       _nextCountdownSecs = null;
     });
-    await _player.stop();
-    if (oldId != null && !_streamTorrentInUse(oldId)) {
-      await _finalizeStream(oldId);
-      if (mounted) {
-        ref.invalidate(cachedTorrentHashesProvider);
-        ref.invalidate(cacheStatsProvider);
-      }
+    await _stopForTransition();
+    if (preload != null) await _finalizeStream(preload.id);
+    if (!_disposed && !_closing) {
+      _showOsd(currentL10n.osdTryingSource(alt.quality, currentL10n.seedCount(alt.seeds)));
     }
-    _showOsd(currentL10n.osdTryingSource(alt.quality, currentL10n.seedCount(alt.seeds)));
-    await _start(next);
+    await _start(next, previous: previous,
+        sharedPack: cur.infoHash != null && cur.infoHash == next.infoHash);
   }
 
   /// Auto-selects subtitles in strict priority order:
@@ -943,8 +999,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  Future<void> _openLocal(StreamInfo info) async {
+    _mediaOpened = true;
+    await _player.open(Media(info.url));
+    if (!_disposed && !_closing && _playbackRate != 1.0) {
+      unawaited(_player.setRate(_playbackRate));
+    }
+  }
+
   Future<void> _startCastingTo(CastDeviceItem device, StreamInfo info) async {
-    if (_castBusy) return;
+    bool current() => !_disposed && !_closing && mounted && identical(_info, info);
+    if (_castBusy || !current()) return;
+    final wasPlaying = _player.state.playing;
     setState(() => _castBusy = true);
     try {
       final localPos = _player.state.position.inSeconds;
@@ -955,46 +1021,56 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               ? _active.resumePositionSecs
               : null);
       _castClock.start((resumeSecs ?? localPos).toDouble());
-      await _player.pause();
+      if (_mediaOpened) await _player.pause();
+      if (!current()) return;
       // The subtitle the player shows goes to the TV too (external players get the file).
       final sub = await _castSubtitle(toDevice: device.kind != 'external');
-      final session = await cast_api.castStream(
-        device: device,
-        streamUrl: info.url,
-        fileName: info.fileName,
-        title: _active.title,
-        posterUrl: _active.mediaSnapshot?.poster,
-        subtitlePath: sub.path,
-        subtitleLanguage: sub.language,
-        startPositionSecs: resumeSecs,
+      await _casts.start<CastSessionItem>(
+        owner: _castOwner,
+        current: current,
+        load: () => cast_api.castStream(
+          device: device,
+          streamUrl: info.url,
+          fileName: info.fileName,
+          title: _active.title,
+          posterUrl: _active.mediaSnapshot?.poster,
+          subtitlePath: sub.path,
+          subtitleLanguage: sub.language,
+          startPositionSecs: resumeSecs,
+        ),
+        attach: (session) {
+          _castSubtitleKey = '${sub.path}|${sub.language}';
+          final isExternal = device.kind == 'external';
+          _lastPlaybackWasExternal = isExternal;
+          _savedExternalOnce = false;
+          if (isExternal) {
+            _externalPositionSecs = session.positionSecs ?? resumeSecs;
+            _externalDurationSecs = session.durationSecs ?? (localDur > 0 ? localDur : null);
+          }
+          setState(() {
+            _castSession = session;
+            _controlsVisible = true;
+          });
+          _showOsd(
+            isExternal && resumeSecs != null
+                ? currentL10n.osdOpeningAt(device.name, formatTimestamp(resumeSecs))
+                : isExternal
+                    ? currentL10n.osdOpeningIn(device.name)
+                    : currentL10n.castingTo(device.name),
+          );
+        },
       );
-      _castSubtitleKey = '${sub.path}|${sub.language}';
-      if (!_disposed && mounted) {
-        final isExternal = device.kind == 'external';
-        _lastPlaybackWasExternal = isExternal;
-        _savedExternalOnce = false;
-        if (isExternal) {
-          _externalPositionSecs = session.positionSecs ?? resumeSecs;
-          _externalDurationSecs = session.durationSecs ?? (localDur > 0 ? localDur : null);
-        }
-        setState(() {
-          _castSession = session;
-          _castBusy = false;
-          _controlsVisible = true;
-        });
-        _showOsd(
-          isExternal && resumeSecs != null
-              ? currentL10n.osdOpeningAt(device.name, formatTimestamp(resumeSecs))
-              : isExternal
-                  ? currentL10n.osdOpeningIn(device.name)
-                  : currentL10n.castingTo(device.name),
-        );
-      }
     } catch (e) {
-      if (!_disposed && mounted) {
-        setState(() => _castBusy = false);
+      if (current()) {
         _showOsd(currentL10n.osdCastFailed(friendlyCastError(e)));
+        if (!_mediaOpened) {
+          await _openLocal(info);
+        } else if (wasPlaying) {
+          await _player.play();
+        }
       }
+    } finally {
+      if (!_disposed && mounted) setState(() => _castBusy = false);
     }
   }
 
@@ -1109,15 +1185,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final fromTv = tv != null && tv.device.kind != 'external';
     // Save where the TV or external player got to before handing back to libmpv.
     if (_lastPlaybackWasExternal || fromTv) {
-      _persistProgress();
+      await _persistProgress();
+      if (_disposed || _closing) return;
     }
     final resumeAt = _lastPlaybackWasExternal
         ? _externalPositionSecs
         : (fromTv ? _castClock.positionSecs.round() : null);
     try {
-      await cast_api.castStop();
+      await _casts.stop(_castOwner);
     } catch (_) {}
-    if (!_disposed && mounted) {
+    if (!_disposed && !_closing && mounted && identical(_info, info)) {
       _lastPlaybackWasExternal = false;
       setState(() => _castSession = null);
       if (info != null) {
@@ -1206,7 +1283,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (e) {
       debugPrint('cast poll failed: $e');
     }
-    final playing = live?.playing ?? cast.playing;
+    final playing = live?.playing ?? false;
     _castClock.sync(live?.positionSecs, playing: playing);
     // Trakt hears what the TV does: that's what the user is watching.
     final action = _scrobbles.playingChanged(playing);
@@ -1303,7 +1380,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
     _scrobble(_scrobbles.completed(), progress: 100);
-    _persistProgress(forceCompleted: true);
+    unawaited(_persistProgress(forceCompleted: true));
   }
 
   /// Looks up the episode after [req] (show's episode list + that episode's addon
@@ -1374,15 +1451,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         freeSpace: false,
       );
       if (_disposed || _closing || _nextRequest != next) {
-        if (!_streamTorrentInUse(info.id)) {
-          unawaited(stream.stopStream(id: info.id, deleteFiles: !_keepCacheAfterPlayback));
-        }
+        await _finalizeStream(info.id);
         return;
       }
       _preloadedNextInfo = info;
     } catch (e) {
+      if (_disposed || _closing || _nextRequest != next) return;
       // Doesn't fit: don't try again (it starts, with room made, when played).
-      if (parseNotEnoughSpace(e) != null) return;
+      if (parseNotEnoughSpace(e) != null || '$e'.contains('episode_file_required')) return;
       // No peers yet, VPN kill switch, ...: try again in a minute.
       debugPrint('next episode download failed: $e');
       _preloadingNextMagnet = null;
@@ -1390,17 +1466,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
-  /// True while the player still streams from (or has preloaded) the torrent behind
-  /// [streamId]. Finalizing it then would stop or delete that torrent too (season packs:
-  /// every episode is a file of one torrent). Closing finalizes everything anyway.
-  bool _streamTorrentInUse(String streamId) {
-    if (_disposed || _closing) return false;
-    return sharesTorrentWith(streamId, [_info?.id, _preloadedNextInfo?.id]);
+  Future<void> _stopForTransition() async {
+    try {
+      await _player.stop();
+    } catch (e) {
+      debugPrint('stop before transition failed: $e');
+    }
   }
 
   Future<void> _finalizeStream(String id) async {
     try {
       await stream.stopStream(id: id, deleteFiles: !_keepCacheAfterPlayback);
+      if (mounted && !_disposed && !_closing) {
+        ref.invalidate(cachedTorrentHashesProvider);
+        ref.invalidate(cacheStatsProvider);
+      }
     } catch (e) {
       debugPrint('stopStream($id) failed: $e');
     }
@@ -1410,15 +1490,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final next = _nextRequest;
     if (next == null || _disposed || _closing) return;
     _leaveScrobble();
-    _persistProgress();
+    final saved = _persistProgress();
     final preloaded = _preloadedNextInfo;
     _preloadedNextInfo = null;
-    final oldId = _info?.id;
+    _nextRequest = null;
+    final previous = _info;
     final oldHash = _active.infoHash;
-    // Next episode from the same season pack: keep the torrent (stopping the old stream
-    // would pause or delete the torrent the next episode streams from).
     final sameTorrent = (oldHash != null && oldHash == next.infoHash) ||
-        (oldId != null && preloaded != null && sharesTorrentWith(oldId, [preloaded.id]));
+        (previous != null && preloaded != null && sharesTorrentWith(previous.id, [preloaded.id]));
     _poll?.cancel();
     _progressNotifier.value = null;
     setState(() {
@@ -1428,15 +1507,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _nextCountdownSecs = null;
       _nextCountdownDismissed = false;
     });
-    await _player.stop();
-    if (oldId != null && !sameTorrent) {
-      await _finalizeStream(oldId);
-      if (mounted) {
-        ref.invalidate(cachedTorrentHashesProvider);
-        ref.invalidate(cacheStatsProvider);
-      }
-    }
-    await _start(next);
+    await _stopForTransition();
+    await saved;
+    await _start(next, previous: previous, preload: preloaded, sharedPack: sameTorrent);
   }
 
   String _mpvLangCodes(String label) => switch (label.toLowerCase()) {
@@ -1569,7 +1642,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           if (action != null) _scrobble(action);
           if (!_savedExternalOnce && extPos >= kMinResumeSecs) {
             _savedExternalOnce = true;
-            _persistProgress();
+            unawaited(_persistProgress());
           }
         }
         if (mounted &&
@@ -1645,11 +1718,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
     if (_ticks % 5 == 0) {
-      _persistProgress();
+      unawaited(_persistProgress());
     }
   }
 
-  void _persistProgress({bool forceCompleted = false}) {
+  Future<void> _persistProgress({bool forceCompleted = false}) async {
+    final request = _active;
     if (_disposed || !mounted) return;
     final key = _active.progressKey;
     final media = _active.mediaSnapshot;
@@ -1658,14 +1732,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (dur <= 0) return;
     final pos = forceCompleted ? dur : rawPos;
     if (pos < kMinResumeSecs && !forceCompleted) return;
-    final fileIndex = _active.fileIndex ?? _active.source.fileIndex;
+    final fileIndex = _chosenFileIndex ?? _active.fileIndex ?? _active.source.fileIndex;
     // Paused, or the same second as the last save: nothing new to store, so
     // skip the store write and the Continue Watching reload.
     final signature = '$key|$pos|$dur|$fileIndex|${_active.source.magnet}';
     if (signature == _lastSavedProgress) return;
-    _lastSavedProgress = signature;
     try {
-      ref.read(continueWatchingProvider.notifier).save(
+      final saved = await ref.read(continueWatchingProvider.notifier).save(
             WatchProgressItem(
               key: key,
               media: media,
@@ -1680,13 +1753,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               updatedAt: 0,
             ),
           );
+      if (!saved || _disposed || !mounted) return;
+      if (request == _active) _lastSavedProgress = signature;
       // Past 90 % the store marks the title / episode watched: reload the
       // library once for it, not on every later save.
       if (pos / dur >= 0.90 && _libraryReloadedFor != key) {
         _libraryReloadedFor = key;
         final library = ref.read(libraryProvider.notifier)..reload();
         // An episode played to the end may finish the whole show.
-        if (_active.season != null) unawaited(library.syncShowWatched(media.imdbId));
+        if (request.season != null) unawaited(library.syncShowWatched(media.imdbId));
       }
     } catch (e) {
       debugPrint('persistProgress failed: $e');
@@ -1706,13 +1781,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _leaveScrobble();
     _closing = true;
-    _persistProgress();
+    _streamFinalized = true;
+    final saved = _persistProgress();
     _poll?.cancel();
     _openingTimer?.cancel();
     if (_castSession != null) {
       _castSession = null;
       try {
-        await cast_api.castStop().timeout(const Duration(seconds: 2));
+        await _casts.stop(_castOwner).timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
     if (_isFullScreen || _enteredFullScreenHere) {
@@ -1722,9 +1798,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     try {
       await _player.stop();
     } catch (_) {}
+    await saved;
     // Finalize (delete or pause) torrent stream AFTER players release file handles
     // and BEFORE invalidating cache providers, so Details never sees stale Cached badges.
-    _streamFinalized = true;
     final id = _info?.id;
     if (id != null) {
       await _finalizeStream(id);
@@ -2228,7 +2304,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Save progress BEFORE setting _disposed (never read Riverpod ref after super/unmount).
     if (!_closing) {
       _leaveScrobble();
-      _persistProgress();
+      unawaited(_persistProgress());
     }
     _disposed = true;
     _closing = true;
@@ -2262,7 +2338,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     unawaited(exitMobilePlayerMode());
     if (_castSession != null) {
-      unawaited(cast_api.castStop());
+      unawaited(_casts.stop(_castOwner).catchError((Object _) {}));
     }
     // Always stop and dispose libmpv unconditionally (never call ref.read here!).
     unawaited(
@@ -2272,11 +2348,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _streamFinalized = true;
       final id = _info?.id;
       if (id != null) {
-        unawaited(stream.stopStream(id: id, deleteFiles: !_keepCacheAfterPlayback));
+        unawaited(_finalizeStream(id));
       }
       final preloadedId = _preloadedNextInfo?.id;
       if (preloadedId != null) {
-        unawaited(stream.stopStream(id: preloadedId, deleteFiles: !_keepCacheAfterPlayback));
+        unawaited(_finalizeStream(preloadedId));
       }
     }
     _focusNode.dispose();

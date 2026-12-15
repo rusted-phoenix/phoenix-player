@@ -421,15 +421,16 @@ fn wire__crate__api__store__clear_torrent_cache_impl(
     )
 }
 fn wire__crate__api__store__clear_watch_progress_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "clear_watch_progress",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -443,12 +444,14 @@ fn wire__crate__api__store__clear_watch_progress_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_key = <String>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                (move || {
-                    let output_ok = crate::api::store::clear_watch_progress(api_key)?;
-                    std::result::Result::Ok(output_ok)
-                })(),
-            )
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::store::clear_watch_progress(api_key)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
         },
     )
 }
@@ -2246,15 +2249,16 @@ fn wire__crate__api__store__save_settings_impl(
     )
 }
 fn wire__crate__api__store__save_watch_progress_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "save_watch_progress",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -2269,12 +2273,14 @@ fn wire__crate__api__store__save_watch_progress_impl(
             let api_progress =
                 <crate::api::types::WatchProgressItem>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                (move || {
-                    let output_ok = crate::api::store::save_watch_progress(api_progress)?;
-                    std::result::Result::Ok(output_ok)
-                })(),
-            )
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::store::save_watch_progress(api_progress)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
         },
     )
 }
@@ -4767,6 +4773,7 @@ fn pde_ffi_dispatcher_primary_impl(
         8 => wire__crate__api__cast__cast_stream_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__update__check_for_update_impl(port, ptr, rust_vec_len, data_len),
         10 => wire__crate__api__store__clear_torrent_cache_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__store__clear_watch_progress_impl(port, ptr, rust_vec_len, data_len),
         12 => wire__crate__api__cast__discover_cast_devices_impl(port, ptr, rust_vec_len, data_len),
         13 => {
             wire__crate__api__subtitles__download_subtitle_impl(port, ptr, rust_vec_len, data_len)
@@ -4840,6 +4847,7 @@ fn pde_ffi_dispatcher_primary_impl(
         58 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
         59 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
         61 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__store__save_watch_progress_impl(port, ptr, rust_vec_len, data_len),
         64 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
         67 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
         68 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
@@ -4910,7 +4918,6 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__cast__active_cast_session_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__store__clear_watch_progress_impl(ptr, rust_vec_len, data_len),
         14 => wire__crate__api__sources__export_sources_json_impl(ptr, rust_vec_len, data_len),
         19 => wire__crate__api__store__get_settings_impl(ptr, rust_vec_len, data_len),
         20 => {
@@ -4940,7 +4947,6 @@ fn pde_ffi_dispatcher_sync_impl(
         54 => wire__crate__api__catalog__pick_best_source_impl(ptr, rust_vec_len, data_len),
         60 => wire__crate__api__discover__reset_recommendations_impl(ptr, rust_vec_len, data_len),
         62 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__store__save_watch_progress_impl(ptr, rust_vec_len, data_len),
         65 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
         66 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
         70 => wire__crate__api__sources__sources_provider_status_impl(ptr, rust_vec_len, data_len),

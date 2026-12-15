@@ -126,7 +126,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<PlatformInt64> crateApiStoreClearTorrentCache();
 
-  void crateApiStoreClearWatchProgress({required String key});
+  Future<void> crateApiStoreClearWatchProgress({required String key});
 
   Future<List<CastDeviceItem>> crateApiCastDiscoverCastDevices();
 
@@ -284,7 +284,9 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiStoreSaveSettings({required StoredSettingsItem settings});
 
-  void crateApiStoreSaveWatchProgress({required WatchProgressItem progress});
+  Future<void> crateApiStoreSaveWatchProgress({
+    required WatchProgressItem progress,
+  });
 
   Future<List<SubtitleItem>> crateApiSubtitlesSearchSubtitles({
     required String imdbId,
@@ -718,13 +720,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "clear_torrent_cache", argNames: []);
 
   @override
-  void crateApiStoreClearWatchProgress({required String key}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<void> crateApiStoreClearWatchProgress({required String key}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -2185,13 +2192,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "save_settings", argNames: ["settings"]);
 
   @override
-  void crateApiStoreSaveWatchProgress({required WatchProgressItem progress}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<void> crateApiStoreSaveWatchProgress({
+    required WatchProgressItem progress,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_watch_progress_item(progress, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 63,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,

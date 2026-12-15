@@ -74,6 +74,18 @@ void main() {
     expect(silent.positionSecs, 90);
   });
 
+  test('a stale cast cannot finish a movie and a fresh report recovers', () {
+    final clock = CastClock();
+    for (var i = 0; i < 602; i++) {
+      clock.sync(4800, playing: true);
+    }
+    expect(clock.positionSecs, 4804);
+    clock.sync(4820, playing: true);
+    expect(clock.positionSecs, 4820);
+    clock.sync(null, playing: false);
+    expect(clock.positionSecs, 4820);
+  });
+
   group('TV remote in the player', () {
     TvPlayerKey action(LogicalKeyboardKey k, {bool control = false, bool repeat = false}) =>
         tvPlayerKeyAction(k, controlFocused: control, repeat: repeat);

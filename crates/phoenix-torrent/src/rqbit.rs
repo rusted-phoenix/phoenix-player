@@ -24,7 +24,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::num::NonZeroU32;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -288,7 +288,7 @@ pub struct RqbitEngine {
     subtitles: Arc<RwLock<HashMap<String, String>>>,
     /// Numeric torrent IDs explicitly added via [`TorrentEngine::queue_download_input`],
     /// so closing playback never deletes a user's background download.
-    queued_downloads: RwLock<HashSet<usize>>,
+    queued_downloads: Mutex<HashSet<usize>>,
     /// Session folder when [`EngineConfig::persist_session`] is on (the downloads
     /// list is saved there).
     session_dir: Option<PathBuf>,
@@ -508,7 +508,7 @@ impl RqbitEngine {
             server_url,
             session_token,
             subtitles,
-            queued_downloads: RwLock::new(HashSet::new()),
+            queued_downloads: Mutex::new(HashSet::new()),
             session_dir,
             durations,
             kill_switch,
@@ -519,7 +519,11 @@ impl RqbitEngine {
             storage_reserve: config.storage_reserve_bytes,
         };
         engine
-            .adopt_restored(&saved_downloads, &was_running, config.keep_restored_streams)
+            .adopt_restored(
+                saved_downloads.as_ref(),
+                &was_running,
+                config.keep_restored_streams,
+            )
             .await;
         Ok(engine)
     }
@@ -531,7 +535,7 @@ impl RqbitEngine {
     /// were running start again only when sharing is on ([`share::resume_restored`]).
     async fn adopt_restored(
         &self,
-        saved_downloads: &HashSet<String>,
+        saved_downloads: Option<&HashSet<String>>,
         was_running: &HashSet<String>,
         keep_streams: bool,
     ) {
@@ -539,6 +543,13 @@ impl RqbitEngine {
             .session
             .with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
         if restored.is_empty() {
+            // A fresh session needs an explicit empty queue so ordinary temporary
+            // streams can still be cleaned up after an interrupted first run.
+            if let Some(dir) = &self.session_dir
+                && let Err(e) = persist::initialize_downloads(dir)
+            {
+                tracing::warn!(error = %e, "could not initialize the downloads list");
+            }
             return;
         }
         let mut downloads = HashSet::new();
@@ -546,9 +557,11 @@ impl RqbitEngine {
         for (id, handle) in restored {
             let hash = handle.info_hash().as_string().to_ascii_lowercase();
             let running = was_running.contains(&hash);
-            if saved_downloads.contains(&hash) {
+            // If the ownership record is lost, protect every restored file.
+            // Leave unknown entries paused until the user explicitly resumes them.
+            if saved_downloads.is_none_or(|set| set.contains(&hash)) {
                 downloads.insert(id);
-                if running {
+                if running && saved_downloads.is_some() {
                     resume.push((id, handle, true));
                 }
             } else if !keep_streams {
@@ -566,11 +579,17 @@ impl RqbitEngine {
             resuming = resume.len(),
             "restored torrents from the last run"
         );
-        if let Ok(mut q) = self.queued_downloads.write() {
+        if let Ok(mut q) = self.queued_downloads.lock() {
             *q = downloads;
         }
         // Rewrite the list so downloads deleted outside the app drop out of it.
-        self.save_downloads();
+        if saved_downloads.is_some() {
+            if let Err(e) = self.save_downloads() {
+                tracing::warn!(error = %e, "could not refresh saved downloads");
+            }
+        } else {
+            tracing::warn!("download ownership unavailable, preserving restored files");
+        }
         if resume.is_empty() {
             return;
         }
@@ -606,21 +625,22 @@ impl RqbitEngine {
     }
 
     /// Saves the info-hashes of background downloads, when the session is kept.
-    fn save_downloads(&self) {
+    fn save_downloads(&self) -> Result<(), TorrentError> {
         let Some(dir) = &self.session_dir else {
-            return;
+            return Ok(());
         };
-        let ids: HashSet<usize> = self
+        // Serialize the snapshot and its atomic rename with queue mutations.
+        let ids = self
             .queued_downloads
-            .read()
-            .map(|q| q.clone())
-            .unwrap_or_default();
-        let hashes: HashSet<String> = ids
-            .into_iter()
-            .filter_map(|id| self.session.get(TorrentIdOrHash::Id(id)))
+            .lock()
+            .map_err(|_| TorrentError::Engine("download queue unavailable".into()))?;
+        let hashes = ids
+            .iter()
+            .filter_map(|id| self.session.get(TorrentIdOrHash::Id(*id)))
             .map(|h| h.info_hash().as_string().to_ascii_lowercase())
             .collect();
-        persist::save_downloads(dir, &hashes);
+        persist::save_downloads(dir, &hashes)
+            .map_err(|e| TorrentError::Engine(format!("could not save downloads: {e}")))
     }
 
     fn torrent_has_disk_data(&self, handle: &ManagedTorrent, file_progress: &[u64]) -> bool {
@@ -721,7 +741,7 @@ impl RqbitEngine {
     fn reclaimable(&self, keep: Option<usize>) -> Vec<(usize, u64)> {
         let queued: HashSet<usize> = self
             .queued_downloads
-            .read()
+            .lock()
             .map(|q| q.clone())
             .unwrap_or_default();
         let mut out: Vec<(usize, u64)> = self
@@ -816,7 +836,15 @@ impl RqbitEngine {
         let choose = |files: &[FileEntry]| -> Result<usize, TorrentError> {
             match file_index {
                 Some(i) if files.iter().any(|f| f.index == i) => Ok(i),
-                _ => pick_video_file(files, hint).ok_or(TorrentError::NoVideoFile),
+                _ => pick_video_file(files, hint).ok_or_else(|| {
+                    if hint.season_episode.is_some()
+                        && files.iter().any(|f| phoenix_core::is_video_file(&f.path))
+                    {
+                        TorrentError::EpisodeFileRequired
+                    } else {
+                        TorrentError::NoVideoFile
+                    }
+                }),
             }
         };
         let size_of = |files: &[FileEntry], chosen: usize| -> u64 {
@@ -1131,11 +1159,11 @@ impl TorrentEngine for RqbitEngine {
     ) -> Result<String, TorrentError> {
         let h = self.open_file(input, hint, file_index, false).await?;
         if let Ok((torrent_id, _)) = Self::parse_id(&h.id)
-            && let Ok(mut queued) = self.queued_downloads.write()
+            && let Ok(mut queued) = self.queued_downloads.lock()
         {
             queued.insert(torrent_id);
         }
-        self.save_downloads();
+        self.save_downloads()?;
         Ok(h.torrent_name.unwrap_or(h.file.path))
     }
 
@@ -1189,7 +1217,7 @@ impl TorrentEngine for RqbitEngine {
         }
         let is_queued = self
             .queued_downloads
-            .read()
+            .lock()
             .ok()
             .is_some_and(|q| q.contains(&torrent));
         if is_queued {
@@ -1291,7 +1319,7 @@ impl TorrentEngine for RqbitEngine {
         torrent_id: usize,
         delete_files: bool,
     ) -> Result<(), TorrentError> {
-        if let Ok(mut queued) = self.queued_downloads.write() {
+        if let Ok(mut queued) = self.queued_downloads.lock() {
             queued.remove(&torrent_id);
         }
         self.kill_switch.forget(torrent_id);
@@ -1303,13 +1331,13 @@ impl TorrentEngine for RqbitEngine {
             .session
             .delete(TorrentIdOrHash::Id(torrent_id), delete_files)
             .await;
-        self.save_downloads();
+        self.save_downloads()?;
         result?;
         Ok(())
     }
 
     async fn clear_all_torrents(&self, delete_files: bool) -> Result<(), TorrentError> {
-        if let Ok(mut queued) = self.queued_downloads.write() {
+        if let Ok(mut queued) = self.queued_downloads.lock() {
             queued.clear();
         }
         let _ = self.kill_switch.take_paused();
@@ -1333,7 +1361,7 @@ impl TorrentEngine for RqbitEngine {
             });
         }
         while set.join_next().await.is_some() {}
-        self.save_downloads();
+        self.save_downloads()?;
         Ok(())
     }
 

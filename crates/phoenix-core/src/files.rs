@@ -74,12 +74,12 @@ fn is_sample(path: &str) -> bool {
 static SXXEYY: LazyLock<Regex> = LazyLock::new(|| {
     // The pattern is a constant and covered by tests.
     #[allow(clippy::expect_used)]
-    Regex::new(r"(?i)\bs(\d{1,2})[ ._-]?e(\d{1,3})").expect("valid regex")
+    Regex::new(r"(?i)(?:^|[^\p{L}\d])s(\d{1,2})[ ._-]?e(\d{1,3})(?:$|\D)").expect("valid regex")
 });
 // 1x04
 static NXNN: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::expect_used)]
-    Regex::new(r"(?i)\b(\d{1,2})x(\d{2,3})\b").expect("valid regex")
+    Regex::new(r"(?i)(?:^|[^\p{L}\d])(\d{1,2})x(\d{2,3})(?:$|[^\p{L}\d])").expect("valid regex")
 });
 
 fn matches_episode(path: &str, season: u32, episode: u32) -> bool {
@@ -101,7 +101,8 @@ fn matches_episode(path: &str, season: u32, episode: u32) -> bool {
 /// 3. the largest non-sample video file,
 /// 4. the largest video file.
 ///
-/// Returns the file's torrent index, or `None` when there is no video file.
+/// Returns the file's torrent index, or `None` when there is no video file
+/// or a numbered pack needs an explicit choice.
 pub fn pick_video_file(files: &[FileEntry], hint: &FileHint) -> Option<usize> {
     let videos: Vec<&FileEntry> = files.iter().filter(|f| is_video_file(&f.path)).collect();
     if videos.is_empty() {
@@ -134,6 +135,18 @@ pub fn pick_video_file(files: &[FileEntry], hint: &FileHint) -> Option<usize> {
             .or_else(|| matching.iter().max_by_key(|f| f.size))
         {
             return Some(f.index);
+        }
+        // Don't silently play a different episode from a numbered pack.
+        if videos
+            .iter()
+            .filter(|file| {
+                let name = file.path.rsplit(['/', '\\']).next().unwrap_or_default();
+                SXXEYY.is_match(name) || NXNN.is_match(name)
+            })
+            .nth(1)
+            .is_some()
+        {
+            return None;
         }
     }
 
@@ -192,6 +205,29 @@ mod tests {
             season_episode: None,
         };
         assert_eq!(pick_video_file(&files, &hint), Some(1));
+    }
+
+    #[test]
+    fn underscore_separates_episode_tags() {
+        for name in ["Demo_S01E02.mkv", "Demo_1x02_HD.mkv"] {
+            let files = [f(0, "Demo_S01E01.mkv", 300), f(1, name, 200)];
+            let hint = FileHint {
+                path: None,
+                season_episode: Some((1, 2)),
+            };
+            assert_eq!(pick_video_file(&files, &hint), Some(1));
+        }
+    }
+
+    #[test]
+    fn missing_episode_needs_a_choice_in_a_numbered_pack() {
+        let files = [f(0, "Demo_S01E20.mkv", 300), f(1, "Demo_1x03.mkv", 200)];
+        let hint = FileHint {
+            path: None,
+            season_episode: Some((1, 2)),
+        };
+        assert_eq!(pick_video_file(&files, &hint), None);
+        assert_eq!(pick_video_file(&files, &FileHint::default()), Some(0));
     }
 
     #[test]

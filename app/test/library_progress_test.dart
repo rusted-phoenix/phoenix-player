@@ -25,6 +25,33 @@ WatchProgressItem _progress(String id, String hash, int at, {int? season, int? e
     );
 
 void main() {
+  test('slow saves coalesce positions without reordering completion or removal', () async {
+    final writes = ProgressWrites();
+    final log = <int>[];
+    Future<bool> save(int position) => writes.save('tt1', position >= 90, () async {
+      log.add(position);
+      return true;
+    });
+    final pending = [save(10), save(20), save(90), save(5), save(15)];
+    final clear = writes.remove(() async => log.add(-1));
+    final last = save(17);
+    expect(await Future.wait(pending), [false, false, true, false, true]);
+    await clear;
+    expect(await last, isTrue);
+    expect(log, [90, 15, -1, 17]);
+  });
+
+  test('syncing a new date for the same title invalidates recommendations', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final library = container.read(libraryProvider.notifier);
+    final entry = LibraryEntry.fromStored(_media('tt0000001', addedAt: 100));
+    library.toggleWatched(entry);
+    final before = container.read(tasteSignatureProvider);
+    library..toggleWatched(entry)..toggleWatched(entry.addedAt(200));
+    expect(container.read(tasteSignatureProvider), isNot(before));
+  });
+
   test('a title added this session sorts as the most recently added', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

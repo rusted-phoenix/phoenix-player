@@ -342,6 +342,13 @@ class PhoenixApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(libraryWriteFailureProvider, (_, _) {
+      final messenger = appMessengerKey.currentState;
+      if (messenger == null) return;
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(currentL10n.libraryWriteFailed)));
+    });
     final router = ref.watch(_routerProvider);
     final uiLanguage = ref.watch(settingsProvider.select((s) => s.uiLanguage));
     final locale = resolveUiLocale(

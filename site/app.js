@@ -158,8 +158,10 @@
   }
 
   function renderPlatforms(stable, latest, current) {
+    const offered = new Set();
     const cards = PLATFORMS.map((p) => {
       const files = resolveFiles(p, stable);
+      for (const file of files) offered.add(file.release);
       const links = files.length
         ? files.map((f, i) => {
           const older = f.release !== latest ? ` · ${esc(version(f.release))}` : '';
@@ -181,21 +183,28 @@
     });
     $('platforms').innerHTML = cards.join('');
 
-    const sums = latest.assets.find((a) => /sha256sums/i.test(a.name));
-    $('checksums').innerHTML = sums
-      ? `Check your download against <a href="${esc(sums.browser_download_url)}">SHA256SUMS.txt</a>. Older versions are on the <a href="${RELEASES_PAGE}">releases page</a>.`
-      : `Older versions are on the <a href="${RELEASES_PAGE}">releases page</a>.`;
+    const checksums = stable.filter((r) => offered.has(r)).map((r) => {
+      const sums = r.assets.find((a) => /sha256sums/i.test(a.name));
+      return sums
+        ? `<a href="${esc(sums.browser_download_url)}">SHA256SUMS.txt (${esc(version(r))})</a>`
+        : `No checksum file for ${esc(version(r))}`;
+    });
+    $('checksums').innerHTML = [
+      ...checksums,
+      `Older versions are on the <a href="${RELEASES_PAGE}">releases page</a>.`,
+    ].join(' · ');
   }
 
   function renderHero(stable, latest, current) {
-    $('hero-meta').textContent = `Version ${version(latest)} · released ${fmtDate(latest.published_at)}`;
     $('download-version').textContent = `Latest: ${version(latest)}`;
     const platform = PLATFORMS.find((p) => p.id === current);
     const main = platform && resolveFiles(platform, stable)[0];
+    const release = main ? main.release : latest;
+    $('hero-meta').textContent = `Version ${version(release)} · released ${fmtDate(release.published_at)}`;
     const btn = $('primary-download');
     if (main) {
       btn.href = main.asset.browser_download_url;
-      $('primary-label').textContent = `Download for ${platform.name}`;
+      $('primary-label').textContent = `Download ${version(release)} for ${platform.name}`;
       btn.insertAdjacentHTML('afterbegin', ICONS.download.replace('<svg', '<svg width="18" height="18" fill="currentColor"'));
     } else {
       btn.href = '#download';

@@ -564,33 +564,45 @@ pub fn rank_and_limit(
     let mut per_lang: HashMap<String, usize> = HashMap::new();
     let mut ranked: Vec<(u8, SubtitleTrack)> = Vec::new();
     for t in tracks {
-        let count = per_lang.entry(t.lang_code.clone()).or_insert(0);
-        if *count < max_per_lang {
-            *count += 1;
-            let prio = if !pref_lower.is_empty()
-                && (t.lang_code.eq_ignore_ascii_case(&pref_lower)
-                    || t.language_name
-                        .to_ascii_lowercase()
-                        .starts_with(&pref_lower)
-                    || (pref_language != "Other"
-                        && language_display_name(&t.lang_code) == pref_language))
-            {
-                0
-            } else if t.lang_code == "eng" || t.lang_code == "en" {
-                1
-            } else {
-                2
-            };
-            ranked.push((prio, t));
-        }
+        let prio = if !pref_lower.is_empty()
+            && (t.lang_code.eq_ignore_ascii_case(&pref_lower)
+                || t.language_name
+                    .to_ascii_lowercase()
+                    .starts_with(&pref_lower)
+                || (pref_language != "Other"
+                    && language_display_name(&t.lang_code) == pref_language))
+        {
+            0
+        } else if t.lang_code == "eng" || t.lang_code == "en" {
+            1
+        } else {
+            2
+        };
+        ranked.push((prio, t));
     }
 
     ranked.sort_by(|(pa, a), (pb, b)| {
         pa.cmp(pb)
             .then_with(|| a.language_name.cmp(&b.language_name))
+            .then_with(|| a.source.cmp(&b.source))
             .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.url.cmp(&b.url))
     });
-    ranked.into_iter().map(|(_, t)| t).collect()
+    // Providers complete concurrently. Rank first, then admit unique files
+    // in that order so network latency cannot determine the cutoff.
+    let mut seen = std::collections::HashSet::new();
+    ranked
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| {
+            let count = per_lang.entry(t.lang_code.clone()).or_default();
+            if *count >= max_per_lang || !seen.insert((t.lang_code.clone(), t.url.clone())) {
+                return false;
+            }
+            *count += 1;
+            true
+        })
+        .collect()
 }
 
 /// Converts a SubRip (`.srt`) string to WebVTT (`.vtt`) for Chromecast / web players.
@@ -703,6 +715,20 @@ mod tests {
             release_name: None,
             source: "opensubtitles-v3".into(),
         };
+        let mut tracks = vec![
+            mk("z", "spa"),
+            mk("a", "spa"),
+            mk("a", "spa"),
+            mk("b", "spa"),
+        ];
+        let ranked = rank_and_limit(tracks.clone(), None, 2);
+        tracks.reverse();
+        for result in [ranked, rank_and_limit(tracks, None, 2)] {
+            assert_eq!(
+                result.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                ["a", "b"]
+            );
+        }
         let input = vec![
             mk("1", "fra"),
             mk("2", "spa"),

@@ -3050,6 +3050,40 @@ void main() {
       expect(platform.installed, [(UpdateInstallMethod.windowsInstaller, 'C:/t/setup.exe')]);
     });
 
+    testWidgets('Android waits for installer status and allows retry after cancel', (tester) async {
+      final platform = _FakeUpdatePlatform();
+      final statuses = StreamController<int>.broadcast();
+      addTearDown(statuses.close);
+      platform.installStatuses = statuses.stream;
+      await tester.pumpWidget(
+        settingsRow((_) async => newerVia(UpdateInstallMethod.androidPackage), platform: platform),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      platform.next = _status(UpdateDownloadPhase.ready, path: 'update.apk');
+      await tester.tap(find.text('Update now'));
+      await tester.pump(kUpdatePollInterval);
+      await tester.pump(kUpdatePollInterval);
+      await tester.tap(find.text('Install'));
+      await tester.tap(find.text('Install'));
+      await tester.pump();
+      statuses.add(-1);
+      await tester.pump();
+      expect(platform.installed, hasLength(1));
+      expect(find.text('Installing update…'), findsOneWidget);
+      statuses.add(3);
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Install'));
+      await tester.pump();
+      expect(platform.installed, hasLength(2));
+      statuses.add(1);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Install'), findsOneWidget);
+    });
+
     testWidgets('a failed safety check is reported and can be retried', (tester) async {
       final platform = _FakeUpdatePlatform();
       await tester.pumpWidget(
@@ -3204,7 +3238,7 @@ class _FakeUpdatePlatform implements UpdatePlatform {
   Future<void> openReleasePage(String url) async {}
 
   @override
-  Stream<int> get installStatuses => const Stream.empty();
+  Stream<int> installStatuses = const Stream.empty();
 
   @override
   Future<void> cleanUp() async {}

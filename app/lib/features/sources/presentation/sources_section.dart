@@ -670,6 +670,7 @@ class _InstalledSourceRow extends StatelessWidget {
 
 /// Short, user-facing text for a source/addon error (strips Rust backtraces & cause chains).
 String friendlySourceError(Object err) {
+  if ('$err'.contains('episode_file_required')) return currentL10n.chooseEpisodeFile;
   final short = parseNotEnoughSpace(err);
   if (short != null) {
     return currentL10n.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble()));

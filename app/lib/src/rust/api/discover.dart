@@ -12,13 +12,14 @@ import 'types.dart';
 // These functions are ignored because they are not marked as `pub`: `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
-/// Returns whether there is any post-reset positive activity (favorites,
-/// watched titles/episodes, or >= 10 % playback progress) to personalize from.
+/// Returns whether there is any positive activity (favorites, watched
+/// titles/episodes, or >= 10 % playback progress) to personalize from.
 bool hasRecommendationHistory() =>
     RustLib.instance.api.crateApiDiscoverHasRecommendationHistory();
 
-/// Resets the personal recommendation algorithm to zero and clears cached
-/// recommendation profiles, without removing Favorites, Watched, or Continue Watching.
+/// Forces the personal picks to be worked out again from scratch: drops the
+/// recommender's cached title profiles and lists. Nothing in the library is
+/// changed or ignored.
 void resetRecommendations() =>
     RustLib.instance.api.crateApiDiscoverResetRecommendations();
 

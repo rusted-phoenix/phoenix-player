@@ -11,9 +11,10 @@ use phoenix_store::{
 };
 use phoenix_subtitles::{OpenSubtitlesComProvider, OsComQuota, OsComUserInfo};
 use phoenix_trakt::{
-    next_synced, plan_list, plan_watched_shows, DeviceAuth, LoopbackAuthServer, LoopbackCancel,
-    PkceAuthRequest, ScrobbleAction, ScrobbleTarget, TraktAccount, TraktAdded, TraktConfig,
-    TraktEpisode, TraktError, TraktKind, TraktMedia, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI,
+    next_synced, plan_list, plan_watched_shows, DeviceAuth, ListPlan, LoopbackAuthServer,
+    LoopbackCancel, PkceAuthRequest, ScrobbleAction, ScrobbleTarget, TraktAccount, TraktAdded,
+    TraktConfig, TraktEpisode, TraktError, TraktKind, TraktMedia, TraktWatchedShow,
+    TraktWatchedShows, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
@@ -654,6 +655,100 @@ fn changed_dates<'a>(
         .collect()
 }
 
+// A show with explicit episode history has a single writer: the episode
+// plan. Only older marks without any episode detail need whole-show expansion.
+struct SeriesPlan {
+    episodes: ListPlan<TraktEpisode>,
+    import: Vec<TraktWatchedShow>,
+    push: Vec<TraktMedia>,
+    remove: Vec<String>,
+}
+
+fn series_plan(
+    local: &[(TraktMedia, i64)],
+    local_eps: &[TraktEpisode],
+    remote: &TraktWatchedShows,
+    prior_shows: Option<&HashSet<String>>,
+    prior_eps: Option<&HashSet<String>>,
+    recent: &HashSet<String>,
+) -> SeriesPlan {
+    let mut episodes = plan_list(local_eps, &remote.episodes, prior_eps, episode_key);
+    let eligible = |id: &str| {
+        !remote.unresolved.contains(id) && !recent.contains(&change_key("history", id, None))
+    };
+    episodes.retain(|e| eligible(&e.show_imdb_id) && !recent.contains(&episode_change_key(e)));
+    let detailed: HashSet<_> = local_eps
+        .iter()
+        .filter(|e| e.season > 0)
+        .map(|e| e.show_imdb_id.as_str())
+        .collect();
+    let incomplete: HashSet<_> = episodes
+        .remove_local
+        .iter()
+        .chain(&episodes.remove_remote)
+        .filter(|e| e.season > 0)
+        .map(|e| e.show_imdb_id.as_str())
+        .collect();
+    let remote_ids: HashSet<_> = remote
+        .shows
+        .iter()
+        .map(|s| s.media.imdb_id.as_str())
+        .collect();
+    let removed = |id: &str| {
+        incomplete.contains(id)
+            || (prior_shows.is_some_and(|set| set.contains(id)) && !remote_ids.contains(id))
+    };
+    let (mut import, mut push) = plan_watched_shows(local, &remote.shows);
+    let changed_series: HashSet<_> = recent
+        .iter()
+        .filter_map(|key| {
+            key.strip_prefix("history:")?
+                .split_once(':')
+                .map(|(id, _)| id)
+        })
+        .collect();
+    import.retain(|s| {
+        eligible(&s.media.imdb_id)
+            && !incomplete.contains(s.media.imdb_id.as_str())
+            && !changed_series.contains(s.media.imdb_id.as_str())
+    });
+    push.retain(|m| {
+        eligible(&m.imdb_id) && !removed(&m.imdb_id) && !detailed.contains(m.imdb_id.as_str())
+    });
+    let remove = local
+        .iter()
+        .map(|(m, _)| media_key(m))
+        .filter(|id| eligible(id) && removed(id))
+        .collect();
+    SeriesPlan {
+        episodes,
+        import,
+        push,
+        remove,
+    }
+}
+
+// Unknown remote membership must survive a failed lookup, including a run
+// that hits the lookup limit. A later successful sync still sees removals.
+fn remember_series(
+    mut next: BTreeSet<String>,
+    previous: Option<&HashSet<String>>,
+    unresolved: &HashSet<String>,
+) -> BTreeSet<String> {
+    if let Some(before) = previous {
+        next.extend(
+            before
+                .iter()
+                .filter(|key| {
+                    let id = key.split_once(':').map_or(key.as_str(), |(id, _)| id);
+                    unresolved.contains(id)
+                })
+                .cloned(),
+        );
+    }
+    next
+}
+
 async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<TraktSyncReportItem> {
     // One sync at a time: two at once would both send the same items.
     let _sync = acct.sync_guard().await;
@@ -683,10 +778,31 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         })
         .collect();
 
+    // What the last sync with this account saw on both sides.
+    let account = acct.username().unwrap_or_default();
+    let synced = store
+        .synced_sets()
+        .filter(|s| !account.is_empty() && s.account == account);
+    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
+    let synced_favs = synced.as_ref().map(|s| as_set(&s.favorites));
+    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
+    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
+    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
+
     // Shows known here, so Trakt can match them by its own id.
     let mut local_shows: Vec<String> = local_eps.iter().map(|e| e.show_imdb_id.clone()).collect();
     local_shows.extend(local_shows_watched.iter().map(|(m, _)| m.imdb_id.clone()));
 
+    // A locally deleted last episode may exist only in the previous snapshot.
+    if let Some(previous) = &synced {
+        local_shows.extend(previous.shows.iter().cloned());
+        local_shows.extend(
+            previous
+                .episodes
+                .iter()
+                .filter_map(|key| parse_episode_watched_key(key).map(|(id, _, _)| id)),
+        );
+    }
     // Fetch all remote Trakt lists concurrently (retried once with a fresh
     // token if Trakt rejects the current one).
     let ((remote_watchlist, remote_watched, remote_shows), token) = acct
@@ -705,17 +821,6 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         .await?;
     let client = acct.client();
 
-    // What the last sync with this account saw on both sides.
-    let account = acct.username().unwrap_or_default();
-    let synced = store
-        .synced_sets()
-        .filter(|s| !account.is_empty() && s.account == account);
-    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
-    let synced_favs = synced.as_ref().map(|s| as_set(&s.favorites));
-    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
-    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
-    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
-
     // Shows whose Trakt history could not be checked this time.
     let unresolved = &remote_shows.unresolved;
 
@@ -731,33 +836,6 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         synced_movies.as_ref(),
         media_key,
     );
-    let mut eps = plan_list(
-        &local_eps,
-        &remote_shows.episodes,
-        synced_eps.as_ref(),
-        episode_key,
-    );
-    eps.remove_local
-        .retain(|e| !unresolved.contains(e.show_imdb_id.trim()));
-    let (import_shows, push_shows) = plan_watched_shows(&local_shows_watched, &remote_shows.shows);
-    // Shows marked here and on Trakt at the last sync that Trakt no longer has
-    // any history for: un-marked on another device. (A show un-marked here
-    // reaches Trakt through its episodes.)
-    let remote_show_ids: HashSet<&str> = remote_shows
-        .shows
-        .iter()
-        .map(|s| s.media.imdb_id.as_str())
-        .collect();
-    let remove_shows: Vec<String> = local_shows_watched
-        .iter()
-        .map(|(m, _)| media_key(m))
-        .filter(|id| {
-            synced_shows.as_ref().is_some_and(|s| s.contains(id))
-                && !remote_show_ids.contains(id.as_str())
-                && !unresolved.contains(id)
-        })
-        .collect();
-
     // Leave out what this app run just changed on Trakt itself: Trakt's lists
     // may not show it yet.
     let recent = recent_changes();
@@ -768,17 +846,19 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     let fresh_id = |id: &str| !recent.contains(&change_key("history", id, None));
     favs.retain(fresh("watchlist"));
     movies.retain(fresh("history"));
-    eps.retain(|e| !recent.contains(&episode_change_key(e)));
-    let push_shows: Vec<_> = push_shows
-        .into_iter()
-        .filter(fresh("history"))
-        .filter(|m| !remove_shows.contains(&media_key(m)))
-        .collect();
-    let import_shows: Vec<_> = import_shows
-        .into_iter()
-        .filter(|s| fresh_id(&s.media.imdb_id))
-        .collect();
-    let remove_shows: Vec<String> = remove_shows.into_iter().filter(|id| fresh_id(id)).collect();
+    let SeriesPlan {
+        episodes: eps,
+        import: import_shows,
+        push: push_shows,
+        remove: remove_shows,
+    } = series_plan(
+        &local_shows_watched,
+        &local_eps,
+        &remote_shows,
+        synced_shows.as_ref(),
+        synced_eps.as_ref(),
+        &recent,
+    );
 
     // Titles both sides have take Trakt's date: when it last saw them watched
     // (whole shows: only those it has watched to the end) or bookmarked.
@@ -817,7 +897,12 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         ),
         imported_watched: count(store.add_watched(movies.import.iter().map(to_stored).collect())?),
         imported_episodes: count(
-            store.add_watched_episodes(eps.import.iter().map(episode_key).collect())?,
+            store.import_episodes(
+                eps.import
+                    .iter()
+                    .map(|e| (episode_key(e), remote_shows.episode_dates.get(e).copied()))
+                    .collect(),
+            )?,
         ),
         // Dated when Trakt last saw them watched, not now: a later new season
         // then doesn't make this mark look newer than Trakt's history.
@@ -954,19 +1039,27 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
                 &ids_of(MediaKind::Movie),
                 synced_movies.as_ref(),
             ),
-            shows: keep(
-                remote_shows
-                    .shows
-                    .iter()
-                    .map(|s| media_key(&s.media))
-                    .collect(),
-                &ids_of(MediaKind::Show),
+            shows: remember_series(
+                keep(
+                    remote_shows
+                        .shows
+                        .iter()
+                        .map(|s| media_key(&s.media))
+                        .collect(),
+                    &ids_of(MediaKind::Show),
+                    synced_shows.as_ref(),
+                ),
                 synced_shows.as_ref(),
+                unresolved,
             ),
-            episodes: keep(
-                remote_shows.episodes.iter().map(episode_key).collect(),
-                &eps_here,
+            episodes: remember_series(
+                keep(
+                    remote_shows.episodes.iter().map(episode_key).collect(),
+                    &eps_here,
+                    synced_eps.as_ref(),
+                ),
                 synced_eps.as_ref(),
+                unresolved,
             ),
             account,
         }))?;
@@ -1400,6 +1493,55 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use phoenix_secrets::MemorySecretStore;
+
+    #[test]
+    fn episode_plan_owns_series_and_preserves_unresolved_removals() {
+        let id = "tt0000001";
+        let show = TraktMedia {
+            kind: TraktKind::Show,
+            imdb_id: id.into(),
+            title: "Demo".into(),
+            year: None,
+            at: None,
+        };
+        let local = [(show.clone(), 100_000)];
+        let eps = [1, 2].map(|episode| TraktEpisode {
+            show_imdb_id: id.into(),
+            season: 1,
+            episode,
+        });
+        let mut remote = TraktWatchedShows::default();
+        let empty = HashSet::new();
+        let first = series_plan(&local, &eps, &remote, None, None, &empty);
+        assert_eq!(first.episodes.push.len(), 2);
+        assert!(first.push.is_empty());
+        let prior = HashSet::from(eps.clone().map(|e| episode_key(&e)));
+        let shows = HashSet::from([id.to_owned()]);
+        remote.unresolved.insert(id.into());
+        let unknown = series_plan(&local, &eps, &remote, Some(&shows), Some(&prior), &empty);
+        assert!(unknown.push.is_empty() && unknown.remove.is_empty());
+        assert!(unknown.episodes.push.is_empty() && unknown.episodes.remove_local.is_empty());
+        let saved: HashSet<_> = remember_series(BTreeSet::new(), Some(&prior), &remote.unresolved)
+            .into_iter()
+            .collect();
+        assert_eq!(saved, prior);
+        remote.unresolved.clear();
+        remote.shows.push(TraktWatchedShow {
+            media: show,
+            fully_watched: false,
+            last_watched_at: Some(10_000),
+        });
+        remote.episodes.push(eps[0].clone());
+        let plan = series_plan(&local, &eps, &remote, Some(&shows), Some(&saved), &empty);
+        assert_eq!(plan.remove, [id]);
+        assert_eq!(plan.episodes.remove_local, [eps[1].clone()]);
+        assert!(plan.push.is_empty() && plan.episodes.push.is_empty());
+        remote.shows[0].fully_watched = true;
+        remote.episodes.push(eps[1].clone());
+        let reversed = series_plan(&[], &eps[..1], &remote, Some(&shows), Some(&saved), &empty);
+        assert_eq!(reversed.episodes.remove_remote, [eps[1].clone()]);
+        assert!(reversed.import.is_empty());
+    }
 
     #[test]
     fn resolve_trakt_client_id_prefers_keychain_and_reads_legacy_json() {

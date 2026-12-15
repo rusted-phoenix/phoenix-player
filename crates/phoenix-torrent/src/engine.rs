@@ -17,6 +17,9 @@ pub enum TorrentError {
     /// The torrent contains no playable video file.
     #[error("torrent has no video file")]
     NoVideoFile,
+    /// The pack has videos but no match for the requested episode.
+    #[error("episode_file_required")]
+    EpisodeFileRequired,
     /// The VPN kill switch is holding torrents paused (its interface is down).
     #[error("VPN interface \"{0}\" is down: torrents stay paused until it is back")]
     KillSwitch(String),

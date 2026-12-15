@@ -24,6 +24,7 @@ class UpdateInstallState {
     this.total = 0,
     this.path,
     this.error,
+    this.installing = false,
   });
 
   final update_api.UpdateDownloadPhase phase;
@@ -36,12 +37,14 @@ class UpdateInstallState {
   /// The verified file, once [phase] is `ready`.
   final String? path;
   final UpdateInstallError? error;
+  final bool installing;
 
   bool get busy =>
+      installing ||
       phase == update_api.UpdateDownloadPhase.verifying ||
       phase == update_api.UpdateDownloadPhase.downloading;
 
-  bool get ready => phase == update_api.UpdateDownloadPhase.ready && path != null;
+  bool get ready => !installing && phase == update_api.UpdateDownloadPhase.ready && path != null;
 
   /// 0–100 while downloading.
   int get percent => total <= 0 ? 0 : (downloaded * 100 ~/ total).clamp(0, 100);
@@ -162,7 +165,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
     _statusSub = platform.installStatuses.listen((status) {
       // 0 = STATUS_SUCCESS (the app is replaced); -1 = pending (handled natively);
       // 3 = STATUS_FAILURE_ABORTED: the user said no, which is no error.
-      if (status == 0 || status == -1) return;
+      if (!state.installing || status == 0 || status == -1) return;
       state = UpdateInstallState(
         phase: update_api.UpdateDownloadPhase.ready,
         version: state.version,
@@ -216,8 +219,9 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
   }
 
   Future<void> _refresh() async {
+    final previous = state;
     final s = await ref.read(updatePlatformProvider).status();
-    if (!ref.mounted) return;
+    if (!ref.mounted || !identical(state, previous) || !state.busy || state.installing) return;
     final next = UpdateInstallState(
       phase: s.phase,
       version: s.version ?? state.version,
@@ -241,6 +245,14 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
     final path = state.path;
     final method = ref.read(updateCheckProvider).value?.installMethod;
     if (!state.ready || path == null || method == null) return;
+    state = UpdateInstallState(
+      phase: state.phase,
+      version: state.version,
+      path: path,
+      downloaded: state.downloaded,
+      total: state.total,
+      installing: true,
+    );
     try {
       await ref.read(updatePlatformProvider).install(method, path);
     } catch (e) {

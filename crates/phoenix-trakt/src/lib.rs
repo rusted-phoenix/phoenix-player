@@ -98,6 +98,9 @@ pub enum TraktError {
         /// Response body (truncated).
         body: String,
     },
+    /// A partial snapshot cannot safely identify deletions.
+    #[error("Trakt returned an incomplete list")]
+    IncompleteList,
     /// Unexpected response JSON.
     #[error("Trakt response parse error: {0}")]
     Parse(#[from] serde_json::Error),
@@ -717,21 +720,7 @@ impl TraktClient {
     }
 
     async fn send_json(&self, rb: reqwest::RequestBuilder) -> Result<Value, TraktError> {
-        self.send_json_paged(rb).await.map(|(v, _)| v)
-    }
-
-    /// Like [`Self::send_json`], plus the `X-Pagination-Page-Count` header if Trakt sent one.
-    async fn send_json_paged(
-        &self,
-        rb: reqwest::RequestBuilder,
-    ) -> Result<(Value, Option<u32>), TraktError> {
-        let resp = rb.send().await?;
-        let page_count = resp
-            .headers()
-            .get("x-pagination-page-count")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u32>().ok());
-        Ok((Self::read_json(resp).await?, page_count))
+        Self::read_json(rb.send().await?).await
     }
 
     /// Every item of a paginated GET list, page after page. Trakt returns only a
@@ -750,25 +739,50 @@ impl TraktClient {
         const MAX_PAGES: u32 = 200;
         let mut all = Vec::new();
         let mut page = 1;
+        let mut totals = None;
         loop {
             let rb = self
                 .request(reqwest::Method::GET, path, Some(token))
                 .query(&[("page", page), ("limit", PAGE_LIMIT)])
                 .query(extra);
-            let (v, page_count) = self.send_json_paged(rb).await?;
-            match v {
-                Value::Array(items) => {
-                    let empty = items.is_empty();
-                    all.extend(items);
-                    if empty {
-                        break;
-                    }
-                }
-                // Not a list: hand it back as is (callers treat it as empty).
-                other if page == 1 => return Ok(other),
-                _ => break,
+            let resp = rb.send().await?;
+            let headers = resp.headers().clone();
+            let v = Self::read_json(resp).await?;
+            let number = |key: &str| -> Result<Option<u32>, TraktError> {
+                headers
+                    .get(key)
+                    .map(|h| {
+                        h.to_str()
+                            .ok()
+                            .and_then(|s| s.trim().parse().ok())
+                            .ok_or(TraktError::IncompleteList)
+                    })
+                    .transpose()
+            };
+            let page_count = number("x-pagination-page-count")?;
+            let pages = page_count.unwrap_or(1).max(1);
+            let count = number("x-pagination-item-count")?;
+            if pages > MAX_PAGES
+                || number("x-pagination-page")?.is_some_and(|p| p != page)
+                || totals.is_some_and(|first| first != (pages, count))
+            {
+                return Err(TraktError::IncompleteList);
             }
-            if page >= page_count.unwrap_or(1).min(MAX_PAGES) {
+            totals = Some((pages, count));
+            let Value::Array(items) = v else {
+                return Err(TraktError::IncompleteList);
+            };
+            if (items.is_empty() && pages > 1)
+                || (!items.is_empty() && page_count == Some(0))
+                || items.iter().any(|item| !valid_sync_item(path, item))
+            {
+                return Err(TraktError::IncompleteList);
+            }
+            all.extend(items);
+            if page == pages {
+                if count.is_some_and(|n| n as usize != all.len()) {
+                    return Err(TraktError::IncompleteList);
+                }
                 break;
             }
             page += 1;
@@ -1002,7 +1016,7 @@ impl TraktClient {
                     by_trakt_id.insert(id, imdb.to_owned());
                 }
                 Ok(None) => {}
-                // A failed lookup only costs a re-send; the sync goes on.
+                // Defer this show in both directions until its membership is known.
                 Err(e) => {
                     tracing::warn!(error = %e, imdb, "trakt show lookup failed");
                     unresolved.insert(imdb.to_owned());
@@ -1024,10 +1038,14 @@ impl TraktClient {
             )
             .query(&[("type", "show")]);
         let v = self.send_json(rb).await?;
-        Ok(v.as_array()
-            .into_iter()
-            .flatten()
-            .find_map(|r| r["show"]["ids"]["trakt"].as_u64()))
+        let hits = v.as_array().ok_or(TraktError::IncompleteList)?;
+        if hits.is_empty() {
+            return Ok(None);
+        }
+        hits.iter()
+            .find_map(|r| r["show"]["ids"]["trakt"].as_u64())
+            .map(Some)
+            .ok_or(TraktError::IncompleteList)
     }
 
     /// Adds individual episodes to watch history; returns what Trakt reports it added.
@@ -1282,11 +1300,36 @@ pub struct TraktWatchedShow {
     pub last_watched_at: Option<i64>,
 }
 
+// Missing progress is different from an intentionally empty history.
+fn valid_sync_item(path: &str, item: &Value) -> bool {
+    let field = if path.ends_with("/movies") {
+        "movie"
+    } else {
+        "show"
+    };
+    let ids = &item[field]["ids"];
+    if !(ids["imdb"].as_str().is_some_and(|id| id.starts_with("tt")) || ids["trakt"].is_u64()) {
+        return false;
+    }
+    path != "/sync/watched/shows"
+        || item["seasons"].as_array().is_some_and(|seasons| {
+            seasons.iter().all(|s| {
+                let valid_number = |v: &Value| v.as_u64().is_some_and(|n| u32::try_from(n).is_ok());
+                valid_number(&s["number"])
+                    && s["episodes"]
+                        .as_array()
+                        .is_some_and(|eps| eps.iter().all(|e| valid_number(&e["number"])))
+            })
+        })
+}
+
 /// The user's Trakt watched shows ([`TraktClient::watched_shows_for`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TraktWatchedShows {
     /// Every watched episode.
     pub episodes: Vec<TraktEpisode>,
+    /// Only timestamps actually supplied by Trakt.
+    pub episode_dates: HashMap<TraktEpisode, i64>,
     /// Every show with at least one watched episode.
     pub shows: Vec<TraktWatchedShow>,
     /// Shows asked about (IMDb ids) that are not in the list by IMDb id and could
@@ -1342,11 +1385,15 @@ pub fn parse_watched_shows_full(
             };
             for e in s["episodes"].as_array().into_iter().flatten() {
                 if let Some(episode) = e["number"].as_u64().and_then(|n| u32::try_from(n).ok()) {
-                    out.episodes.push(TraktEpisode {
+                    let key = TraktEpisode {
                         show_imdb_id: imdb.to_owned(),
                         season,
                         episode,
-                    });
+                    };
+                    if let Some(ts) = e["last_watched_at"].as_str().and_then(parse_trakt_time) {
+                        out.episode_dates.insert(key.clone(), ts);
+                    }
+                    out.episodes.push(key);
                     if season > 0 {
                         regular.insert((season, episode));
                     }

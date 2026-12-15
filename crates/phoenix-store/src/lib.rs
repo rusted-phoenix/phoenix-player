@@ -309,6 +309,8 @@ pub trait AppStore: Send + Sync {
     /// Inserts watched-episode keys not yet present (e.g. Trakt watched-shows import);
     /// returns how many were added.
     fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError>;
+    /// Import episodes with their original dates, leaving unknown dates unset.
+    fn import_episodes(&self, keys: Vec<(String, Option<i64>)>) -> Result<usize, StoreError>;
     /// Marks every `aired` `(season, episode)` of a show watched, but only while
     /// the show itself is marked watched (it may have been un-marked while its
     /// episode list was loading). Returns how many episodes were added.
@@ -420,10 +422,8 @@ struct StoreData {
 
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
 ///
-/// Disk writes are serialized by `io_lock` while in-memory mutations only hold
-/// `state`'s write lock for the microsecond update + JSON serialization, so
-/// readers (`load_settings`, `list_favorites`, `list_continue_watching`, …)
-/// never stall on filesystem I/O.
+/// Writers stage changes under the I/O lock. Readers continue seeing the
+/// last committed snapshot until the atomic rename has succeeded.
 #[derive(Debug)]
 pub struct JsonFileStore {
     path: PathBuf,
@@ -551,27 +551,18 @@ impl JsonFileStore {
         Ok(())
     }
 
-    /// Runs `mutate` under the ordered write lock, releases the in-memory `RwLock`
-    /// before touching disk, and skips serialization + I/O when nothing changed.
+    /// Publish a new snapshot only after a successful save. Failed operations
+    /// remain retryable even when the next call supplies exactly the same value.
     fn write_and_persist<R>(
         &self,
         mutate: impl FnOnce(&mut StoreData) -> (R, bool),
     ) -> Result<R, StoreError> {
         let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
-        let (result, serialized) = {
-            let mut g = self.state.write().map_err(|_| StoreError::Lock)?;
-            let (res, dirty) = mutate(&mut g);
-            // Compact JSON: the player saves progress every few seconds and the
-            // state grows with synced history, so indentation is pure overhead.
-            let bytes = if dirty {
-                Some(serde_json::to_vec(&*g)?)
-            } else {
-                None
-            };
-            (res, bytes)
-        };
-        if let Some(bytes) = serialized {
-            self.persist_bytes(&bytes)?;
+        let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
+        let (result, dirty) = mutate(&mut next);
+        if dirty {
+            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            *self.state.write().map_err(|_| StoreError::Lock)? = next;
         }
         Ok(result)
     }
@@ -663,6 +654,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn add_favorites(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
+        if items.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let ts = now_unix();
             let added = insert_missing(&mut g.favorites, items, ts);
@@ -671,6 +665,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn add_watched(&self, items: Vec<StoredMedia>) -> Result<usize, StoreError> {
+        if items.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let ts = now_unix();
             let added = insert_missing(&mut g.watched, items, ts);
@@ -746,12 +743,21 @@ impl AppStore for JsonFileStore {
     }
 
     fn add_watched_episodes(&self, keys: Vec<String>) -> Result<usize, StoreError> {
+        let ts = now_unix();
+        self.import_episodes(keys.into_iter().map(|k| (k, Some(ts))).collect())
+    }
+
+    fn import_episodes(&self, keys: Vec<(String, Option<i64>)>) -> Result<usize, StoreError> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
-            let ts = now_unix();
             let mut added = 0;
-            for k in keys {
+            for (k, at) in keys {
                 if g.watched_episodes.insert(k.clone()) {
-                    g.watched_episode_dates.insert(k, ts);
+                    if let Some(ts) = at {
+                        g.watched_episode_dates.insert(k, ts);
+                    }
                     added += 1;
                 }
             }
@@ -933,6 +939,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn remove_favorites(&self, imdb_ids: &[String]) -> Result<usize, StoreError> {
+        if imdb_ids.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let n = remove_ids(&mut g.favorites, imdb_ids);
             (n, n > 0)
@@ -940,6 +949,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError> {
+        if imdb_ids.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let n = remove_ids(&mut g.watched, imdb_ids);
             (n, n > 0)
@@ -947,6 +959,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let mut n = 0;
             for k in keys {
@@ -960,6 +975,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
+        if dates.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let n = redate(&mut g.favorites, dates);
             (n, n > 0)
@@ -967,6 +985,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn redate_watched(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
+        if dates.is_empty() {
+            return Ok(0);
+        }
         self.write_and_persist(|g| {
             let n = redate(&mut g.watched, dates);
             (n, n > 0)
@@ -1533,6 +1554,44 @@ mod tests {
             Some(("tt7631058".into(), 2, 2))
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn episode_import_preserves_unknown_and_historical_dates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("dates-import");
+        let path = dir.join("state.json");
+        let store = JsonFileStore::open(&path)?;
+        store.import_episodes(vec![
+            ("tt1:S01E01".into(), Some(1234)),
+            ("tt1:S01E02".into(), None),
+        ])?;
+        let reopened = JsonFileStore::open(path)?;
+        assert_eq!(
+            reopened.list_watched_episode_dates(),
+            BTreeMap::from([("tt1:S01E01".into(), 1234)])
+        );
+        assert_eq!(reopened.list_watched_episodes(None).len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_rename_does_not_publish_or_suppress_retry() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = temp_path("failed-save");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        let mut settings = store.load_settings();
+        settings.keep_cache_after_playback = true;
+        std::fs::create_dir(&file)?;
+        assert!(store.save_settings(settings.clone()).is_err());
+        assert!(!store.load_settings().keep_cache_after_playback);
+        std::fs::remove_dir(&file)?;
+        store.save_settings(settings.clone())?;
+        assert_eq!(JsonFileStore::open(file)?.load_settings(), settings);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
     }
 
     #[test]

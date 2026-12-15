@@ -448,6 +448,8 @@ struct ActiveState {
     /// The device stopped after playing (finished, stopped or closed on the TV): play
     /// and seek load the video there again instead of commanding media that is gone.
     device_stopped: bool,
+    last_contact: Instant,
+    estimates_position: bool,
     /// `Stopped` reports in a row since it last played: one can be a blip (some TVs
     /// say STOPPED around a jump), so only the second marks the device stopped.
     stopped_polls: u32,
@@ -456,9 +458,24 @@ struct ActiveState {
 impl ActiveState {
     /// The device was told to load the cast again: watch it start afresh.
     fn reloaded(&mut self) {
+        self.last_contact = Instant::now();
+        self.estimates_position = false;
         self.ever_played = false;
         self.device_stopped = false;
         self.stopped_polls = 0;
+    }
+
+    fn snapshot(&self) -> CastSessionInfo {
+        let mut info = self.info.clone();
+        if !matches!(self.backend, ActiveBackend::External { .. }) {
+            if self.last_contact.elapsed() >= Duration::from_secs(10) {
+                info.playing = false;
+            }
+            if self.estimates_position {
+                info.position_secs = None;
+            }
+        }
+        info
     }
 
     /// Folds one device report into the cast. `commands` is the command count when
@@ -481,6 +498,15 @@ impl ActiveState {
         ) = (media_session, &mut self.backend)
         {
             *media_session_id = id;
+        }
+        if matches!(
+            status.state,
+            DeviceState::Playing | DeviceState::Paused | DeviceState::Stopped
+        ) || (status.state == DeviceState::Unknown && status.position_secs.is_some())
+        {
+            self.last_contact = Instant::now();
+            self.estimates_position =
+                status.state != DeviceState::Stopped && status.position_secs.is_none();
         }
         let mut start_at = None;
         match status.state {
@@ -1175,6 +1201,8 @@ impl CastController for PhoenixCastManager {
                 media: media.clone(),
                 ever_played: false,
                 device_stopped: false,
+                last_contact: Instant::now(),
+                estimates_position: false,
                 stopped_polls: 0,
             });
         }
@@ -1365,7 +1393,7 @@ impl CastController for PhoenixCastManager {
             }
             return None;
         }
-        guard.as_ref().map(|s| s.info.clone())
+        guard.as_ref().map(ActiveState::snapshot)
     }
 }
 
@@ -2159,6 +2187,8 @@ mod tests {
             media: CastMedia::default(),
             ever_played: false,
             device_stopped: false,
+            last_contact: Instant::now(),
+            estimates_position: false,
             stopped_polls: 0,
         }
     }
@@ -2180,6 +2210,20 @@ mod tests {
             } => Some(*media_session_id),
             _ => None,
         }
+    }
+
+    #[test]
+    fn failed_polls_freeze_progress_until_a_current_report_arrives() {
+        let mut st = cast_state(chromecast_backend(3));
+        st.fold_poll(0, status(DeviceState::Playing, None, Some(5400)), None);
+        assert!(st.snapshot().playing);
+        assert_eq!(st.snapshot().position_secs, None);
+        st.last_contact = Instant::now() - Duration::from_secs(11);
+        st.fold_poll(1, status(DeviceState::Playing, Some(60), None), None);
+        assert!(!st.snapshot().playing);
+        st.fold_poll(0, status(DeviceState::Playing, Some(62), None), None);
+        assert!(st.snapshot().playing);
+        assert_eq!(st.snapshot().position_secs, Some(62));
     }
 
     #[test]
@@ -2317,6 +2361,8 @@ mod tests {
             media: CastMedia::default(),
             ever_played: false,
             device_stopped: false,
+            last_contact: Instant::now(),
+            estimates_position: false,
             stopped_polls: 0,
         });
 
