@@ -431,6 +431,10 @@ pub struct JsonFileStore {
     io_lock: Mutex<()>,
 }
 
+/// Extra attempts at replacing the store file on Windows (15, 30, … ms apart,
+/// at most 150 ms in all) while another program briefly holds it.
+const RENAME_RETRIES: u64 = 4;
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -547,8 +551,23 @@ impl JsonFileStore {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        // On Windows a virus scanner or the search indexer may hold the file for a
+        // moment right after the last save; the rename then fails although nothing
+        // is wrong. Try a few more times before reporting the save as failed.
+        let mut tries = 0u64;
+        loop {
+            match std::fs::rename(&tmp, &self.path) {
+                Ok(()) => return Ok(()),
+                Err(_) if cfg!(windows) && tries < RENAME_RETRIES => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(15 * tries));
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e.into());
+                }
+            }
+        }
     }
 
     /// Publish a new snapshot only after a successful save. Failed operations
@@ -1587,9 +1606,44 @@ mod tests {
         std::fs::create_dir(&file)?;
         assert!(store.save_settings(settings.clone()).is_err());
         assert!(!store.load_settings().keep_cache_after_playback);
+        let tmp_left = std::fs::read_dir(&dir)?
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().ends_with(".tmp"));
+        assert!(!tmp_left, "a failed save leaves its temp file behind");
         std::fs::remove_dir(&file)?;
         store.save_settings(settings.clone())?;
         assert_eq!(JsonFileStore::open(file)?.load_settings(), settings);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    /// Another program holding the store file for a moment (a virus scanner) must
+    /// not make the save fail, and a failed save leaves no temp file behind.
+    #[cfg(windows)]
+    #[test]
+    fn save_waits_out_a_brief_lock_on_windows() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_path("brief-lock");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        store.add_favorites(vec![sample_movie("tt1")])?;
+        // No sharing at all: a rename over the file fails while this is open.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)?;
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            drop(held);
+        });
+        store.add_favorites(vec![sample_movie("tt2")])?;
+        release.join().map_err(|_| "lock thread panicked")?;
+        assert_eq!(JsonFileStore::open(&file)?.list_favorites().len(), 2);
+        let leftovers = std::fs::read_dir(&dir)?
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
     }

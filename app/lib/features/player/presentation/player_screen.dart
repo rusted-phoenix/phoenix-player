@@ -52,6 +52,7 @@ import '../../../ui/tv/tv_player_chrome.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_layout.dart';
 import '../application/subtitle_selection.dart';
+import 'episode_file_picker.dart';
 import '../application/track_labels.dart';
 import '../../../l10n/l10n.dart';
 
@@ -466,36 +467,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     try {
       return await open(req.fileIndex ?? req.source.fileIndex);
     } catch (e) {
-      if (!'$e'.contains('episode_file_required') || _disposed || _closing || req != _active) {
-        rethrow;
-      }
+      bool wanted() => !_disposed && !_closing && mounted && req == _active;
+      if (!needsEpisodeFileChoice(e) || !wanted()) rethrow;
       _openingTimer?.cancel();
-      final listing = await stream.listTorrentFiles(magnetOrPath: req.source.magnet);
-      if (!mounted || _closing || req != _active) rethrow;
-      final videos = listing.files.where((file) => isEpisodeVideo(file.path)).toList();
-      if (videos.isEmpty) rethrow;
-      final index = await showDialog<int>(
-        context: context,
-        builder: (context) => PhoenixGlassAlert(
-          title: Text(context.l10n.chooseEpisodeFile),
-          content: SizedBox(
-            width: 480,
-            height: 320,
-            child: ListView.builder(
-              itemCount: videos.length,
-              itemBuilder: (context, i) => ListTile(
-                autofocus: i == 0,
-                title: Text(videos[i].path),
-                onTap: () => Navigator.of(context).pop(videos[i].index),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.l10n.cancel)),
-          ],
-        ),
-      );
-      if (index == null || !mounted || _closing || req != _active) rethrow;
+      final index = await chooseEpisodeFile(context, req.source.magnet, stillWanted: wanted);
+      if (index == null || !wanted()) rethrow;
       _chosenFileIndex = index;
       return open(index);
     }
@@ -1458,7 +1434,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (e) {
       if (_disposed || _closing || _nextRequest != next) return;
       // Doesn't fit: don't try again (it starts, with room made, when played).
-      if (parseNotEnoughSpace(e) != null || '$e'.contains('episode_file_required')) return;
+      if (parseNotEnoughSpace(e) != null || needsEpisodeFileChoice(e)) return;
       // No peers yet, VPN kill switch, ...: try again in a minute.
       debugPrint('next episode download failed: $e');
       _preloadingNextMagnet = null;

@@ -88,10 +88,12 @@ pub fn normalize_stremio_base_url(raw: &str) -> Result<String, CatalogError> {
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(CatalogError::InvalidUrl(raw.to_owned()));
     }
-    let normalized = if trimmed.len() >= 10 && trimmed[..10].eq_ignore_ascii_case("stremio://") {
-        format!("https://{}", &trimmed[10..])
-    } else {
-        trimmed.to_owned()
+    // `get`, not `[..10]`: byte 10 may fall inside a non-ASCII character.
+    let normalized = match trimmed.get(..10) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("stremio://") => {
+            format!("https://{}", &trimmed[10..])
+        }
+        _ => trimmed.to_owned(),
     };
     let parsed = Url::parse(&normalized).map_err(|_| CatalogError::InvalidUrl(raw.to_owned()))?;
     if !matches!(parsed.scheme(), "https" | "http")
@@ -737,6 +739,11 @@ mod tests {
         assert_eq!(
             normalize_stremio_base_url("  catalog.example.test/manifest.json ").unwrap(),
             "https://catalog.example.test"
+        );
+        // A non-ASCII letter across byte 10 ("https://xä…") must not panic.
+        assert_eq!(
+            normalize_stremio_base_url("xä.example.test").unwrap(),
+            "https://xn--x-0fa.example.test"
         );
     }
 

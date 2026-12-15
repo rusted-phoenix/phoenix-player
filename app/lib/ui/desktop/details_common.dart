@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/player/presentation/episode_file_picker.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
@@ -44,14 +45,25 @@ Future<void> queueTorrentDownload(
       ),
     ),
   );
+  Future<String> queue(int? fileIndex) => stream_api.queueDownload(
+    magnet: source.magnet,
+    fileHint: source.fileHint,
+    season: season,
+    episode: episode,
+    fileIndex: fileIndex,
+  );
   try {
-    final name = await stream_api.queueDownload(
-      magnet: source.magnet,
-      fileHint: source.fileHint,
-      season: season,
-      episode: episode,
-      fileIndex: source.fileIndex,
-    );
+    String name;
+    try {
+      name = await queue(source.fileIndex);
+    } catch (e) {
+      // A season pack with no file named for this episode: let the user pick it.
+      if (!needsEpisodeFileChoice(e) || !context.mounted) rethrow;
+      messenger?.hideCurrentSnackBar();
+      final index = await chooseEpisodeFile(context, source.magnet);
+      if (index == null) return;
+      name = await queue(index);
+    }
     ref.invalidate(cachedTorrentHashesProvider);
     ref.invalidate(cacheStatsProvider);
     if (!context.mounted) return;
