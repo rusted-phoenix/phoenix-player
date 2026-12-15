@@ -549,7 +549,8 @@ fn parse_stremio_v3_bytes_with_source(
 
 /// Orders and caps subtitle results so `preferred_lang` (e.g. `"English"` or `"eng"`)
 /// appears first, followed by English, then other languages alphabetically, with at
-/// most `max_per_lang` entries per language code.
+/// most `max_per_lang` entries per language code. Within a language the input order
+/// is kept (and decides the cut), and the same file listed twice counts once.
 pub fn rank_and_limit(
     tracks: Vec<SubtitleTrack>,
     preferred_lang: Option<&str>,
@@ -581,15 +582,15 @@ pub fn rank_and_limit(
         ranked.push((prio, t));
     }
 
+    // Stable: within a language, the order the providers listed them (their own
+    // relevance, e.g. download count) decides which files make the cut. Ids carry
+    // no such meaning. The caller hands the providers' results over in a fixed
+    // order, so the same search keeps the same choices.
     ranked.sort_by(|(pa, a), (pb, b)| {
         pa.cmp(pb)
             .then_with(|| a.language_name.cmp(&b.language_name))
-            .then_with(|| a.source.cmp(&b.source))
-            .then_with(|| a.id.cmp(&b.id))
-            .then_with(|| a.url.cmp(&b.url))
     });
-    // Providers complete concurrently. Rank first, then admit unique files
-    // in that order so network latency cannot determine the cutoff.
+    // Admit unique files in ranked order, at most `max_per_lang` per language.
     let mut seen = std::collections::HashSet::new();
     ranked
         .into_iter()
@@ -715,20 +716,21 @@ mod tests {
             release_name: None,
             source: "opensubtitles-v3".into(),
         };
-        let mut tracks = vec![
-            mk("z", "spa"),
-            mk("a", "spa"),
-            mk("a", "spa"),
-            mk("b", "spa"),
+        // The provider's own order (best first) decides the cut, not the ids;
+        // the same file listed twice counts once.
+        let tracks = vec![
+            mk("9", "spa"),
+            mk("9", "spa"),
+            mk("10", "spa"),
+            mk("11", "spa"),
         ];
-        let ranked = rank_and_limit(tracks.clone(), None, 2);
-        tracks.reverse();
-        for result in [ranked, rank_and_limit(tracks, None, 2)] {
-            assert_eq!(
-                result.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-                ["a", "b"]
-            );
-        }
+        assert_eq!(
+            rank_and_limit(tracks, None, 2)
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["9", "10"]
+        );
         let input = vec![
             mk("1", "fra"),
             mk("2", "spa"),

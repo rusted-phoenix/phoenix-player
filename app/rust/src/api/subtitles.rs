@@ -66,33 +66,17 @@ pub async fn search_subtitles(
                 return Ok(Vec::new());
             }
             let mut set = tokio::task::JoinSet::new();
-            for p in keyless_providers {
+            for (i, p) in keyless_providers.into_iter().enumerate() {
                 let id = imdb_id.clone();
-                set.spawn(async move { search_one(p.as_ref(), &id, season, episode).await });
+                set.spawn(async move { (i, search_one(p.as_ref(), &id, season, episode).await) });
             }
-            let mut combined = Vec::new();
-            let mut last_err: Option<SubtitleError> = None;
-            let mut any_ok = false;
+            let mut results = Vec::new();
             while let Some(joined) = set.join_next().await {
-                match joined {
-                    Ok(Ok(tracks)) => {
-                        any_ok = true;
-                        combined.extend(tracks);
-                    }
-                    Ok(Err(e)) => {
-                        tracing::warn!(error = %e, "stremio subtitle provider failed");
-                        last_err = Some(e);
-                    }
-                    Err(_) => {}
+                if let Ok(result) = joined {
+                    results.push(result);
                 }
             }
-            if any_ok {
-                Ok(combined)
-            } else if let Some(err) = last_err {
-                Err(err)
-            } else {
-                Ok(Vec::new())
-            }
+            combine_in_provider_order(results)
         };
         let oscom_fut = async {
             match oscom {
@@ -105,6 +89,35 @@ pub async fn search_subtitles(
         Ok(ranked.into_iter().map(Into::into).collect())
     })
     .await
+}
+
+/// Joins the keyless providers' results in their configured order (`usize` = the
+/// provider's place), not in the order they answered, so the per-language cut in
+/// [`rank_and_limit`] picks the same files on every search. An error only when
+/// every provider failed.
+fn combine_in_provider_order(
+    mut results: Vec<(usize, Result<Vec<SubtitleTrack>, SubtitleError>)>,
+) -> Result<Vec<SubtitleTrack>, SubtitleError> {
+    results.sort_by_key(|(i, _)| *i);
+    let mut combined = Vec::new();
+    let mut last_err: Option<SubtitleError> = None;
+    let mut any_ok = false;
+    for (_, result) in results {
+        match result {
+            Ok(tracks) => {
+                any_ok = true;
+                combined.extend(tracks);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "stremio subtitle provider failed");
+                last_err = Some(e);
+            }
+        }
+    }
+    match last_err {
+        Some(err) if !any_ok => Err(err),
+        _ => Ok(combined),
+    }
 }
 
 async fn search_one(
@@ -179,6 +192,24 @@ mod tests {
             release_name: None,
             source: source.into(),
         }
+    }
+
+    #[test]
+    fn keyless_results_join_in_provider_order_whoever_answers_first() {
+        // The second provider answered first; its tracks still come second.
+        let joined = combine_in_provider_order(vec![
+            (1, Ok(vec![track("b-1", "eng", "addon-b")])),
+            (2, Err(SubtitleError::Remote("down".into()))),
+            (0, Ok(vec![track("a-1", "eng", "addon-a")])),
+        ])
+        .unwrap();
+        let ids: Vec<_> = joined.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["a-1", "b-1"]);
+        // Only when every provider failed is it an error.
+        assert!(
+            combine_in_provider_order(vec![(0, Err(SubtitleError::Remote("x".into())))]).is_err()
+        );
+        assert!(combine_in_provider_order(Vec::new()).unwrap().is_empty());
     }
 
     #[test]
