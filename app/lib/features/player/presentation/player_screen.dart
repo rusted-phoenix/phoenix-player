@@ -44,6 +44,8 @@ import '../application/device_decoders.dart';
 import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
+import '../application/player_volume.dart';
+import '../application/volume_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
 import '../application/stream_cache.dart';
@@ -326,10 +328,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   set _castSession(CastSessionItem? session) {
     _castSessionValue = session;
     _updateKeepAwake();
+    _volumeKeys.setActive(session == null);
   }
 
   /// Screen on while a video plays here or a cast runs (the phone is the TV's server).
   final KeepAwake _keepAwake = KeepAwake();
+
+  /// Android: volume keys past the system's maximum boost the player.
+  late final VolumeBoostKeys _volumeKeys = VolumeBoostKeys(_onBoostKey);
+  StreamSubscription<double>? _volumeSub;
   bool _playingHere = false;
   static final _casts = CastLifecycle(cast_api.castStop);
   final _castOwner = Object();
@@ -430,6 +437,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     });
     _tracksSub = _player.stream.tracks.listen((_) => unawaited(_refreshTrackFacts()));
+    // Volume boost up to 200 % (mpv's own ceiling is 130 %); set once, before
+    // any volume change (media_kit runs both after the player is ready, in order).
+    final mpv = _player.platform;
+    if (mpv is NativePlayer) {
+      unawaited(mpv.setProperty('volume-max', kMaxPlayerVolume.round().toString()).catchError((Object _) {}));
+    }
+    _volumeKeys.attach();
+    _volumeSub = _player.stream.volume.listen((v) => _volumeKeys.setBoosted(isBoostedVolume(v)));
     // The picture's size places desktop subtitles (mpvSubMarginY): rebuild once known.
     _player.stream.height.listen((_) {
       if (!_disposed && mounted) setState(() {});
@@ -1876,12 +1891,46 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return;
     }
     _lastWheelVolumeAt = now;
-    final delta = event.scrollDelta.dy < 0 ? 5.0 : -5.0;
-    final vol = (_player.state.volume + delta).clamp(0.0, 100.0);
+    _stepVolume(event.scrollDelta.dy < 0 ? 5.0 : -5.0);
+  }
+
+  /// Sets the player's own volume (0–200 %) and shows it.
+  void _setVolume(double volume, {bool showControls = true}) {
+    final vol = clampPlayerVolume(volume);
     if (vol > 0) _lastNonZeroVolume = vol;
     unawaited(_player.setVolume(vol));
     _showOsd(currentL10n.osdVolume(vol.round()));
-    _showControls();
+    if (showControls) _showControls();
+  }
+
+  /// One wheel notch or key press of [delta] percent; stops at 100 % on the
+  /// way into (or out of) the boost.
+  void _stepVolume(double delta) => _setVolume(stepPlayerVolume(_player.state.volume, delta));
+
+  /// Phones: a vertical swipe on the right half of the video sets the volume
+  /// (up to 200 %), as in other phone players. Null = not a volume swipe.
+  double? _swipeStartVolume;
+  double _swipeStartY = 0;
+
+  void _onVolumeSwipeStart(DragStartDetails d, double width) {
+    final ok = _info != null && _error == null && _castSession == null && !_drawerOpen;
+    _swipeStartVolume = ok && d.localPosition.dx > width / 2 ? _player.state.volume : null;
+    _swipeStartY = d.localPosition.dy;
+  }
+
+  void _onVolumeSwipeUpdate(DragUpdateDetails d, double height) {
+    final start = _swipeStartVolume;
+    if (start == null) return;
+    final vol = swipePlayerVolume(start, d.localPosition.dy - _swipeStartY, height);
+    if ((vol - _player.state.volume).abs() < 0.5) return;
+    _setVolume(vol, showControls: false);
+  }
+
+  /// Android: a hardware volume key the system had no use for (volume up at
+  /// the system's maximum, volume down while boosted) moves the boost.
+  void _onBoostKey(bool up) {
+    if (_disposed || _castSession != null) return;
+    _setVolume(hardwareKeyBoostVolume(_player.state.volume, up: up), showControls: false);
   }
 
   /// A TV remote (ADR 0019): with the controls hidden OK plays / pauses,
@@ -2181,18 +2230,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      final vol = (_player.state.volume + 10).clamp(0.0, 100.0);
-      _lastNonZeroVolume = vol > 0 ? vol : _lastNonZeroVolume;
-      unawaited(_player.setVolume(vol));
-      _showOsd(currentL10n.osdVolume(vol.round()));
-      _showControls();
+      _stepVolume(10);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      final vol = (_player.state.volume - 10).clamp(0.0, 100.0);
-      unawaited(_player.setVolume(vol));
-      _showOsd(currentL10n.osdVolume(vol.round()));
-      _showControls();
+      _stepVolume(-10);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyM) {
@@ -2303,6 +2345,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _logSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();
+    _volumeSub?.cancel();
+    _volumeKeys.detach();
     final winId = _windowListenerId;
     if (winId != null) {
       try {
@@ -2344,6 +2388,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final nextReq = _nextRequest;
     final hasNext = nextReq != null;
     final showChrome = _controlsVisible || _info == null || _error != null || _drawerOpen;
+    final touchVolume = !isDesktopHost && !isTvUi;
     _syncSubtitleLift(showChrome);
 
     return PopScope(
@@ -2380,6 +2425,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       onDoubleTapDown:
                           isDesktopHost ? null : (d) => _doubleTapX = d.localPosition.dx,
                       onDoubleTap: isDesktopHost ? null : _handleTouchDoubleTap,
+                      // Phones: swipe up / down on the right half for volume (to 200 %).
+                      onVerticalDragStart: touchVolume
+                          ? (d) => _onVolumeSwipeStart(d, MediaQuery.sizeOf(context).width)
+                          : null,
+                      onVerticalDragUpdate: touchVolume
+                          ? (d) => _onVolumeSwipeUpdate(d, MediaQuery.sizeOf(context).height)
+                          : null,
+                      onVerticalDragEnd: touchVolume ? (_) => _swipeStartVolume = null : null,
                       child: RepaintBoundary(
                         // Direct decoder output: a thin green line of the decoder's
                         // padding shows at the picture's edge (real TV, 4K), so
@@ -2769,6 +2822,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onSelectAudio: (track) => unawaited(_player.setAudioTrack(track)),
                     onChangeSubDelay: _setSubDelay,
                     onChangeSubScale: _setSubScale,
+                    onChangeVolume: (v) => _setVolume(v, showControls: false),
                     onClose: () {
                       setState(() => _drawerOpen = false);
                       _scheduleHideControls();
@@ -2902,7 +2956,8 @@ class _BottomTransportBar extends StatelessWidget {
             stream: player.stream.volume,
             initialData: player.state.volume,
             builder: (_, snap) {
-              final vol = (snap.data ?? 100.0).clamp(0.0, 100.0);
+              final vol = clampPlayerVolume(snap.data ?? kNormalPlayerVolume);
+              final boosted = isBoostedVolume(vol);
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2918,26 +2973,44 @@ class _BottomTransportBar extends StatelessWidget {
                       onInteract();
                     },
                   ),
-                  SizedBox(
-                    width: 88,
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                        activeTrackColor: Colors.white,
-                        inactiveTrackColor: const Color(0x33FFFFFF),
-                        thumbColor: Colors.white,
-                        overlayColor: const Color(0x1FFFFFFF),
-                      ),
-                      child: Slider(
-                        value: vol,
-                        min: 0,
-                        max: 100,
-                        onChanged: (v) {
-                          onVolumeChanged(v);
-                          onInteract();
-                        },
+                  // 0–200 %: the middle mark is 100 %, past it the boost
+                  // (tinted, as in other players) amplifies the sound.
+                  Tooltip(
+                    message: l.osdVolume(vol.round()),
+                    child: SizedBox(
+                      width: 112,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Under the slider: the thumb covers it at 100 %.
+                          const IgnorePointer(
+                            child: SizedBox(
+                              width: 2,
+                              height: 9,
+                              child: ColoredBox(color: Color(0x66FFFFFF)),
+                            ),
+                          ),
+                          SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 3,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                              activeTrackColor: boosted ? PhoenixColors.mediumYellow : Colors.white,
+                              inactiveTrackColor: const Color(0x33FFFFFF),
+                              thumbColor: boosted ? PhoenixColors.mediumYellow : Colors.white,
+                              overlayColor: const Color(0x1FFFFFFF),
+                            ),
+                            child: Slider(
+                              value: vol,
+                              min: 0,
+                              max: kMaxPlayerVolume,
+                              onChanged: (v) {
+                                onVolumeChanged(snapPlayerVolume(v));
+                                onInteract();
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -3261,6 +3334,7 @@ class _AudioSubtitlePanel extends StatefulWidget {
     required this.onSelectAudio,
     required this.onChangeSubDelay,
     required this.onChangeSubScale,
+    required this.onChangeVolume,
     required this.onClose,
   });
 
@@ -3280,6 +3354,9 @@ class _AudioSubtitlePanel extends StatefulWidget {
   final ValueChanged<AudioTrack> onSelectAudio;
   final ValueChanged<double> onChangeSubDelay;
   final ValueChanged<double> onChangeSubScale;
+
+  /// Phones: the Audio tab's volume row (0–200 %).
+  final ValueChanged<double> onChangeVolume;
   final VoidCallback onClose;
 
   @override
@@ -3338,7 +3415,10 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                         : active.subtitle.id;
                     if (_tab == 1) {
                       final audios = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
-                      if (audios.isEmpty) {
+                      // Desktop has its volume slider in the controls; phones get it here.
+                      // (TVs have their own panel and leave volume to the remote.)
+                      final volumeRow = !isDesktopHost && !isTvUi;
+                      if (audios.isEmpty && !volumeRow) {
                         return Center(
                           child: Text(
                             context.l10n.defaultAudioOnly,
@@ -3349,6 +3429,15 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                       return ListView(
                         padding: const EdgeInsets.all(8),
                         children: [
+                          if (volumeRow) PanelVolumeRow(player: widget.player, onChange: widget.onChangeVolume),
+                          if (volumeRow && audios.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                context.l10n.defaultAudioOnly,
+                                style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                              ),
+                            ),
                           for (final (i, a) in audios.indexed)
                             _TrackOptionRow(
                               title: describeTrack(
@@ -3480,6 +3569,79 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Phones: the player's volume in the Audio tab, 0–200 % in 10 % steps (above
+/// 100 % boosts quiet audio), live from [player] (public for its test).
+@visibleForTesting
+class PanelVolumeRow extends StatelessWidget {
+  /// Shows [player]'s volume; [onChange] gets the picked one.
+  const PanelVolumeRow({super.key, required this.player, required this.onChange});
+
+  final Player player;
+  final ValueChanged<double> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return StreamBuilder<double>(
+      stream: player.stream.volume,
+      initialData: player.state.volume,
+      builder: (context, snap) {
+        final vol = clampPlayerVolume(snap.data ?? kNormalPlayerVolume);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PanelSectionLabel(label: l.playerVolume.toUpperCase()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    _SmallActionChip(label: '-10%', onTap: () => onChange(stepPlayerVolume(vol, -10))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          '${vol.round()}%',
+                          style: TextStyle(
+                            color: isBoostedVolume(vol) ? PhoenixColors.mediumYellow : PhoenixColors.textPrimary,
+                            fontSize: PhoenixType.lead,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _SmallActionChip(label: '+10%', onTap: () => onChange(stepPlayerVolume(vol, 10))),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                child: Text(
+                  l.playerVolumeHint,
+                  style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                ),
+              ),
+              if ((vol - kNormalPlayerVolume).abs() >= 0.5)
+                Center(
+                  child: TextButton(
+                    onPressed: () => onChange(kNormalPlayerVolume),
+                    child: Text(
+                      l.playerVolumeReset,
+                      style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

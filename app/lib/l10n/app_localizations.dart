@@ -4430,6 +4430,24 @@ abstract class AppLocalizations {
   /// **'← → change · OK resets'**
   String get tvPlayerStepHint;
 
+  /// No description provided for @playerVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume'**
+  String get playerVolume;
+
+  /// No description provided for @playerVolumeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Above 100% makes quiet audio louder. You can also swipe up or down on the right half of the video.'**
+  String get playerVolumeHint;
+
+  /// No description provided for @playerVolumeReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to 100%'**
+  String get playerVolumeReset;
+
   /// TV on-screen keyboard: the space key.
   ///
   /// In en, this message translates to:

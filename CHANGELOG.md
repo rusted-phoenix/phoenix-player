@@ -10,6 +10,7 @@ also its release notes on GitHub.
 ### Added
 
 - Choose “Not interested” to hide a movie or series from recommendations on this device. You can undo it on the title’s page or from the TV card menu.
+- Volume boost up to 200% for quiet films. Every video still starts at 100%. On a computer, turn it up past 100% with the volume slider, the mouse wheel or the Up arrow key. On a phone, use the Volume row in the Audio panel or swipe up on the right half of the video. On Android phones and TV boxes, pressing volume up when the volume is already at maximum boosts it further.
 
 ### Changed
 

@@ -2659,6 +2659,16 @@ class AppLocalizationsDe extends AppLocalizations {
   String get tvPlayerStepHint => '← → ändern · OK setzt zurück';
 
   @override
+  String get playerVolume => 'Lautstärke';
+
+  @override
+  String get playerVolumeHint =>
+      'Über 100 % wird leiser Ton lauter. Du kannst auch auf der rechten Bildhälfte nach oben oder unten wischen.';
+
+  @override
+  String get playerVolumeReset => 'Zurück auf 100 %';
+
+  @override
   String get tvKeyboardSpace => 'Leerzeichen';
 
   @override

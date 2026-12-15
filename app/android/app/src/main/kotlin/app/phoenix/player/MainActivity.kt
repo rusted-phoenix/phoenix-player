@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.Intent
+import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,6 +26,50 @@ class MainActivity : FlutterActivity() {
     private var pendingAuthCallback: String? = null
     private var watchNextChannel: MethodChannel? = null
     private var pendingResumeKey: String? = null
+
+    // Volume boost (lib/features/player/application/volume_keys.dart): while a
+    // player is open, volume keys the system can't use move the player past 100 %.
+    private var volumeChannel: MethodChannel? = null
+    private var volumeKeysActive = false
+    private var playerBoosted = false
+
+    // Volume keys whose press went to the player: their release goes there too.
+    private val keptVolumeKeys = mutableSetOf<Int>()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (handleVolumeBoostKey(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Keeps a volume key from the system when only the player can use it: volume up
+     * with the media volume already at its maximum (boost), volume down while the
+     * player is boosted (lower the boost first). Never on fixed-volume devices (TV
+     * boxes whose remote sets the TV's volume over HDMI-CEC): there the system's
+     * maximum says nothing.
+     */
+    private fun handleVolumeBoostKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (event.action == KeyEvent.ACTION_UP) return keptVolumeKeys.remove(code)
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val up = code == KeyEvent.KEYCODE_VOLUME_UP
+        if (event.repeatCount == 0) {
+            keptVolumeKeys.remove(code)
+            if (!volumeKeysActive) return false
+            val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            if (audio.isVolumeFixed) return false
+            val stream = AudioManager.STREAM_MUSIC
+            val atMax = audio.getStreamVolume(stream) >= audio.getStreamMaxVolume(stream)
+            if (if (up) !atMax else !playerBoosted) return false
+            keptVolumeKeys.add(code)
+        } else if (code !in keptVolumeKeys) {
+            return false
+        }
+        // A held key: one step every few repeats, not one per repeat.
+        if (event.repeatCount % 3 == 0) volumeChannel?.invokeMethod(if (up) "up" else "down", null)
+        return true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Intercept a cold-start OAuth callback before FlutterActivity tries to push
@@ -73,6 +119,25 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        volumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOLUME_CHANNEL).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "set" -> {
+                        volumeKeysActive = call.argument<Boolean>("active") ?: false
+                        playerBoosted = call.argument<Boolean>("boosted") ?: false
+                        // In the player the keys set the media volume, also while paused
+                        // (Android would pick the ringer then), as in other video players.
+                        volumeControlStream = if (volumeKeysActive) {
+                            AudioManager.STREAM_MUSIC
+                        } else {
+                            AudioManager.USE_DEFAULT_STREAM_TYPE
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         // TV home screen Watch Next row (lib/features/browse/application/tv_watch_next.dart).
         watchNextChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WATCH_NEXT_CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->
@@ -280,6 +345,7 @@ class MainActivity : FlutterActivity() {
         const val AUTH_CHANNEL = "app.phoenix.player/auth"
         const val WATCH_NEXT_CHANNEL = "app.phoenix.player/watchnext"
         const val UPDATE_CHANNEL = "app.phoenix.player/update"
+        const val VOLUME_CHANNEL = "app.phoenix.player/volume"
         const val ENABLE_IMPELLER_FLAG = "--enable-impeller="
     }
 }

@@ -2643,6 +2643,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tvPlayerStepHint => '← → change · OK resets';
 
   @override
+  String get playerVolume => 'Volume';
+
+  @override
+  String get playerVolumeHint =>
+      'Above 100% makes quiet audio louder. You can also swipe up or down on the right half of the video.';
+
+  @override
+  String get playerVolumeReset => 'Back to 100%';
+
+  @override
   String get tvKeyboardSpace => 'Space';
 
   @override

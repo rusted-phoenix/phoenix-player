@@ -2675,6 +2675,16 @@ class AppLocalizationsFr extends AppLocalizations {
   String get tvPlayerStepHint => '← → modifier · OK réinitialise';
 
   @override
+  String get playerVolume => 'Volume';
+
+  @override
+  String get playerVolumeHint =>
+      'Au-delà de 100 %, le son trop faible est amplifié. Vous pouvez aussi glisser vers le haut ou le bas sur la moitié droite de la vidéo.';
+
+  @override
+  String get playerVolumeReset => 'Revenir à 100 %';
+
+  @override
   String get tvKeyboardSpace => 'Espace';
 
   @override

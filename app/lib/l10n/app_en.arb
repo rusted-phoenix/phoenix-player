@@ -2142,6 +2142,9 @@
   "tvPlayerSubtitleLook": "Subtitle look",
   "tvPlayerSubtitleDelay": "Subtitle timing",
   "tvPlayerStepHint": "← → change · OK resets",
+  "playerVolume": "Volume",
+  "playerVolumeHint": "Above 100% makes quiet audio louder. You can also swipe up or down on the right half of the video.",
+  "playerVolumeReset": "Back to 100%",
   "@tvPlayerStepHint": {
     "description": "Under a TV panel row whose value Left/Right change."
   },
