@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
 ### Added
 
 - Choose “Not interested” to hide a movie or series from recommendations on this device. You can undo it on the title’s page or from the TV card menu.
