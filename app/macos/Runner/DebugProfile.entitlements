@@ -12,6 +12,9 @@
 	</array>
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
+	<!-- Open panels (file_selector): subtitle and .torrent files, the download folder. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.security.network.server</key>

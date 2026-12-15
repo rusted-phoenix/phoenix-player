@@ -23,6 +23,7 @@ also its release notes on GitHub.
 
 - Top Picks no longer fills the list with unrelated titles based only on popularity, year or rating. Cached recommendations can load while other titles are still being fetched.
 - Picking another subtitle while an online one is still downloading now works. Before, the new pick could be ignored, or the slower download could replace it a moment later.
+- On a Mac, the file pickers now open: a .torrent file in Downloads, a subtitle file in the player and the download folder in Settings.
 
 ## [1.3.1] - 2026-12-15
 
