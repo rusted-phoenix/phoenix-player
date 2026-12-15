@@ -2180,6 +2180,19 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Datei hat keine eingebauten Untertitel';
 
   @override
+  String get localSubtitleFiles => 'Lokale Dateien';
+
+  @override
+  String get loadSubtitleFile => 'Untertiteldatei laden';
+
+  @override
+  String get noLocalSubtitles =>
+      'Zieh eine Untertiteldatei auf den Player oder lade eine von diesem Computer';
+
+  @override
+  String get subtitleFilesType => 'Untertiteldateien';
+
+  @override
   String get opensubtitlesOnline => 'OpenSubtitles online';
 
   @override

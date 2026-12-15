@@ -2167,6 +2167,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noBuiltInSubtitles => 'This file has no built-in subtitles';
 
   @override
+  String get localSubtitleFiles => 'Local files';
+
+  @override
+  String get loadSubtitleFile => 'Load subtitle file';
+
+  @override
+  String get noLocalSubtitles =>
+      'Drop a subtitle file on the player or load one from this computer';
+
+  @override
+  String get subtitleFilesType => 'Subtitle files';
+
+  @override
   String get opensubtitlesOnline => 'OpenSubtitles online';
 
   @override

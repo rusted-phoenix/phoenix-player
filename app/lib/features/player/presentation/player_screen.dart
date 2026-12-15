@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show Platform;
 
+import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
 import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
@@ -295,6 +296,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String? _activeOnlineSubLang;
   String? _downloadingSubId;
   bool _userPickedSubtitle = false;
+  /// Only the latest subtitle pick takes effect (a slow download can't undo a later one).
+  final SubtitlePickGate _subPicks = SubtitlePickGate();
+  /// [subtitlePathKey]s of downloaded online subtitles, so the Local list leaves them out.
+  final Set<String> _onlineSubKeys = {};
   bool _autoSubApplied = false;
   bool _autoSubInFlight = false;
   bool _mediaOpened = false;
@@ -352,23 +357,42 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String? _castSubtitleKey;
   Timer? _castSubtitleSync;
 
+  /// Starts a subtitle pick by the user; returns its [SubtitlePickGate] ticket.
+  int _beginUserSubtitlePick() {
+    _userPickedSubtitle = true;
+    return _subPicks.begin();
+  }
+
+  /// The track mpv already has for the subtitle file at [path], or null.
+  SubtitleTrack? _loadedSubtitleTrack(String path) {
+    final id = loadedSubtitleTrackId(_trackFacts, path);
+    if (id == null) return null;
+    for (final t in _player.state.tracks.subtitle) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Shows a subtitle file from this device (dropped on the player or opened with
+  /// Load file). A file that is already loaded is selected again, not added twice.
   Future<void> _loadDroppedSubtitle(String path) async {
     if (_disposed || _closing || !mounted) return;
     final clean = path.trim();
     if (clean.isEmpty) return;
-    final parts = clean.split(RegExp(r'[/\\]'));
-    final label = parts.isNotEmpty && parts.last.isNotEmpty ? parts.last : currentL10n.localSubtitle;
+    final name = subtitleFileName(clean);
+    final label = name.isNotEmpty ? name : currentL10n.localSubtitle;
+    final loaded = _loadedSubtitleTrack(clean);
+    _beginUserSubtitlePick();
     try {
-      final track = SubtitleTrack.uri(clean, title: label);
+      final track = loaded ?? SubtitleTrack.uri(clean, title: label);
       await _player.setSubtitleTrack(track);
       if (!_disposed && mounted) {
         setState(() {
-          _userPickedSubtitle = true;
           _lastSubTrack = track;
           _lastOnlineSub = null;
           _activeOnlineSubId = null;
           _activeOnlineSubPath = clean;
-          _activeOnlineSubLang = null;
+          _activeOnlineSubLang = track.language;
         });
         _showOsd(currentL10n.osdSubtitleLoaded(label));
       }
@@ -377,6 +401,36 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _showOsd(currentL10n.osdSubtitleLoadFailed);
       }
     }
+  }
+
+  /// Desktop: lets the user pick a subtitle file on this computer and shows it.
+  Future<void> _openSubtitleFile() async {
+    final group = XTypeGroup(
+      label: currentL10n.subtitleFilesType,
+      extensions: const ['srt', 'vtt', 'ass', 'ssa', 'sub'],
+    );
+    final file = await openFile(acceptedTypeGroups: [group]);
+    if (file == null || _disposed || !mounted) return;
+    await _loadDroppedSubtitle(file.path);
+  }
+
+  /// Shows a subtitle track the player already has: embedded in the video, a local
+  /// file loaded earlier, or [SubtitleTrack.no] for off. [path] is the track's file,
+  /// for a local one (told to a TV when casting).
+  void _selectLoadedSubtitle(SubtitleTrack track, {String? path}) {
+    _beginUserSubtitlePick();
+    if (track.id != 'no') {
+      _lastSubTrack = track;
+      _lastOnlineSub = null;
+    }
+    setState(() {
+      _activeOnlineSubId = null;
+      if (path != null) {
+        _activeOnlineSubPath = path;
+        _activeOnlineSubLang = track.language;
+      }
+    });
+    unawaited(_player.setSubtitleTrack(track));
   }
 
   late final Future<void> Function(String path) _subtitleDropCallback = _loadDroppedSubtitle;
@@ -676,6 +730,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (embedded != null) {
       _autoSubApplied = true;
       _lastSubTrack = embedded;
+      _subPicks.begin();
       unawaited(_player.setSubtitleTrack(embedded));
       _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, languageName(pref) ?? pref)));
       return;
@@ -752,6 +807,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         final external = <String>{};
+        final files = <String, String>{};
         String? audio;
         String? sub;
         for (final entry in decoded) {
@@ -764,12 +820,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           if (type == 'audio') {
             if (selected) audio = id;
           } else {
-            if (entry['external'] == true) external.add(id);
+            if (entry['external'] == true) {
+              external.add(id);
+              final file = entry['external-filename'];
+              if (file is String && file.isNotEmpty) files[id] = file;
+            }
             if (selected) sub = id;
           }
         }
         return MpvTrackFacts(
           externalSubIds: external,
+          externalSubFiles: files,
           selectedAudioId: audio,
           selectedSubId: sub,
         );
@@ -780,6 +841,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     try {
       final count = int.tryParse(await p.getProperty('track-list/count')) ?? 0;
       final external = <String>{};
+      final files = <String, String>{};
       String? audio;
       String? sub;
       for (var i = 0; i < count; i++) {
@@ -790,11 +852,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (type == 'audio') {
           if (selected) audio = id;
         } else {
-          if (await p.getProperty('track-list/$i/external') == 'yes') external.add(id);
+          if (await p.getProperty('track-list/$i/external') == 'yes') {
+            external.add(id);
+            final file = await p.getProperty('track-list/$i/external-filename');
+            if (file.isNotEmpty) files[id] = file;
+          }
           if (selected) sub = id;
         }
       }
-      return MpvTrackFacts(externalSubIds: external, selectedAudioId: audio, selectedSubId: sub);
+      return MpvTrackFacts(
+        externalSubIds: external,
+        externalSubFiles: files,
+        selectedAudioId: audio,
+        selectedSubId: sub,
+      );
     } catch (_) {
       return null;
     }
@@ -834,9 +905,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<bool> _selectOnlineSubtitle(SubtitleItem item, {bool userInitiated = true}) async {
-    if (_downloadingSubId != null) return false;
+    // The automatic pick never waits on a download; the user's latest pick always wins.
+    if (!userInitiated && _downloadingSubId != null) return false;
     final req = _active;
-    if (userInitiated) _userPickedSubtitle = true;
+    final ticket = userInitiated ? _beginUserSubtitlePick() : _subPicks.current;
     setState(() => _downloadingSubId = item.id);
     try {
       final localPath = await subs_api.downloadSubtitle(
@@ -844,16 +916,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         url: item.url,
         langCode: item.langCode,
       );
-      // Another episode / source started meanwhile, or the user picked one.
-      if (_disposed || !mounted || req != _active) return false;
+      _onlineSubKeys.add(subtitlePathKey(localPath));
+      // Another episode / source started meanwhile, or another subtitle was picked.
+      if (_disposed || !mounted || req != _active || !_subPicks.isLatest(ticket)) return false;
       if (!userInitiated && _userPickedSubtitle) return false;
-      final track = SubtitleTrack.uri(
-        localPath,
-        title: item.releaseName ?? item.filename ?? item.languageName,
-        language: item.langCode,
-      );
+      // Picked before: select the track mpv already has instead of loading it twice.
+      final track = _loadedSubtitleTrack(localPath) ??
+          SubtitleTrack.uri(
+            localPath,
+            title: item.releaseName ?? item.filename ?? item.languageName,
+            language: item.langCode,
+          );
       await _player.setSubtitleTrack(track);
-      if (_disposed || !mounted) return false;
+      if (_disposed || !mounted || !_subPicks.isLatest(ticket)) return false;
       setState(() {
         _lastSubTrack = track;
         _lastOnlineSub = item;
@@ -864,7 +939,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, item.languageName)));
       return true;
     } catch (e) {
-      if (mounted && userInitiated) _showOsd(currentL10n.osdSubtitleDownloadFailed);
+      if (mounted && userInitiated && _subPicks.isLatest(ticket)) {
+        _showOsd(currentL10n.osdSubtitleDownloadFailed);
+      }
       return false;
     } finally {
       // On every way out: a flag left set would block every later subtitle pick
@@ -935,7 +1012,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           }
         }
       }
-      _userPickedSubtitle = true;
+      _beginUserSubtitlePick();
       setState(() => _activeOnlineSubId = null);
       unawaited(_player.setSubtitleTrack(SubtitleTrack.no()));
       _showOsd(currentL10n.osdSubtitlesOff);
@@ -943,7 +1020,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (_lastOnlineSub != null) {
         unawaited(_selectOnlineSubtitle(_lastOnlineSub!));
       } else if (_lastSubTrack != null && _lastSubTrack!.id != 'no') {
-        _userPickedSubtitle = true;
+        _beginUserSubtitlePick();
         unawaited(_player.setSubtitleTrack(_lastSubTrack!));
         _showOsd(currentL10n.osdSubtitlesOn);
       } else {
@@ -954,7 +1031,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           preferredCode: _defaultSubtitleLanguage ?? _preferredLanguage,
         );
         if (pick.embedded != null) {
-          _userPickedSubtitle = true;
+          _beginUserSubtitlePick();
           _lastSubTrack = pick.embedded;
           unawaited(_player.setSubtitleTrack(pick.embedded!));
           _showOsd(currentL10n.osdSubtitlesOn);
@@ -1074,6 +1151,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       current: _player.state.track.subtitle,
       allSubtitleTracks: _player.state.tracks.subtitle,
       externalSubIds: _trackFacts.externalSubIds,
+      externalSubFiles: _trackFacts.externalSubFiles,
       selectedSubId: _trackFacts.selectedSubId,
       externalPath: _activeOnlineSubPath,
       externalLanguage: _activeOnlineSubLang,
@@ -2127,15 +2205,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               .where((t) => !facts.externalSubIds.contains(t.id))
               .toList();
           final audios = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
-          void pickSub(SubtitleTrack track) {
-            _userPickedSubtitle = true;
-            if (track.id != 'no') {
-              _lastSubTrack = track;
-              _lastOnlineSub = null;
-            }
-            setState(() => _activeOnlineSubId = null);
-            unawaited(_player.setSubtitleTrack(track));
-          }
+          void pickSub(SubtitleTrack track, {String? path}) => _selectLoadedSubtitle(track, path: path);
+          final locals = localSubtitleTracks(tracks.subtitle, facts, _onlineSubKeys);
+          final activeFile = activeSubtitleFileKey(active.subtitle, facts);
 
           final hasImdb = _active.imdbId != null && _active.imdbId!.isNotEmpty;
           return TvTracksPanel(
@@ -2150,6 +2222,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   title: describeTrack(number: i + 1, title: t.title, language: t.language, codec: t.codec, isAudio: false),
                   selected: _activeOnlineSubId == null && activeSubId == t.id,
                   onSelect: () => pickSub(t),
+                ),
+              for (final local in locals)
+                TvTrackOption(
+                  title: local.label,
+                  subtitle: l.localSubtitle,
+                  selected: _activeOnlineSubId == null && isActiveLocalSubtitle(local, activeFile, activeSubId),
+                  onSelect: () => pickSub(local.track, path: local.path),
                 ),
             ],
             showOnline: hasImdb,
@@ -2810,15 +2889,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     subScale: _subScale,
                     onRefreshOnline: () => _fetchOnlineSubtitles(_active),
                     onSelectOnline: _selectOnlineSubtitle,
-                    onSelectEmbeddedSub: (track) {
-                      _userPickedSubtitle = true;
-                      if (track.id != 'no') {
-                        _lastSubTrack = track;
-                        _lastOnlineSub = null;
-                      }
-                      setState(() => _activeOnlineSubId = null);
-                      unawaited(_player.setSubtitleTrack(track));
-                    },
+                    onSelectEmbeddedSub: _selectLoadedSubtitle,
+                    onlineSubKeys: _onlineSubKeys,
+                    onSelectLocalSub: (local) => _selectLoadedSubtitle(local.track, path: local.path),
+                    onOpenSubtitleFile: isDesktopHost ? () => unawaited(_openSubtitleFile()) : null,
                     onSelectAudio: (track) => unawaited(_player.setAudioTrack(track)),
                     onChangeSubDelay: _setSubDelay,
                     onChangeSubScale: _setSubScale,
@@ -3331,6 +3405,9 @@ class _AudioSubtitlePanel extends StatefulWidget {
     required this.onRefreshOnline,
     required this.onSelectOnline,
     required this.onSelectEmbeddedSub,
+    required this.onlineSubKeys,
+    required this.onSelectLocalSub,
+    required this.onOpenSubtitleFile,
     required this.onSelectAudio,
     required this.onChangeSubDelay,
     required this.onChangeSubScale,
@@ -3351,6 +3428,13 @@ class _AudioSubtitlePanel extends StatefulWidget {
   final VoidCallback onRefreshOnline;
   final ValueChanged<SubtitleItem> onSelectOnline;
   final ValueChanged<SubtitleTrack> onSelectEmbeddedSub;
+
+  /// Downloaded online subtitles ([subtitlePathKey]s), left out of the Local list.
+  final Set<String> onlineSubKeys;
+  final ValueChanged<LocalSubtitle> onSelectLocalSub;
+
+  /// Opens a file picker for a subtitle file; null where there is none (phones).
+  final VoidCallback? onOpenSubtitleFile;
   final ValueChanged<AudioTrack> onSelectAudio;
   final ValueChanged<double> onChangeSubDelay;
   final ValueChanged<double> onChangeSubScale;
@@ -3462,13 +3546,15 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                         onChangeScale: widget.onChangeSubScale,
                       );
                     }
-                    // Tab 0: Subtitles (Off + Embedded + Online OpenSubtitles)
-                    // Only tracks muxed into the file; downloaded OpenSubtitles files
-                    // are listed (and checked) in their own section below.
+                    // Tab 0: Subtitles (Off + Embedded + Local files + Online OpenSubtitles)
+                    // Only tracks muxed into the file; files from this device and
+                    // downloaded OpenSubtitles files have their own sections below.
                     final embedded = tracks.subtitle
                         .where((t) => t.id != 'auto' && t.id != 'no')
                         .where((t) => !facts.externalSubIds.contains(t.id))
                         .toList();
+                    final locals = localSubtitleTracks(tracks.subtitle, facts, widget.onlineSubKeys);
+                    final activeFile = activeSubtitleFileKey(active.subtitle, facts);
                     return ListView(
                       padding: const EdgeInsets.all(8),
                       children: [
@@ -3498,6 +3584,41 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                               ),
                               selected: widget.activeOnlineId == null && activeSubId == s.id,
                               onTap: () => widget.onSelectEmbeddedSub(s),
+                            ),
+                        ],
+                        if (locals.isNotEmpty || widget.onOpenSubtitleFile != null) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _PanelSectionLabel(label: context.l10n.localSubtitleFiles.toUpperCase()),
+                              ),
+                              if (widget.onOpenSubtitleFile != null)
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.folder_open_rounded,
+                                    size: 15,
+                                    color: PhoenixColors.textMuted,
+                                  ),
+                                  tooltip: context.l10n.loadSubtitleFile,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: widget.onOpenSubtitleFile,
+                                ),
+                            ],
+                          ),
+                          if (locals.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                              child: Text(
+                                context.l10n.noLocalSubtitles,
+                                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                              ),
+                            ),
+                          for (final local in locals)
+                            _TrackOptionRow(
+                              title: local.label,
+                              selected: widget.activeOnlineId == null &&
+                                  isActiveLocalSubtitle(local, activeFile, activeSubId),
+                              onTap: () => widget.onSelectLocalSub(local),
                             ),
                         ],
                         if (widget.hasImdbId) ...[

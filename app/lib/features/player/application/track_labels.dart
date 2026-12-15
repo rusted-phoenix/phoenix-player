@@ -5,17 +5,27 @@
 /// showing mpv's bare track id.
 library;
 
-import 'package:flutter/foundation.dart' show immutable, setEquals;
+import 'package:flutter/foundation.dart' show immutable, mapEquals, setEquals;
 import '../../../l10n/l10n.dart';
 
 /// Track facts read straight from mpv's `track-list` (media_kit's model lacks
 /// them): external subtitle ids, and the audio/subtitle ids mpv selected.
 @immutable
 class MpvTrackFacts {
-  const MpvTrackFacts({this.externalSubIds = const {}, this.selectedAudioId, this.selectedSubId});
+  const MpvTrackFacts({
+    this.externalSubIds = const {},
+    this.externalSubFiles = const {},
+    this.selectedAudioId,
+    this.selectedSubId,
+  });
 
-  /// Subtitle tracks loaded from files (e.g. OpenSubtitles), not muxed in.
+  /// Subtitle tracks loaded from files (OpenSubtitles downloads, files the user
+  /// loaded or dropped, files mpv found next to the video), not muxed in.
   final Set<String> externalSubIds;
+
+  /// The file each external subtitle track was loaded from, by track id (mpv's
+  /// `external-filename`), where mpv reports it.
+  final Map<String, String> externalSubFiles;
 
   /// Audio track id mpv is playing, or null if unknown / none.
   final String? selectedAudioId;
@@ -27,11 +37,17 @@ class MpvTrackFacts {
   bool operator ==(Object other) =>
       other is MpvTrackFacts &&
       setEquals(other.externalSubIds, externalSubIds) &&
+      mapEquals(other.externalSubFiles, externalSubFiles) &&
       other.selectedAudioId == selectedAudioId &&
       other.selectedSubId == selectedSubId;
 
   @override
-  int get hashCode => Object.hash(Object.hashAllUnordered(externalSubIds), selectedAudioId, selectedSubId);
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(externalSubIds),
+    Object.hashAllUnordered(externalSubFiles.entries.map((e) => Object.hash(e.key, e.value))),
+    selectedAudioId,
+    selectedSubId,
+  );
 }
 
 const Map<String, String> _languageNames = {

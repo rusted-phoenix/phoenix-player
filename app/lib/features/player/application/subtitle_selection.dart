@@ -131,10 +131,14 @@ List<SubtitleItem> pickOnlineSubtitleCandidates(
 /// [path] (a downloaded or dropped file, with its [language]), an [embedded] track
 /// (casting can't pull it out of the video, so the caller sends an online subtitle in
 /// its language instead), or nothing (all `null`).
+///
+/// An external track's file comes from [externalSubFiles] (mpv's own record) when
+/// known, else from [externalPath], the file the player loaded last.
 ({String? path, String? language, SubtitleTrack? embedded}) castSubtitleSource({
   required SubtitleTrack current,
   required List<SubtitleTrack> allSubtitleTracks,
   required Set<String> externalSubIds,
+  Map<String, String> externalSubFiles = const {},
   String? selectedSubId,
   String? externalPath,
   String? externalLanguage,
@@ -146,10 +150,120 @@ List<SubtitleItem> pickOnlineSubtitleCandidates(
   final id = current.id == 'auto' ? (selectedSubId ?? 'no') : current.id;
   if (id == 'no' || id == 'auto') return none;
   if (externalSubIds.contains(id)) {
+    final file = externalSubFiles[id];
+    if (file != null && (externalPath == null || subtitlePathKey(file) != subtitlePathKey(externalPath))) {
+      String? language;
+      for (final t in allSubtitleTracks) {
+        if (t.id == id) language = t.language;
+      }
+      return (path: file, language: language, embedded: null);
+    }
     return externalPath == null ? none : (path: externalPath, language: externalLanguage, embedded: null);
   }
   for (final t in allSubtitleTracks) {
     if (t.id == id) return (path: null, language: t.language, embedded: t);
   }
   return none;
+}
+
+/// [path] in a form that compares equal for the same file however it was written
+/// (`file://` URL or plain path, `\` or `/`, letter case).
+String subtitlePathKey(String path) {
+  var p = path.trim();
+  if (p.toLowerCase().startsWith('file://')) {
+    try {
+      p = Uri.decodeComponent(Uri.parse(p).path);
+    } catch (_) {
+      p = p.substring('file://'.length);
+    }
+  }
+  p = p.replaceAll('\\', '/');
+  // `/C:/x` from a Windows file URL is the same file as `C:/x`.
+  if (RegExp(r'^/[A-Za-z]:/').hasMatch(p)) p = p.substring(1);
+  return p.toLowerCase();
+}
+
+/// The last part of [path], for naming a subtitle file.
+String subtitleFileName(String path) {
+  final parts = path.trim().split(RegExp(r'[/\\]'));
+  return parts.lastWhere((s) => s.isNotEmpty, orElse: () => path.trim());
+}
+
+/// A subtitle file on this device the player has loaded: dropped or opened by
+/// the user, or found next to the video by mpv.
+typedef LocalSubtitle = ({SubtitleTrack track, String? path, String label});
+
+/// The player's subtitle tracks that come from files on this device, one per
+/// file, in the order they were loaded. OpenSubtitles downloads (files whose
+/// [subtitlePathKey] is in [onlinePathKeys]) have their own list and stay out.
+List<LocalSubtitle> localSubtitleTracks(
+  List<SubtitleTrack> allSubtitleTracks,
+  MpvTrackFacts facts,
+  Set<String> onlinePathKeys,
+) {
+  final seen = <String>{};
+  final out = <LocalSubtitle>[];
+  for (final t in allSubtitleTracks) {
+    if (t.id == 'auto' || t.id == 'no' || !facts.externalSubIds.contains(t.id)) continue;
+    final path = facts.externalSubFiles[t.id];
+    final key = path == null ? 'track:${t.id}' : subtitlePathKey(path);
+    if (onlinePathKeys.contains(key) || !seen.add(key)) continue;
+    final title = t.title?.trim();
+    out.add((
+      track: t,
+      path: path,
+      label: title != null && title.isNotEmpty && title != 'external'
+          ? title
+          : (path != null ? subtitleFileName(path) : (t.language ?? t.id)),
+    ));
+  }
+  return out;
+}
+
+/// The file of the subtitle the player shows now, as a [subtitlePathKey], or null
+/// when it isn't a file (off, or embedded in the video).
+String? activeSubtitleFileKey(SubtitleTrack current, MpvTrackFacts facts) {
+  final selected = facts.selectedSubId;
+  if (selected != null) {
+    final file = facts.externalSubFiles[selected];
+    if (file != null) return subtitlePathKey(file);
+  }
+  // Just loaded by path: media_kit still names it by the path.
+  if (current.uri) return subtitlePathKey(current.id);
+  return null;
+}
+
+/// The id of an external subtitle track already loaded from [path], or null, so
+/// loading the same file again selects it instead of adding a duplicate.
+String? loadedSubtitleTrackId(MpvTrackFacts facts, String path) {
+  final key = subtitlePathKey(path);
+  for (final e in facts.externalSubFiles.entries) {
+    if (subtitlePathKey(e.value) == key) return e.key;
+  }
+  return null;
+}
+
+/// Hands out a ticket per subtitle pick so only the latest one takes effect: an
+/// online subtitle that finishes downloading after the user picked another one
+/// (or turned subtitles off) must not replace it.
+class SubtitlePickGate {
+  int _latest = 0;
+
+  /// Starts a new pick, which supersedes every earlier one; returns its ticket.
+  int begin() => ++_latest;
+
+  /// The ticket of the latest pick, for work that must yield to any new pick.
+  int get current => _latest;
+
+  /// True while no pick started after the one holding [ticket].
+  bool isLatest(int ticket) => ticket == _latest;
+}
+
+/// True when [local] is the subtitle on screen: its file is [activeFileKey] (see
+/// [activeSubtitleFileKey]), or, for a track mpv names no file for, its id is
+/// [activeSubId].
+bool isActiveLocalSubtitle(LocalSubtitle local, String? activeFileKey, String activeSubId) {
+  final path = local.path;
+  if (path != null) return activeFileKey != null && subtitlePathKey(path) == activeFileKey;
+  return activeSubId == local.track.id;
 }

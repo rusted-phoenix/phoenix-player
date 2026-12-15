@@ -2193,6 +2193,19 @@ class AppLocalizationsFr extends AppLocalizations {
       'Ce fichier ne contient pas de sous-titres intégrés';
 
   @override
+  String get localSubtitleFiles => 'Fichiers locaux';
+
+  @override
+  String get loadSubtitleFile => 'Charger un fichier de sous-titres';
+
+  @override
+  String get noLocalSubtitles =>
+      'Déposez un fichier de sous-titres sur le lecteur ou chargez-en un depuis cet ordinateur';
+
+  @override
+  String get subtitleFilesType => 'Fichiers de sous-titres';
+
+  @override
   String get opensubtitlesOnline => 'OpenSubtitles en ligne';
 
   @override

@@ -3626,6 +3626,30 @@ abstract class AppLocalizations {
   /// **'This file has no built-in subtitles'**
   String get noBuiltInSubtitles;
 
+  /// No description provided for @localSubtitleFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Local files'**
+  String get localSubtitleFiles;
+
+  /// No description provided for @loadSubtitleFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Load subtitle file'**
+  String get loadSubtitleFile;
+
+  /// No description provided for @noLocalSubtitles.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop a subtitle file on the player or load one from this computer'**
+  String get noLocalSubtitles;
+
+  /// No description provided for @subtitleFilesType.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle files'**
+  String get subtitleFilesType;
+
   /// No description provided for @opensubtitlesOnline.
   ///
   /// In en, this message translates to:
