@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/pick_activity.dart';
+import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
@@ -585,15 +587,19 @@ class _MobilePosterRail extends StatelessWidget {
               itemBuilder: (_, i) {
                 final m = items[i];
                 final sub = subtitles != null && i < subtitles!.length ? subtitles![i] : null;
-                return MobilePosterTile(
+                final card = MobilePosterTile(
                   width: 126,
                   title: m.title,
                   subtitle: sub,
                   poster: m.poster,
                   rating: m.rating,
                   imdbId: m.imdbId,
-                  onTap: () => onTap(m),
+                  onTap: () {
+                    if (hasSubtitles) pickActivity.note(m.imdbId, opened: true);
+                    onTap(m);
+                  },
                 );
+                return hasSubtitles ? VisiblePick(id: m.imdbId, child: card) : card;
               },
             ),
           ),
@@ -639,15 +645,19 @@ class _MobileShowRail extends StatelessWidget {
               itemBuilder: (_, i) {
                 final s = items[i];
                 final sub = subtitles != null && i < subtitles!.length ? subtitles![i] : null;
-                return MobilePosterTile(
+                final card = MobilePosterTile(
                   width: 126,
                   title: s.title,
                   subtitle: sub,
                   poster: s.poster,
                   rating: s.rating,
                   imdbId: s.imdbId,
-                  onTap: () => onTap(s),
+                  onTap: () {
+                    if (hasSubtitles) pickActivity.note(s.imdbId, opened: true);
+                    onTap(s);
+                  },
                 );
+                return hasSubtitles ? VisiblePick(id: s.imdbId, child: card) : card;
               },
             ),
           ),

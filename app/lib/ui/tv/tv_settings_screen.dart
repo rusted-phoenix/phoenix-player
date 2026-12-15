@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/browse/application/pick_activity.dart';
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -177,8 +178,10 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       if (widget.resetRecommendationsAction != null) {
         await widget.resetRecommendationsAction!();
       } else {
-        discover_api.resetRecommendations();
+        await pickActivity.discard();
+        await discover_api.resetRecommendations();
       }
+      if (!mounted) return;
       ref.read(recommendationResetEpochProvider.notifier).bump();
       ref.invalidate(recommendedMoviesProvider);
       ref.invalidate(recommendedShowsProvider);

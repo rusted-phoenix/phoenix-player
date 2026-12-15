@@ -30,10 +30,19 @@ Future<void> setRecommendationHidden({
 bool hasRecommendationHistory() =>
     RustLib.instance.api.crateApiDiscoverHasRecommendationHistory();
 
+/// Batch of personal cards genuinely visible or explicitly opened on Home.
+Future<void> recordPickActivity({
+  required List<String> shown,
+  required List<String> opened,
+}) => RustLib.instance.api.crateApiDiscoverRecordPickActivity(
+  shown: shown,
+  opened: opened,
+);
+
 /// Forces the personal picks to be worked out again from scratch: drops the
 /// recommender's cached title profiles and lists. Nothing in the library is
 /// changed or ignored.
-void resetRecommendations() =>
+Future<void> resetRecommendations() =>
     RustLib.instance.api.crateApiDiscoverResetRecommendations();
 
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.

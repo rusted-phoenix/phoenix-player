@@ -16,6 +16,21 @@ class AppLocalizationsDe extends AppLocalizations {
   String get showInRecommendations => 'Wieder empfehlen';
 
   @override
+  String reasonBlend(String first, String second) {
+    return 'Eine Mischung aus $first und $second';
+  }
+
+  @override
+  String reasonGem(String genre) {
+    return 'Geheimtipp · $genre';
+  }
+
+  @override
+  String reasonRecent(String genre) {
+    return 'Zuletzt beliebt · $genre';
+  }
+
+  @override
   String reasonBasedOn(String first, String second) {
     return 'Basierend auf $first und $second';
   }
@@ -2439,7 +2454,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Berechnet „Top-Tipps für dich“ neu aus allem, was du angesehen, favorisiert oder synchronisiert hast. Deine Bibliothek bleibt unverändert.';
+      'Top-Tipps lernen aus deiner Bibliothek. Welche Tipps du siehst oder öffnest, wird bis zu 14 Tage auf diesem Gerät gespeichert.';
 
   @override
   String get resetRecommendations => 'Empfehlungen zurücksetzen';
@@ -2449,7 +2464,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Berechnet „Top-Tipps für dich“ von Grund auf neu, aus allem, was du angesehen, favorisiert oder synchronisiert hast. An deiner Bibliothek ändert sich nichts.';
+      'Zuletzt angezeigte und geöffnete Tipps vergessen und die Top-Tipps aus deiner Bibliothek neu erstellen? Ausgeblendete Titel bleiben ausgeblendet.';
 
   @override
   String get recommendationsResetDone => 'Top-Tipps werden neu berechnet.';

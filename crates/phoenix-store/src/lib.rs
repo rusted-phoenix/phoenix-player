@@ -273,6 +273,13 @@ pub trait AppStore: Send + Sync {
 
     /// Local-only IMDb IDs excluded from recommendations.
     fn hidden_recommendations(&self) -> Vec<String>;
+    /// Distinct days shown and opened in the last two weeks, per recommended title.
+    fn pick_activity(&self, day: i64) -> Vec<(String, u32, u32)>;
+    /// Merge one batch of visible cards and explicit opens, at most once per UTC day.
+    fn record_picks(&self, day: i64, shown: &[String], opened: &[String])
+    -> Result<(), StoreError>;
+    /// Forget implicit recommendation feedback while preserving explicit exclusions.
+    fn clear_pick_activity(&self) -> Result<(), StoreError>;
     /// Sets a reversible recommendation exclusion independently of Trakt and library lists.
     fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
     /// Returns all favorited titles, newest first.
@@ -412,12 +419,32 @@ fn insert_missing(
     added
 }
 
+/// A bit per day. No viewing timestamps, routes, genres or titles stored here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct PickDays {
+    day: i64,
+    shown: u16,
+    opened: u16,
+}
+
+impl PickDays {
+    fn recent(&self, day: i64) -> (u16, u16) {
+        let age = day.saturating_sub(self.day);
+        if !(0..14).contains(&age) {
+            return (0, 0);
+        }
+        ((self.shown << age) & 0x3fff, (self.opened << age) & 0x3fff)
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct StoreData {
     settings: StoredSettings,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     hidden_recommendations: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pick_days: BTreeMap<String, PickDays>,
     favorites: BTreeMap<String, StoredMedia>,
     watched: BTreeMap<String, StoredMedia>,
     watched_episodes: BTreeSet<String>,
@@ -616,6 +643,69 @@ impl AppStore for JsonFileStore {
             .read()
             .map(|g| g.hidden_recommendations.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    fn pick_activity(&self, day: i64) -> Vec<(String, u32, u32)> {
+        let Ok(state) = self.state.read() else {
+            return Vec::new();
+        };
+        state
+            .pick_days
+            .iter()
+            .filter_map(|(id, days)| {
+                let (shown, opened) = days.recent(day);
+                (shown != 0).then(|| (id.clone(), shown.count_ones(), opened.count_ones()))
+            })
+            .collect()
+    }
+
+    fn clear_pick_activity(&self) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let changed = !g.pick_days.is_empty();
+            g.pick_days.clear();
+            ((), changed)
+        })
+    }
+
+    fn record_picks(
+        &self,
+        day: i64,
+        shown: &[String],
+        opened: &[String],
+    ) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let before = g.pick_days.len();
+            g.pick_days.retain(|_, v| v.recent(day).0 != 0);
+            let mut changed = before != g.pick_days.len();
+            for (ids, open) in [(shown, false), (opened, true)] {
+                for id in ids
+                    .iter()
+                    .filter(|id| !id.is_empty() && id.len() <= 64)
+                    .take(60)
+                {
+                    let days = g.pick_days.entry(id.clone()).or_default();
+                    let (seen, clicks) = days.recent(day);
+                    changed |= seen & 1 == 0 || (open && clicks & 1 == 0);
+                    *days = PickDays {
+                        day,
+                        shown: seen | 1,
+                        opened: clicks | u16::from(open),
+                    };
+                }
+            }
+            if g.pick_days.len() > 512 {
+                let mut oldest: Vec<_> = g
+                    .pick_days
+                    .iter()
+                    .map(|(k, v)| (v.day, k.clone()))
+                    .collect();
+                oldest.sort_unstable();
+                for (_, id) in oldest.into_iter().take(g.pick_days.len() - 512) {
+                    g.pick_days.remove(&id);
+                }
+            }
+            ((), changed)
+        })
     }
 
     fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError> {
@@ -1255,6 +1345,30 @@ mod tests {
         assert_eq!(backups.len(), 1, "expected one corrupt backup");
         assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pick_days_are_local_idempotent_bounded_and_expire_individually() {
+        let file = temp_path("exposure").join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        let ids = ["tt1".into()];
+        store.record_picks(100, &ids, &[]).unwrap();
+        store.record_picks(100, &ids, &ids).unwrap();
+        store.record_picks(101, &ids, &[]).unwrap();
+        let store = JsonFileStore::open(&file).unwrap();
+        assert_eq!(store.pick_activity(101), [("tt1".into(), 2, 1)]);
+        assert_eq!(store.pick_activity(114), [("tt1".into(), 1, 0)]);
+        assert!(store.pick_activity(115).is_empty());
+        assert!(!store.has_recommendation_history());
+        for day in 115..125 {
+            let batch: Vec<_> = (0..60).map(|i| format!("tt{day}{i}")).collect();
+            store.record_picks(day, &batch, &[]).unwrap();
+        }
+        assert_eq!(store.pick_activity(124).len(), 512);
+        store.set_recommendation_hidden("tt1", true).unwrap();
+        store.clear_pick_activity().unwrap();
+        assert!(store.pick_activity(124).is_empty());
+        assert_eq!(store.hidden_recommendations(), ids);
     }
 
     #[test]

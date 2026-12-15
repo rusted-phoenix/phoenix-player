@@ -130,9 +130,15 @@ fn clean_names(raw: Option<Vec<String>>) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(items) = raw {
         for name in items {
-            let trimmed = name.trim();
-            if !trimmed.is_empty() && !out.iter().any(|existing: &String| existing == trimmed) {
-                out.push(trimmed.to_owned());
+            let mut clean = name.trim().to_owned();
+            if clean.contains('&') {
+                clean = clean
+                    .replace("&apos;", "'")
+                    .replace("&#39;", "'")
+                    .replace("&amp;", "&");
+            }
+            if !clean.is_empty() && !out.contains(&clean) {
+                out.push(clean);
             }
         }
     }
@@ -1067,6 +1073,7 @@ pub(crate) struct SimilarCtx<'a, T> {
     /// only themes already on the device and ask Wikidata nothing (privacy).
     /// Such pools are not cached, so opening the title later gets the full one.
     pub local_only: bool,
+    pub preferences: Option<&'a similar::SimilarPreferences>,
 }
 
 impl<T> SimilarCtx<'_, T> {
@@ -1122,7 +1129,7 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
             pool
         }
     };
-    Ok(rank_pool(&pool, exclude, limit))
+    Ok(rank_pool(&pool, exclude, limit, ctx.preferences))
 }
 
 /// Starts full `/meta` lookups for `ids` (at most `sem` at a time).
@@ -1154,18 +1161,32 @@ fn spawn_hydration<T>(
 /// Collects finished `/meta` lookups (failures dropped).
 async fn join_hydration(
     mut tasks: tokio::task::JoinSet<(Result<CinemetaMeta, CatalogError>, String)>,
-) -> Vec<(String, CinemetaMeta)> {
+    deadline: Option<tokio::time::Instant>,
+) -> (Vec<(String, CinemetaMeta)>, bool) {
     let mut full = Vec::new();
-    while let Some(joined) = tasks.join_next().await {
-        if let Ok((Ok(meta), id)) = joined {
+    while !tasks.is_empty() {
+        let joined = if let Some(end) = deadline {
+            match tokio::time::timeout_at(end, tasks.join_next()).await {
+                Ok(joined) => joined,
+                Err(_) => return (full, false),
+            }
+        } else {
+            tasks.join_next().await
+        };
+        if let Some(Ok((Ok(meta), id))) = joined {
             full.push((id, meta));
         }
     }
-    full
+    (full, true)
 }
 
 /// Ranks a pool without the excluded ids (pure, no network).
-fn rank_pool<T: Clone>(pool: &SimilarPool<T>, exclude: &HashSet<String>, limit: usize) -> Vec<T> {
+fn rank_pool<T: Clone>(
+    pool: &SimilarPool<T>,
+    exclude: &HashSet<String>,
+    limit: usize,
+    preferences: Option<&similar::SimilarPreferences>,
+) -> Vec<T> {
     let candidates: Vec<Candidate<usize>> = pool
         .entries
         .iter()
@@ -1178,10 +1199,17 @@ fn rank_pool<T: Clone>(pool: &SimilarPool<T>, exclude: &HashSet<String>, limit: 
             item: i,
         })
         .collect();
-    similar::rank_similar(&pool.seed, &pool.seed_themes, candidates, exclude, limit)
-        .into_iter()
-        .filter_map(|i| pool.entries.get(i).map(|e| e.item.clone()))
-        .collect()
+    similar::rank_similar(
+        &pool.seed,
+        &pool.seed_themes,
+        candidates,
+        exclude,
+        limit,
+        preferences.unwrap_or(&similar::SimilarPreferences::default()),
+    )
+    .into_iter()
+    .filter_map(|i| pool.entries.get(i).map(|e| e.item.clone()))
+    .collect()
 }
 
 /// Gathers and describes every candidate for a seed: Cinemeta lists and
@@ -1237,8 +1265,35 @@ async fn build_pool<T: Send + 'static>(
     let mut pool: HashMap<String, (u8, CinemetaMeta)> = HashMap::new();
     let mut thin: Vec<(u8, usize, String)> = Vec::new();
     let mut pages = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(page) = joined {
+    let mut partial = false;
+    // Once enough distinct, usable titles exist, optional sources and thin
+    // metadata share one deadline. Sparse catalogs keep their normal timeout.
+    let end = tokio::time::Instant::now() + Duration::from_millis(2500);
+    let mut rich = HashSet::new();
+    while !set.is_empty() {
+        let joined = if rich.len() >= 60 {
+            match tokio::time::timeout_at(end, set.join_next()).await {
+                Ok(joined) => joined,
+                Err(_) => {
+                    partial = true;
+                    set.abort_all();
+                    break;
+                }
+            }
+        } else {
+            set.join_next().await
+        };
+        if let Some(Ok(page)) = joined {
+            for m in &page.2 {
+                if rich.len() >= 60 {
+                    break;
+                }
+                if has_genres(m)
+                    && let Some(id) = meta_imdb_id(m)
+                {
+                    rich.insert(id);
+                }
+            }
             pages.push(page);
         }
     }
@@ -1289,7 +1344,7 @@ async fn build_pool<T: Send + 'static>(
     let thin_tasks = spawn_hydration(ctx, base, kind, thin_ids, &sem);
 
     let facets = wikidata::wait_until(facets_task, wikidata_deadline).await;
-    let mut complete = facets.is_some();
+    let mut complete = facets.is_some() && !partial;
     let seed_themes = themes::seed_themes(
         facets.as_deref().unwrap_or_default(),
         &seed.title,
@@ -1364,8 +1419,12 @@ async fn build_pool<T: Send + 'static>(
     if pending && !ctx.local_only {
         wikidata::spawn_fill(wctx, missing_facets);
     }
-    let (mut hydrated, theme_hydrated) =
-        tokio::join!(join_hydration(thin_tasks), join_hydration(theme_tasks));
+    let deadline = (rich.len() >= 60).then_some(end);
+    let ((mut hydrated, thin_done), (theme_hydrated, themes_done)) = tokio::join!(
+        join_hydration(thin_tasks, deadline),
+        join_hydration(theme_tasks, deadline)
+    );
+    complete &= thin_done && themes_done;
     hydrated.extend(theme_hydrated);
     for (id, full) in hydrated {
         match pool.get_mut(&id) {
@@ -1440,6 +1499,37 @@ mod tests {
             genre: genre.map(str::to_owned),
             ..ListQuery::default()
         }
+    }
+
+    #[tokio::test]
+    async fn optional_hydration_preserves_finished_hits_and_marks_partial_results() {
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(async { std::future::pending().await });
+        tasks.spawn(async {
+            (
+                Ok(serde_json::from_str(r#"{"id":"tt0000001","name":"One"}"#).unwrap()),
+                "tt0000001".into(),
+            )
+        });
+        let (items, complete) = join_hydration(
+            tasks,
+            Some(tokio::time::Instant::now() + Duration::from_millis(50)),
+        )
+        .await;
+        assert!(!complete);
+        assert_eq!(items.len(), 1);
+    }
+
+    #[test]
+    fn escaped_credit_names_match_plain_names_in_reasons() {
+        assert_eq!(
+            clean_names(Some(vec![
+                " A O&apos;Example ".into(),
+                "A O'Example".into(),
+                "A O&#39;Example".into()
+            ])),
+            ["A O'Example"]
+        );
     }
 
     #[test]
@@ -1647,9 +1737,12 @@ mod tests {
             ],
             pending: false,
         };
-        assert_eq!(rank_pool(&pool, &HashSet::new(), 10), ["tt1", "tt2", "tt3"]);
+        assert_eq!(
+            rank_pool(&pool, &HashSet::new(), 10, None),
+            ["tt1", "tt2", "tt3"]
+        );
         let watched: HashSet<String> = ["tt1".to_owned()].into();
-        assert_eq!(rank_pool(&pool, &watched, 10), ["tt2", "tt3"]);
+        assert_eq!(rank_pool(&pool, &watched, 10, None), ["tt2", "tt3"]);
     }
 
     #[test]
@@ -1719,7 +1812,7 @@ mod tests {
         let mut timings = Vec::new();
         for _ in 0..31 {
             let start = std::time::Instant::now();
-            let picks = rank_pool(&pool, &HashSet::new(), 20);
+            let picks = rank_pool(&pool, &HashSet::new(), 20, None);
             timings.push(start.elapsed());
             assert_eq!(picks.len(), 20);
         }

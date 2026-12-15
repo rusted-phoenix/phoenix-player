@@ -16,6 +16,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String get showInRecommendations => 'Recommander à nouveau';
 
   @override
+  String reasonBlend(String first, String second) {
+    return 'Un mélange de $first et de $second';
+  }
+
+  @override
+  String reasonGem(String genre) {
+    return 'Perle rare · $genre';
+  }
+
+  @override
+  String reasonRecent(String genre) {
+    return 'Intérêt récent · $genre';
+  }
+
+  @override
   String reasonBasedOn(String first, String second) {
     return 'D’après $first et $second';
   }
@@ -2452,7 +2467,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Recalcule « Sélection pour vous » à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.';
+      'Les suggestions reposent sur votre bibliothèque. Cet appareil mémorise les suggestions que vous voyez ou ouvrez pendant 14 jours au maximum.';
 
   @override
   String get resetRecommendations => 'Réinitialiser les recommandations';
@@ -2463,7 +2478,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Recalcule entièrement vos sélections personnalisées à partir de tout ce que vous avez regardé, mis en favori ou synchronisé. Votre bibliothèque ne change pas.';
+      'Oublier les suggestions affichées et ouvertes récemment et recalculer les suggestions à partir de votre bibliothèque ? Les titres masqués le resteront.';
 
   @override
   String get recommendationsResetDone =>

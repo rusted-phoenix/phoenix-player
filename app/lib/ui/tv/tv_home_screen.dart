@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/pick_activity.dart';
+import '../../features/browse/presentation/visible_pick.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
@@ -583,16 +585,24 @@ class _TvRow extends StatelessWidget {
               padding: const EdgeInsets.only(left: TvMetrics.pageInset, right: TvMetrics.safeRight),
               itemCount: row.items.length,
               separatorBuilder: (_, _) => const SizedBox(width: TvMetrics.cardGap),
-              itemBuilder: (context, i) => _TvCard(
-                item: row.items[i],
-                shape: row.shape,
-                focusNode: state.node(i),
-                autofocus: autofocusFirst && i == 0,
-                dim: focusedRow ? 0.72 : 0.5,
-                onFocus: () => onFocus(i),
-                onOpen: () => onOpen(row.items[i]),
-                onActions: () => onActions(row.items[i]),
-              ),
+              itemBuilder: (context, i) {
+                final personal = row.id == 'picks' || row.id == 'showPicks';
+                final id = row.items[i].entry.id;
+                final card = _TvCard(
+                  item: row.items[i],
+                  shape: row.shape,
+                  focusNode: state.node(i),
+                  autofocus: autofocusFirst && i == 0,
+                  dim: focusedRow ? 0.72 : 0.5,
+                  onFocus: () => onFocus(i),
+                  onOpen: () {
+                    if (personal) pickActivity.note(id, opened: true);
+                    onOpen(row.items[i]);
+                  },
+                  onActions: () => onActions(row.items[i]),
+                );
+                return personal ? VisiblePick(id: id, child: card) : card;
+              },
             ),
           ),
         ],

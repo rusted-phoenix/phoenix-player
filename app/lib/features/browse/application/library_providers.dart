@@ -305,7 +305,8 @@ final _watchedSignatureProvider = Provider<String>((ref) {
 /// failure so the rail simply hides.
 final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>, String>(
   (ref, imdbId) async {
-    ref.cacheFor(perTitleCacheDuration);
+    ref.cacheFor(const Duration(seconds: 10));
+    ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
     try {
@@ -320,7 +321,8 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
 /// of directors). Empty on failure so the rail simply hides.
 final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, String>(
   (ref, imdbId) async {
-    ref.cacheFor(perTitleCacheDuration);
+    ref.cacheFor(const Duration(seconds: 10));
+    ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
     try {

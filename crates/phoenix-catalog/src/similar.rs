@@ -262,6 +262,18 @@ struct Scored<T> {
     item: T,
 }
 
+/// Local preferences used only to break ties among already relevant matches.
+/// Keys are normalized lowercase genres, subject keys and creator names.
+#[derive(Default)]
+pub struct SimilarPreferences {
+    /// Preferred genres.
+    pub genres: HashSet<String>,
+    /// Frequently liked themes.
+    pub themes: HashSet<String>,
+    /// Favorite directors or creators.
+    pub makers: HashSet<String>,
+}
+
 /// Scores, filters and orders `candidates` for `seed` (with its `seed_themes`),
 /// leaving out the IMDb ids in `exclude`, and returns at most `limit` items.
 pub(crate) fn rank_similar<T>(
@@ -270,6 +282,7 @@ pub(crate) fn rank_similar<T>(
     candidates: Vec<Candidate<T>>,
     exclude: &HashSet<String>,
     limit: usize,
+    preferences: &SimilarPreferences,
 ) -> Vec<T> {
     let seed_genres = lower_set(&seed.genres);
     let seed_dirs = lower_set(makers(seed));
@@ -409,6 +422,23 @@ pub(crate) fn rank_similar<T>(
         {
             s += 0.35 * cand.sources.count_ones().saturating_sub(1) as f32;
         }
+        // Personalize after the relevance gate. Prefer the side of the seed
+        // the viewer likes, without changing retrieval or cached metadata.
+        if seed_genres
+            .intersection(&cand_genres)
+            .any(|g| preferences.genres.contains(g))
+        {
+            s += 0.65;
+        }
+        if subjects
+            .iter()
+            .any(|t| cand.themes.contains(&t.key) && preferences.themes.contains(&t.key))
+        {
+            s += 0.9;
+        }
+        if !directors.is_disjoint(&preferences.makers) {
+            s += 0.4;
+        }
         let factor = format_factor(&seed_genres, &cand_genres);
         if s > 0.0 {
             s *= factor;
@@ -444,7 +474,10 @@ pub(crate) fn rank_similar<T>(
                     .iter()
                     .any(|d| maker_counts.get(d).copied().unwrap_or(0) >= 2);
             let tier = (c.weak_rating, repeated);
-            let coverage = if subjects.len() > 1 && picked.len() < 8 && c.subjects & !covered != 0 {
+            let coverage = if subjects.len() > 1
+                && (1..8).contains(&picked.len())
+                && c.subjects & !covered != 0
+            {
                 1.4
             } else {
                 0.0
@@ -485,6 +518,44 @@ pub(crate) fn rank_similar<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rank_similar<T>(
+        seed: &TitleProfile,
+        themes: &[SeedTheme],
+        pool: Vec<Candidate<T>>,
+        exclude: &HashSet<String>,
+        limit: usize,
+    ) -> Vec<T> {
+        super::rank_similar(
+            seed,
+            themes,
+            pool,
+            exclude,
+            limit,
+            &SimilarPreferences::default(),
+        )
+    }
+
+    #[test]
+    fn taste_selects_a_side_of_the_seed_without_bypassing_relevance() {
+        let seed = profile("seed", "Original", &["Horror", "Crime"]);
+        let pool = || {
+            vec![
+                cand(profile("a", "Night", &["Horror"]), 1),
+                cand(profile("b", "City", &["Crime"]), 1),
+                cand(profile("c", "Other", &["Music"]), 1),
+            ]
+        };
+        for (genre, id) in [("horror", "a"), ("crime", "b")] {
+            let prefs = SimilarPreferences {
+                genres: HashSet::from([genre.into(), "music".into()]),
+                ..Default::default()
+            };
+            let result = super::rank_similar(&seed, &[], pool(), &HashSet::new(), 3, &prefs);
+            assert_eq!(result.len(), 2);
+            assert_eq!(result[0], id);
+        }
+    }
 
     fn strs(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
@@ -905,6 +976,26 @@ mod tests {
             3,
         );
         assert_eq!(ids, ["best", "other", "copy"]);
+    }
+
+    #[test]
+    fn first_pick_is_not_a_coverage_slot_for_an_incidental_subject() {
+        let mut seed = profile("s", "Seed", &["Sci-Fi", "Adventure", "Thriller"]);
+        seed.directors = strs(&["Studio One"]);
+        let themes = themes::seed_themes(&[], "", Some("heist in a dream world"));
+        let mut close = profile("near", "Crossing", &["Sci-Fi", "Adventure"]);
+        close.directors = seed.directors.clone();
+        close.rating = Some(8.5);
+        let mut partial = profile("partial", "Stolen", &["Action", "Adventure", "Thriller"]);
+        partial.rating = Some(6.5);
+        let pool = vec![
+            themed(partial, FROM_THEME, &["heist"]),
+            cand(close, FROM_PERSON),
+        ];
+        assert_eq!(
+            rank_similar(&seed, &themes, pool, &HashSet::new(), 2),
+            ["near", "partial"]
+        );
     }
 
     #[test]

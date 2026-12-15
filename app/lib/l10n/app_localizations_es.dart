@@ -16,6 +16,21 @@ class AppLocalizationsEs extends AppLocalizations {
   String get showInRecommendations => 'Volver a recomendar';
 
   @override
+  String reasonBlend(String first, String second) {
+    return 'Una mezcla de $first y $second';
+  }
+
+  @override
+  String reasonGem(String genre) {
+    return 'Joya oculta · $genre';
+  }
+
+  @override
+  String reasonRecent(String genre) {
+    return 'Interés reciente · $genre';
+  }
+
+  @override
   String reasonBasedOn(String first, String second) {
     return 'Por $first y $second';
   }
@@ -2449,7 +2464,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Vuelve a calcular «Lo mejor para ti» con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.';
+      'Las recomendaciones se basan en tu biblioteca. Este dispositivo recuerda qué sugerencias ves o abres durante un máximo de 14 días.';
 
   @override
   String get resetRecommendations => 'Restablecer recomendaciones';
@@ -2460,7 +2475,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Vuelve a calcular desde cero tus recomendaciones con todo lo que has visto, marcado como favorito o sincronizado. Tu biblioteca no cambia.';
+      '¿Olvidar las sugerencias mostradas y abiertas y volver a calcular las recomendaciones a partir de tu biblioteca? Los títulos ocultos seguirán ocultos.';
 
   @override
   String get recommendationsResetDone =>

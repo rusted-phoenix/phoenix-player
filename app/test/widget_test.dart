@@ -2847,6 +2847,9 @@ void main() {
       expect(pickReasonLabel(de, 'because_you_watched', ['Dune'], 'x'), 'Weil du Dune gesehen hast');
       expect(pickReasonLabel(de, 'because_you_liked', ['Dune'], 'x'), 'Weil dir Dune gefallen hat');
       expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
+      expect(pickReasonShort(de, 'blend', ['Drama', 'War'], 'x'), 'Drama + Krieg');
+      expect(pickReasonLabel(de, 'gem', ['War'], 'x'), 'Geheimtipp · Krieg');
+      expect(pickReasonLabel(de, 'recent', ['War'], 'x'), 'Zuletzt beliebt · Krieg');
       expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
       expect(pickReasonShort(de, 'theme', ['time-travel'], 'x'), 'Zeitreisen');
       expect(pickReasonLabel(de, 'based_on', ['A', 'B'], 'x'), 'Basierend auf A und B');

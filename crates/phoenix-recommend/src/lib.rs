@@ -79,15 +79,16 @@ pub struct BecauseYouWatched {
 
 type Cached<T> = Mutex<HashMap<String, (Instant, Duration, Arc<T>)>>;
 type ProfileEntry = (Instant, Duration, Option<Arc<ProfiledTitle>>);
-type ProfileCache = Mutex<HashMap<(ContentKind, String), ProfileEntry>>;
+type ProfileSlot = Arc<tokio::sync::OnceCell<ProfileEntry>>;
+type ProfileMap = HashMap<(ContentKind, String), ProfileSlot>;
 
 /// Personal recommender (cheap to share; keep one per app).
 pub struct Recommender {
     catalog: Arc<CatalogClient>,
     /// Full metadata per title (history and hydrated search hits), TTL-bounded.
-    profiles: ProfileCache,
-    // Both Home rails start together. Coalesce overlapping hydration batches.
-    hydration: [tokio::sync::Mutex<()>; 2],
+    profiles: Mutex<ProfileMap>,
+    // Shared across rails. Only the first caller for a missing ID takes a permit.
+    hydration: Arc<tokio::sync::Semaphore>,
     listings: Cached<Vec<ProfiledTitle>>,
     similar: Cached<Vec<Title>>,
 }
@@ -115,17 +116,19 @@ fn cache_put<T>(cache: &Cached<T>, key: String, value: Arc<T>, ttl: Duration, ma
     }
 }
 
-fn evict_profiles_if_needed(
-    cache: &mut HashMap<(ContentKind, String), ProfileEntry>,
-    incoming: usize,
-) {
-    cache.retain(|_, (at, ttl, _)| at.elapsed() < *ttl);
+fn evict_profiles_if_needed(cache: &mut ProfileMap, incoming: usize) {
+    cache.retain(|_, slot| {
+        slot.get().map_or_else(
+            || Arc::strong_count(slot) > 1,
+            |(at, ttl, _)| at.elapsed() < *ttl,
+        )
+    });
     if cache.len().saturating_add(incoming) > MAX_CACHED_PROFILES {
         let drop_n = (MAX_CACHED_PROFILES / 4)
             .max(cache.len().saturating_add(incoming) - MAX_CACHED_PROFILES);
         let mut ages: Vec<(Instant, (ContentKind, String))> = cache
             .iter()
-            .map(|(k, (at, _, _))| (*at, k.clone()))
+            .filter_map(|(k, slot)| slot.get().map(|(at, _, _)| (*at, k.clone())))
             .collect();
         ages.sort_unstable_by_key(|(at, _)| *at);
         for (_, k) in ages.into_iter().take(drop_n) {
@@ -262,7 +265,7 @@ impl Recommender {
         Self {
             catalog,
             profiles: Mutex::new(HashMap::new()),
-            hydration: Default::default(),
+            hydration: Arc::new(tokio::sync::Semaphore::new(12)),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
         }
@@ -334,55 +337,66 @@ impl Recommender {
         if ids.is_empty() {
             return Vec::new();
         }
-        let _batch = self.hydration[usize::from(kind == ContentKind::Show)]
-            .lock()
-            .await;
-        let missing: Vec<String> = match self.profiles.lock() {
-            Ok(cache) => ids
-                .iter()
-                .filter(|id| {
-                    !cache
-                        .get(&(kind, (*id).clone()))
-                        .is_some_and(|(at, ttl, _)| at.elapsed() < *ttl)
-                })
-                .cloned()
-                .collect(),
-            Err(_) => return Vec::new(),
-        };
-        if !missing.is_empty() {
-            let deadline = optional.then(|| tokio::time::Instant::now() + OPTIONAL_WAIT);
-            let fetched = self
-                .catalog
-                .profiled_titles_until(kind, &missing, deadline)
-                .await;
-            let interrupted = deadline.is_some_and(|end| tokio::time::Instant::now() >= end);
-            if let Ok(mut cache) = self.profiles.lock() {
-                evict_profiles_if_needed(&mut cache, missing.len());
-                let now = Instant::now();
-                let mut got: HashSet<String> = HashSet::with_capacity(fetched.len());
-                for p in fetched {
-                    let id = p.profile.imdb_id.clone();
-                    got.insert(id.clone());
-                    cache.insert((kind, id), (now, PROFILE_TTL, Some(Arc::new(p))));
-                }
-                for id in missing {
-                    if !interrupted && !got.contains(&id) {
-                        cache.insert((kind, id), (now, NEGATIVE_TTL, None));
+        let deadline = optional.then(|| tokio::time::Instant::now() + OPTIONAL_WAIT);
+        let slots: Vec<_> = {
+            let Ok(mut cache) = self.profiles.lock() else {
+                return Vec::new();
+            };
+            ids.iter()
+                .map(|id| {
+                    let key = (kind, id.clone());
+                    if let Some(slot) = cache.get(&key)
+                        && slot.get().is_none_or(|(at, ttl, _)| at.elapsed() < *ttl)
+                    {
+                        return Arc::clone(slot);
                     }
-                }
-            }
-        }
-        let Ok(cache) = self.profiles.lock() else {
-            return Vec::new();
+                    if cache.len() >= MAX_CACHED_PROFILES {
+                        evict_profiles_if_needed(&mut cache, 1);
+                    }
+                    let slot = ProfileSlot::default();
+                    if cache.len() < MAX_CACHED_PROFILES {
+                        cache.insert(key, Arc::clone(&slot));
+                    }
+                    slot
+                })
+                .collect()
         };
-        ids.iter()
-            .filter_map(|id| {
-                cache
-                    .get(&(kind, id.clone()))
-                    .filter(|(at, ttl, _)| at.elapsed() < *ttl)
-                    .and_then(|(_, _, opt)| opt.as_ref())
-                    .map(Arc::clone)
-            })
+        let mut tasks = tokio::task::JoinSet::new();
+        for (id, slot) in ids.iter().zip(&slots) {
+            if slot.get().is_some() {
+                continue;
+            }
+            let (id, slot, catalog, permits) = (
+                id.clone(),
+                slot.clone(),
+                self.catalog.clone(),
+                self.hydration.clone(),
+            );
+            tasks.spawn(async move {
+                // A cancelled initializer leaves an empty slot for another waiter.
+                // Clearing the map detaches outstanding requests from future lookups.
+                slot.get_or_init(|| async {
+                    let _permit = permits.acquire().await.ok();
+                    let result = catalog.profiled_title(kind, &id).await.ok().map(Arc::new);
+                    let ttl = if result.is_some() {
+                        PROFILE_TTL
+                    } else {
+                        NEGATIVE_TTL
+                    };
+                    (Instant::now(), ttl, result)
+                })
+                .await;
+            });
+        }
+        let wait = async { while tasks.join_next().await.is_some() {} };
+        if let Some(end) = deadline {
+            let _ = tokio::time::timeout_at(end, wait).await;
+        } else {
+            wait.await;
+        }
+        slots
+            .iter()
+            .filter_map(|slot| slot.get()?.2.clone())
             .collect()
     }
 
@@ -472,6 +486,40 @@ impl Recommender {
         out.into_iter().flatten().collect()
     }
 
+    /// Local-only personalization for Details. Never fetch history because
+    /// someone opened a title. Cold caches fall back to content matching.
+    pub fn similar_preferences(
+        &self,
+        history: &[HistoryEntry],
+        kind: ContentKind,
+        now: i64,
+    ) -> phoenix_catalog::SimilarPreferences {
+        let selected = select_history(history, kind, now);
+        let profiles: Vec<_> = {
+            let Ok(cache) = self.profiles.lock() else {
+                return Default::default();
+            };
+            selected
+                .into_iter()
+                .filter_map(|e| {
+                    let (at, ttl, p) = cache.get(&(e.kind, e.imdb_id.clone()))?.get()?;
+                    if at.elapsed() >= *ttl {
+                        return None;
+                    }
+                    Some((e.clone(), p.as_ref()?.profile.clone()))
+                })
+                .collect()
+        };
+        let taste = TasteProfile::learn(&profiles, kind, now);
+        phoenix_catalog::SimilarPreferences {
+            genres: taste.top_genres(3).into_iter().collect(),
+            themes: taste.top_themes(6).into_iter().collect(),
+            makers: TasteProfile::top_people(&taste.makers, 4, 1.5)
+                .into_iter()
+                .collect(),
+        }
+    }
+
     /// Personal picks of `kind` for this history, best first (empty when the
     /// history has nothing positive to learn from).
     pub async fn for_you(
@@ -481,8 +529,22 @@ impl Recommender {
         now_unix: i64,
         limit: usize,
     ) -> Vec<Recommendation> {
+        self.for_you_with_activity(kind, history, now_unix, limit, Vec::new())
+            .await
+    }
+
+    /// Personal picks with optional per-title impression and open day counts.
+    pub async fn for_you_with_activity(
+        &self,
+        kind: ContentKind,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        activity: Vec<(String, u32, u32)>,
+    ) -> Vec<Recommendation> {
         let profiled = self.history_profiles(history, kind, now_unix).await;
         let mut taste = TasteProfile::learn(&profiled, kind, now_unix);
+        taste.apply_pick_activity(activity);
         // Exclude every watched/in-progress/favorited title across the entire
         // history, not just the top MAX_HISTORY hydrated entries.
         taste.add_seen(
@@ -581,7 +643,16 @@ impl Recommender {
             .chain(thin_ids.iter().cloned())
             .collect();
         let (hydrated, known) = tokio::join!(
-            self.hydrate(kind, &thin_ids, unique.len() >= limit.saturating_mul(2)),
+            self.hydrate(
+                kind,
+                &thin_ids,
+                unique
+                    .iter()
+                    .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
+                    .take(limit.saturating_mul(2))
+                    .count()
+                    >= limit.saturating_mul(2)
+            ),
             self.catalog.local_theme_keys(&ids)
         );
         for (id, keys) in known {
@@ -728,9 +799,90 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn overlapping_requests_share_work_and_cached_hits_bypass_slow_metadata() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::time::timeout;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = CatalogClient::new().unwrap();
+        client
+            .configure(Some(&format!("http://{}", server.local_addr().unwrap())))
+            .unwrap();
+        let rec = Arc::new(Recommender::new(Arc::new(client)));
+        let kind = ContentKind::Movie;
+        let warm = "tt0000001";
+        rec.profiles.lock().unwrap().insert(
+            (kind, warm.into()),
+            Arc::new(tokio::sync::OnceCell::new_with(Some((
+                Instant::now(),
+                PROFILE_TTL,
+                Some(Arc::new(dummy_profiled(warm))),
+            )))),
+        );
+        let spawn = || {
+            let rec = rec.clone();
+            tokio::spawn(async move { rec.hydrate(kind, &["tt0000002".into()], false).await })
+        };
+        let a = spawn();
+        let (mut socket, _) = timeout(Duration::from_secs(3), server.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0; 2048];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        let b = spawn();
+        let hit = timeout(
+            Duration::from_millis(250),
+            rec.hydrate(kind, &[warm.into()], false),
+        )
+        .await
+        .unwrap();
+        assert_eq!(hit.len(), 1);
+        tokio::task::yield_now().await;
+        let body =
+            r#"{"meta":{"id":"tt0000002","name":"Other","type":"movie","genres":["Drama"]}}"#;
+        socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let a = a.await.unwrap();
+        let b = timeout(Duration::from_secs(1), b).await.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&a[0], &b[0]));
+        assert!(
+            timeout(Duration::from_millis(15), server.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn optional_deadline_includes_queued_time_and_never_caches_a_timeout() {
+        let rec = Recommender::new(Arc::new(CatalogClient::new().unwrap()));
+        let _all = rec.hydration.acquire_many(12).await.unwrap();
+        let kind = ContentKind::Movie;
+        let result = tokio::time::timeout(
+            OPTIONAL_WAIT + Duration::from_secs(1),
+            rec.hydrate(kind, &["tt0000003".into()], true),
+        )
+        .await
+        .unwrap();
+        assert!(result.is_empty());
+        assert!(
+            rec.profiles.lock().unwrap()[&(kind, "tt0000003".into())]
+                .get()
+                .is_none()
+        );
+    }
+
     #[test]
     fn profile_cache_evicts_oldest_entries_and_expired_items() {
-        let mut cache: HashMap<(ContentKind, String), ProfileEntry> = HashMap::new();
+        let mut cache = ProfileMap::new();
         let base = Instant::now();
         // Insert MAX_CACHED_PROFILES entries with monotonic timestamps (oldest = 0).
         for i in 0..MAX_CACHED_PROFILES {
@@ -739,7 +891,11 @@ mod tests {
             let ts = base.checked_sub(age).unwrap_or(base);
             cache.insert(
                 (ContentKind::Movie, id.clone()),
-                (ts, PROFILE_TTL, Some(Arc::new(dummy_profiled(&id)))),
+                Arc::new(tokio::sync::OnceCell::new_with(Some((
+                    ts,
+                    PROFILE_TTL,
+                    Some(Arc::new(dummy_profiled(&id))),
+                )))),
             );
         }
         evict_profiles_if_needed(&mut cache, 10);

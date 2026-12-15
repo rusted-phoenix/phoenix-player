@@ -16,6 +16,21 @@ class AppLocalizationsIt extends AppLocalizations {
   String get showInRecommendations => 'Torna a consigliare';
 
   @override
+  String reasonBlend(String first, String second) {
+    return 'Un mix di $first e $second';
+  }
+
+  @override
+  String reasonGem(String genre) {
+    return 'Perla nascosta · $genre';
+  }
+
+  @override
+  String reasonRecent(String genre) {
+    return 'Interesse recente · $genre';
+  }
+
+  @override
   String reasonBasedOn(String first, String second) {
     return 'In base a $first e $second';
   }
@@ -2447,7 +2462,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Ricalcola «I consigli per te» da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.';
+      'I suggerimenti si basano sulla tua raccolta. Il dispositivo ricorda i suggerimenti che vedi o apri per un massimo di 14 giorni.';
 
   @override
   String get resetRecommendations => 'Reimposta consigli';
@@ -2457,7 +2472,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Ricalcola da zero i consigli personalizzati da tutto ciò che hai guardato, aggiunto ai preferiti o sincronizzato. La tua libreria non cambia.';
+      'Dimenticare i suggerimenti mostrati e aperti di recente e ricalcolarli dalla tua raccolta? I titoli nascosti rimarranno tali.';
 
   @override
   String get recommendationsResetDone => 'I consigli vengono ricalcolati.';

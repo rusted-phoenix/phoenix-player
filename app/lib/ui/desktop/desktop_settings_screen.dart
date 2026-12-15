@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/browse/application/pick_activity.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -251,8 +252,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (widget.resetRecommendationsAction != null) {
         await widget.resetRecommendationsAction!();
       } else {
-        discover_api.resetRecommendations();
+        await pickActivity.discard();
+        await discover_api.resetRecommendations();
       }
+      if (!mounted) return;
       ref.read(recommendationResetEpochProvider.notifier).bump();
       ref.invalidate(recommendedMoviesProvider);
       ref.invalidate(recommendedShowsProvider);

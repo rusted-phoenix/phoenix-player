@@ -41,6 +41,12 @@ pub enum Reason {
     BasedOn(String, String),
     /// A specific recurring subject, localized by the UI.
     Theme(String),
+    /// Two distinct genres supported by separate interests.
+    Blend(String, String),
+    /// A high-rated, less popular match in a preferred genre.
+    Gem(String),
+    /// A genre seen repeatedly in the last two weeks.
+    Recent(String),
     /// Matches the user's favourite genres (best first, at most 2).
     Genres(Vec<String>),
 }
@@ -55,6 +61,8 @@ impl Reason {
             Self::Starring(p) => format!("With {p}"),
             Self::BasedOn(a, b) => format!("Based on {a} and {b}"),
             Self::Theme(k) => k.clone(),
+            Self::Blend(a, b) => format!("{a} + {b}"),
+            Self::Gem(g) | Self::Recent(g) => g.clone(),
             Self::Genres(g) => g.join(" · "),
         }
     }
@@ -236,7 +244,12 @@ fn best_interest(taste: &TasteProfile, norm: &NormalizedProfile) -> (Option<usiz
                 .filter_map(|k| g.themes.get(k))
                 .copied()
                 .fold(0.0, f32::max);
-            (Some(i), (genre + 0.65 * theme) / g.weight.max(1e-3))
+            // A lone weak cross-kind observation is not an established niche.
+            let confidence = (g.weight / 1.5).min(1.0);
+            (
+                Some(i),
+                confidence * (genre + 0.65 * theme) / g.weight.max(1e-3),
+            )
         })
         .filter(|(_, v)| *v > 0.0)
         .max_by(|a, b| a.1.total_cmp(&b.1))
@@ -246,6 +259,7 @@ fn best_interest(taste: &TasteProfile, norm: &NormalizedProfile) -> (Option<usiz
 struct RankedCandidate<P, T> {
     interest: Option<usize>,
     discovery: bool,
+    special: Option<Reason>,
     sequel: bool,
     theme_reason: Option<String>,
     score: f32,
@@ -291,7 +305,11 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let genre_fit = norm
         .genres
         .iter()
-        .map(|g| taste.genres.get(g).copied().unwrap_or(0.0))
+        .map(|g| {
+            let established = taste.genres.get(g).copied().unwrap_or_default();
+            let recent = taste.recent_genres.get(g).copied().unwrap_or_default();
+            established * (1.0 - taste.recent_share) + recent * taste.recent_share
+        })
         .sum::<f32>()
         / (norm.genres.len() as f32).sqrt();
     let genre_fit = genre_fit.clamp(-1.0, 1.5);
@@ -400,6 +418,18 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .fold(0.0_f32, f32::max);
 
     let (interest, interest_fit) = best_interest(taste, &norm);
+    // Era, popularity and rating may break ties, never create a personal link.
+    if genre_fit <= 0.0
+        && pair_fit <= 0.0
+        && interest_fit <= 0.0
+        && maker_fit <= 0.0
+        && cast_fit <= 0.0
+        && writer_fit <= 0.0
+        && theme_fit <= 0.0
+        && !nearest.is_some_and(|(_, sim, _)| sim.has_link)
+    {
+        return None;
+    }
     let mut score = 2.4 * genre_fit
         + 1.6 * interest_fit
         + 1.5 * pair_fit
@@ -429,6 +459,11 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         return None;
     }
 
+    score += taste
+        .pick_adjustments
+        .get(&p.imdb_id)
+        .copied()
+        .unwrap_or_default();
     let genre_reason = || {
         let mut seen_g: HashSet<String> = HashSet::new();
         let mut gs: Vec<(&str, f32)> = Vec::new();
@@ -493,7 +528,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .filter(|(key, _)| is_concept_key(key))
         .map(|(key, _)| key.to_owned());
     let mut genre_only_anchor: Option<(String, Reason)> = None;
-    let reason = if !is_same_franchise
+    let mut reason = if !is_same_franchise
         && maker_sum >= 2.2
         && maker_fit >= 0.55
         && let Some((k, _)) = best_in(&norm.makers, &taste.makers)
@@ -526,7 +561,9 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let discovery = !is_same_franchise
         && factor >= 1.0
         && rating.is_some_and(|r| r >= 6.5)
-        && (neighbor_fit >= 0.16 || interest_fit >= 0.35 || theme_fit >= 0.25)
+        && ((neighbor_fit >= 0.16 && nearest.is_some_and(|(_, _, liked)| liked.weight >= 0.75))
+            || interest_fit >= 0.35
+            || theme_fit >= 0.25)
         && (norm
             .genres
             .iter()
@@ -536,7 +573,55 @@ fn score_one<P: Borrow<TitleProfile>, T>(
                 .iter()
                 .any(|k| is_concept_key(k) && !taste.themes.contains_key(k))
             || era_fit < 0.2);
+    let mut special = None;
+    if !is_same_franchise && factor >= 1.0 && rating.is_some_and(|r| r >= 7.0) {
+        // Require two different genres, each strongly associated with a
+        // different cluster. A broad genre repeated across groups isn't two clues.
+        let mut first: Option<(usize, &String)> = None;
+        for g in &p.genres {
+            let k = key(g);
+            if taste.genres.get(&k).copied().unwrap_or_default() < 0.15 {
+                continue;
+            }
+            if let Some((idx, _)) = taste
+                .interests
+                .iter()
+                .enumerate()
+                .filter_map(|(i, group)| {
+                    let share = group.genres.get(&k)? / group.weight.max(1e-3);
+                    (share >= 0.5).then_some((i, share))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+            {
+                if let Some((prev, label)) = first {
+                    if idx != prev && pair_hits == 0 {
+                        special = Some(Reason::Blend(label.clone(), g.clone()));
+                        break;
+                    }
+                } else {
+                    first = Some((idx, g));
+                }
+            }
+        }
+        if special.is_none()
+            && rating.is_some_and(|r| r >= 7.6)
+            && pop_fit > 0.0
+            && pop_fit <= 0.55
+            && let Some((_, g)) = first
+        {
+            special = Some(Reason::Gem(g.clone()));
+        }
+    }
+    if taste.recent_share >= 0.2
+        && let Reason::Genres(gs) = &reason
+        && let Some(g) = gs
+            .iter()
+            .find(|g| taste.recent_genres.get(&key(g)).is_some_and(|w| *w >= 0.6))
+    {
+        reason = Reason::Recent(g.clone());
+    }
     Some(RankedCandidate {
+        special,
         discovery,
         interest,
         sequel: is_same_franchise,
@@ -594,6 +679,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     // alternatives for rotation even when the aggregate leaders look alike.
     let mut kept = vec![0; taste.interests.len()];
     let mut explore = 0;
+    let mut special_counts = [0; 2];
     let mut pos = 0;
     pool.retain(|c| {
         pos += 1;
@@ -604,8 +690,31 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         if c.discovery {
             explore += 1;
         }
-        pos <= limit.saturating_mul(4) || niche || (c.discovery && explore <= 12)
+        let special = c.special.as_ref().is_some_and(|r| {
+            let count = &mut special_counts[usize::from(matches!(r, Reason::Gem(_)))];
+            *count += 1;
+            *count <= 3
+        });
+        pos <= limit.saturating_mul(4) || niche || special || (c.discovery && explore <= 12)
     });
+
+    // Rotate a bounded window *outside* the ordinary cutoff. Mark before
+    // swap_remove changes indices. Sparse catalogs retain the ordinary order.
+    let slots = limit.min(pool.len()) * 3 / 20;
+    let mut window = Vec::new();
+    for (i, c) in pool.iter_mut().enumerate() {
+        if c.discovery && i >= limit && window.len() < slots * 6 {
+            window.push(i);
+        }
+        c.discovery = false;
+    }
+    if !window.is_empty() {
+        let start = (taste.day.unsigned_abs() as usize % window.len())
+            * slots.min(window.len().div_ceil(2));
+        for offset in 0..slots.min(window.len()) {
+            pool[window[(start + offset) % window.len()]].discovery = true;
+        }
+    }
 
     // Incremental MMR (`O(limit * N)` instead of `O(limit^2 * N)`): each newly picked
     // item updates `max_sim`, `same_maker` and `same_franchise` on remaining items.
@@ -616,15 +725,16 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     let mut counts = vec![0u32; taste.interests.len()];
     let mut last = None;
     let mut captions = HashMap::new();
+    let mut shown = [false; 2];
     let mut picked: Vec<(f32, Reason, P, T)> = Vec::with_capacity(limit.min(pool.len()));
     while picked.len() < limit && !pool.is_empty() {
-        // Slots 7, 14, 20, 27, ... approach 15%. Choose among the four best
-        // eligible alternatives, and fall back to relevance for small pools.
+        // Slots 7, 14, 20, 27, ... approach 15%.
         let n = picked.len();
         let rotate = (n + 1) * 3 / 20 > n * 3 / 20;
-        let mut alternatives = Vec::new();
+        let mut discovery = None;
+        let mut featured = None;
         let mut underrepresented = None;
-        let least = counts.iter().copied().min().unwrap_or_default();
+        let mut least = u32::MAX;
         let mut best = (0, f32::MIN);
         for (i, c) in pool.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
@@ -639,24 +749,39 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 }
                 - if counts.len() > 1 {
                     c.interest.map_or(0.0, |i| {
-                        (0.65 * counts[i] as f32).min(3.5)
-                            + if last == Some(i) { 0.85 } else { 0.0 }
+                        // Preserve the consecutive-card cost even when the
+                        // cumulative cost has saturated for both interests.
+                        (0.5 * counts[i] as f32).min(1.6).min(c.score * 0.25)
+                            + if last == Some(i) {
+                                0.65_f32.min(c.score * 0.1)
+                            } else {
+                                0.0
+                            }
                     })
                 } else {
                     0.0
                 };
+            if ((n == 8 && !shown[0] && matches!(c.special, Some(Reason::Blend(..))))
+                || (n == 15 && !shown[1] && matches!(c.special, Some(Reason::Gem(_)))))
+                && featured.is_none_or(|(_, score)| val > score)
+            {
+                featured = Some((i, val));
+            }
             // Give a smaller interest a turn if it has a competitive match.
             if !rotate
                 && (n + 1) % 4 == 0
                 && counts.len() > 1
-                && c.interest
-                    .is_some_and(|i| counts[i] == least && last != Some(i))
-                && underrepresented.is_none_or(|(_, score)| val > score)
+                && let Some(group) = c.interest
+                && last != Some(group)
+                && taste.interests[group].weight >= 0.75
+                && counts[group] <= least
+                && (counts[group] < least || underrepresented.is_none_or(|(_, score)| val > score))
             {
+                least = counts[group];
                 underrepresented = Some((i, val));
             }
-            if rotate && c.discovery {
-                alternatives.push((i, val));
+            if rotate && c.discovery && discovery.is_none_or(|(_, score)| val > score) {
+                discovery = Some((i, val));
             }
             if val > best.1 {
                 best = (i, val);
@@ -668,15 +793,30 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         {
             best = alt;
         }
-        if rotate {
-            alternatives.retain(|(_, v)| *v >= best.1 * 0.65 && *v > 1.0);
-            alternatives.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let count = alternatives.len().min(4);
-            if count > 0 {
-                best = alternatives[taste.day.unsigned_abs() as usize % count];
-            }
+        if let Some(alt) = discovery
+            && alt.1 >= best.1 * 0.65
+            && alt.1 > 1.0
+        {
+            best = alt;
+        }
+        if let Some(alt) = featured
+            && alt.1 >= best.1 * 0.75
+            && alt.1 > 1.0
+        {
+            best = alt;
         }
         let mut chosen = pool.swap_remove(best.0);
+        if let Some(why) = chosen.special.take() {
+            let idx = usize::from(matches!(why, Reason::Gem(_)));
+            if !shown[idx]
+                && (matches!(chosen.reason, Reason::Genres(_) | Reason::Recent(_))
+                    || (idx == 1 && chosen.genre_only_anchor.is_some()))
+            {
+                chosen.reason = why;
+                chosen.genre_only_anchor = None;
+            }
+            shown[idx] = true;
+        }
         last = chosen.interest;
         if let Some(i) = last {
             counts[i] += 1;
@@ -1081,6 +1221,145 @@ mod tests {
         let picks = rank(&taste, vec![(p, ()), (q, ())], 2);
         assert!(matches!(&picks[0].reason,Reason::BasedOn(a,b) if a!=b));
         assert_eq!(picks[1].reason, Reason::Theme("vampire".into()));
+    }
+
+    #[test]
+    fn fatigue_only_reorders_matches_and_repeated_opens_restore_them() {
+        let mut t = sci_fi_fan();
+        let pool = || {
+            vec![
+                (prof("a", &["Sci-Fi"], 7.8), ()),
+                (prof("b", &["Sci-Fi"], 7.8), ()),
+                (prof("c", &["Romance"], 9.0), ()),
+            ]
+        };
+        t.apply_pick_activity(vec![("a".into(), 1, 0), ("c".into(), 5, 5)]);
+        assert_eq!(ids(&rank(&t, pool(), 30)), ["a", "b"]);
+        t.apply_pick_activity(vec![("a".into(), 4, 0)]);
+        assert_eq!(ids(&rank(&t, pool(), 30)), ["b", "a"]);
+        t.apply_pick_activity(vec![("a".into(), 5, 2)]);
+        assert_eq!(ids(&rank(&t, pool(), 30)), ["a", "b"]);
+    }
+
+    #[test]
+    fn crossover_and_gem_reasons_require_two_interests_and_known_popularity() {
+        let history = [
+            (watched("a", "A"), prof("a", &["Crime"], 7.0)),
+            (watched("b", "B"), prof("b", &["Sci-Fi"], 7.0)),
+        ];
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let mut popular = prof("hit", &["Crime"], 8.2);
+        popular.popularity = Some(1000.0);
+        let gem = prof("gem", &["Crime"], 8.2);
+        let mut unknown = prof("unknown", &["Crime"], 8.4);
+        unknown.popularity = None;
+        let blend = prof("both", &["Crime", "Sci-Fi"], 7.5);
+        let picks = rank(
+            &taste,
+            vec![(popular, ()), (gem, ()), (unknown, ()), (blend, ())],
+            30,
+        );
+        assert_eq!(picks.len(), 4);
+        assert!(
+            picks
+                .iter()
+                .any(|p| p.reason == Reason::Blend("Crime".into(), "Sci-Fi".into()))
+        );
+        assert!(
+            picks
+                .iter()
+                .any(|p| p.profile.imdb_id == "gem" && matches!(p.reason, Reason::Gem(_)))
+        );
+        assert!(
+            !picks
+                .iter()
+                .any(|p| p.profile.imdb_id == "unknown" && matches!(p.reason, Reason::Gem(_)))
+        );
+    }
+
+    #[test]
+    fn diversity_never_displaces_personal_matches_with_generic_popularity() {
+        let history: Vec<_> = (0..40)
+            .map(|i| {
+                let id = format!("watch{i}");
+                (
+                    watched(&id, &id),
+                    prof(&id, &[if i < 20 { "Horror" } else { "Crime" }], 7.5),
+                )
+            })
+            .collect();
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let pool = (0..90)
+            .map(|i| {
+                let genres: &[&str] = match i / 30 {
+                    0 => &["Horror", "Mystery"],
+                    1 => &["Crime", "Thriller"],
+                    _ => &["Romance"],
+                };
+                (prof(&format!("film{i}"), genres, 7.5), i)
+            })
+            .collect();
+        let picks = rank(&taste, pool, 30);
+        assert_eq!(picks.len(), 30);
+        assert_eq!(picks.iter().filter(|p| p.item >= 60).count(), 0);
+        assert!((13..=17).contains(&picks.iter().filter(|p| p.item < 30).count()));
+    }
+
+    #[test]
+    fn one_old_cross_kind_watch_does_not_claim_reserved_slots() {
+        let mut history: Vec<_> = (0..39)
+            .map(|i| {
+                let id = format!("watch{i}");
+                (watched(&id, &id), prof(&id, &["Horror"], 7.5))
+            })
+            .collect();
+        let mut old = watched("old", "Old");
+        old.kind = ContentKind::Show;
+        old.signals.last_activity = NOW - 3650 * 86400;
+        history.push((old, prof("old", &["Romance"], 7.5)));
+        let t = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let pool = (0..55)
+            .map(|i| {
+                (
+                    if i < 40 {
+                        prof(&format!("film{i}"), &["Horror"], 7.5)
+                    } else {
+                        prof(&format!("film{i}"), &["Romance"], 9.0)
+                    },
+                    i,
+                )
+            })
+            .collect();
+        let picks = rank(&t, pool, 30);
+        assert!(picks.iter().take(12).all(|p| p.item < 40));
+    }
+
+    #[test]
+    fn rotation_brings_in_new_titles_over_ten_days() {
+        let mut taste = TasteProfile::learn(
+            &[(watched("seed", "Seed"), prof("seed", &["Horror"], 7.5))],
+            ContentKind::Movie,
+            NOW,
+        );
+        let pool: Vec<_> = (0..100_u16)
+            .map(|i| {
+                let mut p = prof(&format!("film{i}"), &["Horror"], 8.8 - f32::from(i) * 0.015);
+                p.themes.push("heist".into());
+                (p, i)
+            })
+            .collect();
+        let mut previous = HashSet::new();
+        let mut unique = HashSet::new();
+        for day in 0..10 {
+            taste.day = day;
+            let picks = rank(&taste, pool.clone(), 30);
+            let today: HashSet<_> = picks.iter().map(|p| p.item).collect();
+            assert_eq!(today.len(), 30);
+            assert!(today.difference(&previous).count() >= 2);
+            unique.extend(today.iter().copied());
+            previous = today;
+        }
+        assert!(unique.len() >= 42);
     }
 
     #[test]

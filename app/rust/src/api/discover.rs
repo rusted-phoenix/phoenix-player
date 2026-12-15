@@ -51,6 +51,9 @@ fn reason_kind(r: &Reason) -> &'static str {
         Reason::Starring(_) => "starring",
         Reason::BasedOn(_, _) => "based_on",
         Reason::Theme(_) => "theme",
+        Reason::Blend(..) => "blend",
+        Reason::Recent(_) => "recent",
+        Reason::Gem(_) => "gem",
         Reason::Genres(_) => "genres",
     }
 }
@@ -62,7 +65,8 @@ fn reason_values(r: Reason) -> Vec<String> {
         | Reason::BecauseYouLiked(v)
         | Reason::From(v)
         | Reason::Starring(v) => vec![v],
-        Reason::BasedOn(a, b) => vec![a, b],
+        Reason::BasedOn(a, b) | Reason::Blend(a, b) => vec![a, b],
+        Reason::Recent(g) | Reason::Gem(g) => vec![g],
         Reason::Theme(key) => vec![key],
         Reason::Genres(g) => g,
     }
@@ -157,7 +161,7 @@ fn merge_history(
     by_id.into_values().collect()
 }
 
-fn history() -> Result<Vec<HistoryEntry>> {
+pub(crate) fn history() -> Result<Vec<HistoryEntry>> {
     let store = state()?.store.clone();
     let mut entries = merge_history(
         store.list_favorites(),
@@ -216,12 +220,27 @@ pub fn has_recommendation_history() -> Result<bool> {
     Ok(state()?.store.has_recommendation_history())
 }
 
+/// Batch of personal cards genuinely visible or explicitly opened on Home.
+pub async fn record_pick_activity(shown: Vec<String>, opened: Vec<String>) -> Result<()> {
+    let st = state()?;
+    let store = st.store.clone();
+    let day = now_unix().div_euclid(86400);
+    st.runtime
+        .spawn_blocking(move || store.record_picks(day, &shown, &opened))
+        .await??;
+    Ok(())
+}
+
 /// Forces the personal picks to be worked out again from scratch: drops the
 /// recommender's cached title profiles and lists. Nothing in the library is
 /// changed or ignored.
-#[flutter_rust_bridge::frb(sync)]
-pub fn reset_recommendations() -> Result<()> {
-    state()?.recommender.clear_cache();
+pub async fn reset_recommendations() -> Result<()> {
+    let st = state()?;
+    let store = st.store.clone();
+    st.runtime
+        .spawn_blocking(move || store.clear_pick_activity())
+        .await??;
+    st.recommender.clear_cache();
     Ok(())
 }
 
@@ -263,9 +282,11 @@ pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let st = state()?;
     let rec = st.recommender.clone();
     let history = history()?;
+    let now = now_unix();
+    let activity = st.store.pick_activity(now.div_euclid(86400));
     run(async move {
         let picks = rec
-            .for_you(ContentKind::Movie, &history, now_unix(), PICKS_LIMIT)
+            .for_you_with_activity(ContentKind::Movie, &history, now, PICKS_LIMIT, activity)
             .await;
         Ok(picks
             .into_iter()
@@ -288,9 +309,11 @@ pub async fn recommended_shows() -> Result<Vec<RecommendedShow>> {
     let st = state()?;
     let rec = st.recommender.clone();
     let history = history()?;
+    let now = now_unix();
+    let activity = st.store.pick_activity(now.div_euclid(86400));
     run(async move {
         let picks = rec
-            .for_you(ContentKind::Show, &history, now_unix(), PICKS_LIMIT)
+            .for_you_with_activity(ContentKind::Show, &history, now, PICKS_LIMIT, activity)
             .await;
         Ok(picks
             .into_iter()

@@ -153,6 +153,9 @@ String pickReasonLabel(
     'because_you_watched' when first.isNotEmpty => l.becauseYouWatched(first),
     'because_you_liked' when first.isNotEmpty => l.becauseYouLiked(first),
     'based_on' when values.length == 2 => l.reasonBasedOn(first, values.last),
+    'blend' when values.length == 2 => l.reasonBlend(genreLabel(l, first), genreLabel(l, values.last)),
+    'gem' when first.isNotEmpty => l.reasonGem(genreLabel(l, first)),
+    'recent' when first.isNotEmpty => l.reasonRecent(genreLabel(l, first)),
     'theme' when first.isNotEmpty => l.reasonTheme(_pickTheme(l, first, fallback)),
     'from' when first.isNotEmpty => l.reasonFrom(first),
     'starring' when first.isNotEmpty => l.reasonStarring(first),
@@ -175,6 +178,7 @@ String pickReasonShort(
     'because_you_watched' ||
     'because_you_liked' when first.isNotEmpty => l.pickLike(shortTitle(first)),
     'based_on' when values.length == 2 => '${shortTitle(first)} · ${shortTitle(values.last)}',
+    'blend' when values.length == 2 => '${genreLabel(l, first)} + ${genreLabel(l, values.last)}',
     'theme' when first.isNotEmpty => _pickTheme(l, first, fallback),
     _ => pickReasonLabel(l, kind, values, fallback),
   };

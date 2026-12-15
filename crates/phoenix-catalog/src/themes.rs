@@ -103,7 +103,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
             "medieval war",
             "warring kingdoms",
             "crusades",
-            "siege of",
+            "medieval siege",
             "knights in battle",
         ],
     },
@@ -145,7 +145,6 @@ pub(crate) const CONCEPTS: &[Concept] = &[
             "relativity",
             "time passes differently",
             "black hole",
-            "wormhole",
             "space time",
             "spacetime",
         ],
@@ -291,11 +290,6 @@ pub(crate) const CONCEPTS: &[Concept] = &[
             "starship",
             "interstellar",
             "galactic",
-            "deep space",
-            "wormhole",
-            "space exploration",
-            "space mission",
-            "distant planet",
         ],
     },
     Concept {
@@ -304,8 +298,6 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: &[
             "extraterrestrial",
             "extraterrestrials",
-            "alien invasion",
-            "alien invaders",
             "aliens",
             "first contact",
             "ufo",
@@ -519,7 +511,7 @@ pub(crate) struct Facet {
 pub(crate) struct SeedTheme {
     /// Concept key or Wikidata id; compared with [`candidate_keys`].
     pub key: String,
-    /// How much sharing it says (0.4–1.0).
+    /// How much sharing it says (0.4–1.35).
     pub weight: f32,
     /// Wikidata ids that find more titles with this theme.
     pub qids: Vec<String>,
@@ -694,16 +686,38 @@ fn concept_phrases() -> &'static [(&'static Concept, Vec<String>)] {
 
 /// Concepts whose words appear in `title` or `description`.
 pub(crate) fn text_concepts(title: &str, description: Option<&str>) -> Vec<&'static Concept> {
-    let mut raw = String::with_capacity(title.len() + 1 + description.map_or(0, str::len));
-    raw.push_str(title);
-    raw.push(' ');
-    raw.push_str(description.unwrap_or(""));
-    let text = normalize_text(&raw);
-    concept_phrases()
-        .iter()
-        .filter(|(_, phrases)| phrases.iter().any(|p| text.contains(p.as_str())))
-        .map(|(c, _)| *c)
-        .collect()
+    // Bound the work for malformed catalog descriptions. The double space
+    // prevents a phrase from forming across the title/description boundary.
+    fn prefix(s: &str, limit: usize) -> &str {
+        let mut end = s.len().min(limit);
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        &s[..end]
+    }
+    let mut text = normalize_text(prefix(title, 512));
+    text.push_str(&normalize_text(prefix(description.unwrap_or(""), 4096)));
+    // More specific phrases precede broad ones. A span is evidence for one
+    // concept only, but a separate occurrence can still support another.
+    let mut spans = Vec::new();
+    let mut result = Vec::new();
+    for (concept, phrases) in concept_phrases() {
+        let before = spans.len();
+        for phrase in phrases {
+            for (start, _) in text.match_indices(phrase.as_str()) {
+                let range = start + 1..start + phrase.len() - 1;
+                if !spans.iter().any(|used: &std::ops::Range<usize>| {
+                    used.start < range.end && range.start < used.end
+                }) {
+                    spans.push(range);
+                }
+            }
+        }
+        if spans.len() > before {
+            result.push(*concept);
+        }
+    }
+    result
 }
 
 /// The seed's themes from its Wikidata facets plus the word list, strongest
@@ -716,7 +730,13 @@ pub(crate) fn seed_themes(
     let mut by_key: Vec<SeedTheme> = Vec::new();
     let mut add = |key: String, weight: f32, qids: Vec<String>| {
         if let Some(t) = by_key.iter_mut().find(|t| t.key == key) {
-            t.weight = t.weight.max(weight);
+            // A subject visible in the story as well as in the catalog is
+            // more central than a background classification. Reward once.
+            t.weight = if weight == TEXT_CONCEPT_WEIGHT && t.weight == CONCEPT_WEIGHT {
+                1.35
+            } else {
+                t.weight.max(weight)
+            };
             for q in qids {
                 if !t.qids.contains(&q) {
                     t.qids.push(q);
@@ -904,6 +924,37 @@ mod tests {
         assert!(is_generic("love", false));
         assert!(is_generic("1980s", false));
         assert!(!is_generic("dream world", false));
+    }
+
+    #[test]
+    fn two_sources_identify_a_central_subject_without_duplicate_votes() {
+        let facts = [
+            facet("Q2137852", "vampire film", true),
+            facet("Q46721", "vampire", false),
+            facet("Q182154", "time travel", false),
+        ];
+        let seed = seed_themes(&facts, "Vampire", Some("vampire vampire"));
+        assert_eq!(seed[0].key, "vampire");
+        assert!(seed[0].weight > seed[1].weight && seed[0].weight < 1.5);
+        assert!(!text_keys("Time", Some("travel into the city")).contains("time-travel"));
+    }
+
+    #[test]
+    fn related_phrases_require_independent_clues() {
+        for phrase in [
+            "wormhole",
+            "deep space",
+            "alien invasion",
+            "invading aliens",
+            "interstellar travel",
+        ] {
+            assert_eq!(text_keys("", Some(phrase)).len(), 1, "{phrase}");
+        }
+        assert!(text_keys("", Some("siege of the bank")).is_empty());
+        assert_eq!(
+            text_keys("", Some("wormhole causes time dilation")).len(),
+            2
+        );
     }
 
     #[test]

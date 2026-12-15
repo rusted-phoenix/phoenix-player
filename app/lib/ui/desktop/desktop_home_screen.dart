@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/pick_activity.dart';
+import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_baked_blur.dart';
@@ -920,7 +922,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
             itemBuilder: (context, i) {
               final m = widget.movies[i];
               final custom = widget.subtitles;
-              return SizedBox(
+              final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
                   title: m.title,
@@ -933,7 +935,10 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                   posterOnly: widget.posterOnly,
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
-                  onTap: () => context.push('/movie', extra: m),
+                  onTap: () {
+                    if (custom != null) pickActivity.note(m.imdbId, opened: true);
+                    context.push('/movie', extra: m);
+                  },
                   onToggleFavorite: () => widget.ref
                       .read(libraryProvider.notifier)
                       .toggleFavorite(LibraryEntry.movie(m)),
@@ -942,6 +947,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                       .toggleWatched(LibraryEntry.movie(m)),
                 ),
               );
+              return custom != null ? VisiblePick(id: m.imdbId, child: card) : card;
             },
           ),
         ),
@@ -1303,7 +1309,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                       if (s.year != null) '${s.year}',
                       context.l10n.seasonCount(s.numSeasons),
                     ].join(' · ');
-              return SizedBox(
+              final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
                   title: s.title,
@@ -1313,7 +1319,10 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   rating: s.rating,
                   isFavorite: widget.library.isFavorite(s.imdbId),
                   isWatched: widget.library.isWatched(s.imdbId),
-                  onTap: () => context.push('/show', extra: s),
+                  onTap: () {
+                    if (custom != null) pickActivity.note(s.imdbId, opened: true);
+                    context.push('/show', extra: s);
+                  },
                   onToggleFavorite: () => widget.ref
                       .read(libraryProvider.notifier)
                       .toggleFavorite(LibraryEntry.show(s)),
@@ -1322,6 +1331,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                       .toggleWatched(LibraryEntry.show(s)),
                 ),
               );
+              return custom != null ? VisiblePick(id: s.imdbId, child: card) : card;
             },
           ),
         ),

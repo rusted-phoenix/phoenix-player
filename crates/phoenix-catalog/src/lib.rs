@@ -23,8 +23,8 @@ mod wikidata;
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
 pub use similar::{
-    TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets, genre_weight,
-    same_franchise,
+    SimilarPreferences, TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets,
+    genre_weight, same_franchise,
 };
 pub use themes::is_concept_key;
 
@@ -353,12 +353,24 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<Movie>, CatalogError> {
+        self.similar_movies_for(imdb_id, exclude, limit, &SimilarPreferences::default())
+            .await
+    }
+
+    /// Ranks similar movies using local preferences without changing catalog requests.
+    pub async fn similar_movies_for(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: &SimilarPreferences,
+    ) -> Result<Vec<Movie>, CatalogError> {
         self.similar(
             imdb_id,
             "movie",
             exclude,
             limit,
-            false,
+            Some(preferences),
             cinemeta::meta_to_movie,
         )
         .await
@@ -372,12 +384,24 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.similar_shows_for(imdb_id, exclude, limit, &SimilarPreferences::default())
+            .await
+    }
+
+    /// Ranks similar shows using local preferences without changing catalog requests.
+    pub async fn similar_shows_for(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: &SimilarPreferences,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
         self.similar(
             imdb_id,
             "series",
             exclude,
             limit,
-            false,
+            Some(preferences),
             cinemeta::meta_to_show_summary,
         )
         .await
@@ -397,7 +421,7 @@ impl CatalogClient {
             "movie",
             exclude,
             limit,
-            true,
+            None,
             cinemeta::meta_to_movie,
         )
         .await
@@ -416,7 +440,7 @@ impl CatalogClient {
             "series",
             exclude,
             limit,
-            true,
+            None,
             cinemeta::meta_to_show_summary,
         )
         .await
@@ -428,7 +452,7 @@ impl CatalogClient {
         kind: &'static str,
         exclude: &HashSet<String>,
         limit: usize,
-        local_only: bool,
+        preferences: Option<&SimilarPreferences>,
         convert: fn(cinemeta::CinemetaMeta) -> Option<T>,
     ) -> Result<Vec<T>, CatalogError>
     where
@@ -445,7 +469,8 @@ impl CatalogClient {
             cooldown: &self.cooldown,
             facets: &self.facets,
             pools: self.pools(),
-            local_only,
+            local_only: preferences.is_none(),
+            preferences,
         };
         cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
     }

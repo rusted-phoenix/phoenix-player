@@ -116,6 +116,24 @@ abstract class AppLocalizations {
   /// **'Show in recommendations'**
   String get showInRecommendations;
 
+  /// No description provided for @reasonBlend.
+  ///
+  /// In en, this message translates to:
+  /// **'A mix of {first} and {second}'**
+  String reasonBlend(String first, String second);
+
+  /// No description provided for @reasonGem.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden gem · {genre}'**
+  String reasonGem(String genre);
+
+  /// No description provided for @reasonRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent favorite · {genre}'**
+  String reasonRecent(String genre);
+
   /// No description provided for @reasonBasedOn.
   ///
   /// In en, this message translates to:
@@ -4067,7 +4085,7 @@ abstract class AppLocalizations {
   /// No description provided for @personalRecommendationsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Works out Top picks again from everything you\'ve watched, favorited or synced. Your library doesn\'t change.'**
+  /// **'Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.'**
   String get personalRecommendationsSubtitle;
 
   /// No description provided for @resetRecommendations.
@@ -4085,7 +4103,7 @@ abstract class AppLocalizations {
   /// No description provided for @resetRecommendationsConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'Works out Top picks again from scratch, from everything you\'ve watched, favorited or synced. Nothing in your library changes.'**
+  /// **'Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.'**
   String get resetRecommendationsConfirmBody;
 
   /// No description provided for @recommendationsResetDone.

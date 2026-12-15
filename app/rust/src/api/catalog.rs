@@ -101,9 +101,14 @@ fn current_watched_ids() -> Result<HashSet<String>> {
 pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
     let catalog = state()?.catalog.clone();
     let exclude = current_watched_ids()?;
+    let prefs = state()?.recommender.similar_preferences(
+        &super::discover::history()?,
+        ContentKind::Movie,
+        super::discover::now_unix(),
+    );
     run(async move {
         let movies = catalog
-            .similar_movies(&imdb_id, &exclude, SIMILAR_LIMIT)
+            .similar_movies_for(&imdb_id, &exclude, SIMILAR_LIMIT, &prefs)
             .await?;
         Ok(movies.into_iter().map(MovieItem::from).collect())
     })
@@ -116,9 +121,14 @@ pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
 pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
     let catalog = state()?.catalog.clone();
     let exclude = current_watched_ids()?;
+    let prefs = state()?.recommender.similar_preferences(
+        &super::discover::history()?,
+        ContentKind::Show,
+        super::discover::now_unix(),
+    );
     run(async move {
         let shows = catalog
-            .similar_shows(&imdb_id, &exclude, SIMILAR_LIMIT)
+            .similar_shows_for(&imdb_id, &exclude, SIMILAR_LIMIT, &prefs)
             .await?;
         Ok(shows.into_iter().map(ShowItem::from).collect())
     })

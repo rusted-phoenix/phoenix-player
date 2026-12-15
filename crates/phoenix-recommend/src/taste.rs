@@ -133,7 +133,7 @@ pub fn engagement(s: &Signals, now_unix: i64) -> f32 {
     let age_days = if s.last_activity <= 0 {
         UNKNOWN_AGE_DAYS
     } else {
-        ((now_unix - s.last_activity).max(0) as f32) / DAY
+        (now_unix.saturating_sub(s.last_activity).max(0) as f32) / DAY
     };
     let mut w = 0.0_f32;
     if s.favorite {
@@ -301,6 +301,10 @@ fn group_interests(liked: &mut Vec<LikedTitle>) -> Vec<Interest> {
 pub struct TasteProfile {
     /// Genre preference, lift-adjusted for how common the genre is; in `[-1, 1]`.
     pub genres: HashMap<String, f32>,
+    /// Same-kind genre mix from the last two weeks, with limited influence.
+    pub recent_genres: HashMap<String, f32>,
+    /// Recent share of genre fit, at most one third.
+    pub recent_share: f32,
     /// Genre-pair preference ("sci-fi|thriller"), in `[-1, 1]`.
     pub genre_pairs: HashMap<String, f32>,
     /// Director / creator affinity (summed engagement).
@@ -328,6 +332,8 @@ pub struct TasteProfile {
     pub liked: Vec<LikedTitle>,
     /// Separate subject and genre distributions for up to four interests.
     pub interests: Vec<Interest>,
+    /// Short-lived adjustments to individual items, never genre or creator signals.
+    pub pick_adjustments: HashMap<String, f32>,
     /// UTC day used only for rotating discovery slots.
     pub day: i64,
     /// Every watched/in-progress/favorited title (never recommended back).
@@ -354,6 +360,7 @@ impl TasteProfile {
         let mut country_mass: HashMap<String, f32> = HashMap::new();
         let mut theme_mass: HashMap<String, (f32, u32)> = HashMap::new();
         let mut positive_total = 0.0_f32;
+        let mut recent_mass = 0.0_f32;
         let mut anim = 0.0_f32;
         let mut docs = 0.0_f32;
         // Shift release years around 2000 in f64 to avoid catastrophic cancellation
@@ -406,7 +413,23 @@ impl TasteProfile {
             if !genres.is_empty() {
                 #[allow(clippy::cast_precision_loss)]
                 let per = w / genres.len() as f32;
+                let age = now_unix.saturating_sub(entry.signals.last_activity).max(0);
+                let trend = if w > 0.0
+                    && entry.kind == target
+                    && entry.signals.last_activity > 0
+                    && age < 14 * 86400
+                {
+                    #[allow(clippy::cast_precision_loss)]
+                    let strength = 1.0 - age as f32 / (14.0 * DAY);
+                    recent_mass += strength;
+                    strength
+                } else {
+                    0.0
+                };
                 for g in &genres {
+                    if trend > 0.0 {
+                        *t.recent_genres.entry(g.clone()).or_default() += per * trend;
+                    }
                     *genre_mass.entry(g.clone()).or_default() += per;
                 }
                 let pair_count = genres.len().saturating_mul(genres.len().saturating_sub(1)) / 2;
@@ -521,6 +544,12 @@ impl TasteProfile {
             }
             normalize_clamped(&mut t.genres);
         }
+        if recent_mass > 0.0 {
+            normalize_clamped(&mut t.recent_genres);
+            // At full confidence, two parts established taste to one part recent.
+            // A single detour gets at most 1/9 of the genre vote.
+            t.recent_share = recent_mass.min(3.0) / 9.0;
+        }
         if pair_mass.values().any(|v| *v > 0.0) {
             t.genre_pairs = pair_mass;
             normalize_clamped(&mut t.genre_pairs);
@@ -559,6 +588,22 @@ impl TasteProfile {
         t.liked.sort_by(|a, b| b.weight.total_cmp(&a.weight));
         t.interests = group_interests(&mut t.liked);
         t
+    }
+
+    /// Apply only to independently qualified picks. Counts are distinct days
+    /// from the last fortnight. A single glance or open is neutral.
+    pub fn apply_pick_activity(&mut self, activity: Vec<(String, u32, u32)>) {
+        self.pick_adjustments.clear();
+        for (id, shown, opened) in activity {
+            let adjustment = match opened {
+                0 => -0.25 * f32::from(shown.saturating_sub(1).min(5) as u8),
+                1 => 0.0,
+                _ => 0.35,
+            };
+            if adjustment != 0.0 {
+                self.pick_adjustments.insert(id, adjustment);
+            }
+        }
     }
 
     /// Adds extra IMDb ids (e.g. watched history beyond the hydration cap, or
@@ -948,6 +993,38 @@ mod tests {
         assert_eq!(taste.liked[0].title, "m");
         assert_eq!(taste.interests.len(), 2);
         assert!(taste.discovery_genres(4).contains(&"horror".into()));
+    }
+
+    #[test]
+    fn recent_mix_needs_repeated_same_kind_activity_and_expires() {
+        let mut history = vec![
+            (
+                entry("a", ContentKind::Movie, sig(false, true, 0)),
+                prof("a", &["Crime"]),
+            ),
+            (
+                entry("b", ContentKind::Show, sig(false, true, 0)),
+                prof("b", &["Music"]),
+            ),
+            (
+                entry("c", ContentKind::Movie, sig(false, true, 80)),
+                prof("c", &["Drama"]),
+            ),
+        ];
+        let one = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert!(one.recent_share > 0.0 && one.recent_share < 0.12);
+        assert_eq!(one.recent_genres.len(), 1);
+        for id in ["d", "e"] {
+            history.push((
+                entry(id, ContentKind::Movie, sig(false, true, 0)),
+                prof(id, &["Crime"]),
+            ));
+        }
+        let repeated = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert!((repeated.recent_share - 1.0 / 3.0).abs() < 0.001);
+        let expired = TasteProfile::learn(&history, ContentKind::Movie, NOW + 15 * D);
+        assert_eq!(expired.recent_share, 0.0);
+        assert!(expired.genres.contains_key("crime"));
     }
 
     #[test]

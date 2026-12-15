@@ -2,6 +2,33 @@
   "@@locale": "en",
   "notInterested": "Not interested",
   "showInRecommendations": "Show in recommendations",
+  "reasonBlend": "A mix of {first} and {second}",
+  "@reasonBlend": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonGem": "Hidden gem · {genre}",
+  "@reasonGem": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonRecent": "Recent favorite · {genre}",
+  "@reasonRecent": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      }
+    }
+  },
   "reasonBasedOn": "Based on {first} and {second}",
   "reasonTheme": "Because you enjoy this theme — {subject}",
   "pickThemePsychologicalThriller": "Psychological thrillers",
@@ -1900,10 +1927,10 @@
   },
   "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept.",
   "personalRecommendations": "Personal recommendations",
-  "personalRecommendationsSubtitle": "Works out Top picks again from everything you've watched, favorited or synced. Your library doesn't change.",
+  "personalRecommendationsSubtitle": "Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.",
   "resetRecommendations": "Reset recommendations",
   "resetRecommendationsConfirmTitle": "Reset recommendations?",
-  "resetRecommendationsConfirmBody": "Works out Top picks again from scratch, from everything you've watched, favorited or synced. Nothing in your library changes.",
+  "resetRecommendationsConfirmBody": "Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.",
   "recommendationsResetDone": "Top picks are being worked out again.",
   "resetRecommendationsFailed": "Failed to reset recommendations: {error}",
   "@resetRecommendationsFailed": {

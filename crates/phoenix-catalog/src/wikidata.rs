@@ -674,7 +674,9 @@ async fn fetch_one_with_names(ctx: &Ctx, imdb_id: &str) -> bool {
         return true; // known meanwhile, or another lookup is on it
     }
     let res = match facets_query(imdb_id) {
-        Some(q) => post(ctx, &q).await.and_then(|b| parse_facets(&b)),
+        // A short, repeatable public query for an explicitly opened title.
+        // Use the same cacheable GET path as theme lists. Large batches stay POST.
+        Some(q) => get(ctx, &q).await.and_then(|b| parse_facets(&b)),
         None => Ok(Vec::new()),
     };
     let ok = match res {
@@ -699,6 +701,10 @@ async fn fetch_one_with_names(ctx: &Ctx, imdb_id: &str) -> bool {
     ok
 }
 
+fn has_concept(facets: &[Facet]) -> bool {
+    facets.iter().any(|f| themes::is_concept_qid(&f.qid))
+}
+
 /// Starts getting the open title's facets with names: straight from the store
 /// when it is known (usually, thanks to [`prefetch`]), else one small lookup.
 /// `None` when Wikidata fails.
@@ -712,7 +718,9 @@ pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<
             let (mut known, _) = ctx.store.lookup(&ids);
             if let Some(facets) = known.remove(&imdb_id) {
                 let unnamed = ctx.store.unnamed(&facets);
-                if unnamed.is_empty() {
+                // A prefetch may already have delivered the actual genres.
+                // Never hold a known subject behind unrelated label lookups.
+                if unnamed.is_empty() || has_concept(&facets) {
                     return Some(facets);
                 }
                 fetch_labels(&ctx, &unnamed).await;
@@ -962,6 +970,17 @@ mod tests {
         }
         assert!(ok, "every answer of the burst saved");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn seed_concepts_are_usable_before_other_labels_arrive() {
+        let mut partial = vec![facet("Q21401869", true)];
+        assert!(!has_concept(&partial));
+        partial.push(facet("Q2137852", true));
+        assert!(has_concept(&partial));
+        assert_eq!(themes::seed_themes(&partial, "", None)[0].key, "vampire");
+        let url = get_url(&facets_query("tt0000001").unwrap()).unwrap();
+        assert!(url.as_str().len() < 2048);
     }
 
     #[test]

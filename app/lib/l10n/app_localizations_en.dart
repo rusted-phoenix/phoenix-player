@@ -16,6 +16,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showInRecommendations => 'Show in recommendations';
 
   @override
+  String reasonBlend(String first, String second) {
+    return 'A mix of $first and $second';
+  }
+
+  @override
+  String reasonGem(String genre) {
+    return 'Hidden gem · $genre';
+  }
+
+  @override
+  String reasonRecent(String genre) {
+    return 'Recent favorite · $genre';
+  }
+
+  @override
   String reasonBasedOn(String first, String second) {
     return 'Based on $first and $second';
   }
@@ -2424,7 +2439,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get personalRecommendationsSubtitle =>
-      'Works out Top picks again from everything you\'ve watched, favorited or synced. Your library doesn\'t change.';
+      'Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.';
 
   @override
   String get resetRecommendations => 'Reset recommendations';
@@ -2434,7 +2449,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resetRecommendationsConfirmBody =>
-      'Works out Top picks again from scratch, from everything you\'ve watched, favorited or synced. Nothing in your library changes.';
+      'Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.';
 
   @override
   String get recommendationsResetDone =>

@@ -11,8 +11,13 @@ also its release notes on GitHub.
 
 ### Changed
 
-- More Like This looks for shared storylines and themes, gives low-rated copies less prominence, and shows more variety across directors.
-- Top Picks balances recent viewing with long-term interests, learns different preferences for movies and series, and rotates a few discoveries with more specific explanations.
+- Top Picks balances recent viewing with long-term interests separately for movies and series. It rotates fresh matches, including lesser-known titles and stories that combine your interests, with more specific explanations.
+- To reduce repeats, Phoenix remembers which personal picks you see or open on this device for up to 14 days. Reset recommendations clears this activity and keeps your hidden titles.
+- More Like This looks for shared storylines and themes, gives low-rated copies less prominence, and shows more variety across directors. Your preferences help sort similar titles.
+
+### Fixed
+
+- Top Picks no longer fills the list with unrelated titles based only on popularity, year or rating. Cached recommendations can load while other titles are still being fetched.
 
 ## [1.3.1] - 2026-12-15
 
