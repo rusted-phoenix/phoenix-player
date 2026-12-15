@@ -49,6 +49,8 @@ fn reason_kind(r: &Reason) -> &'static str {
         Reason::BecauseYouLiked(_) => "because_you_liked",
         Reason::From(_) => "from",
         Reason::Starring(_) => "starring",
+        Reason::BasedOn(_, _) => "based_on",
+        Reason::Theme(_) => "theme",
         Reason::Genres(_) => "genres",
     }
 }
@@ -60,6 +62,8 @@ fn reason_values(r: Reason) -> Vec<String> {
         | Reason::BecauseYouLiked(v)
         | Reason::From(v)
         | Reason::Starring(v) => vec![v],
+        Reason::BasedOn(a, b) => vec![a, b],
+        Reason::Theme(key) => vec![key],
         Reason::Genres(g) => g,
     }
 }
@@ -155,13 +159,54 @@ fn merge_history(
 
 fn history() -> Result<Vec<HistoryEntry>> {
     let store = state()?.store.clone();
-    Ok(merge_history(
+    let mut entries = merge_history(
         store.list_favorites(),
         store.list_watched(),
         store.list_watched_episodes(None),
         store.list_watched_episode_dates(),
         store.list_all_progress(),
-    ))
+    );
+    apply_hidden(&mut entries, store.hidden_recommendations());
+    Ok(entries)
+}
+
+// Suppress positive signals without editing the library or asking the catalog
+// for metadata on hidden titles. An ID alone is enough for the global seen set.
+fn apply_hidden(entries: &mut Vec<HistoryEntry>, ids: Vec<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    let mut hidden: std::collections::HashSet<_> = ids.into_iter().collect();
+    for e in entries.iter_mut() {
+        if hidden.remove(&e.imdb_id) {
+            e.signals.seen_only = true;
+        }
+    }
+    entries.extend(hidden.into_iter().map(|imdb_id| HistoryEntry {
+        imdb_id,
+        kind: ContentKind::Movie,
+        title: String::new(),
+        signals: Signals {
+            seen_only: true,
+            ..Default::default()
+        },
+    }));
+}
+
+/// Local recommendation exclusions, including titles outside the library.
+#[flutter_rust_bridge::frb(sync)]
+pub fn hidden_recommendations() -> Result<Vec<String>> {
+    Ok(state()?.store.hidden_recommendations())
+}
+
+/// Updates local recommendation feedback without changing watch history.
+pub async fn set_recommendation_hidden(imdb_id: String, hidden: bool) -> Result<()> {
+    let store = state()?.store.clone();
+    state()?
+        .runtime
+        .spawn_blocking(move || store.set_recommendation_hidden(&imdb_id, hidden))
+        .await??;
+    Ok(())
 }
 
 /// Returns whether there is any positive activity (favorites, watched
@@ -213,7 +258,7 @@ pub async fn top_rated_movies() -> Result<Vec<MovieItem>> {
 }
 
 /// Personal movie picks learned from this user's favorites, watched titles,
-/// and playback progress. Empty until there is positive post-reset history.
+/// and playback progress. Empty until there is positive history.
 pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let st = state()?;
     let rec = st.recommender.clone();
@@ -310,6 +355,24 @@ mod tests {
             fanart: None,
             added_at: at,
         }
+    }
+
+    #[test]
+    fn feedback_suppresses_existing_anchors_and_unseen_titles() {
+        let mut entries = vec![HistoryEntry {
+            imdb_id: "tt1".into(),
+            kind: ContentKind::Show,
+            title: "Show".into(),
+            signals: Signals {
+                watched: true,
+                ..Default::default()
+            },
+        }];
+        apply_hidden(&mut entries, vec!["tt1".into(), "tt2".into()]);
+        assert_eq!(entries.len(), 2);
+        assert!(entries
+            .iter()
+            .all(|e| e.signals.is_seen() && e.signals.like_origin().is_none()));
     }
 
     #[test]

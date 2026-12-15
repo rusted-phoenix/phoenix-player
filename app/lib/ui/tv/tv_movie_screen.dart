@@ -455,6 +455,7 @@ Future<void> showTvTitleActions(
   final notifier = ref.read(libraryProvider.notifier);
   final fav = library.isFavorite(entry.id);
   final watched = library.isWatched(entry.id);
+  final hidden = ref.read(recommendationFeedbackProvider).contains(entry.id);
   return showTvActions(
     context,
     title: entry.stored.title,
@@ -470,6 +471,11 @@ Future<void> showTvTitleActions(
         icon: watched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
         label: watched ? l.markUnwatched : l.markWatched,
         onSelected: () => notifier.toggleWatched(entry),
+      ),
+      TvAction(
+        icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+        label: hidden ? l.showInRecommendations : l.notInterested,
+        onSelected: () => ref.read(recommendationFeedbackProvider.notifier).toggle(entry.id),
       ),
       if (onRemoveFromContinue != null)
         TvAction(

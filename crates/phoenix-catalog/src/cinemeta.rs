@@ -753,6 +753,7 @@ pub(crate) fn meta_profile(m: &CinemetaMeta) -> Option<TitleProfile> {
     Some(TitleProfile {
         imdb_id,
         title: m.name.clone(),
+        plot: crate::plot::Plot::new(m.description.as_deref().unwrap_or_default()),
         year: parse_year(m.year.as_ref(), m.release_info.as_deref()),
         genres: genres.iter().map(|g| normalize_genre(g)).collect(),
         rating: parse_rating(m.imdb_rating.as_ref()),
@@ -906,9 +907,21 @@ fn interleave(lists: &[Vec<String>]) -> Vec<String> {
     out
 }
 
+/// A thin hit beyond the search budget still qualifies for a theme slot.
+fn needs_theme_meta(existing: Option<&mut (u8, CinemetaMeta)>, scheduled: bool) -> bool {
+    let Some((flags, meta)) = existing else {
+        return true;
+    };
+    *flags |= FROM_THEME;
+    !scheduled && !has_genres(meta)
+}
+
 /// How long a built "More Like This" pool is reused (reopening a title, or a
 /// watched change, then only re-ranks: milliseconds, no network).
 const POOL_TTL: Duration = Duration::from_secs(30 * 60);
+/// Reuse partial results for immediate back navigation and feedback, then
+/// rebuild them with the answers that arrived after the deadline.
+const PARTIAL_TTL: Duration = Duration::from_secs(10);
 /// Most pools kept in memory.
 const POOL_MAX: usize = 16;
 
@@ -979,7 +992,7 @@ fn with_facets(base: &HashSet<String>, facets: &[themes::Facet]) -> HashSet<Stri
     keys
 }
 
-/// A cached pool and when it was built.
+/// Expiry time and cached pool.
 type PoolSlot<T> = (std::time::Instant, Arc<SimilarPool<T>>);
 
 /// Recently built pools per catalog, kind and seed.
@@ -1006,7 +1019,7 @@ impl<T> PoolCache<T> {
     fn get(&self, key: &str) -> Option<Arc<SimilarPool<T>>> {
         let mut g = self.inner.lock().ok()?;
         match g.get(key) {
-            Some((at, pool)) if at.elapsed() < POOL_TTL => Some(Arc::clone(pool)),
+            Some((until, pool)) if *until > std::time::Instant::now() => Some(Arc::clone(pool)),
             Some(_) => {
                 g.remove(key);
                 None
@@ -1015,10 +1028,16 @@ impl<T> PoolCache<T> {
         }
     }
 
-    fn put(&self, key: String, pool: Arc<SimilarPool<T>>) {
+    fn put(&self, key: String, pool: Arc<SimilarPool<T>>, ttl: Duration) {
         let Ok(mut g) = self.inner.lock() else { return };
-        g.retain(|_, (at, _)| at.elapsed() < POOL_TTL);
+        let now = std::time::Instant::now();
+        let expires = now + ttl;
+        g.retain(|_, (until, _)| *until > now);
+        if g.get(&key).is_some_and(|(until, _)| *until > expires) {
+            return;
+        }
         if g.len() >= POOL_MAX
+            && !g.contains_key(&key)
             && let Some(oldest) = g
                 .iter()
                 .min_by_key(|(_, (at, _))| *at)
@@ -1026,7 +1045,7 @@ impl<T> PoolCache<T> {
         {
             g.remove(&oldest);
         }
-        g.insert(key, (std::time::Instant::now(), pool));
+        g.insert(key, (expires, pool));
     }
 
     /// Drops every pool (catalog switched).
@@ -1081,19 +1100,24 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
         Some(pool) if pool.pending => match pool.refreshed(ctx.facets) {
             Some(fresh) => {
                 let fresh = Arc::new(fresh);
-                ctx.pools.put(key, Arc::clone(&fresh));
+                ctx.pools.put(key, Arc::clone(&fresh), POOL_TTL);
                 fresh
             }
             None => pool,
         },
         Some(pool) => pool,
         None => {
-            let (pool, complete) = build_pool(ctx, base, kind, seed_id, convert).await?;
+            let (mut pool, complete) = build_pool(ctx, base, kind, seed_id, convert).await?;
+            // Partial snapshots stay stable until both seed and candidate
+            // themes can be reconsidered together. Never promote one to 30 min.
+            pool.pending &= complete;
             let pool = Arc::new(pool);
-            // A pool built while Wikidata was slow lacks themes; don't keep it,
-            // the next visit finds the (now cached) answers.
-            if complete && !ctx.local_only {
-                ctx.pools.put(key, Arc::clone(&pool));
+            if !ctx.local_only && !pool.entries.is_empty() {
+                ctx.pools.put(
+                    key,
+                    Arc::clone(&pool),
+                    if complete { POOL_TTL } else { PARTIAL_TTL },
+                );
             }
             pool
         }
@@ -1196,7 +1220,7 @@ async fn build_pool<T: Send + 'static>(
 
     // Cinemeta sources start right away; they don't depend on themes.
     let mut set = tokio::task::JoinSet::new();
-    for src in candidate_urls(base, kind, &seed) {
+    for (source_idx, src) in candidate_urls(base, kind, &seed).into_iter().enumerate() {
         let http = http.clone();
         let cache = Arc::clone(cache);
         let cooldown = Arc::clone(cooldown);
@@ -1205,15 +1229,21 @@ async fn build_pool<T: Send + 'static>(
             if src.search {
                 metas.truncate(SEARCH_TAKE);
             }
-            (src.flag, metas)
+            (source_idx, src.flag, metas)
         });
     }
 
     // Merge by IMDb id, OR-ing source flags and keeping the richest meta.
     let mut pool: HashMap<String, (u8, CinemetaMeta)> = HashMap::new();
     let mut thin: Vec<(u8, usize, String)> = Vec::new();
+    let mut pages = Vec::new();
     while let Some(joined) = set.join_next().await {
-        let Ok((flag, metas)) = joined else { continue };
+        if let Ok(page) = joined {
+            pages.push(page);
+        }
+    }
+    pages.sort_unstable_by_key(|(idx, _, _)| *idx);
+    for (_, flag, metas) in pages {
         for (rank, meta) in metas.into_iter().enumerate() {
             let Some(id) = meta_imdb_id(&meta) else {
                 continue;
@@ -1240,9 +1270,9 @@ async fn build_pool<T: Send + 'static>(
 
     // Hydrate the best thin search hits (people/title searches return only
     // id/name/poster) so they can be scored on genres, rating and credits;
-    // started now, so they load while Wikidata answers. Person hits first,
-    // then by search rank; skip titles *about* a seed person.
-    thin.sort_by_key(|(flag, rank, _)| (u8::from(*flag != FROM_PERSON), *rank));
+    // Start while Wikidata answers. Interleave searches so the title query
+    // also gets a turn. Prefer people on equal rank.
+    thin.sort_by_key(|(flag, rank, _)| (*rank, u8::from(*flag != FROM_PERSON)));
     let seed_people = similar::seed_people_lower(&seed);
     let thin_ids: Vec<String> = thin
         .into_iter()
@@ -1255,6 +1285,7 @@ async fn build_pool<T: Send + 'static>(
         .take(MAX_HYDRATE)
         .collect();
     let sem = Arc::new(Semaphore::new(SIMILAR_HYDRATE_CONCURRENCY));
+    let scheduled: HashSet<_> = thin_ids.iter().cloned().collect();
     let thin_tasks = spawn_hydration(ctx, base, kind, thin_ids, &sem);
 
     let facets = wikidata::wait_until(facets_task, wikidata_deadline).await;
@@ -1311,9 +1342,8 @@ async fn build_pool<T: Send + 'static>(
         if id == seed.imdb_id {
             continue;
         }
-        match pool.get_mut(&id) {
-            Some((flags, _)) => *flags |= FROM_THEME,
-            None => theme_only.push(id),
+        if needs_theme_meta(pool.get_mut(&id), scheduled.contains(&id)) {
+            theme_only.push(id);
         }
     }
     theme_only.truncate(MAX_THEME_HYDRATE);
@@ -1323,7 +1353,12 @@ async fn build_pool<T: Send + 'static>(
     // Candidates' Wikidata themes: whatever the store already knows (titles
     // seen before or prefetched); the rest is fetched in the background
     // without waiting, and a later visit picks it up (`SimilarPool::refreshed`).
-    let all_ids: Vec<String> = pool.keys().chain(theme_only.iter()).cloned().collect();
+    let all_ids: Vec<String> = pool
+        .iter()
+        .filter(|(id, (_, m))| has_genres(m) || scheduled.contains(*id))
+        .map(|(id, _)| id.clone())
+        .chain(theme_only.iter().cloned())
+        .collect();
     let (facets_by_id, missing_facets) = ctx.facets.lookup(&all_ids);
     let pending = !missing_facets.is_empty();
     if pending && !ctx.local_only {
@@ -1344,6 +1379,9 @@ async fn build_pool<T: Send + 'static>(
     let entries: Vec<PoolEntry<T>> = pool
         .into_iter()
         .filter_map(|(id, (sources, meta))| {
+            if !has_genres(&meta) {
+                return None;
+            }
             let profile = meta_profile(&meta)?;
             // The profile already has the plot-blurb themes.
             let mut base_themes: HashSet<String> = profile.themes.iter().cloned().collect();
@@ -1580,6 +1618,19 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_thin_theme_hit_still_gets_a_lookup_once() {
+        let mut hit = (
+            FROM_PERSON,
+            serde_json::from_str::<CinemetaMeta>(r#"{"id":"tt1","name":"Sintel"}"#).unwrap(),
+        );
+        assert!(needs_theme_meta(Some(&mut hit), false));
+        assert_eq!(hit.0, FROM_PERSON | FROM_THEME);
+        assert!(!needs_theme_meta(Some(&mut hit), true));
+        hit.1.genres.push("Drama".into());
+        assert!(!needs_theme_meta(Some(&mut hit), false));
+    }
+
+    #[test]
     fn cached_pool_reranks_without_watched_titles() {
         let pool = SimilarPool {
             seed: TitleProfile {
@@ -1611,7 +1662,12 @@ mod tests {
             entries: Vec::new(),
             pending: false,
         });
-        cache.put("k".into(), pool);
+        cache.put("k".into(), Arc::clone(&pool), PARTIAL_TTL);
+        assert!(cache.get("k").is_some());
+        cache.inner.lock().unwrap().get_mut("k").unwrap().0 -= PARTIAL_TTL;
+        assert!(cache.get("k").is_none());
+        cache.put("k".into(), pool, POOL_TTL);
+        cache.inner.lock().unwrap().get_mut("k").unwrap().0 -= PARTIAL_TTL;
         assert!(cache.get("k").is_some());
         cache.clear();
         assert!(cache.get("k").is_none());
@@ -1638,5 +1694,40 @@ mod tests {
             .find(|e| e.profile.imdb_id == "tt5")
             .unwrap();
         assert!(e.facets_known && e.themes.contains("vampire"));
+    }
+
+    #[test]
+    #[ignore = "offline ranking benchmark, run in release mode"]
+    #[allow(clippy::print_stdout)]
+    fn offline_ranking_cost() {
+        let start = std::time::Instant::now();
+        let entries:Vec<_>=(0..250).map(|i|{
+            let mut e=pool_entry(&format!("tt{i}"),7.8);
+            e.profile.plot=crate::plot::Plot::new("A lone detective searches for missing children in a haunted town near a forest");
+            e.profile.directors=vec![format!("Director {}",i%17)];
+            e.profile.cast=(0..4).map(|a|format!("Actor {}",(i+a)%61)).collect();
+            e.themes.insert("ghost".into());
+            e
+        }).collect();
+        let pool = SimilarPool {
+            seed: entries[0].profile.clone(),
+            seed_themes: themes::seed_themes(&[], "Ghost", None),
+            entries,
+            pending: false,
+        };
+        let setup = start.elapsed();
+        let mut timings = Vec::new();
+        for _ in 0..31 {
+            let start = std::time::Instant::now();
+            let picks = rank_pool(&pool, &HashSet::new(), 20);
+            timings.push(start.elapsed());
+            assert_eq!(picks.len(), 20);
+        }
+        let first = timings.remove(0);
+        timings.sort_unstable();
+        println!(
+            "More Like This (250 candidates, 20 picks) profile setup {setup:?}, first {first:?}, median {:?}, p95 {:?}",
+            timings[15], timings[28]
+        );
     }
 }

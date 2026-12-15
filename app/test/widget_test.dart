@@ -1147,6 +1147,12 @@ void main() {
       expect(find.text('Sintel'), findsOneWidget);
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
+      await tester.tap(find.text('Not interested'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show in recommendations'), findsOneWidget);
+      await tester.tap(find.text('Show in recommendations'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not interested'), findsOneWidget);
       // Casting starts from the player, which knows the subtitle and position.
       expect(find.text('Cast'), findsNothing);
       expect(find.text('Trailer'), findsOneWidget);
@@ -2842,6 +2848,8 @@ void main() {
       expect(pickReasonLabel(de, 'because_you_liked', ['Dune'], 'x'), 'Weil dir Dune gefallen hat');
       expect(pickReasonLabel(de, 'genres', ['Drama', 'War'], 'x'), 'Drama · Krieg');
       expect(pickReasonLabel(de, 'unknown', const [], 'Fallback'), 'Fallback');
+      expect(pickReasonShort(de, 'theme', ['time-travel'], 'x'), 'Zeitreisen');
+      expect(pickReasonLabel(de, 'based_on', ['A', 'B'], 'x'), 'Basierend auf A und B');
     });
 
     test('cards get a short pick reason that keeps the title readable', () {

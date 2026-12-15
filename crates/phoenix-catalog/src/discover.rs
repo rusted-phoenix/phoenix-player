@@ -182,7 +182,7 @@ pub(crate) async fn profiled_title(
     to_profiled(kind, meta).ok_or(CatalogError::NotFound)
 }
 
-/// Full metadata for many titles, at most `concurrency` requests in flight via
+/// Full metadata for many titles, at most `HYDRATE_CONCURRENCY` requests in flight via
 /// a sliding-window semaphore (so one slow response never stalls the next batch);
 /// titles that fail are skipped. Order follows `ids`.
 pub(crate) async fn profiled_titles(
@@ -192,12 +192,12 @@ pub(crate) async fn profiled_titles(
     base: &str,
     kind: ContentKind,
     ids: &[String],
-    concurrency: usize,
+    deadline: Option<tokio::time::Instant>,
 ) -> Vec<ProfiledTitle> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let sem = Arc::new(Semaphore::new(concurrency.max(1)));
+    let sem = Arc::new(Semaphore::new(crate::HYDRATE_CONCURRENCY));
     let mut set = tokio::task::JoinSet::new();
     for (idx, id) in ids.iter().enumerate() {
         let http = http.clone();
@@ -214,8 +214,22 @@ pub(crate) async fn profiled_titles(
             ))
         });
     }
-    let mut out: Vec<Option<ProfiledTitle>> = vec![None; ids.len()];
-    while let Some(joined) = set.join_next().await {
+    collect_profiles(set, ids.len(), deadline).await
+}
+
+/// Keep completed results in source order and cancel outstanding optional work.
+async fn collect_profiles<E: 'static>(
+    mut set: tokio::task::JoinSet<Option<(usize, Result<ProfiledTitle, E>)>>,
+    count: usize,
+    deadline: Option<tokio::time::Instant>,
+) -> Vec<ProfiledTitle> {
+    let mut out: Vec<Option<ProfiledTitle>> = vec![None; count];
+    while let Some(joined) = match deadline {
+        Some(end) => tokio::time::timeout_at(end, set.join_next())
+            .await
+            .unwrap_or_default(),
+        None => set.join_next().await,
+    } {
         if let Ok(Some((idx, Ok(p)))) = joined
             && let Some(slot) = out.get_mut(idx)
         {
@@ -451,5 +465,20 @@ mod tests {
             ),
             "https://v3-cinemeta.strem.io/catalog/movie/imdbRating/skip=50.json"
         );
+    }
+
+    #[tokio::test]
+    async fn optional_deadline_keeps_fast_hits_without_waiting_for_stragglers() {
+        let mut set = tokio::task::JoinSet::new();
+        set.spawn(async { Some((1, Ok::<_, ()>(pt("tt2", None, None, None)))) });
+        set.spawn(std::future::pending());
+        let result = collect_profiles(
+            set,
+            2,
+            Some(tokio::time::Instant::now() + std::time::Duration::from_millis(50)),
+        )
+        .await;
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].profile.imdb_id, "tt2");
     }
 }

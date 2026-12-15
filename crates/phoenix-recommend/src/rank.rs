@@ -2,7 +2,8 @@
 //!
 //! | Signal | Weight |
 //! |---|---|
-//! | Genre fit (lift-adjusted preference of the candidate's genres) | 3.0 |
+//! | Genre fit (lift-adjusted preference of the candidate's genres) | 2.4 |
+//! | Best individual interest (genres plus strongest subject) | 1.6 |
 //! | Genre-pair fit (sub-genre, e.g. Sci-Fi + Thriller) | 1.5 |
 //! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise, themes) | 3.0 |
 //! | Theme fit (the user's favourite themes: vampires, heists, time travel…) | 2.0 |
@@ -20,14 +21,13 @@
 //! trades a little score for variety across sub-genres, directors and franchises.
 
 use crate::taste::{LikeOrigin, LikedTitle, TasteProfile, key};
-use phoenix_catalog::{
-    TitleProfile, franchise_stem, genre_similarity_sets, is_concept_key, same_franchise,
-};
+use phoenix_catalog::plot::PlotIndex;
+use phoenix_catalog::{TitleProfile, franchise_stem, genre_weight, is_concept_key, same_franchise};
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 /// Why a title was recommended (shown under the poster).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Reason {
     /// Close to a title the user actually watched.
     BecauseYouWatched(String),
@@ -37,6 +37,10 @@ pub enum Reason {
     From(String),
     /// Stars an actor the user keeps watching.
     Starring(String),
+    /// Two independently close matches in the user's library.
+    BasedOn(String, String),
+    /// A specific recurring subject, localized by the UI.
+    Theme(String),
     /// Matches the user's favourite genres (best first, at most 2).
     Genres(Vec<String>),
 }
@@ -49,6 +53,8 @@ impl Reason {
             Self::BecauseYouLiked(t) => format!("Because you liked {t}"),
             Self::From(p) => format!("From {p}"),
             Self::Starring(p) => format!("With {p}"),
+            Self::BasedOn(a, b) => format!("Based on {a} and {b}"),
+            Self::Theme(k) => k.clone(),
             Self::Genres(g) => g.join(" · "),
         }
     }
@@ -91,45 +97,48 @@ fn makers(p: &TitleProfile) -> &[String] {
     }
 }
 
-/// Pre-lowercased sets for a title so item-to-item similarity and MMR run
-/// without rebuilding `HashSet<String>`s on every pairwise comparison.
+/// Small, sorted and deduplicated lists. Most profiles have 1–4 credits per
+/// field, so this avoids thousands of hash lookups and unstable sum order.
 struct NormalizedProfile {
-    genres: HashSet<String>,
-    makers: HashSet<String>,
-    writers: HashSet<String>,
-    cast: HashSet<String>,
+    genres: Vec<String>,
+    genre_mass: f32,
+    makers: Vec<String>,
+    writers: Vec<String>,
+    cast: Vec<String>,
     stem: String,
-    themes: HashSet<String>,
+    themes: Vec<String>,
     is_animation: bool,
     is_documentary: bool,
 }
 
+fn shared<'a>(a: &'a [String], b: &'a [String]) -> impl Iterator<Item = &'a String> {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    short.iter().filter(|k| long.binary_search(k).is_ok())
+}
+
 impl NormalizedProfile {
     fn from_profile(p: &TitleProfile) -> Self {
-        let norm_set = |items: &[String]| -> HashSet<String> {
+        fn unique(mut items: Vec<String>) -> Vec<String> {
+            items.retain(|s| !s.is_empty());
+            items.sort_unstable();
+            items.dedup();
             items
-                .iter()
-                .map(|s| key(s))
-                .filter(|s| !s.is_empty())
-                .collect()
-        };
+        }
+        let norm_set = |items: &[String]| unique(items.iter().map(|s| key(s)).collect());
         let genres = norm_set(&p.genres);
         let maker_set = norm_set(makers(p));
-        let writers = norm_set(&p.writers)
-            .into_iter()
-            .filter(|w| !maker_set.contains(w))
-            .collect();
-        let is_animation = genres.contains("animation");
-        let is_documentary = genres.contains("documentary");
+        let mut writers = norm_set(&p.writers);
+        writers.retain(|w| maker_set.binary_search(w).is_err());
         Self {
+            is_animation: genres.iter().any(|g| g == "animation"),
+            is_documentary: genres.iter().any(|g| g == "documentary"),
+            genre_mass: genres.iter().map(|g| genre_weight(g)).sum(),
             genres,
             makers: maker_set,
             writers,
             cast: norm_set(&p.cast),
             stem: franchise_stem(&p.title),
-            themes: p.themes.iter().filter(|t| !t.is_empty()).cloned().collect(),
-            is_animation,
-            is_documentary,
+            themes: unique(p.themes.clone()),
         }
     }
 }
@@ -145,18 +154,23 @@ struct ItemSim {
 /// Content similarity of two pre-normalized titles: genres, same maker,
 /// shared cast/writer, franchise, with format-mismatch damping.
 fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim {
-    let genre = genre_similarity_sets(&a.genres, &b.genres);
+    let overlap: f32 = shared(&a.genres, &b.genres).map(|g| genre_weight(g)).sum();
+    let genre = if overlap > 0.0 {
+        overlap / (a.genre_mass + b.genre_mass - overlap)
+    } else {
+        0.0
+    };
     let mut s = 0.52 * genre;
-    let same_maker = !a.makers.is_disjoint(&b.makers);
+    let same_maker = shared(&a.makers, &b.makers).next().is_some();
     if same_maker {
         s += 0.28;
     }
-    let shared_cast = a.cast.intersection(&b.cast).count().min(3);
+    let shared_cast = shared(&a.cast, &b.cast).take(3).count();
     #[allow(clippy::cast_precision_loss)]
     {
         s += 0.09 * shared_cast as f32;
     }
-    let shared_writer = !a.writers.is_disjoint(&b.writers);
+    let shared_writer = shared(&a.writers, &b.writers).next().is_some();
     if shared_writer {
         s += 0.10;
     }
@@ -165,13 +179,11 @@ fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim
         s += 0.25;
     }
     // Shared themes: a curated concept counts 1, a niche Wikidata id ½.
-    let shared_theme: f32 = a
-        .themes
-        .intersection(&b.themes)
+    let shared_theme: f32 = shared(&a.themes, &b.themes)
         .map(|t| if is_concept_key(t) { 1.0 } else { 0.5 })
         .sum::<f32>()
-        .min(1.0);
-    s += 0.30 * shared_theme;
+        .min(2.0);
+    s += 0.36 * shared_theme.min(1.0) + 0.18 * (shared_theme - 1.0).max(0.0);
     let theme_link = shared_theme >= 1.0;
     if a.is_animation != b.is_animation {
         s *= 0.30;
@@ -194,7 +206,7 @@ fn title_reason(liked: &LikedTitle) -> Reason {
     }
 }
 
-fn best_in<'a>(keys: &'a HashSet<String>, map: &HashMap<String, f32>) -> Option<(&'a str, f32)> {
+fn best_in<'a>(keys: &'a [String], map: &HashMap<String, f32>) -> Option<(&'a str, f32)> {
     keys.iter()
         .filter_map(|k| {
             let w = map.get(k).copied().unwrap_or(0.0);
@@ -203,7 +215,39 @@ fn best_in<'a>(keys: &'a HashSet<String>, map: &HashMap<String, f32>) -> Option<
         .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(a.0)))
 }
 
+/// Match a coherent combination rather than simply adding favorite genres
+/// from unrelated interests. Normalize within each interest to protect niches.
+fn best_interest(taste: &TasteProfile, norm: &NormalizedProfile) -> (Option<usize>, f32) {
+    taste
+        .interests
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            #[allow(clippy::cast_precision_loss)]
+            let genre = norm
+                .genres
+                .iter()
+                .filter_map(|k| g.genres.get(k))
+                .sum::<f32>()
+                / norm.genres.len() as f32;
+            let theme = norm
+                .themes
+                .iter()
+                .filter_map(|k| g.themes.get(k))
+                .copied()
+                .fold(0.0, f32::max);
+            (Some(i), (genre + 0.65 * theme) / g.weight.max(1e-3))
+        })
+        .filter(|(_, v)| *v > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((None, 0.0))
+}
+
 struct RankedCandidate<P, T> {
+    interest: Option<usize>,
+    discovery: bool,
+    sequel: bool,
+    theme_reason: Option<String>,
     score: f32,
     reason: Reason,
     profile: P,
@@ -222,6 +266,7 @@ struct RankedCandidate<P, T> {
 fn score_one<P: Borrow<TitleProfile>, T>(
     taste: &TasteProfile,
     liked_norms: &[NormalizedProfile],
+    plots: &PlotIndex,
     profile: P,
     item: T,
     max_pop: f64,
@@ -251,14 +296,13 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         / (norm.genres.len() as f32).sqrt();
     let genre_fit = genre_fit.clamp(-1.0, 1.5);
 
-    let mut sorted: Vec<&str> = norm.genres.iter().map(String::as_str).collect();
-    sorted.sort_unstable();
+    let sorted = &norm.genres;
     let mut best_pair_1 = f32::NEG_INFINITY;
     let mut best_pair_2 = f32::NEG_INFINITY;
     let mut pair_hits = 0usize;
     let mut pair_buf = String::new();
-    for (i, &a) in sorted.iter().enumerate() {
-        for &b in &sorted[i + 1..] {
+    for (i, a) in sorted.iter().enumerate() {
+        for b in &sorted[i + 1..] {
             pair_buf.clear();
             pair_buf.push_str(a);
             pair_buf.push('|');
@@ -306,15 +350,24 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let writer_fit = saturate(writer_sum, 2.0);
 
     let max_liked = taste.liked.first().map_or(1.0, |l| l.weight.max(1e-3));
-    let nearest = taste
-        .liked
-        .iter()
-        .zip(liked_norms.iter())
-        .map(|(l, l_norm)| {
-            let sim = item_similarity_norm(l_norm, &norm);
-            (sim.total * (l.weight / max_liked).sqrt(), sim, l)
-        })
-        .max_by(|a, b| a.0.total_cmp(&b.0));
+    let plot_scores = plots.scores(&p.plot);
+    let mut nearest: Option<(f32, ItemSim, &LikedTitle)> = None;
+    let mut runner_up = None;
+    for ((l, l_norm), plot) in taste.liked.iter().zip(liked_norms).zip(plot_scores) {
+        let mut sim = item_similarity_norm(l_norm, &norm);
+        if norm.is_animation == l_norm.is_animation && norm.is_documentary == l_norm.is_documentary
+        {
+            sim.total += 0.32 * plot;
+            sim.has_link |= plot >= 0.45;
+        }
+        let fit = sim.total * (l.weight / max_liked).sqrt();
+        if nearest.is_none_or(|n| fit > n.0) {
+            runner_up = nearest;
+            nearest = Some((fit, sim, l));
+        } else if runner_up.is_none_or(|n| fit > n.0) {
+            runner_up = Some((fit, sim, l));
+        }
+    }
     let neighbor_fit = nearest.as_ref().map_or(0.0, |n| n.0);
 
     let year = valid_year(p.year);
@@ -346,7 +399,9 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .map(|c| taste.countries.get(&key(c)).copied().unwrap_or(0.0))
         .fold(0.0_f32, f32::max);
 
-    let mut score = 3.0 * genre_fit
+    let (interest, interest_fit) = best_interest(taste, &norm);
+    let mut score = 2.4 * genre_fit
+        + 1.6 * interest_fit
         + 1.5 * pair_fit
         + 3.0 * neighbor_fit
         + 2.0 * theme_fit
@@ -434,6 +489,9 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     };
     let is_same_franchise = nearest.is_some_and(|(_, sim, _)| sim.same_franchise);
 
+    let theme_reason = best_in(&norm.themes, &taste.themes)
+        .filter(|(key, _)| is_concept_key(key))
+        .map(|(key, _)| key.to_owned());
     let mut genre_only_anchor: Option<(String, Reason)> = None;
     let reason = if !is_same_franchise
         && maker_sum >= 2.2
@@ -441,6 +499,17 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         && let Some((k, _)) = best_in(&norm.makers, &taste.makers)
     {
         Reason::From(taste.display(k))
+    } else if !is_same_franchise
+        && let Some((_, sim, a)) = nearest
+        && let Some((fit, other, b)) = runner_up
+        && a.title != b.title
+        && sim.has_link
+        && other.has_link
+        && fit >= 0.60
+        && strong_title_match(sim, a)
+        && strong_title_match(other, b)
+    {
+        Reason::BasedOn(a.title.clone(), b.title.clone())
     } else if let Some((_, sim, liked)) = nearest
         && strong_title_match(sim, liked)
         && (sim.same_franchise || 3.0 * neighbor_fit >= 2.0 * maker_fit)
@@ -449,11 +518,29 @@ fn score_one<P: Borrow<TitleProfile>, T>(
             genre_only_anchor = Some((liked.profile.imdb_id.clone(), person_or_genre_reason()));
         }
         title_reason(liked)
+    } else if let Some(k) = &theme_reason {
+        Reason::Theme(k.clone())
     } else {
         person_or_genre_reason()
     };
-
+    let discovery = !is_same_franchise
+        && factor >= 1.0
+        && rating.is_some_and(|r| r >= 6.5)
+        && (neighbor_fit >= 0.16 || interest_fit >= 0.35 || theme_fit >= 0.25)
+        && (norm
+            .genres
+            .iter()
+            .any(|k| taste.genres.get(k).copied().unwrap_or_default() < 0.15)
+            || norm
+                .themes
+                .iter()
+                .any(|k| is_concept_key(k) && !taste.themes.contains_key(k))
+            || era_fit < 0.2);
     Some(RankedCandidate {
+        discovery,
+        interest,
+        sequel: is_same_franchise,
+        theme_reason,
         score,
         reason,
         profile,
@@ -471,6 +558,13 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     candidates: Vec<(P, T)>,
     limit: usize,
 ) -> Vec<(f32, Reason, P, T)> {
+    if limit == 0 || taste.is_empty() {
+        return Vec::new();
+    }
+    let plots = PlotIndex::new(
+        taste.liked.iter().map(|l| &l.profile.plot),
+        candidates.iter().map(|(p, _)| &p.borrow().plot),
+    );
     let max_pop = candidates
         .iter()
         .filter_map(|(p, _)| p.borrow().popularity)
@@ -487,10 +581,31 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     let mut pool: Vec<RankedCandidate<P, T>> = candidates
         .into_iter()
         .filter(|(p, _)| seen_ids.insert(p.borrow().imdb_id.clone()))
-        .filter_map(|(p, item)| score_one(taste, &liked_norms, p, item, max_pop, log_max_pop))
+        .filter_map(|(p, item)| {
+            score_one(taste, &liked_norms, &plots, p, item, max_pop, log_max_pop)
+        })
         .collect();
-    pool.sort_by(|a, b| b.score.total_cmp(&a.score));
-    pool.truncate(limit.saturating_mul(4).max(limit));
+    pool.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.profile.borrow().imdb_id.cmp(&b.profile.borrow().imdb_id))
+    });
+    // Preserve a few strong representatives per niche and enough qualified
+    // alternatives for rotation even when the aggregate leaders look alike.
+    let mut kept = vec![0; taste.interests.len()];
+    let mut explore = 0;
+    let mut pos = 0;
+    pool.retain(|c| {
+        pos += 1;
+        let niche = c.interest.is_some_and(|i| {
+            kept[i] += 1;
+            kept[i] <= 4
+        });
+        if c.discovery {
+            explore += 1;
+        }
+        pos <= limit.saturating_mul(4) || niche || (c.discovery && explore <= 12)
+    });
 
     // Incremental MMR (`O(limit * N)` instead of `O(limit^2 * N)`): each newly picked
     // item updates `max_sim`, `same_maker` and `same_franchise` on remaining items.
@@ -498,20 +613,74 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     // so a single title doesn't repeat down the whole rail.
     const MAX_GENRE_ONLY_PER_ANCHOR: usize = 3;
     let mut genre_only_counts: HashMap<String, usize> = HashMap::new();
+    let mut counts = vec![0u32; taste.interests.len()];
+    let mut last = None;
+    let mut captions = HashMap::new();
     let mut picked: Vec<(f32, Reason, P, T)> = Vec::with_capacity(limit.min(pool.len()));
     while picked.len() < limit && !pool.is_empty() {
+        // Slots 7, 14, 20, 27, ... approach 15%. Choose among the four best
+        // eligible alternatives, and fall back to relevance for small pools.
+        let n = picked.len();
+        let rotate = (n + 1) * 3 / 20 > n * 3 / 20;
+        let mut alternatives = Vec::new();
+        let mut underrepresented = None;
+        let least = counts.iter().copied().min().unwrap_or_default();
         let mut best = (0, f32::MIN);
         for (i, c) in pool.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let val = c.score
                 - 1.4 * c.max_sim
                 - 0.8 * c.same_maker as f32
-                - 0.9 * c.same_franchise as f32;
+                - 0.9 * c.same_franchise as f32
+                - if n < 8 && c.same_maker >= 2 && !c.sequel {
+                    20.0
+                } else {
+                    0.0
+                }
+                - if counts.len() > 1 {
+                    c.interest.map_or(0.0, |i| {
+                        (0.65 * counts[i] as f32).min(3.5)
+                            + if last == Some(i) { 0.85 } else { 0.0 }
+                    })
+                } else {
+                    0.0
+                };
+            // Give a smaller interest a turn if it has a competitive match.
+            if !rotate
+                && (n + 1) % 4 == 0
+                && counts.len() > 1
+                && c.interest
+                    .is_some_and(|i| counts[i] == least && last != Some(i))
+                && underrepresented.is_none_or(|(_, score)| val > score)
+            {
+                underrepresented = Some((i, val));
+            }
+            if rotate && c.discovery {
+                alternatives.push((i, val));
+            }
             if val > best.1 {
                 best = (i, val);
             }
         }
+        if let Some(alt) = underrepresented
+            && alt.1 >= best.1 * 0.55
+            && alt.1 > 1.0
+        {
+            best = alt;
+        }
+        if rotate {
+            alternatives.retain(|(_, v)| *v >= best.1 * 0.65 && *v > 1.0);
+            alternatives.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let count = alternatives.len().min(4);
+            if count > 0 {
+                best = alternatives[taste.day.unsigned_abs() as usize % count];
+            }
+        }
         let mut chosen = pool.swap_remove(best.0);
+        last = chosen.interest;
+        if let Some(i) = last {
+            counts[i] += 1;
+        }
         if let Some((anchor_id, fallback)) = chosen.genre_only_anchor.take() {
             let count = genre_only_counts.entry(anchor_id).or_default();
             if *count >= MAX_GENRE_ONLY_PER_ANCHOR {
@@ -520,13 +689,20 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 *count += 1;
             }
         }
+        if let Some(key) = chosen.theme_reason.take() {
+            let times = captions.entry(chosen.reason.clone()).or_insert(0);
+            if *times >= 2 && !chosen.sequel {
+                chosen.reason = Reason::Theme(key);
+            }
+            *times += 1;
+        }
         if picked.len() + 1 < limit {
             for c in &mut pool {
                 let sim = item_similarity_norm(&chosen.norm, &c.norm).total;
                 if sim > c.max_sim {
                     c.max_sim = sim;
                 }
-                if !chosen.norm.makers.is_disjoint(&c.norm.makers) {
+                if shared(&chosen.norm.makers, &c.norm.makers).next().is_some() {
                     c.same_maker += 1;
                 }
                 if same_franchise(&chosen.norm.stem, &c.norm.stem) {
@@ -892,6 +1068,96 @@ mod tests {
             matches!(&ranked[0].reason, Reason::BecauseYouWatched(t) if ["Sinners", "Nosferatu", "Blade"].contains(&t.as_str())),
             "{:?}",
             ranked[0].reason
+        );
+    }
+
+    #[test]
+    fn paired_and_subject_reasons_use_real_evidence() {
+        let taste = vampire_fan();
+        let mut p = prof("pair", &["Drama", "Fantasy", "Horror", "Action"], 8.0);
+        p.themes = vec!["vampire".into()];
+        let mut q = prof("other", &["Western"], 7.8);
+        q.themes = vec!["vampire".into()];
+        let picks = rank(&taste, vec![(p, ()), (q, ())], 2);
+        assert!(matches!(&picks[0].reason,Reason::BasedOn(a,b) if a!=b));
+        assert_eq!(picks[1].reason, Reason::Theme("vampire".into()));
+    }
+
+    #[test]
+    fn rotating_slots_keep_the_head_stable_and_skip_unrelated_titles() {
+        let mut taste = sci_fi_fan();
+        let candidates: Vec<_> = (0..36)
+            .map(|i| {
+                let mut p = prof(&format!("film{i}"), &["Drama", "Mystery", "Sci-Fi"], 7.8);
+                if i >= 6 {
+                    p.themes.push("heist".into());
+                }
+                (p, ())
+            })
+            .collect();
+        let first = rank(&taste, candidates.clone(), 20);
+        let same = rank(&taste, candidates.clone(), 20);
+        assert_eq!(ids(&first), ids(&same));
+        taste.day += 1;
+        let next = rank(&taste, candidates, 20);
+        assert_eq!(ids(&first)[..6], ids(&next)[..6]);
+        assert_ne!(ids(&first)[6], ids(&next)[6]);
+        for i in [6, 13, 19] {
+            assert!(!first[i].profile.themes.is_empty());
+        }
+    }
+
+    #[test]
+    fn matching_plot_breaks_a_tie_for_personal_picks() {
+        let mut taste = sci_fi_fan();
+        for l in &mut taste.liked {
+            l.profile.plot = phoenix_catalog::plot::Plot::new("lost astronauts rescue colony");
+        }
+        let mut close = prof("z", &["Drama", "Mystery", "Sci-Fi"], 7.8);
+        close.plot = taste.liked[0].profile.plot.clone();
+        let far = prof("a", &["Drama", "Mystery", "Sci-Fi"], 7.8);
+        assert_eq!(
+            ids(&rank(&taste, vec![(far, ()), (close, ())], 2)),
+            ["z", "a"]
+        );
+    }
+
+    #[test]
+    #[ignore = "offline ranking benchmark, run in release mode"]
+    #[allow(clippy::print_stdout)]
+    fn offline_ranking_cost() {
+        let profile = |i: usize| {
+            let mut p = prof(&format!("tt{i}"), &["Adventure", "Drama", "Sci-Fi"], 7.8);
+            p.plot = phoenix_catalog::plot::Plot::new(&format!(
+                "A stranded crew crosses the galaxy looking for a lost civilization on planet {i} before returning to Earth"
+            ));
+            p.directors = vec![format!("Director {}", i % 17)];
+            p.cast = (0..4).map(|a| format!("Actor {}", (i + a) % 61)).collect();
+            p.themes = vec!["space".into(), format!("Q{i}")];
+            p
+        };
+        let history: Vec<_> = (0..40)
+            .map(|i| {
+                let p = profile(i);
+                (watched(&p.imdb_id, &p.title), p)
+            })
+            .collect();
+        let mut timings = Vec::new();
+        let start = std::time::Instant::now();
+        let pool: Vec<_> = (40..440).map(profile).collect();
+        let setup = start.elapsed();
+        for _ in 0..31 {
+            let start = std::time::Instant::now();
+            let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+            let picks = rank_borrowed(&taste, pool.iter().map(|p| (p, ())).collect(), 30);
+            timings.push(start.elapsed());
+            assert_eq!(picks.len(), 30);
+        }
+        let first = timings.remove(0);
+        timings.sort_unstable();
+        println!(
+            "Top Picks (40 history, 400 candidates, 30 picks) profile setup {setup:?}, first {first:?}, median {:?}, p95 {:?}",
+            timings[15], timings[28]
         );
     }
 }

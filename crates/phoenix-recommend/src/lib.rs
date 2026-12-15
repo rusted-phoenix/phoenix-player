@@ -53,6 +53,9 @@ const MAX_HYDRATE: usize = 16;
 const MAX_THEMES: usize = 2;
 /// Theme-list titles hydrated per request.
 const MAX_THEME_HYDRATE: usize = 12;
+/// Soft per-stage limits. A cold history and a sparse catalog still get their
+/// usual timeouts. Once a full page exists, do not wait 8 s for one actor.
+const OPTIONAL_WAIT: Duration = Duration::from_millis(1500);
 
 /// One personal pick.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +86,8 @@ pub struct Recommender {
     catalog: Arc<CatalogClient>,
     /// Full metadata per title (history and hydrated search hits), TTL-bounded.
     profiles: ProfileCache,
+    // Both Home rails start together. Coalesce overlapping hydration batches.
+    hydration: [tokio::sync::Mutex<()>; 2],
     listings: Cached<Vec<ProfiledTitle>>,
     similar: Cached<Vec<Title>>,
 }
@@ -129,12 +134,135 @@ fn evict_profiles_if_needed(
     }
 }
 
+/// Select after kind adjustment. Protect recent plays and established interests
+/// even when the opposite kind has many high-weight favorites or binges.
+fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Vec<&HistoryEntry> {
+    let mut ranked: Vec<_> = history
+        .iter()
+        .filter_map(|e| {
+            let w = taste::target_weight(e, target, now);
+            (w.is_finite() && w.abs() >= 1e-3).then_some((e, w))
+        })
+        .collect();
+    let mut recent: Vec<_> = ranked
+        .iter()
+        .filter(|(e, w)| e.kind == target && *w > 0.0 && e.signals.last_activity > 0)
+        .collect();
+    recent.sort_unstable_by(|a, b| {
+        b.0.signals
+            .last_activity
+            .cmp(&a.0.signals.last_activity)
+            .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
+    });
+    let mut selected: HashSet<_> = recent
+        .into_iter()
+        .take(8)
+        .map(|(e, _)| e.imdb_id.as_str())
+        .collect();
+    ranked.sort_unstable_by(|a, b| {
+        b.1.abs()
+            .total_cmp(&a.1.abs())
+            .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
+    });
+    for (e, w) in &ranked {
+        if selected.len() >= 24 {
+            break;
+        }
+        if e.kind == target && *w > 0.0 {
+            selected.insert(&e.imdb_id);
+        }
+    }
+    let mut remaining = MAX_HISTORY - selected.len();
+    ranked
+        .into_iter()
+        .filter_map(|(e, _)| {
+            if selected.contains(e.imdb_id.as_str()) {
+                Some(e)
+            } else if remaining > 0 {
+                remaining -= 1;
+                Some(e)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Allocate lookups by result rank across all pages. A prolific first maker
+/// cannot consume the entire budget before later actors and franchise hits.
+fn search_slots(
+    pages: &[Arc<Vec<ProfiledTitle>>],
+    unavailable: &mut HashSet<String>,
+    people: &[String],
+    seen: &HashSet<String>,
+) -> Vec<String> {
+    let mut lists: Vec<_> = pages
+        .iter()
+        .map(|page| page.iter().filter(|p| !p.is_rich()))
+        .collect();
+    let mut ids = Vec::new();
+    loop {
+        let mut advanced = false;
+        for list in &mut lists {
+            for p in list.by_ref() {
+                let id = &p.profile.imdb_id;
+                if seen.contains(id) || unavailable.contains(id) {
+                    continue;
+                }
+                let name = p.profile.title.to_lowercase();
+                if people.iter().any(|n| name.contains(n)) {
+                    continue;
+                }
+                unavailable.insert(id.clone());
+                ids.push(id.clone());
+                if ids.len() == MAX_HYDRATE {
+                    return ids;
+                }
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            return ids;
+        }
+    }
+}
+
+/// Annotations are independent of the metadata budget. Keep every overlapping
+/// list hit, including rich titles and titles already scheduled for hydration.
+fn theme_slots(
+    lists: &[(String, Vec<String>)],
+    unavailable: &mut HashSet<String>,
+    seen: &HashSet<String>,
+) -> (Vec<String>, HashMap<String, HashSet<String>>) {
+    let mut ids = Vec::new();
+    let mut tags: HashMap<String, HashSet<String>> = HashMap::new();
+    for i in 0..lists.iter().map(|(_, l)| l.len()).max().unwrap_or(0) {
+        for (theme, list) in lists {
+            let Some(id) = list.get(i) else { continue };
+            tags.entry(id.clone()).or_default().insert(theme.clone());
+            if ids.len() < MAX_THEME_HYDRATE && !seen.contains(id) && unavailable.insert(id.clone())
+            {
+                ids.push(id.clone());
+            }
+        }
+    }
+    (ids, tags)
+}
+
+fn enrich(profile: &mut TitleProfile, keys: HashSet<String>) {
+    profile.themes.extend(keys);
+    profile.themes.sort_unstable();
+    profile.themes.dedup();
+}
+
 impl Recommender {
     /// Recommender over `catalog`.
     pub fn new(catalog: Arc<CatalogClient>) -> Self {
         Self {
             catalog,
             profiles: Mutex::new(HashMap::new()),
+            hydration: Default::default(),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
         }
@@ -160,65 +288,55 @@ impl Recommender {
     async fn history_profiles(
         &self,
         history: &[HistoryEntry],
+        target: ContentKind,
         now_unix: i64,
     ) -> Vec<(HistoryEntry, TitleProfile)> {
-        let mut ordered: Vec<(&HistoryEntry, f32)> = history
-            .iter()
-            .filter_map(|e| {
-                let w = engagement(&e.signals, now_unix).abs();
-                (w.is_finite() && w >= 1e-3).then_some((e, w))
-            })
-            .collect();
-        ordered.sort_by(|a, b| b.1.total_cmp(&a.1));
-        ordered.truncate(MAX_HISTORY);
-
-        let missing_for = |kind: ContentKind| -> Vec<String> {
-            let Ok(cache) = self.profiles.lock() else {
-                return Vec::new();
-            };
+        let ordered = select_history(history, target, now_unix);
+        let ids_for = |kind| {
             ordered
                 .iter()
-                .filter(|(e, _)| {
-                    e.kind == kind
-                        && !cache
-                            .get(&(kind, e.imdb_id.clone()))
-                            .is_some_and(|(at, ttl, _)| at.elapsed() < *ttl)
-                })
-                .map(|(e, _)| e.imdb_id.clone())
-                .collect()
+                .filter(|e| e.kind == kind)
+                .map(|e| e.imdb_id.clone())
+                .collect::<Vec<_>>()
         };
-        let missing_movies = missing_for(ContentKind::Movie);
-        let missing_shows = missing_for(ContentKind::Show);
-        tokio::join!(
-            async {
-                if !missing_movies.is_empty() {
-                    self.hydrate(ContentKind::Movie, &missing_movies).await;
-                }
-            },
-            async {
-                if !missing_shows.is_empty() {
-                    self.hydrate(ContentKind::Show, &missing_shows).await;
-                }
-            },
+        let movies = ids_for(ContentKind::Movie);
+        let shows = ids_for(ContentKind::Show);
+        let ids: Vec<_> = movies.iter().chain(&shows).cloned().collect();
+        let (movies, shows, mut known) = tokio::join!(
+            self.hydrate(ContentKind::Movie, &movies, false),
+            self.hydrate(ContentKind::Show, &shows, false),
+            self.catalog.local_theme_keys(&ids)
         );
-
-        let Ok(cache) = self.profiles.lock() else {
-            return Vec::new();
-        };
+        let loaded: HashMap<_, _> = movies
+            .iter()
+            .chain(&shows)
+            .map(|p| (p.profile.imdb_id.as_str(), &p.profile))
+            .collect();
         ordered
             .into_iter()
-            .filter_map(|(e, _)| {
-                cache
-                    .get(&(e.kind, e.imdb_id.clone()))
-                    .filter(|(at, ttl, _)| at.elapsed() < *ttl)
-                    .and_then(|(_, _, opt)| opt.as_ref())
-                    .map(|p| (e.clone(), p.profile.clone()))
+            .filter_map(|e| {
+                let mut profile = (*loaded.get(e.imdb_id.as_str())?).clone();
+                if let Some(keys) = known.remove(&e.imdb_id) {
+                    enrich(&mut profile, keys);
+                }
+                Some((e.clone(), profile))
             })
             .collect()
     }
 
     /// Full metadata for `ids` of `kind`, fetching only what isn't cached (or expired).
-    async fn hydrate(&self, kind: ContentKind, ids: &[String]) -> Vec<Arc<ProfiledTitle>> {
+    async fn hydrate(
+        &self,
+        kind: ContentKind,
+        ids: &[String],
+        optional: bool,
+    ) -> Vec<Arc<ProfiledTitle>> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let _batch = self.hydration[usize::from(kind == ContentKind::Show)]
+            .lock()
+            .await;
         let missing: Vec<String> = match self.profiles.lock() {
             Ok(cache) => ids
                 .iter()
@@ -232,8 +350,12 @@ impl Recommender {
             Err(_) => return Vec::new(),
         };
         if !missing.is_empty() {
-            let mut fetched = self.catalog.profiled_titles(kind, &missing).await;
-            self.catalog.attach_known_themes(&mut fetched).await;
+            let deadline = optional.then(|| tokio::time::Instant::now() + OPTIONAL_WAIT);
+            let fetched = self
+                .catalog
+                .profiled_titles_until(kind, &missing, deadline)
+                .await;
+            let interrupted = deadline.is_some_and(|end| tokio::time::Instant::now() >= end);
             if let Ok(mut cache) = self.profiles.lock() {
                 evict_profiles_if_needed(&mut cache, missing.len());
                 let now = Instant::now();
@@ -244,7 +366,7 @@ impl Recommender {
                     cache.insert((kind, id), (now, PROFILE_TTL, Some(Arc::new(p))));
                 }
                 for id in missing {
-                    if !got.contains(&id) {
+                    if !interrupted && !got.contains(&id) {
                         cache.insert((kind, id), (now, NEGATIVE_TTL, None));
                     }
                 }
@@ -271,6 +393,8 @@ impl Recommender {
         &self,
         kind: ContentKind,
         sources: Vec<DiscoverSource>,
+        seen: &HashSet<String>,
+        limit: usize,
     ) -> Vec<Arc<Vec<ProfiledTitle>>> {
         let mut unique: Vec<DiscoverSource> = Vec::with_capacity(sources.len());
         let mut seen_src: HashSet<DiscoverSource> = HashSet::with_capacity(sources.len());
@@ -289,13 +413,44 @@ impl Recommender {
             }
             let catalog = Arc::clone(&self.catalog);
             set.spawn(async move {
-                let mut items = catalog.discover(kind, &src).await;
-                catalog.attach_known_themes(&mut items).await;
+                let items = catalog.discover(kind, &src).await;
                 let items = Arc::new(items);
                 (idx, key, items)
             });
         }
-        while let Some(joined) = set.join_next().await {
+        // Count distinct usable results once when the deadline fires. If a
+        // sparse pool still needs more data, keep waiting with normal timeouts.
+        let deadline = tokio::time::Instant::now() + OPTIONAL_WAIT;
+        let mut checked = false;
+        loop {
+            let joined = if checked {
+                set.join_next().await
+            } else {
+                match tokio::time::timeout_at(deadline, set.join_next()).await {
+                    Ok(item) => item,
+                    Err(_) => {
+                        checked = true;
+                        let usable: HashSet<_> = out
+                            .iter()
+                            .flatten()
+                            .flat_map(|page| page.iter())
+                            .filter(|p| {
+                                p.is_rich()
+                                    && !seen.contains(&p.profile.imdb_id)
+                                    && p.profile.rating.is_none_or(|r| r >= 5.0)
+                            })
+                            .map(|p| &p.profile.imdb_id)
+                            .collect();
+                        if usable.len() >= limit.saturating_mul(2) {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+            };
+            let Some(joined) = joined else {
+                break;
+            };
             if let Ok((idx, key, items)) = joined {
                 let ttl = if items.is_empty() {
                     NEGATIVE_TTL
@@ -326,7 +481,7 @@ impl Recommender {
         now_unix: i64,
         limit: usize,
     ) -> Vec<Recommendation> {
-        let profiled = self.history_profiles(history, now_unix).await;
+        let profiled = self.history_profiles(history, kind, now_unix).await;
         let mut taste = TasteProfile::learn(&profiled, kind, now_unix);
         // Exclude every watched/in-progress/favorited title across the entire
         // history, not just the top MAX_HISTORY hydrated entries.
@@ -347,7 +502,7 @@ impl Recommender {
             genre: None,
             page: 1,
         }];
-        for (i, g) in taste.top_genres(4).into_iter().enumerate() {
+        for (i, g) in taste.discovery_genres(4).into_iter().enumerate() {
             sources.push(DiscoverSource::Popular {
                 genre: Some(g.clone()),
                 page: 1,
@@ -389,98 +544,70 @@ impl Recommender {
                 sources.push(DiscoverSource::Search(stem));
             }
         }
-        let themes = taste.top_themes(MAX_THEMES);
-        let (pages, theme_lists) = tokio::join!(self.listings(kind, sources), async {
-            let mut lists = Vec::with_capacity(themes.len());
-            for t in &themes {
-                lists.push((t.clone(), self.catalog.known_theme_titles(kind, t).await));
-            }
-            lists
-        });
+        let themes: Vec<_> = taste
+            .top_themes(taste.themes.len())
+            .into_iter()
+            .filter(|k| CatalogClient::has_theme_source(k))
+            .take(MAX_THEMES)
+            .collect();
+        let (pages, theme_lists) =
+            tokio::join!(self.listings(kind, sources, &taste.seen, limit), async {
+                let mut lists = Vec::with_capacity(themes.len());
+                for t in &themes {
+                    lists.push((t.clone(), self.catalog.known_theme_titles(kind, t).await));
+                }
+                lists
+            });
 
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
-        let rich: HashSet<&str> = pages
+        let mut unavailable = HashSet::new();
+        let mut unique: Vec<_> = pages
             .iter()
-            .flat_map(|page| page.iter())
-            .filter(|p| p.is_rich())
-            .map(|p| p.profile.imdb_id.as_str())
-            .collect();
-        let people_lower: Vec<String> = people.iter().map(|n| n.to_lowercase()).collect();
-        let mut thin_ids: Vec<String> = Vec::with_capacity(MAX_HYDRATE);
-        let mut thin_seen: HashSet<&str> = HashSet::with_capacity(MAX_HYDRATE);
-        'outer: for page in &pages {
-            for p in page.iter().filter(|p| !p.is_rich()) {
-                let id = p.profile.imdb_id.as_str();
-                if rich.contains(id) || taste.seen.contains(id) || !thin_seen.insert(id) {
-                    continue;
-                }
-                let title_lower = p.profile.title.to_lowercase();
-                let about_person = people_lower.iter().any(|name| title_lower.contains(name));
-                if !about_person {
-                    thin_ids.push(id.to_owned());
-                    if thin_ids.len() >= MAX_HYDRATE {
-                        break 'outer;
-                    }
-                }
-            }
-        }
-        // Best-known titles of the favourite themes (round-robin), not already
-        // listed or seen; each remembers which theme list found it.
-        let mut theme_of: HashMap<String, String> = HashMap::new();
-        let mut theme_ids: Vec<String> = Vec::with_capacity(MAX_THEME_HYDRATE);
-        let longest = theme_lists.iter().map(|(_, l)| l.len()).max().unwrap_or(0);
-        'themes: for i in 0..longest {
-            for (theme, list) in &theme_lists {
-                let Some(id) = list.get(i) else { continue };
-                if rich.contains(id.as_str())
-                    || taste.seen.contains(id)
-                    || thin_seen.contains(id.as_str())
-                    || theme_of.contains_key(id)
-                {
-                    continue;
-                }
-                theme_of.insert(id.clone(), theme.clone());
-                theme_ids.push(id.clone());
-                if theme_ids.len() >= MAX_THEME_HYDRATE {
-                    break 'themes;
-                }
-            }
-        }
-        thin_ids.extend(theme_ids);
-        let hydrated = self.hydrate(kind, &thin_ids).await;
-        // A theme-list hit has that theme even when its own facets aren't known.
-        let tagged: Vec<(TitleProfile, &Title)> = hydrated
-            .iter()
-            .filter_map(|p| {
-                let theme = theme_of.get(&p.profile.imdb_id)?;
-                if p.profile.themes.contains(theme) {
-                    return None;
-                }
-                let mut profile = p.profile.clone();
-                profile.themes.push(theme.clone());
-                Some((profile, &p.title))
+            .flat_map(|p| p.iter())
+            .filter(|p| {
+                p.is_rich()
+                    && p.title.kind() == kind
+                    && !taste.seen.contains(&p.profile.imdb_id)
+                    && unavailable.insert(p.profile.imdb_id.clone())
             })
             .collect();
-
-        // Pass borrowed `&TitleProfile` and `&Title` into ranking so only the
-        // `limit` winning picks are cloned.
-        let candidates: Vec<(&TitleProfile, &Title)> = pages
+        let people_lower: Vec<_> = people.iter().map(|s| s.to_lowercase()).collect();
+        let mut thin_ids = search_slots(&pages, &mut unavailable, &people_lower, &taste.seen);
+        let (extra, mut tags) = theme_slots(&theme_lists, &mut unavailable, &taste.seen);
+        thin_ids.extend(extra);
+        let ids: Vec<_> = unique
             .iter()
-            .flat_map(|page| page.iter())
-            .filter(|p| p.is_rich() && p.title.kind() == kind)
-            .map(|p| (&p.profile, &p.title))
-            .chain(
-                tagged
-                    .iter()
-                    .filter(|(_, t)| t.kind() == kind)
-                    .map(|(p, t)| (p, *t)),
-            )
-            .chain(
-                hydrated
-                    .iter()
-                    .filter(|p| p.title.kind() == kind)
-                    .map(|p| (&p.profile, &p.title)),
-            )
+            .map(|p| p.profile.imdb_id.clone())
+            .chain(thin_ids.iter().cloned())
+            .collect();
+        let (hydrated, known) = tokio::join!(
+            self.hydrate(kind, &thin_ids, unique.len() >= limit.saturating_mul(2)),
+            self.catalog.local_theme_keys(&ids)
+        );
+        for (id, keys) in known {
+            tags.entry(id).or_default().extend(keys);
+        }
+        unique.extend(
+            hydrated
+                .iter()
+                .filter(|p| p.title.kind() == kind)
+                .map(Arc::as_ref),
+        );
+        // Only clone profiles that need new theme annotations. Never clone payloads here.
+        let mut enriched = Vec::new();
+        let mut plain = Vec::new();
+        for p in unique {
+            if let Some(keys) = tags.remove(&p.profile.imdb_id) {
+                let mut profile = p.profile.clone();
+                enrich(&mut profile, keys);
+                enriched.push((profile, &p.title));
+            } else {
+                plain.push((&p.profile, &p.title));
+            }
+        }
+        let candidates: Vec<_> = plain
+            .into_iter()
+            .chain(enriched.iter().map(|(p, t)| (p, *t)))
             .collect();
         tracing::debug!(
             ?kind,
@@ -623,5 +750,83 @@ mod tests {
             ContentKind::Movie,
             format!("tt{:07}", MAX_CACHED_PROFILES - 1)
         )));
+    }
+
+    #[test]
+    fn large_libraries_keep_recent_movies_despite_binges_and_favorites() {
+        let history: Vec<_> = (0..120)
+            .map(|i| HistoryEntry {
+                imdb_id: format!("tt{i}"),
+                kind: if i < 80 {
+                    ContentKind::Show
+                } else {
+                    ContentKind::Movie
+                },
+                title: String::new(),
+                signals: Signals {
+                    favorite: i < 119,
+                    watched: true,
+                    last_activity: 1000 + i,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        let chosen = select_history(&history, ContentKind::Movie, 1120);
+        assert_eq!(chosen.len(), MAX_HISTORY);
+        assert!(chosen.iter().any(|e| e.imdb_id == "tt119"));
+        assert!(
+            chosen
+                .iter()
+                .filter(|e| e.kind == ContentKind::Movie)
+                .count()
+                >= 24
+        );
+        let mut reversed = history.clone();
+        reversed.reverse();
+        assert_eq!(chosen, select_history(&reversed, ContentKind::Movie, 1120));
+    }
+
+    #[test]
+    fn search_slots_are_fair_and_overlapping_themes_never_cost_a_second_request() {
+        let page = |prefix: &str| {
+            Arc::new(
+                (0..20)
+                    .map(|i| {
+                        let mut p = dummy_profiled(&format!("{prefix}{i}"));
+                        p.profile.genres.clear();
+                        p
+                    })
+                    .collect(),
+            )
+        };
+        let mut reserved = HashSet::from(["rich".to_owned()]);
+        let seen = HashSet::from(["b0".to_owned()]);
+        let ids = search_slots(
+            &[page("a"), page("b"), page("c")],
+            &mut reserved,
+            &[],
+            &seen,
+        );
+        assert_eq!(ids.len(), MAX_HYDRATE);
+        assert_eq!(ids[..3], ["a0", "b1", "c0"]);
+        let lists = vec![
+            (
+                "space".into(),
+                vec!["rich".into(), "a0".into(), "new".into()],
+            ),
+            (
+                "heist".into(),
+                vec!["rich".into(), "new".into(), "b0".into()],
+            ),
+        ];
+        let (slots, mut tags) = theme_slots(&lists, &mut reserved, &seen);
+        assert_eq!(slots, ["new"]);
+        assert_eq!(tags["new"].len(), 2);
+        assert_eq!(tags["a0"].len(), 1);
+        let cached = dummy_profiled("rich");
+        let mut refreshed = cached.profile.clone();
+        enrich(&mut refreshed, tags.remove("rich").unwrap());
+        assert!(cached.profile.themes.is_empty());
+        assert_eq!(refreshed.themes, ["heist", "space"]);
     }
 }

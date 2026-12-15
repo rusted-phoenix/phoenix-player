@@ -163,6 +163,51 @@ final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
   }
 });
 
+/// Local feedback is independent of library sync. Serialize rapid toggles and
+/// update the rails only after the write succeeds.
+class RecommendationFeedback extends Notifier<Set<String>> {
+  final _writes = SerialQueue();
+
+  @override
+  Set<String> build() {
+    if (!RustLib.instance.initialized) return const {};
+    return discover.hiddenRecommendations().toSet();
+  }
+
+  Future<void> toggle(String id) => _writes.run(() async {
+    if (!ref.mounted) return;
+    final hide = !state.contains(id);
+    if (RustLib.instance.initialized) {
+      try {
+        await discover.setRecommendationHidden(imdbId: id, hidden: hide);
+      } catch (_) {
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+        return;
+      }
+    }
+    if (!ref.mounted) return;
+    final next = {...state};
+    if (hide) {
+      next.add(id);
+    } else {
+      next.remove(id);
+    }
+    state = next;
+  });
+}
+
+final recommendationFeedbackProvider =
+    NotifierProvider<RecommendationFeedback, Set<String>>(RecommendationFeedback.new);
+
+/// Rotate discovery slots once a day, even if Home stays open overnight.
+final _discoveryDayProvider = Provider<DateTime>((ref) {
+  final now = DateTime.now().toUtc();
+  final next = DateTime.utc(now.year, now.month, now.day + 1);
+  final timer = Timer(next.difference(now) + const Duration(seconds: 1), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return next;
+});
+
 /// Increments whenever the user resets recommendations in Settings so
 /// [tasteSignatureProvider] and [hasTasteHistoryProvider] refresh immediately.
 class RecommendationResetEpochNotifier extends Notifier<int> {
@@ -209,9 +254,7 @@ final _progressSignatureProvider = Provider<String>((ref) {
   return buckets.join(',');
 });
 
-/// Whether there is any post-reset positive activity to personalize from.
-/// Asks Rust directly so reset cutoffs and the >= 10 % progress threshold
-/// match `phoenix-recommend` exactly; falls back in bridge-less widget tests.
+/// Whether any positive activity is available for personalization.
 final hasTasteHistoryProvider = Provider<bool>((ref) {
   ref.watch(tasteSignatureProvider);
   try {
@@ -228,6 +271,8 @@ final hasTasteHistoryProvider = Provider<bool>((ref) {
 /// Personal movie picks learned on-device from this user's own activity only.
 final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
   ref.watch(tasteSignatureProvider);
+  ref.watch(_discoveryDayProvider);
+  ref.watch(recommendationFeedbackProvider);
   try {
     return await discover.recommendedMovies();
   } catch (_) {
@@ -238,6 +283,8 @@ final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>
 /// Personal series picks (same learned taste).
 final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>((ref) async {
   ref.watch(tasteSignatureProvider);
+  ref.watch(_discoveryDayProvider);
+  ref.watch(recommendationFeedbackProvider);
   try {
     return await discover.recommendedShows();
   } catch (_) {
@@ -260,6 +307,7 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
   (ref, imdbId) async {
     ref.cacheFor(perTitleCacheDuration);
     ref.watch(_watchedSignatureProvider);
+    ref.watch(recommendationFeedbackProvider);
     try {
       return await catalog.similarMovies(imdbId: imdbId);
     } catch (_) {
@@ -274,6 +322,7 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
   (ref, imdbId) async {
     ref.cacheFor(perTitleCacheDuration);
     ref.watch(_watchedSignatureProvider);
+    ref.watch(recommendationFeedbackProvider);
     try {
       return await catalog.similarShows(imdbId: imdbId);
     } catch (_) {

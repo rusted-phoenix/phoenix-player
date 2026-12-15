@@ -85,6 +85,59 @@ String showStatusLabel(AppLocalizations l, String status) {
   };
 }
 
+/// Only known concept keys have a localized caption.
+String _pickTheme(AppLocalizations l, String key, String fallback) => switch (key) {
+  'psychological-thriller' => l.pickThemePsychologicalThriller,
+  'mind-bending' => l.pickThemeMindBending,
+  'revenge' => l.pickThemeRevenge,
+  'alien-invasion' => l.pickThemeAlienInvasion,
+  'political-conspiracy' => l.pickThemePoliticalConspiracy,
+  'medieval-warfare' => l.pickThemeMedievalWarfare,
+  'simulated-reality' => l.pickThemeSimulatedReality,
+  'space-exploration' => l.pickThemeSpaceExploration,
+  'time-dilation' => l.pickThemeTimeDilation,
+  'mythology' => l.pickThemeMythology,
+  'courtroom' => l.pickThemeCourtroom,
+  'undercover' => l.pickThemeUndercover,
+  'missing-person' => l.pickThemeMissingPerson,
+  'vampire' => l.pickThemeVampire,
+  'zombie' => l.pickThemeZombie,
+  'werewolf' => l.pickThemeWerewolf,
+  'ghost' => l.pickThemeGhost,
+  'possession' => l.pickThemePossession,
+  'witch' => l.pickThemeWitch,
+  'slasher' => l.pickThemeSlasher,
+  'serial-killer' => l.pickThemeSerialKiller,
+  'time-travel' => l.pickThemeTimeTravel,
+  'heist' => l.pickThemeHeist,
+  'space' => l.pickThemeSpace,
+  'aliens' => l.pickThemeAliens,
+  'robots-ai' => l.pickThemeRobotsAi,
+  'cyberpunk' => l.pickThemeCyberpunk,
+  'dystopia' => l.pickThemeDystopia,
+  'post-apocalyptic' => l.pickThemePostApocalyptic,
+  'superhero' => l.pickThemeSuperhero,
+  'organized-crime' => l.pickThemeOrganizedCrime,
+  'drugs' => l.pickThemeDrugs,
+  'spy' => l.pickThemeSpy,
+  'prison' => l.pickThemePrison,
+  'martial-arts' => l.pickThemeMartialArts,
+  'dinosaur' => l.pickThemeDinosaur,
+  'kaiju' => l.pickThemeKaiju,
+  'shark' => l.pickThemeShark,
+  'pirate' => l.pickThemePirate,
+  'disaster' => l.pickThemeDisaster,
+  'boxing' => l.pickThemeBoxing,
+  'found-footage' => l.pickThemeFoundFootage,
+  'cannibal' => l.pickThemeCannibal,
+  'parallel-worlds' => l.pickThemeParallelWorlds,
+  'dreams' => l.pickThemeDreams,
+  'coming-of-age' => l.pickThemeComingOfAge,
+  'survival' => l.pickThemeSurvival,
+  'psychic' => l.pickThemePsychic,
+  _ => fallback,
+};
+
 /// Translated "why this pick" line for a personal recommendation. [kind] and
 /// [values] come from the bridge (`because_you_watched` / `because_you_liked` /
 /// `from` / `starring` / `genres`); [fallback] is Rust's English label for
@@ -99,6 +152,8 @@ String pickReasonLabel(
   return switch (kind) {
     'because_you_watched' when first.isNotEmpty => l.becauseYouWatched(first),
     'because_you_liked' when first.isNotEmpty => l.becauseYouLiked(first),
+    'based_on' when values.length == 2 => l.reasonBasedOn(first, values.last),
+    'theme' when first.isNotEmpty => l.reasonTheme(_pickTheme(l, first, fallback)),
     'from' when first.isNotEmpty => l.reasonFrom(first),
     'starring' when first.isNotEmpty => l.reasonStarring(first),
     'genres' when values.isNotEmpty =>
@@ -119,6 +174,8 @@ String pickReasonShort(
   return switch (kind) {
     'because_you_watched' ||
     'because_you_liked' when first.isNotEmpty => l.pickLike(shortTitle(first)),
+    'based_on' when values.length == 2 => '${shortTitle(first)} · ${shortTitle(values.last)}',
+    'theme' when first.isNotEmpty => _pickTheme(l, first, fallback),
     _ => pickReasonLabel(l, kind, values, fallback),
   };
 }

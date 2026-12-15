@@ -142,6 +142,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final isFav = library.isFavorite(show.imdbId);
     final isWatched = library.isWatched(show.imdbId);
+    final hidden = ref.watch(recommendationFeedbackProvider).contains(show.imdbId);
     final progress = ref.watch(continueWatchingProvider);
     final cwNotifier = ref.read(continueWatchingProvider.notifier);
     final d = detail.value;
@@ -360,6 +361,13 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleWatched(LibraryEntry.show(show)),
+                    ),
+                    PhoenixGlassButton(
+                      icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+                      label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
+                      onTap: () => unawaited(
+                        ref.read(recommendationFeedbackProvider.notifier).toggle(show.imdbId),
+                      ),
                     ),
                   ],
                 ),

@@ -1,5 +1,74 @@
 {
   "@@locale": "en",
+  "notInterested": "Not interested",
+  "showInRecommendations": "Show in recommendations",
+  "reasonBasedOn": "Based on {first} and {second}",
+  "reasonTheme": "Because you enjoy this theme — {subject}",
+  "pickThemePsychologicalThriller": "Psychological thrillers",
+  "pickThemeMindBending": "Mind-bending stories",
+  "pickThemeRevenge": "Revenge",
+  "pickThemeAlienInvasion": "Alien invasions",
+  "pickThemePoliticalConspiracy": "Political conspiracies",
+  "pickThemeMedievalWarfare": "Medieval warfare",
+  "pickThemeSimulatedReality": "Simulated reality",
+  "pickThemeSpaceExploration": "Space exploration",
+  "pickThemeTimeDilation": "Time dilation",
+  "pickThemeMythology": "Mythology",
+  "pickThemeCourtroom": "Courtroom dramas",
+  "pickThemeUndercover": "Undercover missions",
+  "pickThemeMissingPerson": "Missing persons",
+  "pickThemeVampire": "Vampires",
+  "pickThemeZombie": "Zombies",
+  "pickThemeWerewolf": "Werewolves",
+  "pickThemeGhost": "Ghosts",
+  "pickThemePossession": "Possession",
+  "pickThemeWitch": "Witchcraft",
+  "pickThemeSlasher": "Slasher horror",
+  "pickThemeSerialKiller": "Serial killers",
+  "pickThemeTimeTravel": "Time travel",
+  "pickThemeHeist": "Heists",
+  "pickThemeSpace": "Outer space",
+  "pickThemeAliens": "Aliens",
+  "pickThemeRobotsAi": "Robots and AI",
+  "pickThemeCyberpunk": "Cyberpunk",
+  "pickThemeDystopia": "Dystopias",
+  "pickThemePostApocalyptic": "Post-apocalyptic stories",
+  "pickThemeSuperhero": "Superheroes",
+  "pickThemeOrganizedCrime": "Organized crime",
+  "pickThemeDrugs": "Drug trade",
+  "pickThemeSpy": "Espionage",
+  "pickThemePrison": "Prison stories",
+  "pickThemeMartialArts": "Martial arts",
+  "pickThemeDinosaur": "Dinosaurs",
+  "pickThemeKaiju": "Giant monsters",
+  "pickThemeShark": "Sharks",
+  "pickThemePirate": "Pirates",
+  "pickThemeDisaster": "Disasters",
+  "pickThemeBoxing": "Boxing",
+  "pickThemeFoundFootage": "Found footage",
+  "pickThemeCannibal": "Cannibalism",
+  "pickThemeParallelWorlds": "Parallel worlds",
+  "pickThemeDreams": "Dreams",
+  "pickThemeComingOfAge": "Coming of age",
+  "pickThemeSurvival": "Survival",
+  "pickThemePsychic": "Psychic powers",
+  "@reasonBasedOn": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "@reasonTheme": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
   "commandLineStream": "Command-line stream",
   "@commandLineStream": {
     "description": "Title of a stream started with --play and no --title"

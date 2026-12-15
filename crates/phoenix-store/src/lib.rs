@@ -271,6 +271,10 @@ pub trait AppStore: Send + Sync {
     /// Persists updated settings.
     fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError>;
 
+    /// Local-only IMDb IDs excluded from recommendations.
+    fn hidden_recommendations(&self) -> Vec<String>;
+    /// Sets a reversible recommendation exclusion independently of Trakt and library lists.
+    fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
     /// Returns all favorited titles, newest first.
     fn list_favorites(&self) -> Vec<StoredMedia>;
     /// Toggles favorite status; returns `true` if now favorited.
@@ -412,6 +416,8 @@ fn insert_missing(
 #[serde(default)]
 struct StoreData {
     settings: StoredSettings,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    hidden_recommendations: BTreeSet<String>,
     favorites: BTreeMap<String, StoredMedia>,
     watched: BTreeMap<String, StoredMedia>,
     watched_episodes: BTreeSet<String>,
@@ -602,6 +608,24 @@ impl AppStore for JsonFileStore {
             }
             g.settings = settings;
             ((), true)
+        })
+    }
+
+    fn hidden_recommendations(&self) -> Vec<String> {
+        self.state
+            .read()
+            .map(|g| g.hidden_recommendations.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let changed = if hidden {
+                g.hidden_recommendations.insert(id.to_owned())
+            } else {
+                g.hidden_recommendations.remove(id)
+            };
+            ((), changed)
         })
     }
 
@@ -1231,6 +1255,25 @@ mod tests {
         assert_eq!(backups.len(), 1, "expected one corrupt backup");
         assert_eq!(std::fs::read(&backups[0]).unwrap(), original);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_feedback_is_reversible_and_independent_of_sync() {
+        let file = temp_path("feedback").join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        store.set_recommendation_hidden("tt1", true).unwrap();
+        let store = JsonFileStore::open(&file).unwrap();
+        assert_eq!(store.hidden_recommendations(), ["tt1"]);
+        assert_eq!(store.list_favorites().len(), 1);
+        assert!(store.list_watched().is_empty());
+        store.set_recommendation_hidden("tt1", false).unwrap();
+        assert!(
+            JsonFileStore::open(&file)
+                .unwrap()
+                .hidden_recommendations()
+                .is_empty()
+        );
     }
 
     #[test]

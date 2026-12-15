@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `merge_subtitle_results`, `search_one`
+// These functions are ignored because they are not marked as `pub`: `combine_in_provider_order`, `merge_subtitle_results`, `search_one`
 
 /// Searches external subtitles for a movie (`season` and `episode` omitted) or
 /// a TV episode (`season` and `episode` provided), ordering `preferred_lang` first.

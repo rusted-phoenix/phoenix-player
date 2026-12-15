@@ -13,7 +13,7 @@
 //! | Signal | Weight |
 //! |---|---|
 //! | Weighted genre overlap (rare genres such as War or Western count more than Drama) | 0–4.0 |
-//! | Shared themes ("vampire film", "time travel"; strongest full, each next half) | 3.0 per unit, ≈ 0–5.5 |
+//! | Shared themes ("vampire film", "time travel"; strongest full, each next half) | 4.2 per unit, plus up to 1.6 for plot overlap |
 //! | Same director (movies) / creator (shows; Cinemeta lists them as writers) | +2.4 |
 //! | Shared writer | +1.0 |
 //! | Shared top-billed cast (per actor, max 3) | +0.9 each |
@@ -44,7 +44,7 @@ pub(crate) const FROM_TITLE: u8 = 1 << 2;
 pub(crate) const FROM_THEME: u8 = 1 << 3;
 
 /// Score per unit of shared theme (one shared concept = 1 unit).
-const THEME_WEIGHT: f32 = 3.0;
+const THEME_WEIGHT: f32 = 4.2;
 
 /// The metadata the ranking looks at, for the seed and every candidate.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -53,6 +53,8 @@ pub struct TitleProfile {
     pub imdb_id: String,
     /// Display title.
     pub title: String,
+    /// Compact description terms shared across ranking passes.
+    pub plot: crate::plot::Plot,
     /// Release / first-air year.
     pub year: Option<u16>,
     /// Genre names (any casing; compared case-insensitively).
@@ -91,7 +93,7 @@ pub(crate) struct Candidate<T> {
 
 /// Relative weight of a genre in the overlap score: broad genres that half
 /// the catalog shares say little, niche ones say a lot.
-fn genre_weight(genre: &str) -> f32 {
+pub fn genre_weight(genre: &str) -> f32 {
     match genre {
         "drama" => 0.55,
         "action" | "comedy" | "thriller" => 0.8,
@@ -206,8 +208,13 @@ pub fn same_franchise(a: &str, b: &str) -> bool {
         return true;
     }
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    long.strip_prefix(short)
-        .is_some_and(|rest| rest.starts_with(' '))
+    // A lone adjective or noun is too broad ("Interstellar" vs
+    // "Interstellar Civil War"). Numbered sequels and subtitles still
+    // match via equal stems above.
+    short.contains(' ')
+        && long
+            .strip_prefix(short)
+            .is_some_and(|rest| rest.starts_with(' '))
 }
 
 /// The people a title is "by": its directors, or for shows (where Cinemeta
@@ -244,6 +251,12 @@ pub(crate) fn is_about_people(people_lower: &[String], title: &str) -> bool {
 struct Scored<T> {
     score: f32,
     penalty: f32,
+    // Bits for the seed's strongest concepts. Used to reward coverage
+    // without scanning theme sets again in each diversity pass.
+    subjects: u16,
+    weak_rating: bool,
+    sequel: bool,
+    id: String,
     directors: HashSet<String>,
     stem: String,
     item: T,
@@ -260,12 +273,23 @@ pub(crate) fn rank_similar<T>(
 ) -> Vec<T> {
     let seed_genres = lower_set(&seed.genres);
     let seed_dirs = lower_set(makers(seed));
-    let seed_writers = lower_set(&seed.writers);
+    let seed_writers: HashSet<_> = lower_set(&seed.writers)
+        .difference(&seed_dirs)
+        .cloned()
+        .collect();
     let seed_cast = lower_set(&seed.cast);
     let seed_countries = lower_set(&seed.countries);
     let seed_stem = franchise_stem(&seed.title);
     let seed_people = seed_people_lower(seed);
 
+    let plots =
+        crate::plot::PlotIndex::new([&seed.plot], candidates.iter().map(|c| &c.profile.plot));
+    let subjects: Vec<_> = seed_themes
+        .iter()
+        .filter(|t| t.weight >= themes::THEME_LINK_THRESHOLD)
+        .take(u16::BITS as usize)
+        .collect();
+    let specific = !subjects.is_empty();
     let max_pop = candidates
         .iter()
         .filter_map(|c| c.profile.popularity)
@@ -289,27 +313,39 @@ pub(crate) fn rank_similar<T>(
 
         let cand_genres = lower_set(&p.genres);
         let genre_sim = genre_similarity_sets(&seed_genres, &cand_genres);
-        let shared_dir = count_shared(&seed_dirs, makers(p)) > 0;
-        let shared_writer = count_shared(&seed_writers, &p.writers) > 0;
+        let directors = lower_set(makers(p));
+        let shared_dir = !seed_dirs.is_disjoint(&directors);
+        let shared_writer = !seed_writers.is_empty()
+            && p.writers.iter().any(|w| {
+                let w = w.trim().to_lowercase();
+                seed_writers.contains(&w) && !directors.contains(&w)
+            });
         let shared_cast = count_shared(&seed_cast, &p.cast).min(3);
         let stem = franchise_stem(&p.title);
         let franchise = same_franchise(&seed_stem, &stem) && genre_sim > 0.0;
         let theme = themes::theme_score(seed_themes, &cand.themes);
-        let linked = shared_dir
+        let matched = subjects.iter().enumerate().fold(0u16, |mask, (i, t)| {
+            if cand.themes.contains(&t.key) {
+                mask | (1 << i)
+            } else {
+                mask
+            }
+        });
+        let plot = plots.scores(&p.plot)[0];
+        let linked = plot >= 0.5
+            || shared_dir
             || shared_writer
             || shared_cast > 0
             || franchise
             || theme >= themes::THEME_LINK_THRESHOLD;
 
         // Relevance gate: no common genre and nothing else in common → noise.
-        if genre_sim <= 0.0 && !linked {
-            continue;
-        }
         if genre_sim < 0.15 && !linked {
             continue;
         }
 
-        let mut s = 4.0 * genre_sim + THEME_WEIGHT * theme;
+        // A common crew alone is weak evidence when a distinctive subject is known.
+        let mut s = 0.0;
         if shared_dir {
             s += 2.4;
         }
@@ -320,6 +356,18 @@ pub(crate) fn rank_similar<T>(
         {
             s += 0.9 * shared_cast as f32;
         }
+        if specific && theme < themes::THEME_LINK_THRESHOLD && !franchise && plot < 0.35 {
+            s *= 0.45;
+        }
+        // A single shared subject can be incidental when the genre that
+        // distinguishes the seed (e.g. sci-fi or horror) is missing too.
+        let partial = subjects.len() > 1
+            && matched.count_ones() == 1
+            && seed_genres.iter().any(|g| genre_weight(g) >= 1.2)
+            && !seed_genres
+                .intersection(&cand_genres)
+                .any(|g| genre_weight(g) >= 1.2);
+        s += 4.0 * genre_sim + THEME_WEIGHT * theme * if partial { 0.65 } else { 1.0 } + 1.6 * plot;
         if franchise {
             s += 1.6;
         }
@@ -330,7 +378,10 @@ pub(crate) fn rank_similar<T>(
             }
             _ => 0.3,
         };
-        s += match p.rating {
+        let rating = p
+            .rating
+            .filter(|r| r.is_finite() && (0.0..=10.0).contains(r));
+        s += match rating {
             Some(r) => {
                 let q = ((r - 5.5) / 3.0).clamp(0.0, 1.0) * 1.4;
                 // Knock-offs and same-title mockbusters sit far below 5.
@@ -366,7 +417,11 @@ pub(crate) fn rank_similar<T>(
         scored.push(Scored {
             score: s,
             penalty: 0.0,
-            directors: lower_set(makers(p)),
+            directors,
+            subjects: matched,
+            weak_rating: rating.is_some_and(|r| r < 5.0),
+            sequel: franchise && (shared_dir || shared_cast > 0 || shared_writer),
+            id: p.imdb_id.clone(),
             stem,
             item: cand.item,
         });
@@ -375,17 +430,43 @@ pub(crate) fn rank_similar<T>(
     // Incremental greedy diversity re-rank (`O(limit * N)` instead of `O(limit^2 * N)`):
     // each newly picked title adds its director/franchise penalty directly to remaining items.
     let mut picked: Vec<T> = Vec::with_capacity(limit.min(scored.len()));
+    let mut maker_counts = std::collections::HashMap::<String, usize>::new();
+    let mut covered = 0u16;
     while picked.len() < limit && !scored.is_empty() {
         let mut best_idx = 0;
         let mut best_val = f32::MIN;
+        let mut best_tier = (true, true);
         for (i, c) in scored.iter().enumerate() {
-            let val = c.score - c.penalty;
-            if val > best_val {
+            // Backfill small pools. A bad rating always loses to a viable alternative.
+            let repeated = picked.len() < 8
+                && !c.sequel
+                && c.directors
+                    .iter()
+                    .any(|d| maker_counts.get(d).copied().unwrap_or(0) >= 2);
+            let tier = (c.weak_rating, repeated);
+            let coverage = if subjects.len() > 1 && picked.len() < 8 && c.subjects & !covered != 0 {
+                1.4
+            } else {
+                0.0
+            };
+            let val = c.score - c.penalty + coverage;
+            if tier < best_tier
+                || (tier == best_tier
+                    && (val > best_val
+                        || (val.total_cmp(&best_val).is_eq() && c.id < scored[best_idx].id)))
+            {
+                best_tier = tier;
                 best_val = val;
                 best_idx = i;
             }
         }
         let chosen = scored.swap_remove(best_idx);
+        covered |= chosen.subjects;
+        if picked.len() < 8 {
+            for d in &chosen.directors {
+                *maker_counts.entry(d.clone()).or_default() += 1;
+            }
+        }
         if picked.len() + 1 < limit {
             for c in &mut scored {
                 if !chosen.directors.is_disjoint(&c.directors) {
@@ -444,6 +525,7 @@ mod tests {
             cast: strs(&["Matt Damon", "Tom Holland", "Anne Hathaway"]),
             countries: strs(&["United Kingdom", "United States"]),
             themes: Vec::new(),
+            plot: Default::default(),
         }
     }
 
@@ -477,6 +559,8 @@ mod tests {
         assert!(same_franchise("dark knight", "dark knight rises"));
         assert!(!same_franchise("dark knight", "dark knights"));
         assert!(!same_franchise("it", "it"));
+        assert!(!same_franchise("interstellar", "interstellar civil war"));
+        assert!(same_franchise("dune", "dune"));
     }
 
     #[test]
@@ -754,5 +838,91 @@ mod tests {
             10,
         );
         assert_eq!(ranked.first().map(String::as_str), Some("live"));
+    }
+
+    #[test]
+    fn director_is_not_counted_again_as_writer_or_allowed_to_fill_the_head() {
+        let seed = odyssey();
+        let mut crew = profile("z", "Sintel", &["Action", "Adventure", "Drama"]);
+        crew.directors = seed.directors.clone();
+        crew.writers = seed.writers.clone();
+        let mut equal = crew.clone();
+        equal.imdb_id = "a".into();
+        equal.writers.clear();
+        let ids = rank_similar(
+            &seed,
+            &[],
+            vec![cand(crew.clone(), FROM_PERSON), cand(equal, FROM_PERSON)],
+            &HashSet::new(),
+            2,
+        );
+        assert_eq!(ids, ["a", "z"]);
+        let pool = (0..12)
+            .map(|i| {
+                let mut p = crew.clone();
+                p.imdb_id = i.to_string();
+                p.title = format!("Film{i}");
+                if i >= 5 {
+                    p.directors.clear();
+                    p.writers.clear();
+                }
+                cand(p, FROM_PERSON)
+            })
+            .collect();
+        let ids = rank_similar(&seed, &[], pool, &HashSet::new(), 8);
+        assert_eq!(
+            ids.iter()
+                .filter(|id| id.parse::<usize>().is_ok_and(|n| n < 5))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn combined_subjects_and_plot_beat_crew_and_poorly_rated_copies() {
+        let mut seed = odyssey();
+        seed.plot = crate::plot::Plot::new("crew crosses wormhole rescue colony");
+        let themes = themes::seed_themes(&[], "", Some("Astronauts cross a wormhole"));
+        let mut other = seed.clone();
+        other.imdb_id = "other".into();
+        other.title = "Other".into();
+        other.plot = Default::default();
+        let mut copy = seed.clone();
+        copy.imdb_id = "copy".into();
+        copy.rating = Some(3.0);
+        let mut best = profile("best", "Crossing", &["Adventure"]);
+        best.plot = seed.plot.clone();
+        let keys = ["space", "space-exploration", "time-dilation"];
+        let ids = rank_similar(
+            &seed,
+            &themes,
+            vec![
+                cand(other, FROM_PERSON),
+                themed(copy, FROM_THEME, &keys),
+                themed(best, FROM_THEME, &keys),
+            ],
+            &HashSet::new(),
+            3,
+        );
+        assert_eq!(ids, ["best", "other", "copy"]);
+    }
+
+    #[test]
+    fn early_picks_cover_both_subjects_instead_of_only_the_most_popular() {
+        let seed = profile("s", "Seed", &["Sci-Fi", "Thriller"]);
+        let themes = themes::seed_themes(&[], "", Some("heist in a dream world"));
+        let mut pool = Vec::new();
+        for id in ["a", "b", "c"] {
+            pool.push(themed(
+                profile(id, id, &["Sci-Fi", "Thriller"]),
+                FROM_GENRE,
+                &["heist"],
+            ));
+        }
+        let mut dream = profile("d", "d", &["Sci-Fi", "Thriller"]);
+        dream.rating = Some(6.5);
+        pool.push(themed(dream, FROM_GENRE, &["dreams"]));
+        let ids = rank_similar(&seed, &themes, pool, &HashSet::new(), 2);
+        assert_eq!(ids, ["a", "d"]);
     }
 }

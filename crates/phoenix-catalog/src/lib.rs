@@ -15,6 +15,7 @@
 mod cache;
 mod cinemeta;
 mod discover;
+pub mod plot;
 mod similar;
 mod themes;
 mod wikidata;
@@ -22,7 +23,8 @@ mod wikidata;
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
 pub use similar::{
-    TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets, same_franchise,
+    TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets, genre_weight,
+    same_franchise,
 };
 pub use themes::is_concept_key;
 
@@ -465,6 +467,27 @@ impl CatalogClient {
         }
     }
 
+    /// Current theme annotations for a batch, using only the local facet store.
+    /// Cached metadata remains independent of background prefetch completion.
+    pub async fn local_theme_keys(
+        &self,
+        ids: &[String],
+    ) -> std::collections::HashMap<String, HashSet<String>> {
+        wikidata::known_facets(&self.facets, ids)
+            .await
+            .into_iter()
+            .filter_map(|(id, facets)| {
+                let keys = themes::profile_keys(&facets);
+                (!keys.is_empty()).then_some((id, keys))
+            })
+            .collect()
+    }
+
+    /// Whether this theme can have a cached Wikidata listing.
+    pub fn has_theme_source(key: &str) -> bool {
+        !themes::qids_of_key(key).is_empty()
+    }
+
     /// The best-known titles of `kind` with theme `key` (as `TitleProfile::themes`
     /// holds it), only if this device already has that list; never fetched
     /// here. Empty otherwise.
@@ -541,6 +564,17 @@ impl CatalogClient {
     /// Full metadata for many titles (at most 6 requests in flight); titles
     /// that fail are skipped, order follows `ids`.
     pub async fn profiled_titles(&self, kind: ContentKind, ids: &[String]) -> Vec<ProfiledTitle> {
+        self.profiled_titles_until(kind, ids, None).await
+    }
+
+    /// Like [Self::profiled_titles], returning completed profiles at the
+    /// optional deadline. Callers must not negative-cache the missing IDs.
+    pub async fn profiled_titles_until(
+        &self,
+        kind: ContentKind,
+        ids: &[String],
+        deadline: Option<tokio::time::Instant>,
+    ) -> Vec<ProfiledTitle> {
         let base = self.stremio_base();
         discover::profiled_titles(
             &self.http,
@@ -549,7 +583,7 @@ impl CatalogClient {
             &base,
             kind,
             ids,
-            HYDRATE_CONCURRENCY,
+            deadline,
         )
         .await
     }

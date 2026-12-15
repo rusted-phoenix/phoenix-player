@@ -90,7 +90,9 @@ fn watched_ids(watched: Vec<StoredMedia>, progress: Vec<WatchProgress>) -> HashS
 /// The current watched set from the store.
 fn current_watched_ids() -> Result<HashSet<String>> {
     let store = &state()?.store;
-    Ok(watched_ids(store.list_watched(), store.list_all_progress()))
+    let mut ids = watched_ids(store.list_watched(), store.list_all_progress());
+    ids.extend(store.hidden_recommendations());
+    Ok(ids)
 }
 
 /// "More Like This" movies for a movie, best match first (genres, themes,

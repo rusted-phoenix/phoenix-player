@@ -5,6 +5,15 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Added
+
+- Choose “Not interested” to hide a movie or series from recommendations on this device. You can undo it on the title’s page or from the TV card menu.
+
+### Changed
+
+- More Like This looks for shared storylines and themes, gives low-rated copies less prominence, and shows more variety across directors.
+- Top Picks balances recent viewing with long-term interests, learns different preferences for movies and series, and rotates a few discoveries with more specific explanations.
+
 ## [1.3.1] - 2026-12-15
 
 ### Added

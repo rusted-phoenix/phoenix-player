@@ -25,7 +25,7 @@
 //! their max rather than stacking, so a title with both a watched checkmark and
 //! leftover progress is never double-counted. Recency multiplies by
 //! `0.35 + 0.65 · 0.5^(age_days / 120)`. Titles of the other kind (movies when
-//! recommending series and vice versa) count `× 0.6`.
+//! recommending series and vice versa) count `× 0.4`. A 14-day trend adds up to 20% of the final weight.
 
 use phoenix_catalog::TitleProfile;
 use phoenix_core::ContentKind;
@@ -167,6 +167,21 @@ pub fn engagement(s: &Signals, now_unix: i64) -> f32 {
     w * (0.35 + 0.65 * 0.5_f32.powf(age_days / 120.0))
 }
 
+/// Blend a two-week trend with long-term engagement. Keep cross-kind evidence
+/// useful for cold starts but weaker than comparable same-kind activity.
+pub(crate) fn target_weight(e: &HistoryEntry, target: ContentKind, now: i64) -> f32 {
+    let s = &e.signals;
+    #[allow(clippy::cast_precision_loss)]
+    let days = if s.last_activity > 0 {
+        now.saturating_sub(s.last_activity).max(0) as f32 / DAY
+    } else {
+        UNKNOWN_AGE_DAYS
+    };
+    let recent = 0.5_f32.powf(days / 14.0);
+    let kind = if e.kind == target { 1.0 } else { 0.4 };
+    engagement(s, now) * kind * (0.8 + 0.2 * recent)
+}
+
 /// Rough share of catalog titles in each genre: liking Drama says less than
 /// liking War, because half of everything is a drama.
 fn genre_prior(g: &str) -> f32 {
@@ -205,6 +220,82 @@ pub struct LikedTitle {
     pub origin: LikeOrigin,
 }
 
+/// A cluster of related titles. The strongest title represents its genre and
+/// subject mix for assignment; all members contribute to the profile.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Interest {
+    pub(crate) genres: HashMap<String, f32>,
+    pub(crate) themes: HashMap<String, f32>,
+    pub(crate) weight: f32,
+}
+
+const MAX_INTERESTS: usize = 4;
+
+/// Group before trimming the anchor list so a smaller interest can survive
+/// twenty stronger titles in a different genre.
+fn group_interests(liked: &mut Vec<LikedTitle>) -> Vec<Interest> {
+    let mut groups: Vec<Vec<LikedTitle>> = Vec::new();
+    for l in liked.drain(..) {
+        let best = groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let anchor = &g[0].profile;
+                let overlap = phoenix_catalog::genre_similarity(&anchor.genres, &l.profile.genres);
+                let subject = anchor
+                    .themes
+                    .iter()
+                    .any(|t| phoenix_catalog::is_concept_key(t) && l.profile.themes.contains(t));
+                (i, overlap + if subject { 0.55 } else { 0.0 })
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, score)) = best
+            && (score >= 0.35 || groups.len() == MAX_INTERESTS)
+        {
+            groups[i].push(l);
+        } else {
+            groups.push(vec![l]);
+        }
+    }
+    let mut interests = Vec::new();
+    for g in &mut groups {
+        let mut interest = Interest::default();
+        for l in g.iter() {
+            interest.weight += l.weight;
+            for genre in l
+                .profile
+                .genres
+                .iter()
+                .map(|s| key(s))
+                .collect::<HashSet<_>>()
+            {
+                *interest.genres.entry(genre).or_default() += l.weight;
+            }
+            for t in &l.profile.themes {
+                *interest.themes.entry(t.clone()).or_default() += l.weight;
+            }
+        }
+        interests.push(interest);
+        g.reverse();
+    }
+    while liked.len() < phoenix_catalog::plot::MAX_ANCHORS {
+        let before = liked.len();
+        for g in &mut groups {
+            if let Some(l) = g.pop() {
+                liked.push(l);
+            }
+            if liked.len() == phoenix_catalog::plot::MAX_ANCHORS {
+                break;
+            }
+        }
+        if before == liked.len() {
+            break;
+        }
+    }
+    liked.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    interests
+}
+
 /// What the user likes, for one target kind (movies or shows).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TasteProfile {
@@ -235,6 +326,10 @@ pub struct TasteProfile {
     pub documentary_share: f32,
     /// Watched/favorited titles, strongest first (at most 20).
     pub liked: Vec<LikedTitle>,
+    /// Separate subject and genre distributions for up to four interests.
+    pub interests: Vec<Interest>,
+    /// UTC day used only for rotating discovery slots.
+    pub day: i64,
     /// Every watched/in-progress/favorited title (never recommended back).
     pub seen: HashSet<String>,
     /// Display names for people keys (`"christopher nolan"` → `"Christopher Nolan"`).
@@ -250,6 +345,7 @@ impl TasteProfile {
         now_unix: i64,
     ) -> Self {
         let mut t = Self {
+            day: now_unix.div_euclid(86_400),
             year_std: 15.0,
             ..Self::default()
         };
@@ -265,12 +361,35 @@ impl TasteProfile {
         let (mut year_w, mut year_sum, mut year_sq) = (0.0_f64, 0.0_f64, 0.0_f64);
         let (mut rating_w, mut rating_sum) = (0.0_f32, 0.0_f32);
 
-        for (entry, profile) in history {
+        // When this kind has real history, even a very large library of the
+        // other kind gets at most one third of the combined positive mass.
+        let weights: Vec<_> = history
+            .iter()
+            .map(|(e, _)| target_weight(e, target, now_unix))
+            .collect();
+        let mut own = 0.0;
+        let mut other = 0.0;
+        for ((entry, _), &weight) in history.iter().zip(&weights) {
+            if entry.kind == target {
+                own += weight.max(0.0);
+            } else {
+                other += weight.max(0.0);
+            }
+        }
+        let transfer = if own > 0.0 && other > 0.0 {
+            (0.5 * own / other).min(1.0)
+        } else {
+            1.0
+        };
+        for ((entry, profile), weight) in history.iter().zip(weights) {
             if entry.signals.is_seen() {
                 t.seen.insert(entry.imdb_id.clone());
             }
-            let kind_factor = if entry.kind == target { 1.0 } else { 0.6 };
-            let w = engagement(&entry.signals, now_unix) * kind_factor;
+            let w = if entry.kind == target {
+                weight
+            } else {
+                weight * transfer
+            };
             if !w.is_finite() || w.abs() < 1e-3 {
                 continue;
             }
@@ -438,7 +557,7 @@ impl TasteProfile {
             t.quality_bar = Some(rating_sum / rating_w);
         }
         t.liked.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-        t.liked.truncate(20);
+        t.interests = group_interests(&mut t.liked);
         t
     }
 
@@ -465,6 +584,39 @@ impl TasteProfile {
         let mut v: Vec<(&String, &f32)> = self.genres.iter().filter(|(_, w)| **w > 0.0).collect();
         v.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
         v.into_iter().take(n).map(|(k, _)| k.clone()).collect()
+    }
+
+    /// Prefer one distinctive genre per established interest, then fill from
+    /// the global favorites within the existing page budget.
+    pub(crate) fn discovery_genres(&self, n: usize) -> Vec<String> {
+        let mut result = self.top_genres(n.min(2));
+        for group in &self.interests {
+            if result.len() >= n {
+                break;
+            }
+            if let Some((key, _)) = group
+                .genres
+                .iter()
+                .filter(|(k, _)| self.genres.get(*k).is_some_and(|w| *w > 0.0))
+                .max_by(|(a, wa), (b, wb)| {
+                    (**wa / genre_prior(a).sqrt())
+                        .total_cmp(&(**wb / genre_prior(b).sqrt()))
+                        .then_with(|| b.cmp(a))
+                })
+                && !result.contains(key)
+            {
+                result.push(key.clone());
+            }
+        }
+        for key in self.top_genres(n) {
+            if result.len() >= n {
+                break;
+            }
+            if !result.contains(&key) {
+                result.push(key);
+            }
+        }
+        result
     }
 
     /// The `n` strongest themes (curated concept keys or Wikidata ids).
@@ -773,5 +925,48 @@ mod tests {
         // One heist film in six is not a taste yet.
         assert!(!t.themes.contains_key("heist"));
         assert_eq!(t.top_themes(1), ["vampire"]);
+    }
+
+    #[test]
+    fn a_binge_library_cannot_drown_out_movies_but_still_helps_cold_starts() {
+        let mut history: Vec<_> = (0..32)
+            .map(|i| {
+                let id = format!("s{i}");
+                (
+                    entry(&id, ContentKind::Show, sig(true, true, 1)),
+                    prof(&id, &["War"]),
+                )
+            })
+            .collect();
+        let cold = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert!(!cold.is_empty());
+        history.push((
+            entry("m", ContentKind::Movie, sig(false, true, 7)),
+            prof("m", &["Horror"]),
+        ));
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert_eq!(taste.liked[0].title, "m");
+        assert_eq!(taste.interests.len(), 2);
+        assert!(taste.discovery_genres(4).contains(&"horror".into()));
+    }
+
+    #[test]
+    fn another_interest_survives_twenty_stronger_anchors() {
+        let mut history: Vec<_> = (0..28)
+            .map(|i| {
+                let id = format!("m{i}");
+                (
+                    entry(&id, ContentKind::Movie, sig(true, true, 1)),
+                    prof(&id, &["War"]),
+                )
+            })
+            .collect();
+        history.push((
+            entry("m", ContentKind::Movie, sig(false, true, 90)),
+            prof("m", &["Horror"]),
+        ));
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert_eq!(taste.liked.len(), 20);
+        assert!(taste.liked.iter().any(|e| e.title == "m"));
     }
 }

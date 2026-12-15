@@ -9,8 +9,21 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
+// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
+
+/// Local recommendation exclusions, including titles outside the library.
+List<String> hiddenRecommendations() =>
+    RustLib.instance.api.crateApiDiscoverHiddenRecommendations();
+
+/// Updates local recommendation feedback without changing watch history.
+Future<void> setRecommendationHidden({
+  required String imdbId,
+  required bool hidden,
+}) => RustLib.instance.api.crateApiDiscoverSetRecommendationHidden(
+  imdbId: imdbId,
+  hidden: hidden,
+);
 
 /// Returns whether there is any positive activity (favorites, watched
 /// titles/episodes, or >= 10 % playback progress) to personalize from.
@@ -32,7 +45,7 @@ Future<List<MovieItem>> topRatedMovies() =>
     RustLib.instance.api.crateApiDiscoverTopRatedMovies();
 
 /// Personal movie picks learned from this user's favorites, watched titles,
-/// and playback progress. Empty until there is positive post-reset history.
+/// and playback progress. Empty until there is positive history.
 Future<List<RecommendedMovie>> recommendedMovies() =>
     RustLib.instance.api.crateApiDiscoverRecommendedMovies();
 

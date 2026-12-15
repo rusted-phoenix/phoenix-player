@@ -10,6 +10,166 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
+  String get notInterested => 'Kein Interesse';
+
+  @override
+  String get showInRecommendations => 'Wieder empfehlen';
+
+  @override
+  String reasonBasedOn(String first, String second) {
+    return 'Basierend auf $first und $second';
+  }
+
+  @override
+  String reasonTheme(String subject) {
+    return 'Ein Thema, das dir gefällt — $subject';
+  }
+
+  @override
+  String get pickThemePsychologicalThriller => 'Psychothriller';
+
+  @override
+  String get pickThemeMindBending => 'Verwirrspiele';
+
+  @override
+  String get pickThemeRevenge => 'Rache';
+
+  @override
+  String get pickThemeAlienInvasion => 'Alien-Invasionen';
+
+  @override
+  String get pickThemePoliticalConspiracy => 'Politische Verschwörungen';
+
+  @override
+  String get pickThemeMedievalWarfare => 'Mittelalterliche Kriege';
+
+  @override
+  String get pickThemeSimulatedReality => 'Simulierte Realität';
+
+  @override
+  String get pickThemeSpaceExploration => 'Raumfahrt';
+
+  @override
+  String get pickThemeTimeDilation => 'Zeitdilatation';
+
+  @override
+  String get pickThemeMythology => 'Mythologie';
+
+  @override
+  String get pickThemeCourtroom => 'Gerichtsdramen';
+
+  @override
+  String get pickThemeUndercover => 'Verdeckte Ermittlungen';
+
+  @override
+  String get pickThemeMissingPerson => 'Vermisste Personen';
+
+  @override
+  String get pickThemeVampire => 'Vampire';
+
+  @override
+  String get pickThemeZombie => 'Zombies';
+
+  @override
+  String get pickThemeWerewolf => 'Werwölfe';
+
+  @override
+  String get pickThemeGhost => 'Geister';
+
+  @override
+  String get pickThemePossession => 'Besessenheit';
+
+  @override
+  String get pickThemeWitch => 'Hexerei';
+
+  @override
+  String get pickThemeSlasher => 'Slasher-Horror';
+
+  @override
+  String get pickThemeSerialKiller => 'Serienmörder';
+
+  @override
+  String get pickThemeTimeTravel => 'Zeitreisen';
+
+  @override
+  String get pickThemeHeist => 'Raubüberfälle';
+
+  @override
+  String get pickThemeSpace => 'Weltraum';
+
+  @override
+  String get pickThemeAliens => 'Außerirdische';
+
+  @override
+  String get pickThemeRobotsAi => 'Roboter und KI';
+
+  @override
+  String get pickThemeCyberpunk => 'Cyberpunk';
+
+  @override
+  String get pickThemeDystopia => 'Dystopien';
+
+  @override
+  String get pickThemePostApocalyptic => 'Endzeitgeschichten';
+
+  @override
+  String get pickThemeSuperhero => 'Superhelden';
+
+  @override
+  String get pickThemeOrganizedCrime => 'Organisierte Kriminalität';
+
+  @override
+  String get pickThemeDrugs => 'Drogenhandel';
+
+  @override
+  String get pickThemeSpy => 'Spionage';
+
+  @override
+  String get pickThemePrison => 'Gefängnisgeschichten';
+
+  @override
+  String get pickThemeMartialArts => 'Kampfsport';
+
+  @override
+  String get pickThemeDinosaur => 'Dinosaurier';
+
+  @override
+  String get pickThemeKaiju => 'Riesenmonster';
+
+  @override
+  String get pickThemeShark => 'Haie';
+
+  @override
+  String get pickThemePirate => 'Piraten';
+
+  @override
+  String get pickThemeDisaster => 'Katastrophen';
+
+  @override
+  String get pickThemeBoxing => 'Boxen';
+
+  @override
+  String get pickThemeFoundFootage => 'Found Footage';
+
+  @override
+  String get pickThemeCannibal => 'Kannibalismus';
+
+  @override
+  String get pickThemeParallelWorlds => 'Parallelwelten';
+
+  @override
+  String get pickThemeDreams => 'Träume';
+
+  @override
+  String get pickThemeComingOfAge => 'Erwachsenwerden';
+
+  @override
+  String get pickThemeSurvival => 'Überleben';
+
+  @override
+  String get pickThemePsychic => 'Übersinnliche Kräfte';
+
+  @override
   String get commandLineStream => 'Stream von der Kommandozeile';
 
   @override

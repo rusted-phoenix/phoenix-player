@@ -121,6 +121,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
           // The top bar stays while the page scrolls and frosts over it.
           MobileGlassHeaderPage(
             header: _MobileDetailsTopBar(
+              imdbId: m.imdbId,
               isFavorite: isFav,
               isWatched: isWatched,
               onToggleFavorite: () =>
@@ -334,6 +335,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
           // The top bar stays while the page scrolls and frosts over it.
           MobileGlassHeaderPage(
             header: _MobileDetailsTopBar(
+              imdbId: show.imdbId,
               isFavorite: isFav,
               isWatched: isWatched,
               onToggleFavorite: () =>
@@ -677,21 +679,24 @@ bool _hasTrailer(String? trailer) => trailer != null && trailer.trim().isNotEmpt
 /// Details pages' top bar: back on the left, watched and favorite on the right.
 /// Pinned by [MobileGlassHeaderPage] (clear over the art, frosted once the page
 /// scrolls), with the same height and margins as the tabs' top bars.
-class _MobileDetailsTopBar extends StatelessWidget {
+class _MobileDetailsTopBar extends ConsumerWidget {
   const _MobileDetailsTopBar({
+    required this.imdbId,
     required this.isFavorite,
     required this.isWatched,
     required this.onToggleFavorite,
     required this.onToggleWatched,
   });
 
+  final String imdbId;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onToggleFavorite;
   final VoidCallback onToggleWatched;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(recommendationFeedbackProvider).contains(imdbId);
     return SizedBox(
       height: kMobileTopBarHeight,
       child: Padding(
@@ -700,6 +705,12 @@ class _MobileDetailsTopBar extends StatelessWidget {
           children: [
             const MobileBackButton(),
             const Spacer(),
+            MobileRoundButton(
+              icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+              tooltip: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
+              onTap: () => unawaited(ref.read(recommendationFeedbackProvider.notifier).toggle(imdbId)),
+            ),
+            const SizedBox(width: 8),
             MobileRoundButton(
               icon: isWatched ? Icons.visibility_rounded : Icons.visibility_outlined,
               tooltip: isWatched ? context.l10n.markAsNotWatched : context.l10n.markAsWatched,

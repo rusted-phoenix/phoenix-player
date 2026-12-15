@@ -55,6 +55,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
     final maxH = ref.watch(settingsProvider.select((s) => s.defaultQualityHeight));
     final isFav = library.isFavorite(m.imdbId);
     final isWatched = library.isWatched(m.imdbId);
+    final hidden = ref.watch(recommendationFeedbackProvider).contains(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
     final allSources = mergeAndSortSources(m.sources, extraAsync.value ?? const []);
 
@@ -198,6 +199,13 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                       onTap: () => ref
                           .read(libraryProvider.notifier)
                           .toggleWatched(LibraryEntry.movie(m)),
+                    ),
+                    PhoenixGlassButton(
+                      icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+                      label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
+                      onTap: () => unawaited(
+                        ref.read(recommendationFeedbackProvider.notifier).toggle(m.imdbId),
+                      ),
                     ),
                   ],
                 ),
