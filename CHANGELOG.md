@@ -5,28 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-### Fixed
-
-- Saved downloads stay protected if the download list is missing or damaged.
-- Trakt sync defers changes when history is incomplete. Removing an episode no
-  longer causes the whole show to be sent again. Recommendations use the
-  original watch dates when Trakt supplies them.
-- Episode selection recognizes underscores. If a numbered pack lacks a match,
-  the player asks which file to use. Moving to a preloaded episode releases the
-  previous stream, including when both episodes share a torrent.
-- Playback saves run in the background. A failed save is reported and can be retried.
-- A disconnected TV stops advancing watch progress. A failed cast can fall back
-  to local playback, and closing the player during connection stops the late cast.
-- Seeking during cast conversion does less disk work. If conversion cannot
-  start, the player gets an immediate error.
-- Changing unrelated settings preserves cached results. Removed providers can
-  no longer refill the cache, and subtitle choices are consistent across searches.
-- Browse drops repeated results, stops on duplicate pages and releases old searches.
-- Android prevents repeated install attempts while the system prompt is open.
-- The download page shows the version and checksum links for the files offered
-  even when a platform's latest build is from an earlier release.
-
-## [1.3.1] - 2026-12-14
+## [1.3.1] - 2026-12-15
 
 ### Added
 
@@ -45,6 +24,29 @@ also its release notes on GitHub.
 - Watched and Bookmarks sort by the date Trakt has for each title, so "Recently added"
   shows the same order on every device. Titles added at the same moment are sorted by
   name.
+- Saved downloads stay protected if the download list is missing or damaged.
+- Trakt sync defers changes when history is incomplete. Removing an episode no
+  longer causes the whole show to be sent again. Recommendations use the
+  original watch dates when Trakt supplies them.
+- Episode selection recognizes underscores. If a numbered pack lacks a match,
+  the player asks which file to use. Moving to a preloaded episode releases the
+  previous stream, including when both episodes share a torrent.
+- Playback saves run in the background. A failed save is reported and can be retried.
+- A disconnected TV stops advancing watch progress. A failed cast can fall back
+  to local playback, and closing the player during connection stops the late cast.
+- Seeking during cast conversion does less disk work. If conversion cannot
+  start, the player gets an immediate error.
+- Changing unrelated settings preserves cached results. Removed providers can
+  no longer refill the cache, and subtitle choices are consistent across searches.
+- Browse drops repeated results, stops on duplicate pages and releases old searches.
+- Android prevents repeated install attempts while the system prompt is open.
+- The download page shows the version and checksum links for the files offered
+  even when a platform's latest build is from an earlier release.
+- Downloading an episode from a season pack that has no file named for it asks which
+  file to download, as the player does, instead of failing.
+- Entering a catalog address with accented letters no longer crashes the app.
+- On Windows, saving your library no longer fails when a virus scanner briefly holds
+  the file.
 
 ## [1.3.0] - 2026-12-14
 
