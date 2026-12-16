@@ -24,6 +24,6 @@ section=$(awk -v heading="## [$version]" '
 ' CHANGELOG.md | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}')
 
 [[ -n "${section//[[:space:]]/}" ]] ||
-  fail "CHANGELOG.md has no notes for $version. Move the [Unreleased] entries under '## [$version] - YYYY-MM-DD' before tagging."
+  fail "CHANGELOG.md has no notes for $version. Add its section, '## [$version] - Unreleased', with the release's entries."
 
 printf '%s\n' "$section"

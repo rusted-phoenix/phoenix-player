@@ -95,8 +95,15 @@ Invoke-Step 'changelog' 'Changelog section' {
         if ($Release) { throw "CHANGELOG.md has no section for ${version}: a tag build would fail" }
         $warnings.Add("no CHANGELOG.md section for $version yet (fine until you tag a release)")
     } else { Write-Host "CHANGELOG.md has a section for $version" }
-    $unreleased = (Get-Content CHANGELOG.md -Raw) -match '(?s)## \[Unreleased\]\s*\n\s*###'
-    if (-not $unreleased) { $warnings.Add('[Unreleased] in CHANGELOG.md is empty: user-visible changes need a line there') }
+    $changelog = Get-Content CHANGELOG.md -Raw
+    $openSection = $changelog -match ('(?m)^## \[' + [regex]::Escape($version) + '\] - Unreleased\s*$')
+    if ($Release -and $openSection) {
+        throw "CHANGELOG.md still marks $version as Unreleased: put the release date (UTC) in its heading"
+    }
+    $unreleased = $changelog -match '(?s)## \[Unreleased\]\s*\n\s*###'
+    if (-not $unreleased -and -not $openSection) {
+        $warnings.Add("CHANGELOG.md has no open section: user-visible changes need a line under '## [$version] - Unreleased' or '## [Unreleased]'")
+    }
 }
 
 Invoke-Step 'windows' 'Windows release build' {

@@ -71,6 +71,10 @@ jobs:
         run: |
           if bash tools/changelog-section.sh "$BUILD_NAME" > release-notes.md; then
             cat release-notes.md
+            if [ "$GITHUB_REF_TYPE" = "tag" ] && grep -qxF "## [$BUILD_NAME] - Unreleased" CHANGELOG.md; then
+              echo "::error::CHANGELOG.md still marks $BUILD_NAME as Unreleased. Put the release date (UTC) in its heading before tagging."
+              exit 1
+            fi
           elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             exit 1
           else
