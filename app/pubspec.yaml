@@ -35,7 +35,9 @@ dependencies:
   # Cursor position for the maximize button's hover (snap layouts own its area).
   nativeapi: ^0.6.2
   file_selector: ^1.1.0
-  desktop_drop: ^0.8.4
+  # 0.8.4 patched: text and link drops on Windows and macOS (patches/desktop_drop).
+  desktop_drop:
+    path: ../patches/desktop_drop
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
   # Native restart prompt when the GPU context is lost (app/render_watchdog.dart).

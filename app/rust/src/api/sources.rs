@@ -7,8 +7,9 @@ use anyhow::{bail, Result};
 use phoenix_store::{AppStore, StoredSettings};
 use serde::{Deserialize, Serialize};
 
-/// Live status of configured stream providers (whether any are enabled, and any
-/// hosts currently cooling down after HTTP `429`/`403`/`503`).
+/// Live status of configured stream providers (whether any are enabled, any
+/// hosts currently cooling down after HTTP `429`/`403`/`503`, and addons that
+/// last answered with web links only).
 #[flutter_rust_bridge::frb(sync)]
 pub fn sources_provider_status() -> Result<SourceProviderStatusItem> {
     let st = state()?;
@@ -21,6 +22,7 @@ pub fn sources_provider_status() -> Result<SourceProviderStatusItem> {
     Ok(SourceProviderStatusItem {
         has_configured_providers: st.sources.has_configured_providers(),
         cooling_down_hosts: cooling,
+        web_only_addons: st.sources.web_only_addons(),
     })
 }
 

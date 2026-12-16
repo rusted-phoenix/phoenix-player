@@ -403,6 +403,14 @@
     }
   },
   "noSourcesFound": "No torrent sources found yet for this title.",
+  "noSourcesFoundWebOnly": "No torrent sources found for this title. {addons} sent only web links (debrid or HTTP streams), which this app doesn’t play. Set that addon up to list torrents, or add another one in Settings.",
+  "@noSourcesFoundWebOnly": {
+    "placeholders": {
+      "addons": {
+        "type": "String"
+      }
+    }
+  },
   "cachedBadge": "Cached",
   "@cachedBadge": {
     "description": "Badge: torrent already on disk"
@@ -619,6 +627,14 @@
     }
   },
   "noTorrentsFound": "No torrents found for this title yet.",
+  "noTorrentsWebOnly": "No torrents found. {addons} sent only web links (debrid or HTTP), which this app doesn’t play.",
+  "@noTorrentsWebOnly": {
+    "placeholders": {
+      "addons": {
+        "type": "String"
+      }
+    }
+  },
   "showAllSources": "Show all {count} sources",
   "@showAllSources": {
     "placeholders": {
@@ -680,7 +696,7 @@
   "resolving": "Resolving…",
   "inspectFiles": "Inspect files",
   "streamNow": "Stream now",
-  "dropTip": "Tip: drag and drop any .torrent file anywhere onto the window to inspect and stream it.",
+  "dropTip": "Tip: drag a .torrent file or a magnet link from your browser anywhere onto the window to inspect and stream it.",
   "filesInTorrent": "Files in torrent",
   "fileCount": "{count, plural, =1{1 file} other{{count} files}}",
   "@fileCount": {
@@ -733,10 +749,10 @@
     "description": "Short state badge: starting up"
   },
   "dropSubtitleNeedsVideo": "Start a video first, then drop a subtitle file (.srt, .vtt, .ass) onto the player.",
-  "dropUnsupported": "Drop a .torrent file to open it, or a subtitle file while watching.",
-  "dropTorrentOrSubtitle": "Drop .torrent or subtitle file",
-  "dropTorrentToOpen": "Drop .torrent file to open",
-  "dropTorrentOrSubtitleHint": "Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files open in Downloads.",
+  "dropUnsupported": "Drop a .torrent file or a magnet link to open it, or a subtitle file while watching.",
+  "dropTorrentOrSubtitle": "Drop a .torrent, magnet link or subtitle file",
+  "dropTorrentToOpen": "Drop a .torrent file or magnet link to open",
+  "dropTorrentOrSubtitleHint": "Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files and magnet links open in Downloads.",
   "dropTorrentToOpenHint": "Files inside the torrent will open in Downloads ready to stream.",
   "keyMouseBack": "Mouse Back",
   "@keyMouseBack": {

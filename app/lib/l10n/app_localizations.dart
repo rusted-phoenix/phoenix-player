@@ -1106,6 +1106,12 @@ abstract class AppLocalizations {
   /// **'No torrent sources found yet for this title.'**
   String get noSourcesFound;
 
+  /// No description provided for @noSourcesFoundWebOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrent sources found for this title. {addons} sent only web links (debrid or HTTP streams), which this app doesn’t play. Set that addon up to list torrents, or add another one in Settings.'**
+  String noSourcesFoundWebOnly(String addons);
+
   /// Badge: torrent already on disk
   ///
   /// In en, this message translates to:
@@ -1490,6 +1496,12 @@ abstract class AppLocalizations {
   /// **'No torrents found for this title yet.'**
   String get noTorrentsFound;
 
+  /// No description provided for @noTorrentsWebOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'No torrents found. {addons} sent only web links (debrid or HTTP), which this app doesn’t play.'**
+  String noTorrentsWebOnly(String addons);
+
   /// No description provided for @showAllSources.
   ///
   /// In en, this message translates to:
@@ -1583,7 +1595,7 @@ abstract class AppLocalizations {
   /// No description provided for @dropTip.
   ///
   /// In en, this message translates to:
-  /// **'Tip: drag and drop any .torrent file anywhere onto the window to inspect and stream it.'**
+  /// **'Tip: drag a .torrent file or a magnet link from your browser anywhere onto the window to inspect and stream it.'**
   String get dropTip;
 
   /// No description provided for @filesInTorrent.
@@ -1685,25 +1697,25 @@ abstract class AppLocalizations {
   /// No description provided for @dropUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'Drop a .torrent file to open it, or a subtitle file while watching.'**
+  /// **'Drop a .torrent file or a magnet link to open it, or a subtitle file while watching.'**
   String get dropUnsupported;
 
   /// No description provided for @dropTorrentOrSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Drop .torrent or subtitle file'**
+  /// **'Drop a .torrent, magnet link or subtitle file'**
   String get dropTorrentOrSubtitle;
 
   /// No description provided for @dropTorrentToOpen.
   ///
   /// In en, this message translates to:
-  /// **'Drop .torrent file to open'**
+  /// **'Drop a .torrent file or magnet link to open'**
   String get dropTorrentToOpen;
 
   /// No description provided for @dropTorrentOrSubtitleHint.
   ///
   /// In en, this message translates to:
-  /// **'Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files open in Downloads.'**
+  /// **'Subtitles (.srt, .vtt, .ass) load straight into the player; .torrent files and magnet links open in Downloads.'**
   String get dropTorrentOrSubtitleHint;
 
   /// No description provided for @dropTorrentToOpenHint.

@@ -237,6 +237,38 @@ impl HostCooldown {
     }
 }
 
+/// Addons whose latest answer held web links (debrid or HTTP streams) but no
+/// torrents. Those links are skipped (this is a torrent player, see the
+/// roadmap), so the UI can say why such an addon shows no sources.
+#[derive(Debug, Default)]
+struct WebOnlyAddons {
+    by_addon: Mutex<HashMap<String, bool>>,
+}
+
+impl WebOnlyAddons {
+    /// Remembers whether `answer` from the addon at `base_url` was web links only.
+    fn record(&self, base_url: &str, answer: &ParsedStreams) {
+        if let Ok(mut g) = self.by_addon.lock() {
+            g.insert(base_url.to_owned(), answer.is_web_only());
+        }
+    }
+
+    /// Display labels (hosts) of addons whose latest answer was web links only.
+    fn labels(&self) -> Vec<String> {
+        let Ok(g) = self.by_addon.lock() else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = g
+            .iter()
+            .filter(|&(_, &web_only)| web_only)
+            .map(|(url, _)| label_for_url(url))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
 type CachedSources = Arc<[TorrentSource]>;
 type SourceTx = watch::Sender<Option<Option<CachedSources>>>;
 
@@ -260,6 +292,7 @@ pub struct SourceAggregator {
 struct ProviderSet {
     config: SourcesConfig,
     cooldown: Arc<HostCooldown>,
+    web_only: Arc<WebOnlyAddons>,
     cache: Mutex<SourcesCacheInner>,
 }
 
@@ -306,6 +339,12 @@ impl SourceAggregator {
     /// Returns whether at least one stream addon is configured.
     pub fn has_configured_providers(&self) -> bool {
         !self.current_config().config.stremio_addons.is_empty()
+    }
+
+    /// Labels (hosts) of stream addons whose latest answer held only web links
+    /// (debrid or HTTP streams), which are skipped, and no torrents.
+    pub fn web_only_addons(&self) -> Vec<String> {
+        self.current_config().web_only.labels()
     }
 
     /// Lists hosts currently in HTTP `429`/`403`/`503` cooldown as `(host, remaining_secs)`.
@@ -482,6 +521,7 @@ impl SourceAggregator {
                 let addon = addon.clone();
                 let http = self.http.clone();
                 let cooldown = Arc::clone(&cfg.cooldown);
+                let web_only = Arc::clone(&cfg.web_only);
                 let imdb = imdb.clone();
                 set.spawn(async move {
                     match tokio::time::timeout(
@@ -490,7 +530,10 @@ impl SourceAggregator {
                     )
                     .await
                     {
-                        Ok(Ok(v)) => v,
+                        Ok(Ok(answer)) => {
+                            web_only.record(&addon, &answer);
+                            answer.sources
+                        }
                         Ok(Err(e)) => {
                             tracing::warn!(provider = %addon, imdb = %imdb, error = %e, "stremio movie source query failed");
                             Vec::new()
@@ -530,6 +573,7 @@ impl SourceAggregator {
                 let addon = addon.clone();
                 let http = self.http.clone();
                 let cooldown = Arc::clone(&cfg.cooldown);
+                let web_only = Arc::clone(&cfg.web_only);
                 let imdb = imdb.clone();
                 set.spawn(async move {
                     match tokio::time::timeout(
@@ -538,7 +582,10 @@ impl SourceAggregator {
                     )
                     .await
                     {
-                        Ok(Ok(v)) => v,
+                        Ok(Ok(answer)) => {
+                            web_only.record(&addon, &answer);
+                            answer.sources
+                        }
                         Ok(Err(e)) => {
                             tracing::warn!(provider = %addon, imdb = %imdb, season, episode, error = %e, "stremio episode source query failed");
                             Vec::new()
@@ -900,7 +947,7 @@ async fn fetch_stremio_movie(
     cooldown: &HostCooldown,
     base_url: &str,
     imdb_id: &str,
-) -> Result<Vec<TorrentSource>, SourcesError> {
+) -> Result<ParsedStreams, SourcesError> {
     let url = format!("{base_url}/stream/movie/{imdb_id}.json");
     let body = send_with_cooldown(http, cooldown, &url).await?;
     let label = label_for_url(base_url);
@@ -914,7 +961,7 @@ async fn fetch_stremio_episode(
     imdb_id: &str,
     season: u32,
     episode: u32,
-) -> Result<Vec<TorrentSource>, SourcesError> {
+) -> Result<ParsedStreams, SourcesError> {
     let url = format!("{base_url}/stream/series/{imdb_id}:{season}:{episode}.json");
     let body = send_with_cooldown(http, cooldown, &url).await?;
     let label = label_for_url(base_url);
@@ -926,15 +973,31 @@ pub fn parse_stremio_streams_json(
     json: &str,
     provider_label: &str,
 ) -> Result<Vec<TorrentSource>, SourcesError> {
-    parse_stremio_streams_bytes(json.as_bytes(), provider_label)
+    parse_stremio_streams_bytes(json.as_bytes(), provider_label).map(|p| p.sources)
+}
+
+/// One addon's answer: its torrents, and how many web links were skipped.
+#[derive(Debug, Default)]
+struct ParsedStreams {
+    sources: Vec<TorrentSource>,
+    /// Streams with an `http(s)://` url and no torrent (debrid or HTTP links).
+    web_links: usize,
+}
+
+impl ParsedStreams {
+    /// Web links only: the addon answered, but with nothing this app plays.
+    fn is_web_only(&self) -> bool {
+        self.sources.is_empty() && self.web_links > 0
+    }
 }
 
 fn parse_stremio_streams_bytes(
     bytes: &[u8],
     provider_label: &str,
-) -> Result<Vec<TorrentSource>, SourcesError> {
+) -> Result<ParsedStreams, SourcesError> {
     let parsed: StremioStreamsResponse = serde_json::from_slice(bytes)?;
     let mut out = Vec::with_capacity(parsed.streams.len());
+    let mut web_links = 0;
 
     for s in parsed.streams {
         let hash = s
@@ -950,6 +1013,16 @@ fn parse_stremio_streams_bytes(
                     .and_then(extract_info_hash)
             });
         let Some(hash) = hash else {
+            let url = s.url.as_deref().unwrap_or("").trim_start();
+            if url
+                .get(..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+                || url
+                    .get(..8)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+            {
+                web_links += 1;
+            }
             continue;
         };
 
@@ -1030,7 +1103,10 @@ fn parse_stremio_streams_bytes(
             file_index: s.file_idx,
         });
     }
-    Ok(out)
+    Ok(ParsedStreams {
+        sources: out,
+        web_links,
+    })
 }
 
 fn parse_stremio_seeds(line: &str) -> Option<u32> {
@@ -1471,5 +1547,87 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn counts_skipped_web_links_and_flags_web_only_answers() {
+        let web_only = br#"{"streams":[
+            {"name":"1080p","title":"Sintel.2010.1080p","url":"https://cdn.example.test/a.mkv"},
+            {"name":"720p","title":"Sintel.2010.720p","url":"HTTP://cdn.example.test/b.mkv"},
+            {"name":"Trailer","externalUrl":"https://video.example.test/watch"}
+        ]}"#;
+        let parsed = parse_stremio_streams_bytes(web_only, "addon.example.test").unwrap();
+        assert!(parsed.sources.is_empty());
+        assert_eq!(parsed.web_links, 2);
+        assert!(parsed.is_web_only());
+
+        let mixed = br#"{"streams":[
+            {"name":"1080p","title":"Sintel.2010.1080p","url":"https://cdn.example.test/a.mkv"},
+            {"name":"1080p","title":"Sintel.2010.1080p","infoHash":"0123456789abcdef0123456789abcdef01234567"},
+            {"name":"720p","title":"Sintel.2010.720p","url":"magnet:?xt=urn:btih:a111111111111111111111111111111111111111"}
+        ]}"#;
+        let parsed = parse_stremio_streams_bytes(mixed, "addon.example.test").unwrap();
+        assert_eq!(parsed.sources.len(), 2);
+        assert_eq!(parsed.web_links, 1);
+        assert!(!parsed.is_web_only());
+
+        let empty =
+            parse_stremio_streams_bytes(br#"{"streams":[]}"#, "addon.example.test").unwrap();
+        assert!(!empty.is_web_only());
+    }
+
+    /// Serves `/stream/movie/{id}.json`: `tt1000001` gets web links only, any
+    /// other id one torrent.
+    async fn serve_web_or_torrent_addon() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut conn, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match conn.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&buf);
+                    let body = if request.contains("tt1000001") {
+                        r#"{"streams":[{"name":"1080p","title":"Sintel.2010.1080p","url":"https://cdn.example.test/a.mkv"}]}"#
+                    } else {
+                        r#"{"streams":[{"name":"1080p","title":"Sintel.2010.1080p","infoHash":"0123456789abcdef0123456789abcdef01234567"}]}"#
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = conn.write_all(reply.as_bytes()).await;
+                    let _ = conn.shutdown().await;
+                });
+            }
+        });
+        base
+    }
+
+    #[tokio::test]
+    async fn aggregator_names_addons_that_sent_only_web_links() {
+        let base = serve_web_or_torrent_addon().await;
+        let agg = SourceAggregator::with_config(SourcesConfig {
+            stremio_addons: vec![format!("{base}/manifest.json")],
+        })
+        .unwrap();
+        assert!(agg.web_only_addons().is_empty());
+
+        assert!(agg.movie_sources("tt1000001").await.unwrap().is_empty());
+        assert_eq!(agg.web_only_addons(), vec!["127.0.0.1".to_owned()]);
+
+        // The next answer with a torrent clears it.
+        assert_eq!(agg.movie_sources("tt1000002").await.unwrap().len(), 1);
+        assert!(agg.web_only_addons().is_empty());
     }
 }

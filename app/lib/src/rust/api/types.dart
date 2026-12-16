@@ -582,14 +582,21 @@ class SourceProviderStatusItem {
   final bool hasConfiguredProviders;
   final List<String> coolingDownHosts;
 
+  /// Stream addons whose latest answer held only web links (debrid or HTTP
+  /// streams, which this app skips) and no torrents.
+  final List<String> webOnlyAddons;
+
   const SourceProviderStatusItem({
     required this.hasConfiguredProviders,
     required this.coolingDownHosts,
+    required this.webOnlyAddons,
   });
 
   @override
   int get hashCode =>
-      hasConfiguredProviders.hashCode ^ coolingDownHosts.hashCode;
+      hasConfiguredProviders.hashCode ^
+      coolingDownHosts.hashCode ^
+      webOnlyAddons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -597,7 +604,8 @@ class SourceProviderStatusItem {
       other is SourceProviderStatusItem &&
           runtimeType == other.runtimeType &&
           hasConfiguredProviders == other.hasConfiguredProviders &&
-          coolingDownHosts == other.coolingDownHosts;
+          coolingDownHosts == other.coolingDownHosts &&
+          webOnlyAddons == other.webOnlyAddons;
 }
 
 /// Summary returned after importing a JSON sources bundle (raw JSON or URL).

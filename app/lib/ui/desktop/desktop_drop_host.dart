@@ -20,7 +20,8 @@ import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
 /// Root desktop window wrapper handling:
-/// - Window-level drag-and-drop (`.torrent` globally, subtitle files in player)
+/// - Window-level drag-and-drop (`.torrent` files and magnet links globally,
+///   subtitle files in player)
 /// - Debounced window size, position & maximized-state persistence
 /// - Mouse Back button (`kBackMouseButton`) navigation
 /// - Global desktop keyboard shortcuts (`Esc`, `Ctrl+F` / `⌘F`, `Ctrl+,` / `⌘,`, `?`)
@@ -248,18 +249,33 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     });
   }
 
+  /// Opens a `.torrent` path or magnet link in Downloads.
+  void _openInDownloads(String torrent) {
+    ref.read(droppedTorrentProvider.notifier).submit(torrent);
+    if (topRoutePath(widget.router) != '/downloads') {
+      unawaited(widget.router.push('/downloads'));
+    }
+  }
+
   void _handleDrop(DropDoneDetails details) {
     if (mounted && _dragging) setState(() => _dragging = false);
     final picked = pickDroppedFile(details.files.map((f) => f.path));
-    if (picked == null) return;
+    if (picked == null) {
+      // No files: a link or text, e.g. a magnet link dragged out of a browser.
+      final text = details.rawText;
+      if (text == null || text.trim().isEmpty) return;
+      final magnet = magnetFromDroppedText(text);
+      if (magnet != null) {
+        _openInDownloads(magnet);
+      } else {
+        _showToast(context.l10n.dropUnsupported);
+      }
+      return;
+    }
 
     switch (picked.kind) {
       case DroppedFileKind.torrent:
-        ref.read(droppedTorrentProvider.notifier).submit(picked.path);
-        final currentPath = topRoutePath(widget.router);
-        if (currentPath != '/downloads') {
-          unawaited(widget.router.push('/downloads'));
-        }
+        _openInDownloads(picked.path);
       case DroppedFileKind.subtitle:
         final handler = activePlayerSubtitleDropHandler;
         if (handler != null) {

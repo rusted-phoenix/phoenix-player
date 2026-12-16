@@ -367,6 +367,9 @@ pub struct SourcesImportSummary {
 pub struct SourceProviderStatusItem {
     pub has_configured_providers: bool,
     pub cooling_down_hosts: Vec<String>,
+    /// Stream addons whose latest answer held only web links (debrid or HTTP
+    /// streams, which this app skips) and no torrents.
+    pub web_only_addons: Vec<String>,
 }
 
 impl From<phoenix_store::StoredSettings> for StoredSettingsItem {

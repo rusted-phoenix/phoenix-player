@@ -574,6 +574,11 @@ class AppLocalizationsEs extends AppLocalizations {
       'Aún no se encontraron fuentes de torrent para este título.';
 
   @override
+  String noSourcesFoundWebOnly(String addons) {
+    return 'No se encontraron fuentes de torrent para este título. $addons solo envió enlaces web (streams debrid o HTTP), que esta app no reproduce. Configura ese addon para que muestre torrents o añade otro en Ajustes.';
+  }
+
+  @override
   String get cachedBadge => 'En caché';
 
   @override
@@ -813,6 +818,11 @@ class AppLocalizationsEs extends AppLocalizations {
       'Aún no se encontraron torrents para este título.';
 
   @override
+  String noTorrentsWebOnly(String addons) {
+    return 'No se encontraron torrents. $addons solo envió enlaces web (debrid o HTTP), que esta app no reproduce.';
+  }
+
+  @override
   String showAllSources(int count) {
     return 'Mostrar las $count fuentes';
   }
@@ -878,7 +888,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get dropTip =>
-      'Consejo: arrastra cualquier archivo .torrent a la ventana para ver su contenido y reproducirlo.';
+      'Consejo: arrastra un archivo .torrent o un enlace magnet desde el navegador a la ventana para ver su contenido y reproducirlo.';
 
   @override
   String get filesInTorrent => 'Archivos del torrent';
@@ -944,18 +954,19 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get dropUnsupported =>
-      'Suelta un archivo .torrent para abrirlo, o un archivo de subtítulos mientras ves algo.';
+      'Suelta un archivo .torrent o un enlace magnet para abrirlo, o un archivo de subtítulos mientras ves algo.';
 
   @override
   String get dropTorrentOrSubtitle =>
-      'Suelta un .torrent o un archivo de subtítulos';
+      'Suelta un .torrent, un enlace magnet o un archivo de subtítulos';
 
   @override
-  String get dropTorrentToOpen => 'Suelta un archivo .torrent para abrirlo';
+  String get dropTorrentToOpen =>
+      'Suelta un archivo .torrent o un enlace magnet para abrirlo';
 
   @override
   String get dropTorrentOrSubtitleHint =>
-      'Los subtítulos (.srt, .vtt, .ass) se cargan directamente en el reproductor; los archivos .torrent se abren en Descargas.';
+      'Los subtítulos (.srt, .vtt, .ass) se cargan directamente en el reproductor; los archivos .torrent y los enlaces magnet se abren en Descargas.';
 
   @override
   String get dropTorrentToOpenHint =>

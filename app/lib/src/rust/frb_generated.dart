@@ -4058,11 +4058,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SourceProviderStatusItem dco_decode_source_provider_status_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return SourceProviderStatusItem(
       hasConfiguredProviders: dco_decode_bool(arr[0]),
       coolingDownHosts: dco_decode_list_String(arr[1]),
+      webOnlyAddons: dco_decode_list_String(arr[2]),
     );
   }
 
@@ -5430,9 +5431,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_hasConfiguredProviders = sse_decode_bool(deserializer);
     var var_coolingDownHosts = sse_decode_list_String(deserializer);
+    var var_webOnlyAddons = sse_decode_list_String(deserializer);
     return SourceProviderStatusItem(
       hasConfiguredProviders: var_hasConfiguredProviders,
       coolingDownHosts: var_coolingDownHosts,
+      webOnlyAddons: var_webOnlyAddons,
     );
   }
 
@@ -6726,6 +6729,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.hasConfiguredProviders, serializer);
     sse_encode_list_String(self.coolingDownHosts, serializer);
+    sse_encode_list_String(self.webOnlyAddons, serializer);
   }
 
   @protected

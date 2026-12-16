@@ -164,11 +164,14 @@ class _Empty extends ConsumerWidget {
     final status = ref.watch(sourceProviderStatusProvider);
     final hasProviders = status?.hasConfiguredProviders ?? configured;
     final cooling = status?.coolingDownHosts ?? const <String>[];
+    final webOnly = status?.webOnlyAddons ?? const <String>[];
     final String text;
     if (loading) {
       text = l.searchingProviders;
     } else if (!hasProviders) {
       text = '${l.noSourcesConfigured}\n${l.noSourcesConfiguredHint}';
+    } else if (webOnly.isNotEmpty) {
+      text = l.noSourcesFoundWebOnly(webOnly.join(', '));
     } else if (cooling.isNotEmpty) {
       text = l.noSourcesFoundCooling(cooling.join(', '));
     } else {

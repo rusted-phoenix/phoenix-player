@@ -659,6 +659,18 @@ void main() {
       expect(parseLaunchTorrentPath(const ['--play', 'magnet:?xt=urn:btih:abc']), isNull);
     });
 
+    test('magnetFromDroppedText finds a magnet link in dropped link or text', () {
+      const magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sintel';
+      // A browser link drop: the URL format, then the same link as plain text.
+      expect(magnetFromDroppedText('$magnet\n$magnet'), magnet);
+      expect(magnetFromDroppedText('  watch this: <$magnet> now'), magnet);
+      expect(magnetFromDroppedText('MAGNET:?xt=urn:btih:abc'), 'MAGNET:?xt=urn:btih:abc');
+      expect(magnetFromDroppedText('https://video.example.test/page'), isNull);
+      expect(magnetFromDroppedText('magnet:?dn=no-hash'), isNull);
+      expect(magnetFromDroppedText(''), isNull);
+      expect(magnetFromDroppedText(null), isNull);
+    });
+
     test('sanitizeWindowBounds keeps valid multi-monitor bounds and rejects minimized sentinels', () {
       final normal = sanitizeWindowBounds(x: -1200, y: 80, width: 1440, height: 900);
       expect(normal, isNotNull);

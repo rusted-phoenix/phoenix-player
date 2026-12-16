@@ -793,6 +793,7 @@ class SourcesSection extends ConsumerWidget {
     final status = ref.watch(sourceProviderStatusProvider);
     final hasProviders = status?.hasConfiguredProviders ?? configured;
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
+    final webOnlyAddons = status?.webOnlyAddons ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -830,6 +831,7 @@ class SourcesSection extends ConsumerWidget {
           cachedHashes: cachedHashes,
           hasConfiguredProviders: hasProviders,
           coolingDownHosts: coolingHosts,
+          webOnlyAddons: webOnlyAddons,
           onConfigureSources: () => unawaited(context.push('/settings')),
           fits: ref.watch(sourceFitsProvider),
           downloadFits: ref.watch(sourceDownloadFitsProvider),
@@ -947,6 +949,7 @@ class TorrentSourcesList extends StatefulWidget {
     this.onDownload,
     this.hasConfiguredProviders = true,
     this.coolingDownHosts = const [],
+    this.webOnlyAddons = const [],
     this.onConfigureSources,
     this.fits,
     this.downloadFits,
@@ -962,6 +965,10 @@ class TorrentSourcesList extends StatefulWidget {
   final ValueChanged<SourceItem>? onDownload;
   final bool hasConfiguredProviders;
   final List<String> coolingDownHosts;
+
+  /// Addons that last answered with web links only (debrid or HTTP), which
+  /// are skipped; named in the empty state so it says why nothing shows.
+  final List<String> webOnlyAddons;
   final VoidCallback? onConfigureSources;
 
   /// Whether a source fits on the drive; the ones that don't are greyed out
@@ -1051,9 +1058,11 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
         );
       }
 
-      final hint = widget.coolingDownHosts.isNotEmpty
-          ? context.l10n.noSourcesFoundCooling(widget.coolingDownHosts.join(', '))
-          : context.l10n.noSourcesFound;
+      final hint = widget.webOnlyAddons.isNotEmpty
+          ? context.l10n.noSourcesFoundWebOnly(widget.webOnlyAddons.join(', '))
+          : widget.coolingDownHosts.isNotEmpty
+              ? context.l10n.noSourcesFoundCooling(widget.coolingDownHosts.join(', '))
+              : context.l10n.noSourcesFound;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         decoration: phoenixPanelDecoration(),

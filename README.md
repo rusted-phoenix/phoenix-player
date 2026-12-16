@@ -53,8 +53,8 @@ libmpv. There is no server behind it, no account to create and no telemetry.
 
 Phoenix Player comes with no stream sources. Out of the box you can:
 
-- open a `.torrent` file (drag it onto the window) or paste a magnet link under
-  **Downloads**;
+- open a `.torrent` file or a magnet link (drag it onto the window, or paste the link
+  under **Downloads**);
 - browse movie and show information from Cinemeta, Stremio's public metadata
   catalog.
 

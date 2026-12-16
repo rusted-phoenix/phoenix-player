@@ -14,8 +14,9 @@ import 'types.dart';
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
-/// Live status of configured stream providers (whether any are enabled, and any
-/// hosts currently cooling down after HTTP `429`/`403`/`503`).
+/// Live status of configured stream providers (whether any are enabled, any
+/// hosts currently cooling down after HTTP `429`/`403`/`503`, and addons that
+/// last answered with web links only).
 SourceProviderStatusItem sourcesProviderStatus() =>
     RustLib.instance.api.crateApiSourcesSourcesProviderStatus();
 

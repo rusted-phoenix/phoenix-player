@@ -4538,9 +4538,11 @@ impl SseDecode for crate::api::types::SourceProviderStatusItem {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_hasConfiguredProviders = <bool>::sse_decode(deserializer);
         let mut var_coolingDownHosts = <Vec<String>>::sse_decode(deserializer);
+        let mut var_webOnlyAddons = <Vec<String>>::sse_decode(deserializer);
         return crate::api::types::SourceProviderStatusItem {
             has_configured_providers: var_hasConfiguredProviders,
             cooling_down_hosts: var_coolingDownHosts,
+            web_only_addons: var_webOnlyAddons,
         };
     }
 }
@@ -5783,6 +5785,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::SourceProviderStatusIt
         [
             self.has_configured_providers.into_into_dart().into_dart(),
             self.cooling_down_hosts.into_into_dart().into_dart(),
+            self.web_only_addons.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6965,6 +6968,7 @@ impl SseEncode for crate::api::types::SourceProviderStatusItem {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.has_configured_providers, serializer);
         <Vec<String>>::sse_encode(self.cooling_down_hosts, serializer);
+        <Vec<String>>::sse_encode(self.web_only_addons, serializer);
     }
 }
 

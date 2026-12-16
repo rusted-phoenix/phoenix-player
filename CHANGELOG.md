@@ -13,10 +13,13 @@ also its release notes on GitHub.
 - Each series remembers the audio track and subtitles you choose, including subtitles off, so the next episode starts the same way. Phoenix looks for the same language first, then the same track name, and uses the track's position when a file labels neither.
 - The player shows when the video will end, taking playback speed into account. On Android TV it was already there.
 - Mini player on Windows and macOS: keep watching in a small window that stays on top of other apps, then go back to the full window where you left it.
+- Drag a magnet link from your browser onto the window on Windows and macOS to open it in Downloads, the same as a .torrent file.
 
 ### Fixed
 
 - On Android TV, Audio & subtitles sometimes opened with nothing selected when a video had several audio tracks, and the remote did nothing until you pressed Back. It now always opens on the subtitle that is on.
+- When an addon sends only web links (debrid or HTTP streams), which Phoenix doesn't play, the sources list now names that addon instead of just saying no torrents were found.
+- The "rate-limited or cooling down" hint under an empty sources list now shows up as soon as the search ends, not only after a settings change.
 
 ## [1.4.0] - 2026-12-16
 

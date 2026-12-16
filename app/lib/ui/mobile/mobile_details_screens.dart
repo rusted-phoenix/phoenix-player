@@ -888,6 +888,7 @@ class _SourcesSection extends ConsumerWidget {
     final status = ref.watch(sourceProviderStatusProvider);
     final hasProviders = status?.hasConfiguredProviders ?? configured;
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
+    final webOnlyAddons = status?.webOnlyAddons ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -960,9 +961,11 @@ class _SourcesSection extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              coolingHosts.isNotEmpty
-                  ? context.l10n.noTorrentsCooling(coolingHosts.join(', '))
-                  : context.l10n.noTorrentsFound,
+              webOnlyAddons.isNotEmpty
+                  ? context.l10n.noTorrentsWebOnly(webOnlyAddons.join(', '))
+                  : coolingHosts.isNotEmpty
+                      ? context.l10n.noTorrentsCooling(coolingHosts.join(', '))
+                      : context.l10n.noTorrentsFound,
               style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body, height: 1.4),
             ),
           ),

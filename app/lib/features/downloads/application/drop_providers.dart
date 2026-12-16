@@ -38,6 +38,19 @@ DroppedFileKind classifyDroppedPath(String path) {
   return null;
 }
 
+/// The first magnet link in text dropped onto the window (a link dragged out of
+/// a browser, or selected text), or `null` when there is none.
+String? magnetFromDroppedText(String? text) {
+  if (text == null) return null;
+  for (final token in text.split(RegExp(r'\s+'))) {
+    final t = token.replaceAll(RegExp(r'''^[<"']+|[>"']+$'''), '');
+    if (t.length > 8 && t.substring(0, 8).toLowerCase() == 'magnet:?' && t.contains('xt=')) {
+      return t;
+    }
+  }
+  return null;
+}
+
 /// Parses a `.torrent` file path passed on the command line (either `--open-torrent <path>`
 /// or a standalone positional `.torrent` argument from Windows "Open with").
 String? parseLaunchTorrentPath(List<String> args) {
@@ -61,7 +74,8 @@ String? parseLaunchTorrentPath(List<String> args) {
   return null;
 }
 
-/// A `.torrent` path dropped onto the window (or launched via OS "Open with").
+/// A `.torrent` path or magnet link dropped onto the window (or a `.torrent`
+/// launched via OS "Open with").
 class DroppedTorrentRequest {
   const DroppedTorrentRequest({required this.path, required this.seq});
 
@@ -75,7 +89,8 @@ class DroppedTorrentNotifier extends Notifier<DroppedTorrentRequest?> {
   @override
   DroppedTorrentRequest? build() => null;
 
-  /// Submits a `.torrent` path for [DesktopDownloadsScreen] to load & inspect.
+  /// Submits a `.torrent` path or magnet link for [DesktopDownloadsScreen] to
+  /// load & inspect.
   void submit(String path) {
     final trimmed = path.trim();
     if (trimmed.isEmpty) return;
@@ -83,7 +98,7 @@ class DroppedTorrentNotifier extends Notifier<DroppedTorrentRequest?> {
   }
 }
 
-/// Latest `.torrent` dropped onto the desktop window.
+/// Latest `.torrent` or magnet link dropped onto the desktop window.
 final droppedTorrentProvider =
     NotifierProvider<DroppedTorrentNotifier, DroppedTorrentRequest?>(DroppedTorrentNotifier.new);
 

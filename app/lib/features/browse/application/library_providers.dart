@@ -343,9 +343,18 @@ final movieSourcesProvider = FutureProvider.autoDispose.family<List<SourceItem>,
       return await catalog.fetchMovieSources(imdbId: imdbId);
     } catch (_) {
       return const [];
+    } finally {
+      _refreshSourceStatus(ref);
     }
   },
 );
+
+/// Rereads [sourceProviderStatusProvider] once a source query has finished, so
+/// the empty state names the hosts that cooled down or answered with web links
+/// only during that query (the status is otherwise read once per settings change).
+void _refreshSourceStatus(Ref ref) {
+  if (ref.mounted) ref.invalidate(sourceProviderStatusProvider);
+}
 
 /// Query key for live multi-provider episode torrent lookup.
 typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
@@ -363,6 +372,8 @@ final episodeSourcesProvider =
       );
     } catch (_) {
       return const [];
+    } finally {
+      _refreshSourceStatus(ref);
     }
   },
 );
