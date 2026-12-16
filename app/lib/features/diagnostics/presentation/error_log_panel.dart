@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/diagnostics.dart' as diagnostics;
+import '../../../src/rust/api/types.dart' show ErrorLogStatusItem;
 import '../../../ui/desktop/window_chrome.dart' show isDesktopHost;
 import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_theme.dart';
@@ -25,7 +26,7 @@ class ErrorLogPanel extends ConsumerStatefulWidget {
 }
 
 class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
-  int? _entries;
+  ErrorLogStatusItem? _status;
   String? _notice;
   bool _noticeIsError = false;
 
@@ -43,13 +44,13 @@ class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
   }
 
   void _recount() {
-    int? entries;
+    ErrorLogStatusItem? status;
     try {
-      entries = diagnostics.errorLogStatus().entries;
+      status = diagnostics.errorLogStatus();
     } catch (_) {
-      entries = null; // Not started (tests): show no count.
+      status = null; // Not started: show no count.
     }
-    if (mounted) setState(() => _entries = entries);
+    if (mounted) setState(() => _status = status);
   }
 
   void _say(String text, {bool error = false}) {
@@ -94,15 +95,16 @@ class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final entries = _entries;
-    final empty = entries == null || entries == 0;
+    final status = _status;
+    // Copy and Clear also cover the app's own warnings, which aren't counted.
+    final empty = status == null || status.entries == 0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            entries == null ? l.errorLogTitle : l.errorLogCount(entries),
+            status == null ? l.errorLogTitle : l.errorLogCount(status.errors),
             style: const TextStyle(
               color: PhoenixColors.textPrimary,
               fontSize: PhoenixType.body,
@@ -127,7 +129,7 @@ class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
                   label: Text(l.errorLogCopy),
                   style: phoenixOutlinedButtonStyle(),
                 ),
-              if (isDesktopHost)
+              if (isDesktopHost && !isTvUi)
                 OutlinedButton.icon(
                   onPressed: _openFolder,
                   icon: const Icon(Icons.folder_open_rounded, size: 15),

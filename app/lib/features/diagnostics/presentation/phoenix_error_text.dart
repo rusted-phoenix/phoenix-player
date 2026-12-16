@@ -58,8 +58,11 @@ class PhoenixErrorText extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Flexible(
+          // A huge error (a server's whole HTML page) is cut; the log has it all.
           child: Text(
             text,
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
             textAlign: center ? TextAlign.center : TextAlign.start,
             style: const TextStyle(
               color: PhoenixColors.textSecondary,

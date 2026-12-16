@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show AnyhowException;
 
 import '../../../l10n/l10n.dart';
@@ -26,22 +28,26 @@ String friendlyError(Object err) {
     return currentL10n.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble()));
   }
   var msg = err is AnyhowException ? err.message : '$err';
-  msg = msg
-      .replaceFirst(RegExp(r'^AnyhowException\('), '')
-      .replaceFirst(RegExp(r'\)$'), '');
+  final wrapped = msg.startsWith('AnyhowException(');
+  if (wrapped) msg = msg.substring('AnyhowException('.length);
+  var cut = false;
   for (final marker in const ['Stack backtrace', 'Caused by:']) {
     final idx = msg.indexOf(marker);
-    if (idx >= 0) msg = msg.substring(0, idx);
+    if (idx >= 0) {
+      msg = msg.substring(0, idx);
+      cut = true;
+    }
   }
+  msg = msg.trim();
+  // The wrapper's closing parenthesis is still there when nothing was cut after
+  // it; any other ")" belongs to the message ("... (os error 5)").
+  if (wrapped && !cut && msg.endsWith(')')) msg = msg.substring(0, msg.length - 1);
   msg = msg
       .replaceFirst(RegExp(r'^sources network error:\s*', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^sources parse error:\s*', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^invalid source query:\s*', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^(Exception|PlatformException):\s*'), '')
       .trim();
-  if (msg.contains('404 Not Found')) {
-    return currentL10n.errorNoManifest;
-  }
   return msg.isEmpty ? currentL10n.operationFailed : msg;
 }
 
@@ -65,6 +71,9 @@ final ValueNotifier<int> errorLogRevision = ValueNotifier<int>(0);
 /// Errors already written, so an error shown on every rebuild is logged once.
 final Expando<bool> _logged = Expando<bool>('logged error');
 
+/// The last error that couldn't be marked in [_logged] (a string, a record).
+String? _lastUnmarked;
+
 /// Writes [error] to the on-device error log under [source] (`downloads`,
 /// `settings`, ...), with [shown] as its one-line message (default: its short
 /// text). An error object is written once however often this is called. Never
@@ -74,7 +83,11 @@ void logError(String source, Object error, {StackTrace? stack, String? shown}) {
     if (_logged[error] == true) return;
     _logged[error] = true;
   } on ArgumentError {
-    // Strings, numbers and records can't be marked: log them every time.
+    // Strings, numbers and records can't be marked: skip one that repeats the
+    // last such error (the same text shown again on a rebuild).
+    final key = '$source\u0000$error';
+    if (key == _lastUnmarked) return;
+    _lastUnmarked = key;
   }
   try {
     diagnostics.logError(
@@ -82,9 +95,21 @@ void logError(String source, Object error, {StackTrace? stack, String? shown}) {
       message: shown ?? friendlyError(error),
       detail: errorDetail(error, stack),
     );
-    errorLogRevision.value++;
+    _bumpRevision();
   } catch (_) {
     // The log is a help, never a reason to fail.
+  }
+}
+
+/// Tells listeners (the Settings panel) the log changed, after the current
+/// frame when this runs during a build: errors shown inline are logged from
+/// `build`, and a listener's setState must not run in the middle of it.
+void _bumpRevision() {
+  final binding = WidgetsBinding.instance;
+  if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+    binding.addPostFrameCallback((_) => errorLogRevision.value++);
+  } else {
+    errorLogRevision.value++;
   }
 }
 

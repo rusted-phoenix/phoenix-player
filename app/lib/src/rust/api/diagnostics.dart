@@ -27,7 +27,7 @@ void logError({
 /// The whole error log as text, oldest first (empty when nothing was logged).
 String errorLogText() => RustLib.instance.api.crateApiDiagnosticsErrorLogText();
 
-/// How many entries the error log holds.
+/// How many entries the error log holds, and how many are errors.
 ErrorLogStatusItem errorLogStatus() =>
     RustLib.instance.api.crateApiDiagnosticsErrorLogStatus();
 

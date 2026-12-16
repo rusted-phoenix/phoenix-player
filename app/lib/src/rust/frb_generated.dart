@@ -3649,9 +3649,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ErrorLogStatusItem dco_decode_error_log_status_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 1)
-      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
-    return ErrorLogStatusItem(entries: dco_decode_u_32(arr[0]));
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ErrorLogStatusItem(
+      entries: dco_decode_u_32(arr[0]),
+      errors: dco_decode_u_32(arr[1]),
+    );
   }
 
   @protected
@@ -4766,7 +4769,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_entries = sse_decode_u_32(deserializer);
-    return ErrorLogStatusItem(entries: var_entries);
+    var var_errors = sse_decode_u_32(deserializer);
+    return ErrorLogStatusItem(entries: var_entries, errors: var_errors);
   }
 
   @protected
@@ -6227,6 +6231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.entries, serializer);
+    sse_encode_u_32(self.errors, serializer);
   }
 
   @protected

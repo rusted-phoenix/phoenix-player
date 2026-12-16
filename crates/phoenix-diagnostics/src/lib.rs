@@ -10,13 +10,15 @@
 //! `magnet:?`. The file is capped at [`DEFAULT_MAX_BYTES`]; when full it moves to
 //! `<name>.old.log` (one generation) and a new file starts.
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::{Captures, Regex};
+use tracing::callsite::Identifier;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::Layer;
@@ -30,6 +32,10 @@ pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024;
 const MAX_DETAIL_BYTES: usize = 4 * 1024;
 /// Most detail lines kept per entry.
 const MAX_DETAIL_LINES: usize = 40;
+/// A tracing event from the same place in the code is written at most once
+/// in this window, so a warning repeated per title or per poll can't fill
+/// the log.
+const TRACING_REPEAT_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// Errors from reading or writing the log file.
 #[derive(Debug, thiserror::Error)]
@@ -57,12 +63,22 @@ impl Severity {
     }
 }
 
+/// Entry counts of the log ([`ErrorLog::counts`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LogCounts {
+    /// Every entry, errors and warnings.
+    pub entries: usize,
+    /// Entries marked `ERROR`.
+    pub errors: usize,
+}
+
 /// The on-device error log file (see the crate docs).
 #[derive(Debug)]
 pub struct ErrorLog {
     path: PathBuf,
     old_path: PathBuf,
-    home: Option<String>,
+    /// The home folder in each slash style (see [`home_patterns`]).
+    home: Vec<Regex>,
     max_bytes: u64,
     lock: Mutex<()>,
 }
@@ -79,7 +95,8 @@ impl ErrorLog {
         let old_path = path.with_file_name(format!("{stem}.old.log"));
         let home = home
             .map(|h| h.to_string_lossy().trim_end_matches(['/', '\\']).to_owned())
-            .filter(|h| h.len() >= 3);
+            .map(|h| home_patterns(&h))
+            .unwrap_or_default();
         Self {
             path,
             old_path,
@@ -143,13 +160,26 @@ impl ErrorLog {
         Ok(out)
     }
 
-    /// How many entries the log holds.
+    /// How many entries the log holds (errors and warnings).
     pub fn entry_count(&self) -> Result<usize, ErrorLogError> {
-        Ok(self
-            .text()?
+        Ok(self.counts()?.entries)
+    }
+
+    /// How many entries the log holds, and how many of them are errors.
+    pub fn counts(&self) -> Result<LogCounts, ErrorLogError> {
+        let text = self.text()?;
+        let mut counts = LogCounts::default();
+        for line in text
             .lines()
             .filter(|l| l.as_bytes().first().is_some_and(u8::is_ascii_digit))
-            .count())
+        {
+            counts.entries += 1;
+            // `YYYY-MM-DD HH:MM:SSZ LEVEL source: message`
+            if line.split_whitespace().nth(2) == Some(Severity::Error.label()) {
+                counts.errors += 1;
+            }
+        }
+        Ok(counts)
     }
 
     /// Deletes every entry.
@@ -172,8 +202,8 @@ impl ErrorLog {
         message: &str,
         detail: Option<&str>,
     ) -> String {
-        let home = self.home.as_deref();
-        let message = redact(&single_line(message), home);
+        let home = self.home.as_slice();
+        let message = redact_with(&single_line(message), home);
         let source = single_line(source);
         let mut entry = format!(
             "{} {:<5} {source}: {message}\n",
@@ -184,7 +214,7 @@ impl ErrorLog {
         let detail = detail
             .map(str::trim)
             .filter(|d| !d.is_empty())
-            .map(|d| redact(truncate(d, MAX_DETAIL_BYTES), home))
+            .map(|d| redact_with(truncate(d, MAX_DETAIL_BYTES), home))
             .filter(|d| d.trim() != message.trim());
         if let Some(detail) = detail {
             for line in detail
@@ -206,6 +236,33 @@ impl ErrorLog {
 /// host (`https://addon.example.test/…`), user names and passwords in them are
 /// dropped, and magnet links become `magnet:?…`.
 pub fn redact(text: &str, home: Option<&str>) -> String {
+    redact_with(text, &home.map(home_patterns).unwrap_or_default())
+}
+
+/// Patterns for `home` written with `\`, `/` and `\\` (JSON) separators, each
+/// matching only the whole folder: `C:\Users\Al` must not turn
+/// `C:\Users\Alice` into `~ice`. Nothing for a root-like home (`/`, `C:`).
+fn home_patterns(home: &str) -> Vec<Regex> {
+    if home.len() < 3 {
+        return Vec::new();
+    }
+    [
+        home.to_owned(),
+        home.replace('\\', "/"),
+        home.replace('\\', "\\\\"),
+    ]
+    .iter()
+    .filter_map(|v| {
+        Regex::new(&format!(
+            r"(?i){}(?P<after>[^\p{{L}}\p{{N}}_.\-]|$)",
+            regex::escape(v)
+        ))
+        .ok()
+    })
+    .collect()
+}
+
+fn redact_with(text: &str, home: &[Regex]) -> String {
     static URL: OnceLock<Regex> = OnceLock::new();
     static MAGNET: OnceLock<Regex> = OnceLock::new();
     // Provably valid literal patterns.
@@ -220,17 +277,8 @@ pub fn redact(text: &str, home: Option<&str>) -> String {
     });
 
     let mut out = text.to_owned();
-    if let Some(home) = home.filter(|h| h.len() >= 3) {
-        let variants = [
-            home.to_owned(),
-            home.replace('\\', "/"),
-            home.replace('\\', "\\\\"),
-        ];
-        for v in variants {
-            if let Ok(re) = Regex::new(&format!("(?i){}", regex::escape(&v))) {
-                out = re.replace_all(&out, "~").into_owned();
-            }
-        }
+    for re in home {
+        out = re.replace_all(&out, "~${after}").into_owned();
     }
     out = magnet.replace_all(&out, "magnet:?…").into_owned();
     url.replace_all(&out, |c: &Captures<'_>| {
@@ -300,16 +348,40 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
     let ours = filter_fn(|meta| meta.target().starts_with("phoenix"));
-    ErrorLogLayer { log }.with_filter(LevelFilter::WARN.and(ours))
+    ErrorLogLayer {
+        log,
+        last_written: Mutex::new(HashMap::new()),
+    }
+    .with_filter(LevelFilter::WARN.and(ours))
 }
 
 struct ErrorLogLayer {
     log: Arc<ErrorLog>,
+    /// When each event callsite was last written ([`TRACING_REPEAT_WINDOW`]).
+    last_written: Mutex<HashMap<Identifier, Instant>>,
+}
+
+impl ErrorLogLayer {
+    /// Whether an event from `callsite` may be written now (and notes it).
+    fn should_write(&self, callsite: Identifier) -> bool {
+        let now = Instant::now();
+        let mut last = self.last_written.lock().unwrap_or_else(|e| e.into_inner());
+        match last.get(&callsite) {
+            Some(at) if now.duration_since(*at) < TRACING_REPEAT_WINDOW => false,
+            _ => {
+                last.insert(callsite, now);
+                true
+            }
+        }
+    }
 }
 
 impl<S: Subscriber> Layer<S> for ErrorLogLayer {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
         let meta = event.metadata();
+        if !self.should_write(meta.callsite()) {
+            return;
+        }
         let severity = if *meta.level() == Level::ERROR {
             Severity::Error
         } else {
@@ -385,6 +457,126 @@ mod tests {
         assert!(!out.contains("0123456789abcdef"), "{out}");
         assert!(out.contains("stremio://addon.example.test/…"), "{out}");
         assert!(!out.contains("/key/"), "{out}");
+    }
+
+    #[test]
+    fn parallel_writers_across_rotation_never_tear_an_entry() {
+        let (dir, log) = temp_log("parallel");
+        let log = Arc::new(log.with_max_bytes(8 * 1024));
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let log = Arc::clone(&log);
+                std::thread::spawn(move || {
+                    for i in 0..200 {
+                        log.record(
+                            Severity::Error,
+                            "stress",
+                            &format!("thread {t} entry {i}"),
+                            Some("line one\nline two"),
+                        )
+                        .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert!(fs::metadata(log.path()).unwrap().len() <= 8 * 1024);
+        let text = log.text().unwrap();
+        let mut expect_detail = 0;
+        for line in text.lines() {
+            if expect_detail > 0 {
+                assert!(line.starts_with("    line "), "torn entry: {line:?}");
+                expect_detail -= 1;
+            } else {
+                assert!(
+                    line.as_bytes()[0].is_ascii_digit() && line.contains("ERROR stress: thread "),
+                    "torn entry: {line:?}"
+                );
+                expect_detail = 2;
+            }
+        }
+        assert_eq!(expect_detail, 0);
+        assert_eq!(log.counts().unwrap().errors, log.counts().unwrap().entries);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn huge_and_multibyte_details_are_cut_on_a_char_boundary() {
+        let (dir, log) = temp_log("multibyte");
+        let detail = "é🎬".repeat(5000) + "\n" + &"x\n".repeat(500);
+        log.record(Severity::Error, "test", &"ü".repeat(100), Some(&detail))
+            .unwrap();
+        let text = log.text().unwrap();
+        assert!(text.len() < 5 * 1024, "{}", text.len());
+        assert!(text.lines().count() <= 1 + MAX_DETAIL_LINES);
+        assert_eq!(log.entry_count().unwrap(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn redaction_survives_odd_homes_and_addresses() {
+        // Regex metacharacters in the home folder are taken literally.
+        let out = redact(
+            r"C:\Users\a.b (c)+\x C:\Users\aXb (c)+\x",
+            Some(r"C:\Users\a.b (c)+"),
+        );
+        assert_eq!(out, r"~\x C:\Users\aXb (c)+\x", "{out}");
+        // No home, or a root-like one: nothing but addresses change.
+        assert_eq!(redact("/ is root", Some("/")), "/ is root");
+        assert_eq!(redact("plain text", None), "plain text");
+        let out = redact(
+            "a (https://addon.example.test/key/manifest.json) b [http://[::1]:8080/x] c https://host.example.test:443 d",
+            None,
+        );
+        assert!(out.contains("(https://addon.example.test/…)"), "{out}");
+        assert!(!out.contains("key"), "{out}");
+        assert!(out.contains("https://host.example.test:443 d"), "{out}");
+        // A magnet inside a URL query is cut too.
+        let out = redact("https://x.example.test/?m=magnet:?xt=urn:btih:a111", None);
+        assert!(!out.contains("a111"), "{out}");
+    }
+
+    #[test]
+    fn home_is_only_replaced_as_a_whole_folder() {
+        let out = redact(
+            r"D:\Profiles\Al\a.mkv D:\Profiles\Alice\b.mkv D:\Profiles\Al",
+            Some(r"D:\Profiles\Al"),
+        );
+        assert_eq!(out, r"~\a.mkv D:\Profiles\Alice\b.mkv ~", "{out}");
+    }
+
+    #[test]
+    fn counts_errors_apart_from_warnings() {
+        let (dir, log) = temp_log("counts");
+        log.record(Severity::Error, "downloads", "bad", None)
+            .unwrap();
+        log.record(Severity::Warning, "phoenix_sources", "ERROR in text", None)
+            .unwrap();
+        assert_eq!(
+            log.counts().unwrap(),
+            LogCounts {
+                entries: 2,
+                errors: 1
+            }
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_repeated_warning_is_written_once() {
+        let (dir, log) = temp_log("repeat-warn");
+        let log = Arc::new(log);
+        let subscriber = tracing_subscriber::registry().with(tracing_layer(Arc::clone(&log)));
+        tracing::subscriber::with_default(subscriber, || {
+            for imdb in ["tt0000001", "tt0000002", "tt0000003"] {
+                tracing::warn!(target: "phoenix_sources", imdb, "stremio movie source query failed");
+            }
+            tracing::warn!(target: "phoenix_sources", "another warning");
+        });
+        assert_eq!(log.entry_count().unwrap(), 2, "{}", log.text().unwrap());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -6,9 +6,11 @@ import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/features/diagnostics/presentation/error_log_panel.dart';
 import 'package:phoenix/features/diagnostics/presentation/error_notice_host.dart';
 import 'package:phoenix/features/diagnostics/presentation/phoenix_error_text.dart';
+import 'package:phoenix/features/sources/presentation/sources_section.dart' show addonErrorText;
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/frb_generated.dart';
+import 'package:phoenix/ui/theme/phoenix_focus.dart' show debugTvUiOverride;
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
 typedef _Entry = ({String source, String message, String? detail});
@@ -23,7 +25,8 @@ class _LogApi implements RustLibApi {
   }
 
   @override
-  ErrorLogStatusItem crateApiDiagnosticsErrorLogStatus() => ErrorLogStatusItem(entries: entries.length);
+  ErrorLogStatusItem crateApiDiagnosticsErrorLogStatus() =>
+      ErrorLogStatusItem(entries: entries.length, errors: entries.length);
 
   @override
   void crateApiDiagnosticsClearErrorLog() => entries.clear();
@@ -59,6 +62,29 @@ void main() {
     expect(friendlyError(_rustError()), 'could not open the cache folder');
     expect(friendlyError('AnyhowException(no peers)'), 'no peers');
     expect(friendlyError(Exception('disk full')), 'disk full');
+  });
+
+  test('friendlyError keeps parentheses that belong to the message', () {
+    expect(friendlyError(AnyhowException('Access is denied. (os error 5)')), 'Access is denied. (os error 5)');
+    expect(friendlyError('AnyhowException(Access is denied. (os error 5))'), 'Access is denied. (os error 5)');
+    expect(
+      friendlyError(const FileSystemLikeError('Cannot open file (OS Error: Access is denied, errno = 5)')),
+      'Cannot open file (OS Error: Access is denied, errno = 5)',
+    );
+  });
+
+  test('a 404 means "no manifest" only for addon addresses', () {
+    final err = AnyhowException('catalog request failed: HTTP 404 Not Found');
+    expect(friendlyError(err), 'catalog request failed: HTTP 404 Not Found');
+    expect(addonErrorText(friendlyError(err)), contains('manifest.json'));
+  });
+
+  test('a string error shown again is not logged again', () {
+    logError('home', 'catalog offline');
+    logError('home', 'catalog offline');
+    expect(api.entries, hasLength(1));
+    logError('home', 'something else');
+    expect(api.entries, hasLength(2));
   });
 
   test('reportError logs the full error once and returns the short text', () {
@@ -116,6 +142,86 @@ void main() {
     expect(api.entries.single.source, 'home');
   });
 
+  testWidgets('an error logged while another widget builds updates the panel after the frame', (tester) async {
+    final err = _rustError();
+    await tester.pumpWidget(_app(const ErrorLogPanel()));
+    expect(find.text('No errors logged'), findsOneWidget);
+    // The panel and an inline error on screen together (phone tabs stay alive).
+    await tester.pumpWidget(
+      _app(Column(children: [const ErrorLogPanel(), PhoenixErrorText.error(err, source: 'home')])),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump();
+    expect(find.text('1 error logged'), findsOneWidget);
+  });
+
+  testWidgets('a burst of errors shows only the newest, for the full time', (tester) async {
+    await tester.pumpWidget(_app(const SizedBox.expand()));
+    for (var i = 0; i < 20; i++) {
+      reportError('downloads', Exception('failure $i'));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('failure 19'), findsOneWidget);
+    expect(find.textContaining('failure 1'), findsOneWidget); // only "failure 19"
+    expect(api.entries, hasLength(20));
+    // The newest one still gets its whole time on screen.
+    await tester.pump(errorNoticeDuration - const Duration(seconds: 2));
+    expect(find.text('failure 19'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('failure 19'), findsNothing);
+  });
+
+  testWidgets('a very long error fits a phone screen', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      // Laid out like the Home and Browse load-error views.
+      _app(
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_rounded, size: 36),
+              const SizedBox(height: 12),
+              PhoenixErrorText.error(Exception('<html> ${'x ' * 4000}'), source: 'home', center: true),
+              const SizedBox(height: 16),
+              const Text('Retry'),
+            ],
+          ),
+        ),
+      ),
+    );
+    showErrorNotice('word ' * 400);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    await tester.pump(errorNoticeDuration);
+  });
+
+  testWidgets('on TV the panel has no Copy or Open folder, and the notice takes no focus', (tester) async {
+    debugTvUiOverride = true;
+    addTearDown(() => debugTvUiOverride = null);
+    logError('player', Exception('tv failure'));
+    await tester.pumpWidget(_app(const ErrorLogPanel()));
+    expect(find.text('1 error logged'), findsOneWidget);
+    expect(find.text('Copy log'), findsNothing);
+    expect(find.text('Open folder'), findsNothing);
+    expect(find.text('Clear log'), findsOneWidget);
+
+    showErrorNotice('tv notice');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.ancestor(of: find.text('tv notice'), matching: find.byType(IgnorePointer)),
+      findsWidgets,
+    );
+    expect(find.ancestor(of: find.text('tv notice'), matching: find.byType(GestureDetector)), findsNothing);
+    await tester.pump(errorNoticeDuration);
+  });
+
   testWidgets('the error log panel counts entries and clears them', (tester) async {
     logError('player', Exception('first'));
     logError('player', Exception('second'));
@@ -132,4 +238,14 @@ void main() {
     expect(find.text('No errors logged'), findsOneWidget);
     expect(find.text('Error log cleared.'), findsOneWidget);
   });
+}
+
+/// A Dart error whose text ends in a parenthesis, like `FileSystemException`.
+class FileSystemLikeError implements Exception {
+  const FileSystemLikeError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }

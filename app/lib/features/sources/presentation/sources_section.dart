@@ -13,6 +13,11 @@ import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
 
+/// An addon error as shown in Sources: a 404 means the address has no
+/// Stremio manifest (only here; elsewhere a 404 is just a 404).
+String addonErrorText(String reason) =>
+    reason.contains('404 Not Found') ? currentL10n.errorNoManifest : reason;
+
 enum _SourceKind {
   stremio,
   subtitle;
@@ -109,7 +114,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           _setNotice(l.addedSubtitleAddon);
       }
     } catch (e) {
-      _setNotice(reportError('sources', e, notify: false), error: true);
+      _setNotice(reportError('sources', e, describe: addonErrorText, notify: false), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -122,7 +127,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       await Clipboard.setData(ClipboardData(text: json));
       _setNotice(l.copiedSourcesJson);
     } catch (e) {
-      _setNotice(reportError('sources', e, notify: false), error: true);
+      _setNotice(reportError('sources', e, describe: addonErrorText, notify: false), error: true);
     }
   }
 
@@ -174,7 +179,12 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _catalogNotice = reportError('catalog', e, describe: context.l10n.catalogVerifyFailed, notify: false);
+        _catalogNotice = reportError(
+          'catalog',
+          e,
+          describe: (reason) => context.l10n.catalogVerifyFailed(addonErrorText(reason)),
+          notify: false,
+        );
         _catalogNoticeError = true;
       });
     } finally {
@@ -530,7 +540,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       if (!mounted) return;
       setState(() {
         _importing = false;
-        _error = reportError('sources', e, notify: false);
+        _error = reportError('sources', e, describe: addonErrorText, notify: false);
       });
     }
   }

@@ -3862,8 +3862,10 @@ impl SseDecode for crate::api::types::ErrorLogStatusItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_entries = <u32>::sse_decode(deserializer);
+        let mut var_errors = <u32>::sse_decode(deserializer);
         return crate::api::types::ErrorLogStatusItem {
             entries: var_entries,
+            errors: var_errors,
         };
     }
 }
@@ -5510,7 +5512,11 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::EpisodeItem>
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::ErrorLogStatusItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.entries.into_into_dart().into_dart()].into_dart()
+        [
+            self.entries.into_into_dart().into_dart(),
+            self.errors.into_into_dart().into_dart(),
+        ]
+        .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
@@ -6561,6 +6567,7 @@ impl SseEncode for crate::api::types::ErrorLogStatusItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.entries, serializer);
+        <u32>::sse_encode(self.errors, serializer);
     }
 }
 

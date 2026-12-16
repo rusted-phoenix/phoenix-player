@@ -165,20 +165,24 @@ class EpisodeItem {
 
 /// Size of the on-device error log, for Settings.
 class ErrorLogStatusItem {
-  /// Entries in the log (current and previous file).
+  /// Entries in the log (current and previous file), errors and warnings.
   final int entries;
 
-  const ErrorLogStatusItem({required this.entries});
+  /// Entries that are errors (the count Settings shows).
+  final int errors;
+
+  const ErrorLogStatusItem({required this.entries, required this.errors});
 
   @override
-  int get hashCode => entries.hashCode;
+  int get hashCode => entries.hashCode ^ errors.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ErrorLogStatusItem &&
           runtimeType == other.runtimeType &&
-          entries == other.entries;
+          entries == other.entries &&
+          errors == other.errors;
 }
 
 /// A catalog genre and how many titles it contains.

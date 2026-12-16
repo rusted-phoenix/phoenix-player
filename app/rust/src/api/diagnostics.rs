@@ -49,12 +49,13 @@ pub fn error_log_text() -> Result<String> {
     Ok(error_log()?.text()?)
 }
 
-/// How many entries the error log holds.
+/// How many entries the error log holds, and how many are errors.
 #[flutter_rust_bridge::frb(sync)]
 pub fn error_log_status() -> Result<ErrorLogStatusItem> {
-    let entries = error_log()?.entry_count()?;
+    let counts = error_log()?.counts()?;
     Ok(ErrorLogStatusItem {
-        entries: u32::try_from(entries).unwrap_or(u32::MAX),
+        entries: u32::try_from(counts.entries).unwrap_or(u32::MAX),
+        errors: u32::try_from(counts.errors).unwrap_or(u32::MAX),
     })
 }
 
