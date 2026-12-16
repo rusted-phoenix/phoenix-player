@@ -17,6 +17,7 @@ phoenix-recommend.workspace = true
 phoenix-cast.workspace = true
 phoenix-sources.workspace = true
 phoenix-store.workspace = true
+phoenix-diagnostics.workspace = true
 phoenix-secrets.workspace = true
 phoenix-subtitles.workspace = true
 phoenix-torrent.workspace = true

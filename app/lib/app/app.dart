@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/browse/application/browse_providers.dart';
+import '../features/diagnostics/application/error_report.dart';
+import '../features/diagnostics/presentation/error_notice_host.dart';
 import '../features/browse/application/library_providers.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
@@ -348,11 +350,7 @@ class PhoenixApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(libraryWriteFailureProvider, (_, _) {
-      final messenger = appMessengerKey.currentState;
-      if (messenger == null) return;
-      messenger
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text(currentL10n.libraryWriteFailed)));
+      showErrorNotice(currentL10n.libraryWriteFailed);
     });
     final router = ref.watch(_routerProvider);
     final uiLanguage = ref.watch(settingsProvider.select((s) => s.uiLanguage));
@@ -376,7 +374,9 @@ class PhoenixApp extends ConsumerWidget {
       scaffoldMessengerKey: appMessengerKey,
       // The screen frosted popups snapshot under Impeller (PhoenixFrostBackdrop).
       builder: (_, child) => PhoenixBackdropRoot(
-        child: UpdateNoticeHost(
+        // The app-wide error notice (features/diagnostics), above every screen.
+        child: ErrorNoticeHost(
+          child: UpdateNoticeHost(
           messengerKey: appMessengerKey,
           router: router,
           child: DesktopDropHost(
@@ -385,6 +385,7 @@ class PhoenixApp extends ConsumerWidget {
             child: isTvUi
                 ? TvWatchNextHost(router: router, child: child ?? const SizedBox.shrink())
                 : child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

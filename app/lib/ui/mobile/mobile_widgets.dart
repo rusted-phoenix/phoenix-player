@@ -7,6 +7,7 @@ import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
+import '../../features/diagnostics/application/error_report.dart';
 
 /// Shared building blocks for the phone UI, so every screen uses the same
 /// chips, pills, round buttons, section titles and empty / error states.
@@ -410,7 +411,7 @@ class MobileGlassSheet extends StatelessWidget {
 }
 
 /// A load failure as a [MobileStateMessage] with Retry. The raw error goes to
-/// the debug log only (it can contain backtraces or URLs).
+/// the on-device error log only (it can contain backtraces or URLs).
 class MobileLoadError extends StatelessWidget {
   const MobileLoadError({super.key, required this.error, required this.onRetry});
 
@@ -419,7 +420,7 @@ class MobileLoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('Load failed: $error');
+    logError('load', error, shown: context.l10n.loadErrorMessage);
     return MobileStateMessage(
       icon: Icons.cloud_off_rounded,
       title: context.l10n.loadErrorTitle,

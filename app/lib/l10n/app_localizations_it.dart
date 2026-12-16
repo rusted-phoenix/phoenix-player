@@ -2907,4 +2907,39 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get castErrorNoAnswer => 'il dispositivo non ha risposto in tempo';
+
+  @override
+  String get errorLogTitle => 'Registro errori';
+
+  @override
+  String errorLogCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count errori registrati',
+      one: '1 errore registrato',
+      zero: 'Nessun errore registrato',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorLogSubtitle =>
+      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo dispositivo. Copia il registro e incollalo in una segnalazione di bug; link e cartella utente vengono prima abbreviati.';
+
+  @override
+  String get errorLogSubtitleTv =>
+      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo televisore.';
+
+  @override
+  String get errorLogCopy => 'Copia registro';
+
+  @override
+  String get errorLogCopied => 'Registro errori copiato negli appunti.';
+
+  @override
+  String get errorLogClear => 'Svuota registro';
+
+  @override
+  String get errorLogCleared => 'Registro errori svuotato.';
 }

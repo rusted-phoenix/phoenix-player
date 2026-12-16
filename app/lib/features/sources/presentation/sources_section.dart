@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show AnyhowException;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/sources.dart' as sources_api;
@@ -11,8 +10,8 @@ import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
-import '../../player/application/storage_space.dart';
-import '../../details/presentation/source_picker.dart' show formatBytes;
+import '../../diagnostics/application/error_report.dart';
+import '../../diagnostics/presentation/phoenix_error_text.dart';
 
 enum _SourceKind {
   stremio,
@@ -110,7 +109,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           _setNotice(l.addedSubtitleAddon);
       }
     } catch (e) {
-      _setNotice(friendlySourceError(e), error: true);
+      _setNotice(reportError('sources', e, notify: false), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -123,7 +122,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       await Clipboard.setData(ClipboardData(text: json));
       _setNotice(l.copiedSourcesJson);
     } catch (e) {
-      _setNotice(friendlySourceError(e), error: true);
+      _setNotice(reportError('sources', e, notify: false), error: true);
     }
   }
 
@@ -175,7 +174,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _catalogNotice = context.l10n.catalogVerifyFailed(friendlySourceError(e));
+        _catalogNotice = reportError('catalog', e, describe: context.l10n.catalogVerifyFailed, notify: false);
         _catalogNoticeError = true;
       });
     } finally {
@@ -362,13 +361,13 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               ),
               if (_notice != null) ...[
                 const SizedBox(height: 10),
-                Text(
-                  _notice!,
-                  style: TextStyle(
-                    color: _noticeIsError ? PhoenixColors.badRed : PhoenixColors.healthyGreen,
-                    fontSize: PhoenixType.small,
+                if (_noticeIsError)
+                  PhoenixErrorText(_notice!)
+                else
+                  Text(
+                    _notice!,
+                    style: const TextStyle(color: PhoenixColors.healthyGreen, fontSize: PhoenixType.small),
                   ),
-                ),
               ],
               if (installed.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -468,13 +467,13 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               ),
               if (_catalogNotice != null) ...[
                 const SizedBox(height: 8),
-                Text(
-                  _catalogNotice!,
-                  style: TextStyle(
-                    color: _catalogNoticeError ? PhoenixColors.badRed : PhoenixColors.healthyGreen,
-                    fontSize: PhoenixType.small,
+                if (_catalogNoticeError)
+                  PhoenixErrorText(_catalogNotice!)
+                else
+                  Text(
+                    _catalogNotice!,
+                    style: const TextStyle(color: PhoenixColors.healthyGreen, fontSize: PhoenixType.small),
                   ),
-                ),
               ],
             ],
           ),
@@ -531,7 +530,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       if (!mounted) return;
       setState(() {
         _importing = false;
-        _error = friendlySourceError(e);
+        _error = reportError('sources', e, notify: false);
       });
     }
   }
@@ -590,10 +589,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.small),
-              ),
+              PhoenixErrorText(_error!),
             ],
           ],
         ),
@@ -668,28 +664,3 @@ class _InstalledSourceRow extends StatelessWidget {
   }
 }
 
-/// Short, user-facing text for a source/addon error (strips Rust backtraces & cause chains).
-String friendlySourceError(Object err) {
-  if ('$err'.contains('episode_file_required')) return currentL10n.chooseEpisodeFile;
-  final short = parseNotEnoughSpace(err);
-  if (short != null) {
-    return currentL10n.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble()));
-  }
-  var msg = err is AnyhowException ? err.message : '$err';
-  msg = msg
-      .replaceFirst(RegExp(r'^AnyhowException\('), '')
-      .replaceFirst(RegExp(r'\)$'), '');
-  for (final marker in const ['Stack backtrace', 'Caused by:']) {
-    final idx = msg.indexOf(marker);
-    if (idx >= 0) msg = msg.substring(0, idx);
-  }
-  msg = msg
-      .replaceFirst(RegExp(r'^sources network error:\s*', caseSensitive: false), '')
-      .replaceFirst(RegExp(r'^sources parse error:\s*', caseSensitive: false), '')
-      .replaceFirst(RegExp(r'^invalid source query:\s*', caseSensitive: false), '')
-      .trim();
-  if (msg.contains('404 Not Found')) {
-    return currentL10n.errorNoManifest;
-  }
-  return msg.isEmpty ? currentL10n.operationFailed : msg;
-}

@@ -122,6 +122,10 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
   Apple Keychain, or private app storage on Android, never in a plain settings file.
 - On Windows, settings and history live in `%LOCALAPPDATA%\Phoenix Player`.
   Delete that folder to start fresh.
+- Errors the app shows are also written to an error log on your device
+  (`errors.log` next to the settings), with links and your user folder shortened.
+  It is never sent anywhere: **Settings → About → Copy log** puts it on the clipboard
+  so you can paste it into a bug report.
 
 ## How playback works
 

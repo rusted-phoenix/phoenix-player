@@ -7,6 +7,7 @@ import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../../l10n/l10n.dart';
+import '../../diagnostics/presentation/phoenix_error_text.dart';
 
 /// Shows a Cinema Noir network Cast dialog strictly for Chromecast and DLNA Smart TVs
 /// (external players like VLC/mpv live separately on the Watch Now split button).
@@ -131,13 +132,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
           : _error != null
           ? Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  color: Colors.redAccent,
-                  fontSize: PhoenixType.body,
-                ),
-              ),
+              child: PhoenixErrorText(_error!),
             )
           : _devices.isEmpty
           ? Padding(

@@ -788,5 +788,13 @@
   "phonePageNoStream": "Aún no hay addon de streams: no se reproducirá nada hasta que añadas uno.",
   "phonePageRemove": "Quitar",
   "phoneSetupSourcesCount": "{count, plural, =0{Ningún addon de streams} =1{1 addon de streams} other{{count} addons de streams}}",
-  "castErrorNoAnswer": "el dispositivo no respondió a tiempo"
+  "castErrorNoAnswer": "el dispositivo no respondió a tiempo",
+  "errorLogTitle": "Registro de errores",
+  "errorLogCount": "{count, plural, =0{Ningún error registrado} =1{1 error registrado} other{{count} errores registrados}}",
+  "errorLogSubtitle": "Los errores que muestra la app también se guardan aquí, solo en este dispositivo. Copia el registro y pégalo en un informe de error; los enlaces y tu carpeta de usuario se acortan antes.",
+  "errorLogSubtitleTv": "Los errores que muestra la app también se guardan aquí, solo en este televisor.",
+  "errorLogCopy": "Copiar registro",
+  "errorLogCopied": "Registro de errores copiado al portapapeles.",
+  "errorLogClear": "Borrar registro",
+  "errorLogCleared": "Registro de errores borrado."
 }

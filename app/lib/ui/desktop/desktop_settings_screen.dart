@@ -28,6 +28,9 @@ import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
+import '../../features/diagnostics/application/error_report.dart';
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
+import '../../features/diagnostics/presentation/error_log_panel.dart';
 
 /// Subtitle languages offered in Settings: (code, English name); '' = off.
 const subtitleLanguageOptions = <(String, String)>[
@@ -92,9 +95,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   bool _cacheDirSynced = false;
   bool _clearing = false;
   String? _clearNotice;
+  bool _clearNoticeIsError = false;
   bool _resettingRecs = false;
   String? _resetRecsNotice;
+  bool _resetRecsNoticeIsError = false;
   String? _cacheDirNotice;
+  bool _cacheDirNoticeIsError = false;
 
   @override
   void initState() {
@@ -128,9 +134,17 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (picked == null || picked.trim().isEmpty || !mounted) return;
       _cacheDirCtrl.text = picked.trim();
       notifier.setCustomCacheDir(picked.trim());
-      setState(() => _cacheDirNotice = l.cacheDirSaved);
+      setState(() {
+        _cacheDirNotice = l.cacheDirSaved;
+        _cacheDirNoticeIsError = false;
+      });
     } catch (e) {
-      if (mounted) setState(() => _cacheDirNotice = l.couldNotOpenFolderPicker('$e'));
+      if (mounted) {
+        setState(() {
+          _cacheDirNotice = reportError('settings', e, describe: l.couldNotOpenFolderPicker, notify: false);
+          _cacheDirNoticeIsError = true;
+        });
+      }
     }
   }
 
@@ -181,6 +195,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     setState(() {
       _clearing = true;
       _clearNotice = null;
+      _clearNoticeIsError = false;
     });
     try {
       final freed = await (widget.clearCacheAction ?? store.clearTorrentCache)();
@@ -188,13 +203,19 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ref.invalidate(cachedTorrentHashesProvider);
       if (mounted) {
         setState(() {
+          _clearNoticeIsError = false;
           _clearNotice = freed > 0
               ? l.cacheCleared(formatBytes(freed.toDouble()))
               : l.cacheAlreadyEmpty;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _clearNotice = l.clearCacheFailed('$e'));
+      if (mounted) {
+        setState(() {
+          _clearNotice = reportError('settings', e, describe: l.clearCacheFailed, notify: false);
+          _clearNoticeIsError = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -247,6 +268,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     setState(() {
       _resettingRecs = true;
       _resetRecsNotice = null;
+      _resetRecsNoticeIsError = false;
     });
     try {
       if (widget.resetRecommendationsAction != null) {
@@ -260,10 +282,18 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ref.invalidate(recommendedMoviesProvider);
       ref.invalidate(recommendedShowsProvider);
       if (mounted) {
-        setState(() => _resetRecsNotice = l.recommendationsResetDone);
+        setState(() {
+          _resetRecsNotice = l.recommendationsResetDone;
+          _resetRecsNoticeIsError = false;
+        });
       }
     } catch (e) {
-      if (mounted) setState(() => _resetRecsNotice = l.resetRecommendationsFailed('$e'));
+      if (mounted) {
+        setState(() {
+          _resetRecsNotice = reportError('settings', e, describe: l.resetRecommendationsFailed, notify: false);
+          _resetRecsNoticeIsError = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => _resettingRecs = false);
     }
@@ -598,8 +628,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 onPressed: () {
                                   notifier.setCustomCacheDir(_cacheDirCtrl.text);
                                   setState(
-                                    () => _cacheDirNotice =
-                                        l.cacheDirSaved,
+                                    () {
+                                      _cacheDirNotice = l.cacheDirSaved;
+                                      _cacheDirNoticeIsError = false;
+                                    },
                                   );
                                 },
                                 style: phoenixOutlinedButtonStyle(),
@@ -615,8 +647,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     _cacheDirCtrl.clear();
                                     notifier.setCustomCacheDir(null);
                                     setState(
-                                      () => _cacheDirNotice =
-                                          l.cacheDirReset,
+                                      () {
+                                        _cacheDirNotice = l.cacheDirReset;
+                                        _cacheDirNoticeIsError = false;
+                                      },
                                     );
                                   },
                                   child: Text(l.reset),
@@ -624,7 +658,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                               ],
                             ],
                           ),
-                          if (_cacheDirNotice != null) ...[
+                          if (_cacheDirNotice != null && _cacheDirNoticeIsError) ...[
+                            const SizedBox(height: 5),
+                            PhoenixErrorText(_cacheDirNotice!),
+                          ] else if (_cacheDirNotice != null) ...[
                             const SizedBox(height: 5),
                             Text(
                               _cacheDirNotice!,
@@ -679,7 +716,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 ),
                               ),
                             ),
-                            if (_clearNotice != null) ...[
+                            if (_clearNotice != null && _clearNoticeIsError) ...[
+                              const SizedBox(height: 4),
+                              PhoenixErrorText(_clearNotice!),
+                            ] else if (_clearNotice != null) ...[
                               const SizedBox(height: 4),
                               Text(
                                 _clearNotice!,
@@ -700,7 +740,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 rust_app.openCacheDir();
                               } catch (e) {
                                 if (mounted) {
-                                  setState(() => _clearNotice = l.couldNotOpenFolder('$e'));
+                                  setState(() {
+                                    _clearNotice = reportError('settings', e, describe: l.couldNotOpenFolder, notify: false);
+                                    _clearNoticeIsError = true;
+                                  });
                                 }
                               }
                             },
@@ -740,7 +783,10 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                 fontSize: PhoenixType.small,
                               ),
                             ),
-                            if (_resetRecsNotice != null) ...[
+                            if (_resetRecsNotice != null && _resetRecsNoticeIsError) ...[
+                              const SizedBox(height: 4),
+                              PhoenixErrorText(_resetRecsNotice!),
+                            ] else if (_resetRecsNotice != null) ...[
                               const SizedBox(height: 4),
                               Text(
                                 _resetRecsNotice!,
@@ -998,7 +1044,7 @@ List<(String, String)> _credits(AppLocalizations l) => [
     ];
 
 /// Settings → About: the app's card (logo, name, version, tagline, links),
-/// credits, and the license line.
+/// the on-device error log, credits, and the license line.
 class SettingsAboutPane extends ConsumerWidget {
   /// Creates the About pane.
   const SettingsAboutPane({super.key});
@@ -1088,6 +1134,9 @@ class SettingsAboutPane extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: 26),
+        _GroupHeader(title: l.errorLogTitle),
+        const _SettingsContainer(children: [ErrorLogPanel()]),
         const SizedBox(height: 26),
         _GroupHeader(title: l.aboutCreditsTitle),
         _SettingsContainer(

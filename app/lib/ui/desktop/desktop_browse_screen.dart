@@ -17,6 +17,8 @@ import 'details_common.dart' show FilterPill;
 import 'desktop_shell.dart' show BrowseSortMenu, BrowseYearMenu;
 import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
+import '../../features/diagnostics/application/error_report.dart';
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 
 /// Opens a persisted [LibraryEntry], fetching full live movie torrents when
 /// loaded from disk after an app restart.
@@ -36,11 +38,7 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
         await context.push('/movie', extra: full);
       }
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.couldNotLoadTitle(entry.title, '$e'))),
-        );
-      }
+      reportError('browse', e, describe: (reason) => currentL10n.couldNotLoadTitle(entry.title, reason));
     }
   }
 }
@@ -139,11 +137,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
-                '$e',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
-              ),
+              child: PhoenixErrorText.error(e, source: 'browse', center: true),
             ),
             const SizedBox(height: 16),
             PhoenixGoldButton(

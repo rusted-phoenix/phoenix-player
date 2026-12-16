@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart' show AppSettings;
 import 'package:phoenix/features/player/application/storage_space.dart';
-import 'package:phoenix/features/sources/presentation/sources_section.dart' show friendlySourceError;
+import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
@@ -37,7 +37,7 @@ void main() {
     });
 
     test('the message is translated for every place that shows errors', () {
-      final msg = friendlySourceError('AnyhowException(not enough space: needed 4294967296 bytes, available 1073741824 bytes)');
+      final msg = friendlyError('AnyhowException(not enough space: needed 4294967296 bytes, available 1073741824 bytes)');
       expect(msg, startsWith('Not enough storage'));
       expect(msg, contains('4.0 GB'));
     });

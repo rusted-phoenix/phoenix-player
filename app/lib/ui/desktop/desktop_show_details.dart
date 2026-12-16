@@ -19,6 +19,7 @@ import 'watch_now_split_button.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 import '../../features/player/application/storage_space.dart';
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 
 /// `S03E01` code for an episode.
 String episodeCode(int season, int episode) =>
@@ -388,7 +389,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('$e', style: const TextStyle(color: PhoenixColors.textSecondary)),
+                          PhoenixErrorText.error(e, source: 'show', center: true),
                           const SizedBox(height: 12),
                           PhoenixGoldButton(
                             label: l.retry,

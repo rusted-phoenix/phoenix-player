@@ -788,5 +788,13 @@
   "phonePageNoStream": "Aucun addon de flux pour l'instant : rien ne se lit tant que vous n'en ajoutez pas.",
   "phonePageRemove": "Retirer",
   "phoneSetupSourcesCount": "{count, plural, =0{Aucun addon de flux} =1{1 addon de flux} other{{count} addons de flux}}",
-  "castErrorNoAnswer": "l’appareil n’a pas répondu à temps"
+  "castErrorNoAnswer": "l’appareil n’a pas répondu à temps",
+  "errorLogTitle": "Journal des erreurs",
+  "errorLogCount": "{count, plural, =0{Aucune erreur enregistrée} =1{1 erreur enregistrée} other{{count} erreurs enregistrées}}",
+  "errorLogSubtitle": "Les erreurs affichées par l'app sont aussi enregistrées ici, sur cet appareil uniquement. Copiez le journal et collez-le dans un rapport de bug ; les liens et votre dossier utilisateur sont d'abord raccourcis.",
+  "errorLogSubtitleTv": "Les erreurs affichées par l'app sont aussi enregistrées ici, sur ce téléviseur uniquement.",
+  "errorLogCopy": "Copier le journal",
+  "errorLogCopied": "Journal des erreurs copié dans le presse-papiers.",
+  "errorLogClear": "Vider le journal",
+  "errorLogCleared": "Journal des erreurs vidé."
 }

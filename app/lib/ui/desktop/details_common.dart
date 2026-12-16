@@ -20,6 +20,7 @@ import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
 import '../../features/player/application/storage_space.dart';
+import '../../features/diagnostics/application/error_report.dart';
 
 /// Queues a torrent source in Downloads for background download without
 /// opening the player, and displays a sleek Cinema Noir status toast.
@@ -92,25 +93,15 @@ Future<void> queueTorrentDownload(
               : null,
         ),
       );
-  } catch (e) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          backgroundColor: const Color(0xFF281316),
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            switch (parseNotEnoughSpace(e)) {
-              final short? => l.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble())),
-              null => l.couldNotStartDownload('$e'),
-            },
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
-          ),
-        ),
-      );
+  } catch (e, st) {
+    if (context.mounted) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    // Not enough space already says what failed.
+    reportError(
+      'downloads',
+      e,
+      stack: st,
+      describe: parseNotEnoughSpace(e) == null ? l.couldNotStartDownload : null,
+    );
   }
 }
 

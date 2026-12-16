@@ -2144,7 +2144,13 @@
   },
   "audioDelay": "Audio delay",
   "audioDelayValue": "{offset} ms",
-  "@audioDelayValue": {"placeholders": {"offset": {"type": "String"}}},
+  "@audioDelayValue": {
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
   "miniPlayer": "Mini player",
   "restorePlayer": "Restore player",
   "tvPlayerEndsAt": "Ends at {time}",
@@ -2287,5 +2293,42 @@
   "castErrorNoAnswer": "the device didn't answer in time",
   "@castErrorNoAnswer": {
     "description": "Cast error shown after \"Remote error:\" when the TV or Chromecast stopped answering; lowercase start."
+  },
+  "errorLogTitle": "Error log",
+  "@errorLogTitle": {
+    "description": "Settings → About: heading of the on-device error log panel."
+  },
+  "errorLogCount": "{count, plural, =0{No errors logged} =1{1 error logged} other{{count} errors logged}}",
+  "@errorLogCount": {
+    "description": "Settings → About: how many entries the error log holds.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "errorLogSubtitle": "Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report; links and your user folder are shortened first.",
+  "@errorLogSubtitle": {
+    "description": "Settings → About: what the error log is (desktop and phones)."
+  },
+  "errorLogSubtitleTv": "Errors the app shows are also saved here, on this TV only.",
+  "@errorLogSubtitleTv": {
+    "description": "Settings → About on Android TV: what the error log is (no copy button there)."
+  },
+  "errorLogCopy": "Copy log",
+  "@errorLogCopy": {
+    "description": "Button: copy the error log to the clipboard."
+  },
+  "errorLogCopied": "Error log copied to the clipboard.",
+  "@errorLogCopied": {
+    "description": "Shown after the error log was copied."
+  },
+  "errorLogClear": "Clear log",
+  "@errorLogClear": {
+    "description": "Button: delete every entry of the error log."
+  },
+  "errorLogCleared": "Error log cleared.",
+  "@errorLogCleared": {
+    "description": "Shown after the error log was cleared."
   }
 }

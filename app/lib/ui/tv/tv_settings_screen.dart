@@ -25,6 +25,7 @@ import '../theme/phoenix_theme.dart';
 import 'tv_phone_setup.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
+import '../../features/diagnostics/application/error_report.dart';
 
 /// Android TV Settings: the sections in a list on the left, the chosen
 /// section's settings as big rows on the right.
@@ -155,7 +156,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
         setState(() => _clearNotice = freed > 0 ? l.cacheCleared(formatBytes(freed.toDouble())) : l.cacheAlreadyEmpty);
       }
     } catch (e) {
-      if (mounted) setState(() => _clearNotice = l.clearCacheFailed('$e'));
+      if (mounted) setState(() => _clearNotice = reportError('settings', e, describe: l.clearCacheFailed, notify: false));
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -187,7 +188,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       ref.invalidate(recommendedShowsProvider);
       if (mounted) setState(() => _resetNotice = l.recommendationsResetDone);
     } catch (e) {
-      if (mounted) setState(() => _resetNotice = l.resetRecommendationsFailed('$e'));
+      if (mounted) setState(() => _resetNotice = reportError('settings', e, describe: l.resetRecommendationsFailed, notify: false));
     } finally {
       if (mounted) setState(() => _resetting = false);
     }

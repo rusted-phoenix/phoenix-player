@@ -89,23 +89,30 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     if STATE.get().is_some() {
         return Ok(());
     }
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,phoenix_torrent=info".into()),
-        )
-        .try_init();
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("phoenix")
-        .build()
-        .context("can't start runtime")?;
     let root = PathBuf::from(cache_dir);
     let data_root = data_dir
         .map(|d| d.trim().to_owned())
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| root.clone());
+    // First, so a failure further down can still be logged.
+    let error_log = super::diagnostics::open_error_log(&data_root);
+    {
+        use tracing_subscriber::prelude::*;
+        let console = tracing_subscriber::fmt::layer().with_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,phoenix_torrent=info".into()),
+        );
+        let _ = tracing_subscriber::registry()
+            .with(console)
+            .with(phoenix_diagnostics::tracing_layer(error_log))
+            .try_init();
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("phoenix")
+        .build()
+        .context("can't start runtime")?;
     let subtitle_cache_dir = root.join("subtitles");
     let store_path = data_root.join(STATE_FILE);
     migrate_state_file(&root.join(STATE_FILE), &store_path);
@@ -355,10 +362,14 @@ fn browser_command(url: &str) -> (&'static str, Vec<String>) {
 /// Opens the active torrent cache directory in the OS file manager (Explorer / Finder / xdg-open).
 #[flutter_rust_bridge::frb(sync)]
 pub fn open_cache_dir() -> Result<()> {
-    let dir = &state()?.torrent_cache_dir;
+    reveal_dir(&state()?.torrent_cache_dir)
+}
+
+/// Opens `dir` (created if missing) in the OS file manager (Explorer / Finder / xdg-open).
+pub(crate) fn reveal_dir(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)
-        .with_context(|| format!("can't access cache folder {}", dir.display()))?;
-    let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+        .with_context(|| format!("can't access folder {}", dir.display()))?;
+    let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     // Strip Windows extended-length prefix (`\\?\`) which Explorer rejects.
     #[cfg(target_os = "windows")]
     let target = {

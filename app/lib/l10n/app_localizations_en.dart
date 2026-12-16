@@ -2882,4 +2882,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castErrorNoAnswer => 'the device didn\'t answer in time';
+
+  @override
+  String get errorLogTitle => 'Error log';
+
+  @override
+  String errorLogCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count errors logged',
+      one: '1 error logged',
+      zero: 'No errors logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorLogSubtitle =>
+      'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report; links and your user folder are shortened first.';
+
+  @override
+  String get errorLogSubtitleTv =>
+      'Errors the app shows are also saved here, on this TV only.';
+
+  @override
+  String get errorLogCopy => 'Copy log';
+
+  @override
+  String get errorLogCopied => 'Error log copied to the clipboard.';
+
+  @override
+  String get errorLogClear => 'Clear log';
+
+  @override
+  String get errorLogCleared => 'Error log cleared.';
 }

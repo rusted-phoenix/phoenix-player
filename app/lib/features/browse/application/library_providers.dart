@@ -16,6 +16,7 @@ import '../../../src/rust/api/types.dart';
 import '../../../ui/mobile/mobile_platform.dart' show compatibilityVideoModeByDefault, isAndroidTv;
 import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../details/presentation/source_picker.dart' show formatBytes;
+import '../../diagnostics/application/error_report.dart';
 import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
 import '../../../l10n/l10n.dart';
@@ -181,8 +182,8 @@ class RecommendationFeedback extends Notifier<Set<String>> {
     if (RustLib.instance.initialized) {
       try {
         await discover.setRecommendationHidden(imdbId: id, hidden: hide);
-      } catch (_) {
-        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+      } catch (e, st) {
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e, st);
         return;
       }
     }
@@ -523,7 +524,7 @@ bool _persist(Ref ref, void Function() write) {
     return true;
   } catch (e) {
     debugPrint('Library write failed: $e');
-    ref.read(libraryWriteFailureProvider.notifier).report();
+    ref.read(libraryWriteFailureProvider.notifier).report(e);
     return false;
   }
 }
@@ -532,7 +533,11 @@ class LibraryWriteFailure extends Notifier<int> {
   @override
   int build() => 0;
 
-  void report() => state++;
+  /// Counts a failed library write (the app shows a notice) and logs [error].
+  void report(Object error, [StackTrace? stack]) {
+    logError('library', error, stack: stack, shown: currentL10n.libraryWriteFailed);
+    state++;
+  }
 }
 
 final libraryWriteFailureProvider =
@@ -852,7 +857,7 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
       await store.saveWatchProgress(progress: progress);
     } catch (e) {
       debugPrint('saveWatchProgress failed: $e');
-      if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+      if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
       return false;
     }
     if (ref.mounted) refresh();
@@ -872,7 +877,7 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
         }
       } catch (e) {
         debugPrint('clearWatchProgress failed: $e');
-        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report();
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
       } finally {
         if (ref.mounted) refresh();
       }

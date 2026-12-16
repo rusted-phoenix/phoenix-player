@@ -10,6 +10,7 @@ import 'api/accounts.dart';
 import 'api/app.dart';
 import 'api/cast.dart';
 import 'api/catalog.dart';
+import 'api/diagnostics.dart';
 import 'api/discover.dart';
 import 'api/phone_setup.dart';
 import 'api/sources.dart';
@@ -112,6 +113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EpisodeItem dco_decode_episode_item(dynamic raw);
+
+  @protected
+  ErrorLogStatusItem dco_decode_error_log_status_item(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
@@ -455,6 +459,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EpisodeItem sse_decode_episode_item(SseDeserializer deserializer);
+
+  @protected
+  ErrorLogStatusItem sse_decode_error_log_status_item(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
@@ -889,6 +898,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_episode_item(EpisodeItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_error_log_status_item(
+    ErrorLogStatusItem self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);

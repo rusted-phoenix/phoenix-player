@@ -37,7 +37,6 @@ import '../../browse/application/library_providers.dart';
 import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
-import '../../sources/presentation/sources_section.dart' show friendlySourceError;
 import '../../cast/application/cast_error.dart';
 import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
@@ -62,6 +61,8 @@ import '../application/subtitle_selection.dart';
 import 'episode_file_picker.dart';
 import '../application/track_labels.dart';
 import '../../../l10n/l10n.dart';
+import '../../diagnostics/application/error_report.dart';
+import '../../diagnostics/presentation/phoenix_error_text.dart';
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -665,13 +666,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         final short = parseNotEnoughSpace(e);
         setState(() {
           _noSpace = short != null;
-          // Strip Rust error chains / backtraces (e.g. the VPN kill switch refusal).
-          _error = short != null
-              ? currentL10n.notEnoughSpace(
-                  formatBytes(short.needed.toDouble()),
-                  formatBytes(short.available.toDouble()),
-                )
-              : friendlySourceError(e);
+          // Short text, no Rust error chain or backtrace (e.g. the VPN kill
+          // switch refusal); the full error goes to the error log.
+          _error = reportError('player', e, notify: false);
           // Couldn't open this torrent at all: offer another one right away.
           if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
         });
@@ -940,7 +937,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (e) {
       if (!_disposed && req == _active && mounted) {
         setState(() {
-          _onlineSubsError = '$e';
+          _onlineSubsError = reportError('subtitles', e, describe: currentL10n.couldNotLoadSubtitles, notify: false);
           _loadingOnlineSubs = false;
         });
       }
@@ -2336,9 +2333,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   onSelect: () => _selectOnlineSubtitle(sub),
                 ),
             ],
-            onlineNote: _onlineSubsError != null
-                ? l.couldNotLoadSubtitles('$_onlineSubsError')
-                : (_onlineSubs.isEmpty ? l.noOnlineSubtitles : null),
+            onlineNote: _onlineSubsError ?? (_onlineSubs.isEmpty ? l.noOnlineSubtitles : null),
             onRefreshOnline: hasImdb ? () => _fetchOnlineSubtitles(_active) : null,
             audio: [
               for (final (i, a) in audios.indexed)
@@ -3832,10 +3827,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                           else if (widget.onlineError != null)
                             Padding(
                               padding: const EdgeInsets.all(12),
-                              child: Text(
-                                context.l10n.couldNotLoadSubtitles('${widget.onlineError}'),
-                                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                              ),
+                              child: PhoenixErrorText(widget.onlineError!),
                             )
                           else if (widget.onlineSubs.isEmpty)
                             Padding(

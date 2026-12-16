@@ -20,6 +20,7 @@ phoenix-catalog = { path = "crates/phoenix-catalog" }
 phoenix-cast = { path = "crates/phoenix-cast" }
 phoenix-sources = { path = "crates/phoenix-sources" }
 phoenix-store = { path = "crates/phoenix-store" }
+phoenix-diagnostics = { path = "crates/phoenix-diagnostics" }
 phoenix-secrets = { path = "crates/phoenix-secrets" }
 phoenix-subtitles = { path = "crates/phoenix-subtitles" }
 phoenix-trakt = { path = "crates/phoenix-trakt" }

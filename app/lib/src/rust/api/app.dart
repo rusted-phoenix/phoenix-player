@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_sources_settings`, `browser_command`, `build_custom_subtitle_providers`, `checked_external_url`, `compute_rate_limits`, `migrate_state_file`, `open_secret_store`, `playback_secret_store`, `run`, `same_addons`, `sharing_on`, `state`
+// These functions are ignored because they are not marked as `pub`: `apply_sources_settings`, `browser_command`, `build_custom_subtitle_providers`, `checked_external_url`, `compute_rate_limits`, `migrate_state_file`, `open_secret_store`, `playback_secret_store`, `reveal_dir`, `run`, `same_addons`, `sharing_on`, `state`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppState`
 
 /// Starts the catalog client and torrent engine. Call once at startup.

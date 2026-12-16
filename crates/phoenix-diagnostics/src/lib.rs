@@ -1,0 +1,498 @@
+//! Local error log for Phoenix Player.
+//!
+//! Errors the user saw (sent from the UI through the bridge) and the app's own
+//! `WARN`/`ERROR` tracing events go to one plain-text file on the device, so a
+//! user can copy it into a bug report later. Nothing is sent anywhere.
+//!
+//! Before an entry is written, personal details are shortened ([`redact`]): the
+//! user's home folder becomes `~`, web addresses keep only their host (addon URLs
+//! often carry account keys in the path), and magnet links lose everything after
+//! `magnet:?`. The file is capped at [`DEFAULT_MAX_BYTES`]; when full it moves to
+//! `<name>.old.log` (one generation) and a new file starts.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use regex::{Captures, Regex};
+use tracing::field::{Field, Visit};
+use tracing::{Event, Level, Subscriber};
+use tracing_subscriber::Layer;
+use tracing_subscriber::filter::{FilterExt, LevelFilter, filter_fn};
+use tracing_subscriber::layer::Context;
+use tracing_subscriber::registry::LookupSpan;
+
+/// Size at which the log moves to `<name>.old.log` (256 KiB).
+pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024;
+/// Longest detail kept per entry, in bytes.
+const MAX_DETAIL_BYTES: usize = 4 * 1024;
+/// Most detail lines kept per entry.
+const MAX_DETAIL_LINES: usize = 40;
+
+/// Errors from reading or writing the log file.
+#[derive(Debug, thiserror::Error)]
+pub enum ErrorLogError {
+    /// The log file or its folder could not be read or written.
+    #[error("error log I/O: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// How serious an entry is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// Something failed.
+    Error,
+    /// Something went wrong but the app carried on.
+    Warning,
+}
+
+impl Severity {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Error => "ERROR",
+            Self::Warning => "WARN",
+        }
+    }
+}
+
+/// The on-device error log file (see the crate docs).
+#[derive(Debug)]
+pub struct ErrorLog {
+    path: PathBuf,
+    old_path: PathBuf,
+    home: Option<String>,
+    max_bytes: u64,
+    lock: Mutex<()>,
+}
+
+impl ErrorLog {
+    /// A log at `path` (created on the first entry). `home` is the user's home
+    /// folder, written as `~` in entries; `None` or a very short path (`/`) is
+    /// left alone.
+    pub fn new(path: impl Into<PathBuf>, home: Option<PathBuf>) -> Self {
+        let path = path.into();
+        let stem = path
+            .file_stem()
+            .map_or_else(|| "errors".to_owned(), |s| s.to_string_lossy().into_owned());
+        let old_path = path.with_file_name(format!("{stem}.old.log"));
+        let home = home
+            .map(|h| h.to_string_lossy().trim_end_matches(['/', '\\']).to_owned())
+            .filter(|h| h.len() >= 3);
+        Self {
+            path,
+            old_path,
+            home,
+            max_bytes: DEFAULT_MAX_BYTES,
+            lock: Mutex::new(()),
+        }
+    }
+
+    /// Changes the size cap (for tests).
+    #[must_use]
+    pub fn with_max_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_bytes = max_bytes.max(1);
+        self
+    }
+
+    /// The current log file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Appends one entry: `source` says where it happened (`downloads`,
+    /// `phoenix_sources`), `message` is one line, `detail` optional extra lines
+    /// (cause chain, stack). All of it is shortened by [`redact`] first.
+    pub fn record(
+        &self,
+        severity: Severity,
+        source: &str,
+        message: &str,
+        detail: Option<&str>,
+    ) -> Result<(), ErrorLogError> {
+        let entry = self.format_entry(severity, source, message, detail);
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(dir) = self.path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let size = fs::metadata(&self.path).map_or(0, |m| m.len());
+        if size > 0 && size + entry.len() as u64 > self.max_bytes {
+            let _ = fs::remove_file(&self.old_path);
+            fs::rename(&self.path, &self.old_path)?;
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
+        file.write_all(entry.as_bytes())?;
+        Ok(())
+    }
+
+    /// The whole log, older file first; empty when nothing was logged.
+    pub fn text(&self) -> Result<String, ErrorLogError> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = String::new();
+        for p in [&self.old_path, &self.path] {
+            match fs::read(p) {
+                Ok(bytes) => out.push_str(&String::from_utf8_lossy(&bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(out)
+    }
+
+    /// How many entries the log holds.
+    pub fn entry_count(&self) -> Result<usize, ErrorLogError> {
+        Ok(self
+            .text()?
+            .lines()
+            .filter(|l| l.as_bytes().first().is_some_and(u8::is_ascii_digit))
+            .count())
+    }
+
+    /// Deletes every entry.
+    pub fn clear(&self) -> Result<(), ErrorLogError> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        for p in [&self.old_path, &self.path] {
+            match fs::remove_file(p) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn format_entry(
+        &self,
+        severity: Severity,
+        source: &str,
+        message: &str,
+        detail: Option<&str>,
+    ) -> String {
+        let home = self.home.as_deref();
+        let message = redact(&single_line(message), home);
+        let source = single_line(source);
+        let mut entry = format!(
+            "{} {:<5} {source}: {message}\n",
+            utc_timestamp(SystemTime::now()),
+            severity.label()
+        );
+        // A detail that only repeats the message adds nothing.
+        let detail = detail
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(|d| redact(truncate(d, MAX_DETAIL_BYTES), home))
+            .filter(|d| d.trim() != message.trim());
+        if let Some(detail) = detail {
+            for line in detail
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .take(MAX_DETAIL_LINES)
+            {
+                entry.push_str("    ");
+                entry.push_str(line.trim_end());
+                entry.push('\n');
+            }
+        }
+        entry
+    }
+}
+
+/// Shortens personal details in `text`: `home` (any slash style, any case)
+/// becomes `~`, `http(s)://` and `stremio://` addresses keep only scheme and
+/// host (`https://addon.example.test/…`), user names and passwords in them are
+/// dropped, and magnet links become `magnet:?…`.
+pub fn redact(text: &str, home: Option<&str>) -> String {
+    static URL: OnceLock<Regex> = OnceLock::new();
+    static MAGNET: OnceLock<Regex> = OnceLock::new();
+    // Provably valid literal patterns.
+    #[allow(clippy::expect_used)]
+    let url = URL.get_or_init(|| {
+        Regex::new(r#"(?i)\b(https?|stremio)://(?:[^\s/@"'<>()\[\]]*@)?([^\s/"'<>()\[\]?#]+)([^\s"'<>()\[\]]*)"#)
+            .expect("valid URL pattern")
+    });
+    #[allow(clippy::expect_used)]
+    let magnet = MAGNET.get_or_init(|| {
+        Regex::new(r#"(?i)\bmagnet:\?[^\s"'<>()\[\]]*"#).expect("valid magnet pattern")
+    });
+
+    let mut out = text.to_owned();
+    if let Some(home) = home.filter(|h| h.len() >= 3) {
+        let variants = [
+            home.to_owned(),
+            home.replace('\\', "/"),
+            home.replace('\\', "\\\\"),
+        ];
+        for v in variants {
+            if let Ok(re) = Regex::new(&format!("(?i){}", regex::escape(&v))) {
+                out = re.replace_all(&out, "~").into_owned();
+            }
+        }
+    }
+    out = magnet.replace_all(&out, "magnet:?…").into_owned();
+    url.replace_all(&out, |c: &Captures<'_>| {
+        let rest = c.get(3).map_or("", |m| m.as_str());
+        if rest.is_empty() || rest == "/" {
+            format!("{}://{}", &c[1], &c[2])
+        } else {
+            format!("{}://{}/…", &c[1], &c[2])
+        }
+    })
+    .into_owned()
+}
+
+fn single_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+/// `YYYY-MM-DD HH:MM:SSZ` in UTC.
+fn utc_timestamp(at: SystemTime) -> String {
+    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    let (y, m, d) = civil_from_days(days);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// Days since 1970-01-01 to a (year, month, day) date (H. Hinnant's algorithm).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    // In range by construction: d is 1..=31, m is 1..=12.
+    (
+        y,
+        u32::try_from(m).unwrap_or(1),
+        u32::try_from(d).unwrap_or(1),
+    )
+}
+
+/// A tracing layer that writes the app's own (`phoenix*` targets) `WARN` and
+/// `ERROR` events to `log`. Other crates' events (librqbit, reqwest) are left out.
+pub fn tracing_layer<S>(log: Arc<ErrorLog>) -> impl Layer<S>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    let ours = filter_fn(|meta| meta.target().starts_with("phoenix"));
+    ErrorLogLayer { log }.with_filter(LevelFilter::WARN.and(ours))
+}
+
+struct ErrorLogLayer {
+    log: Arc<ErrorLog>,
+}
+
+impl<S: Subscriber> Layer<S> for ErrorLogLayer {
+    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
+        let meta = event.metadata();
+        let severity = if *meta.level() == Level::ERROR {
+            Severity::Error
+        } else {
+            Severity::Warning
+        };
+        let mut fields = FieldText::default();
+        event.record(&mut fields);
+        let mut message = fields.message;
+        if !fields.rest.is_empty() {
+            if !message.is_empty() {
+                message.push(' ');
+            }
+            message.push_str(&fields.rest.join(" "));
+        }
+        // Writing the log must never log (no tracing calls in `record`).
+        let _ = self.log.record(severity, meta.target(), &message, None);
+    }
+}
+
+#[derive(Default)]
+struct FieldText {
+    message: String,
+    rest: Vec<String>,
+}
+
+impl Visit for FieldText {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "message" {
+            self.message = value.to_owned();
+        } else {
+            self.rest.push(format!("{}={value}", field.name()));
+        }
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.message = format!("{value:?}");
+        } else {
+            self.rest.push(format!("{}={value:?}", field.name()));
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use tracing_subscriber::prelude::*;
+
+    fn temp_log(name: &str) -> (PathBuf, ErrorLog) {
+        let dir =
+            std::env::temp_dir().join(format!("phoenix-diagnostics-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("errors.log");
+        let log = ErrorLog::new(&path, Some(PathBuf::from(r"D:\Profiles\Viewer")));
+        (dir, log)
+    }
+
+    #[test]
+    fn redacts_home_urls_credentials_and_magnets() {
+        let home = Some(r"D:\Profiles\Viewer");
+        let text = r#"open D:\Profiles\Viewer\Videos\a.mkv and d:/profiles/viewer/x and "D:\\Profiles\\Viewer\\y" via https://addon.example.test/secretkey123/stream/movie/tt1.json?x=1 or http://user:pw@host.example.test:8080/ or https://bare.example.test and magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sintel stremio://addon.example.test/key/manifest.json"#;
+        let out = redact(text, home);
+        assert!(!out.contains("Viewer") && !out.contains("viewer"), "{out}");
+        assert!(out.contains(r"~\Videos\a.mkv"), "{out}");
+        assert!(out.contains("~/x"), "{out}");
+        assert!(!out.contains("secretkey123"), "{out}");
+        assert!(out.contains("https://addon.example.test/…"), "{out}");
+        assert!(out.contains("http://host.example.test:8080"), "{out}");
+        assert!(!out.contains("user:pw"), "{out}");
+        assert!(out.contains("https://bare.example.test "), "{out}");
+        assert!(out.contains("magnet:?… "), "{out}");
+        assert!(!out.contains("0123456789abcdef"), "{out}");
+        assert!(out.contains("stremio://addon.example.test/…"), "{out}");
+        assert!(!out.contains("/key/"), "{out}");
+    }
+
+    #[test]
+    fn detail_that_repeats_the_message_is_left_out() {
+        let (dir, log) = temp_log("repeat");
+        log.record(
+            Severity::Error,
+            "downloads",
+            "bad torrent",
+            Some("bad torrent\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            log.text().unwrap().lines().count(),
+            1,
+            "{}",
+            log.text().unwrap()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn records_reads_counts_and_clears_entries() {
+        let (dir, log) = temp_log("basic");
+        assert_eq!(log.text().unwrap(), "");
+        assert_eq!(log.entry_count().unwrap(), 0);
+        log.record(
+            Severity::Error,
+            "downloads",
+            "couldn't add torrent:\nbad data",
+            Some(r"Caused by: D:\Profiles\Viewer\x.torrent"),
+        )
+        .unwrap();
+        log.record(Severity::Warning, "phoenix_sources", "addon failed", None)
+            .unwrap();
+        let text = log.text().unwrap();
+        assert_eq!(log.entry_count().unwrap(), 2, "{text}");
+        let first = text.lines().next().unwrap();
+        assert!(
+            first.ends_with("ERROR downloads: couldn't add torrent: bad data"),
+            "{first}"
+        );
+        assert!(
+            first.as_bytes()[0].is_ascii_digit() && first.contains('Z'),
+            "{first}"
+        );
+        assert!(text.contains(r"    Caused by: ~\x.torrent"), "{text}");
+        assert!(
+            text.contains("WARN  phoenix_sources: addon failed"),
+            "{text}"
+        );
+        log.clear().unwrap();
+        assert_eq!(log.entry_count().unwrap(), 0);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn full_log_moves_to_old_file_and_both_are_read() {
+        let (dir, log) = temp_log("rotate");
+        let log = log.with_max_bytes(300);
+        for i in 0..10 {
+            log.record(
+                Severity::Error,
+                "test",
+                &format!("entry number {i} {}", "x".repeat(40)),
+                None,
+            )
+            .unwrap();
+        }
+        assert!(fs::metadata(log.path()).unwrap().len() <= 300);
+        assert!(dir.join("errors.old.log").exists());
+        let text = log.text().unwrap();
+        assert!(text.contains("entry number 9"), "{text}");
+        assert!(!text.contains("entry number 0 "), "{text}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tracing_layer_keeps_only_our_warnings_and_errors() {
+        let (dir, log) = temp_log("layer");
+        let log = Arc::new(log);
+        let subscriber = tracing_subscriber::registry().with(tracing_layer(Arc::clone(&log)));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(target: "phoenix_sources", provider = "https://addon.example.test/key", "stremio movie source query failed");
+            tracing::error!(target: "phoenix_torrent::rqbit", "disk full");
+            tracing::info!(target: "phoenix_sources", "just info");
+            tracing::warn!(target: "librqbit::peer", "noisy peer");
+        });
+        let text = log.text().unwrap();
+        assert_eq!(log.entry_count().unwrap(), 2, "{text}");
+        assert!(text.contains("WARN  phoenix_sources: stremio movie source query failed provider=https://addon.example.test/…"), "{text}");
+        assert!(
+            text.contains("ERROR phoenix_torrent::rqbit: disk full"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("noisy") && !text.contains("just info"),
+            "{text}"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn timestamps_are_utc_calendar_dates() {
+        assert_eq!(utc_timestamp(UNIX_EPOCH), "1970-01-01 00:00:00Z");
+        let t = UNIX_EPOCH + std::time::Duration::from_secs(1_797_449_052);
+        assert_eq!(utc_timestamp(t), "2026-12-16 19:24:12Z");
+        let leap = UNIX_EPOCH + std::time::Duration::from_secs(951_782_400);
+        assert_eq!(utc_timestamp(leap), "2000-02-29 00:00:00Z");
+    }
+}

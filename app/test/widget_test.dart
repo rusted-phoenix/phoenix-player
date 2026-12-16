@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
+import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/app/app.dart';
 import 'package:phoenix/app/provider_cache.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
@@ -2798,18 +2799,18 @@ void main() {
       expect(find.textContaining('Rate-limited or cooling down: addon.example.test (120s)'), findsOneWidget);
     });
 
-    test('friendlySourceError strips Rust Caused by chains and Stack backtraces', () {
+    test('friendlyError strips Rust Caused by chains and Stack backtraces', () {
       const raw =
           'AnyhowException(sources network error: HTTP status client error (404 Not Found) '
           'for url (https://example.test/manifest.json)\n\n'
           'Caused by:\n    HTTP status client error (404 Not Found)\n\n'
           'Stack backtrace:\n   0: <unknown>\n   1: <unknown>)';
-      final cleaned = friendlySourceError(raw);
+      final cleaned = friendlyError(raw);
       expect(cleaned, isNot(contains('Stack backtrace')));
       expect(cleaned, isNot(contains('Caused by')));
       expect(cleaned, contains('404 Not Found'));
 
-      final generic = friendlySourceError(
+      final generic = friendlyError(
         'AnyhowException(invalid source query: invalid addon URL: bad\n\nStack backtrace:\n  0: x)',
       );
       expect(generic, 'invalid addon URL: bad');

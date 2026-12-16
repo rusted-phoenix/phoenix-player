@@ -788,5 +788,13 @@
   "phonePageNoStream": "Noch kein Stream-Addon: Ohne eines wird nichts abgespielt.",
   "phonePageRemove": "Entfernen",
   "phoneSetupSourcesCount": "{count, plural, =0{Kein Stream-Addon} =1{1 Stream-Addon} other{{count} Stream-Addons}}",
-  "castErrorNoAnswer": "das Gerät hat nicht rechtzeitig geantwortet"
+  "castErrorNoAnswer": "das Gerät hat nicht rechtzeitig geantwortet",
+  "errorLogTitle": "Fehlerprotokoll",
+  "errorLogCount": "{count, plural, =0{Keine Fehler protokolliert} =1{1 Fehler protokolliert} other{{count} Fehler protokolliert}}",
+  "errorLogSubtitle": "Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Gerät. Kopiere das Protokoll und füge es in einen Fehlerbericht ein; Links und dein Benutzerordner werden vorher gekürzt.",
+  "errorLogSubtitleTv": "Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Fernseher.",
+  "errorLogCopy": "Protokoll kopieren",
+  "errorLogCopied": "Fehlerprotokoll in die Zwischenablage kopiert.",
+  "errorLogClear": "Protokoll leeren",
+  "errorLogCleared": "Fehlerprotokoll geleert."
 }

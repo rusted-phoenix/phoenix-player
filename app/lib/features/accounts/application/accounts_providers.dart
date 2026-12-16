@@ -7,6 +7,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
+import '../../diagnostics/application/error_report.dart';
 
 /// Trakt connection status (configured in this build? signed in? username).
 final traktStatusProvider = FutureProvider<accounts.TraktStatusItem>(
@@ -96,8 +97,15 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
   return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
 }
 
-/// Short, user-facing text for an account error (no Rust backtrace).
+/// Short, user-facing text for an account error (no Rust backtrace). The full
+/// error goes to the on-device error log (a cancelled sign-in is no error).
 String friendlyAccountError(Object e) {
+  final text = _accountErrorText(e);
+  if (!text.contains('was cancelled')) logError('accounts', e, shown: text);
+  return text;
+}
+
+String _accountErrorText(Object e) {
   var msg = e is AnyhowException ? e.message : '$e';
   final trace = msg.indexOf('Stack backtrace');
   if (trace >= 0) msg = msg.substring(0, trace);

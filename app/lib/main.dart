@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'app/app.dart';
 import 'app/perf_probe.dart';
 import 'app/render_watchdog.dart';
 import 'app/smooth_wheel.dart';
+import 'features/diagnostics/application/error_report.dart';
 import 'features/downloads/application/drop_providers.dart';
 import 'l10n/l10n.dart';
 import 'src/rust/api/app.dart' as rust_app;
@@ -43,6 +45,18 @@ Future<void> main(List<String> args) async {
   launchShowImdbId = parseLaunchMovieId(args, flag: '--open-show');
   launchTorrentPath = parseLaunchTorrentPath(args);
 
+  // Uncaught errors go to the on-device error log (Settings → About → Error
+  // log) as well as wherever they went before.
+  final previousOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    logError('flutter', details.exception, stack: details.stack);
+    previousOnError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    logError('dart', error, stack: stack);
+    return false;
+  };
+
   // Never show Flutter's default grey/white box in release builds on widget errors.
   ErrorWidget.builder = (details) => Material(
         color: PhoenixColors.bg,
@@ -50,7 +64,7 @@ Future<void> main(List<String> args) async {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              'UI Error: ${details.exceptionAsString()}',
+              'UI Error: ${friendlyError(details.exception)}',
               style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: 13),
               textAlign: TextAlign.center,
             ),
@@ -108,8 +122,10 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
       }
     } catch (e, st) {
       debugPrint('Phoenix startup failed: $e\n$st');
+      // Logged if the error log was opened before the failure.
+      final shown = reportError('startup', e, stack: st, notify: false);
       if (mounted) {
-        setState(() => _error = '$e');
+        setState(() => _error = shown);
       }
     }
   }

@@ -4837,6 +4837,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'the device didn\'t answer in time'**
   String get castErrorNoAnswer;
+
+  /// Settings → About: heading of the on-device error log panel.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log'**
+  String get errorLogTitle;
+
+  /// Settings → About: how many entries the error log holds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No errors logged} =1{1 error logged} other{{count} errors logged}}'**
+  String errorLogCount(int count);
+
+  /// Settings → About: what the error log is (desktop and phones).
+  ///
+  /// In en, this message translates to:
+  /// **'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report; links and your user folder are shortened first.'**
+  String get errorLogSubtitle;
+
+  /// Settings → About on Android TV: what the error log is (no copy button there).
+  ///
+  /// In en, this message translates to:
+  /// **'Errors the app shows are also saved here, on this TV only.'**
+  String get errorLogSubtitleTv;
+
+  /// Button: copy the error log to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy log'**
+  String get errorLogCopy;
+
+  /// Shown after the error log was copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log copied to the clipboard.'**
+  String get errorLogCopied;
+
+  /// Button: delete every entry of the error log.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear log'**
+  String get errorLogClear;
+
+  /// Shown after the error log was cleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Error log cleared.'**
+  String get errorLogCleared;
 }
 
 class _AppLocalizationsDelegate

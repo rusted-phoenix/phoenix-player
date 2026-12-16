@@ -1,0 +1,135 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/diagnostics/application/error_report.dart';
+import 'package:phoenix/features/diagnostics/presentation/error_log_panel.dart';
+import 'package:phoenix/features/diagnostics/presentation/error_notice_host.dart';
+import 'package:phoenix/features/diagnostics/presentation/phoenix_error_text.dart';
+import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/src/rust/frb_generated.dart';
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
+
+typedef _Entry = ({String source, String message, String? detail});
+
+/// The error log as the bridge would keep it, in memory.
+class _LogApi implements RustLibApi {
+  final entries = <_Entry>[];
+
+  @override
+  void crateApiDiagnosticsLogError({required String source, required String message, String? detail}) {
+    entries.add((source: source, message: message, detail: detail));
+  }
+
+  @override
+  ErrorLogStatusItem crateApiDiagnosticsErrorLogStatus() => ErrorLogStatusItem(entries: entries.length);
+
+  @override
+  void crateApiDiagnosticsClearErrorLog() => entries.clear();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('not mocked');
+}
+
+/// What Rust sends for a failed call: message, cause chain, backtrace.
+AnyhowException _rustError() => AnyhowException(
+      'could not open the cache folder\n\nCaused by:\n    access denied (os error 5)\n\n'
+      'Stack backtrace:\n   0: <unknown>\n   1: <unknown>',
+    );
+
+Widget _app(Widget child) => ProviderScope(
+      child: MaterialApp(
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: phoenixTheme(),
+        home: ErrorNoticeHost(child: Scaffold(body: child)),
+      ),
+    );
+
+void main() {
+  final api = _LogApi();
+  setUpAll(() => RustLib.initMock(api: api));
+  setUp(() {
+    api.entries.clear();
+    errorNotices.value = null;
+  });
+
+  test('friendlyError keeps the first line of a Rust error', () {
+    expect(friendlyError(_rustError()), 'could not open the cache folder');
+    expect(friendlyError('AnyhowException(no peers)'), 'no peers');
+    expect(friendlyError(Exception('disk full')), 'disk full');
+  });
+
+  test('reportError logs the full error once and returns the short text', () {
+    final err = _rustError();
+    final shown = reportError('settings', err, describe: (r) => 'Could not open folder: $r', notify: false);
+
+    expect(shown, 'Could not open folder: could not open the cache folder');
+    expect(api.entries, hasLength(1));
+    final entry = api.entries.single;
+    expect(entry.source, 'settings');
+    expect(entry.message, shown);
+    // The cause chain is kept for the log; the symbol-less backtrace is not.
+    expect(entry.detail, contains('access denied (os error 5)'));
+    expect(entry.detail, isNot(contains('Stack backtrace')));
+    expect(errorNotices.value, isNull);
+
+    // The same error shown again (a rebuild) is not logged twice.
+    reportError('settings', err, notify: false);
+    expect(api.entries, hasLength(1));
+  });
+
+  testWidgets('the error notice shows the short text, then goes away', (tester) async {
+    await tester.pumpWidget(_app(const SizedBox.expand()));
+    reportError('downloads', _rustError());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('could not open the cache folder'), findsOneWidget);
+    expect(find.textContaining('Stack backtrace'), findsNothing);
+    expect(api.entries, hasLength(1));
+
+    await tester.pump(errorNoticeDuration);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('could not open the cache folder'), findsNothing);
+  });
+
+  testWidgets('a tap dismisses the error notice', (tester) async {
+    await tester.pumpWidget(_app(const SizedBox.expand()));
+    showErrorNotice('Something failed');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Something failed'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Something failed'), findsNothing);
+  });
+
+  testWidgets('PhoenixErrorText.error shows the short text and logs it once', (tester) async {
+    final err = _rustError();
+    await tester.pumpWidget(_app(PhoenixErrorText.error(err, source: 'home')));
+    await tester.pumpWidget(_app(PhoenixErrorText.error(err, source: 'home', center: true)));
+
+    expect(find.text('could not open the cache folder'), findsOneWidget);
+    expect(api.entries, hasLength(1));
+    expect(api.entries.single.source, 'home');
+  });
+
+  testWidgets('the error log panel counts entries and clears them', (tester) async {
+    logError('player', Exception('first'));
+    logError('player', Exception('second'));
+    await tester.pumpWidget(_app(const ErrorLogPanel()));
+    expect(find.text('2 errors logged'), findsOneWidget);
+
+    // A new error while Settings is open is counted right away.
+    logError('player', Exception('third'));
+    await tester.pump();
+    expect(find.text('3 errors logged'), findsOneWidget);
+
+    await tester.tap(find.text('Clear log'));
+    await tester.pump();
+    expect(find.text('No errors logged'), findsOneWidget);
+    expect(find.text('Error log cleared.'), findsOneWidget);
+  });
+}

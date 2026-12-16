@@ -13,6 +13,7 @@ import '../../browse/application/library_providers.dart';
 import '../application/update_installer.dart';
 import '../application/update_providers.dart';
 import 'update_status_row.dart' show installUpdateLabel, updateInstallErrorText;
+import '../../diagnostics/application/error_report.dart';
 
 /// Wait after launch before checking, so the check never competes with startup.
 const Duration kStartupUpdateCheckDelay = Duration(seconds: 5);
@@ -110,7 +111,7 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
         ),
       );
     } else if (now.error != null && now.error != before.error) {
-      _snack(updateInstallErrorText(l, now.error!), null);
+      showErrorNotice(updateInstallErrorText(l, now.error!));
     }
   }
 

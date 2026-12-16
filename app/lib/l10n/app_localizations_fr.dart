@@ -2917,4 +2917,40 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get castErrorNoAnswer => 'l’appareil n’a pas répondu à temps';
+
+  @override
+  String get errorLogTitle => 'Journal des erreurs';
+
+  @override
+  String errorLogCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count erreurs enregistrées',
+      one: '1 erreur enregistrée',
+      zero: 'Aucune erreur enregistrée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorLogSubtitle =>
+      'Les erreurs affichées par l\'app sont aussi enregistrées ici, sur cet appareil uniquement. Copiez le journal et collez-le dans un rapport de bug ; les liens et votre dossier utilisateur sont d\'abord raccourcis.';
+
+  @override
+  String get errorLogSubtitleTv =>
+      'Les erreurs affichées par l\'app sont aussi enregistrées ici, sur ce téléviseur uniquement.';
+
+  @override
+  String get errorLogCopy => 'Copier le journal';
+
+  @override
+  String get errorLogCopied =>
+      'Journal des erreurs copié dans le presse-papiers.';
+
+  @override
+  String get errorLogClear => 'Vider le journal';
+
+  @override
+  String get errorLogCleared => 'Journal des erreurs vidé.';
 }

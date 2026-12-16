@@ -14,6 +14,7 @@ also its release notes on GitHub.
 - The player shows when the video will end, taking playback speed into account. On Android TV it was already there.
 - Mini player on Windows and macOS: keep watching in a small window that stays on top of other apps, then go back to the full window where you left it.
 - Drag a magnet link from your browser onto the window on Windows and macOS to open it in Downloads, the same as a .torrent file.
+- An error log in Settings → About keeps the errors Phoenix shows, on your device only. Copy it into a bug report to show what went wrong; links and your user folder are shortened first, and nothing is sent anywhere.
 
 ### Fixed
 
@@ -21,6 +22,7 @@ also its release notes on GitHub.
 - When an addon sends only web links (debrid or HTTP streams), which Phoenix doesn't play, the sources list now names that addon instead of just saying no torrents were found.
 - The "rate-limited or cooling down" hint under an empty sources list now shows up as soon as the search ends, not only after a settings change.
 - When a torrent or magnet link can't be opened in Downloads, the error is now a short message instead of a long technical trace.
+- Errors elsewhere in the app, such as on Home, in Browse, in Settings, on a series page and when online subtitles fail to load, are now short messages too, all shown the same way. Errors that aren't tied to one spot, such as a download that won't start or a change that couldn't be saved, appear in one notice at the bottom of the window.
 
 ## [1.4.0] - 2026-12-16
 

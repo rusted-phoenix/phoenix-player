@@ -10,7 +10,6 @@ import '../../features/details/presentation/source_picker.dart' show formatBytes
 import '../../features/downloads/application/drop_providers.dart';
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/player_screen.dart';
-import '../../features/sources/presentation/sources_section.dart' show friendlySourceError;
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
@@ -20,6 +19,8 @@ import '../theme/phoenix_theme.dart';
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
+import '../../features/diagnostics/application/error_report.dart';
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 
 XTypeGroup get _torrentTypeGroup => XTypeGroup(label: currentL10n.torrentFilesType, extensions: const ['torrent']);
 
@@ -90,7 +91,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       await _inspectFiles();
     } catch (e) {
       if (mounted) {
-        setState(() => _inspectError = context.l10n.couldNotOpenFileDialog(friendlySourceError(e)));
+        setState(
+          () => _inspectError = reportError('downloads', e, describe: context.l10n.couldNotOpenFileDialog, notify: false),
+        );
       }
     }
   }
@@ -175,7 +178,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _inspectError = friendlySourceError(e);
+          _inspectError = reportError('downloads', e, notify: false);
           _inspecting = false;
         });
       }
@@ -223,13 +226,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         );
     } catch (e) {
       if (mounted) {
-        final l = context.l10n;
-        setState(
-          () => _inspectError = switch (parseNotEnoughSpace(e)) {
-            final short? => l.notEnoughSpace(formatBytes(short.needed.toDouble()), formatBytes(short.available.toDouble())),
-            null => l.downloadFailed(friendlySourceError(e)),
-          },
-        );
+        // Not enough space already says what failed; anything else gets "Download failed:".
+        final describe = parseNotEnoughSpace(e) == null ? context.l10n.downloadFailed : null;
+        setState(() => _inspectError = reportError('downloads', e, describe: describe, notify: false));
       }
     }
   }
@@ -237,7 +236,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   void _openCacheFolder() {
     try {
       rust_app.openCacheDir();
-    } catch (_) {}
+    } catch (e) {
+      reportError('downloads', e, describe: context.l10n.couldNotOpenFolder);
+    }
   }
 
   Future<void> _togglePause(ManagedTorrentItem t) async {
@@ -248,7 +249,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         await stream.pauseTorrent(torrentId: t.torrentId);
       }
       unawaited(_refresh());
-    } catch (_) {}
+    } catch (e) {
+      reportError('downloads', e);
+    }
   }
 
   Future<void> _remove(ManagedTorrentItem t, {required bool deleteFiles}) async {
@@ -259,7 +262,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         ref.invalidate(cachedTorrentHashesProvider);
         ref.invalidate(cacheStatsProvider);
       }
-    } catch (_) {}
+    } catch (e) {
+      reportError('downloads', e);
+    }
   }
 
   bool _isVideoFile(String path) {
@@ -361,10 +366,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
           ],
           if (_inspectError != null) ...[
             const SizedBox(height: 12),
-            Text(
-              _inspectError!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: PhoenixType.small),
-            ),
+            PhoenixErrorText(_inspectError!),
           ],
         ],
       ),

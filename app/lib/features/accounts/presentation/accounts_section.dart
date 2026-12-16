@@ -13,6 +13,8 @@ import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/accounts_providers.dart';
 import '../../../l10n/l10n.dart';
+import '../../diagnostics/application/error_report.dart';
+import '../../diagnostics/presentation/phoenix_error_text.dart';
 
 const _traktAppsUrl = 'https://trakt.tv/oauth/applications';
 const _traktDesktopRedirectUri = 'http://127.0.0.1:43821/trakt/callback';
@@ -626,7 +628,9 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         Navigator.of(context).pop(false);
         return;
       }
-      setState(() => _error = e.message ?? context.l10n.traktSignInFailed);
+      final shown = e.message ?? context.l10n.traktSignInFailed;
+      logError('accounts', e, shown: shown);
+      setState(() => _error = shown);
     } catch (e) {
       if (!mounted) return;
       final msg = friendlyAccountError(e);
@@ -661,7 +665,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
       content: SizedBox(
         width: 380,
         child: _error != null
-            ? Text(_error!, style: const TextStyle(color: PhoenixColors.badRed, fontSize: PhoenixType.body))
+            ? PhoenixErrorText(_error!)
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

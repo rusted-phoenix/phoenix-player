@@ -2901,4 +2901,39 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get castErrorNoAnswer => 'das Gerät hat nicht rechtzeitig geantwortet';
+
+  @override
+  String get errorLogTitle => 'Fehlerprotokoll';
+
+  @override
+  String errorLogCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Fehler protokolliert',
+      one: '1 Fehler protokolliert',
+      zero: 'Keine Fehler protokolliert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorLogSubtitle =>
+      'Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Gerät. Kopiere das Protokoll und füge es in einen Fehlerbericht ein; Links und dein Benutzerordner werden vorher gekürzt.';
+
+  @override
+  String get errorLogSubtitleTv =>
+      'Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Fernseher.';
+
+  @override
+  String get errorLogCopy => 'Protokoll kopieren';
+
+  @override
+  String get errorLogCopied => 'Fehlerprotokoll in die Zwischenablage kopiert.';
+
+  @override
+  String get errorLogClear => 'Protokoll leeren';
+
+  @override
+  String get errorLogCleared => 'Fehlerprotokoll geleert.';
 }

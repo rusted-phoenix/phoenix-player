@@ -362,6 +362,13 @@ pub struct SourcesImportSummary {
     pub message: String,
 }
 
+/// Size of the on-device error log, for Settings.
+#[derive(Debug, Clone)]
+pub struct ErrorLogStatusItem {
+    /// Entries in the log (current and previous file).
+    pub entries: u32,
+}
+
 /// Live status of configured stream providers for Details UI hints.
 #[derive(Debug, Clone)]
 pub struct SourceProviderStatusItem {

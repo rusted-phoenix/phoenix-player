@@ -2372,6 +2372,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-diagnostics"
+version = "1.0.0"
+dependencies = [
+ "regex",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "phoenix-fftools"
 version = "1.0.0"
 
@@ -2536,6 +2546,7 @@ dependencies = [
  "phoenix-cast",
  "phoenix-catalog",
  "phoenix-core",
+ "phoenix-diagnostics",
  "phoenix-phone-setup",
  "phoenix-recommend",
  "phoenix-secrets",

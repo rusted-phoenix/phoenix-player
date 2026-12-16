@@ -21,6 +21,7 @@ import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
 /// Continue Watching, personal "Top Picks for You" (movies & series, learned
@@ -58,12 +59,9 @@ class DesktopHomeScreen extends ConsumerWidget {
               color: PhoenixColors.textMuted,
             ),
             const SizedBox(height: 12),
-            Text(
-              '$e',
-              style: const TextStyle(
-                color: PhoenixColors.textSecondary,
-                fontSize: PhoenixType.body,
-              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: PhoenixErrorText.error(e, source: 'home', center: true),
             ),
             const SizedBox(height: 16),
             PhoenixGoldButton(
