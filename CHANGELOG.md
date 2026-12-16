@@ -20,6 +20,7 @@ also its release notes on GitHub.
 - On Android TV, Audio & subtitles sometimes opened with nothing selected when a video had several audio tracks, and the remote did nothing until you pressed Back. It now always opens on the subtitle that is on.
 - When an addon sends only web links (debrid or HTTP streams), which Phoenix doesn't play, the sources list now names that addon instead of just saying no torrents were found.
 - The "rate-limited or cooling down" hint under an empty sources list now shows up as soon as the search ends, not only after a settings change.
+- When a torrent or magnet link can't be opened in Downloads, the error is now a short message instead of a long technical trace.
 
 ## [1.4.0] - 2026-12-16
 
