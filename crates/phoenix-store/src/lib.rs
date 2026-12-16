@@ -267,13 +267,31 @@ pub fn parse_episode_watched_key(key: &str) -> Option<(String, u32, u32)> {
     Some((imdb.trim().to_owned(), season, episode))
 }
 
-/// Explicit language choices for a series, independent of file-specific track IDs.
+/// Older profiles, online subtitle languages and subtitle Off use plain strings.
+/// Embedded tracks also retain their title and one-based position within their kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SeriesTrack {
+    /// Language tag or "off".
+    Language(String),
+    /// Never store a file-specific mpv track ID.
+    Embedded {
+        /// Language tag if present.
+        language: Option<String>,
+        /// Embedded track name, never a local subtitle filename.
+        title: Option<String>,
+        /// Position in the embedded audio or subtitle list, starting at one.
+        number: u32,
+    },
+}
+
+/// Explicit audio and subtitle choices, merged independently per series.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeriesTracks {
-    /// Preferred audio language, or the global preference when absent.
-    pub audio: Option<String>,
-    /// Preferred subtitle language, "off" for disabled or absent for global defaults.
-    pub subtitles: Option<String>,
+    /// Preferred audio track or global defaults when absent.
+    pub audio: Option<SeriesTrack>,
+    /// Preferred subtitle track or global defaults when absent.
+    pub subtitles: Option<SeriesTrack>,
 }
 
 /// Storage backend trait so JSON persistence can later be swapped for SQLite or sync.
@@ -283,9 +301,9 @@ pub trait AppStore: Send + Sync {
     /// Persists updated settings.
     fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError>;
 
-    /// Looks up language overrides by series ID.
+    /// Looks up track overrides by series ID.
     fn series_tracks(&self, id: &str) -> SeriesTracks;
-    /// Update only the languages explicitly selected in the player.
+    /// Update only the tracks explicitly selected in the player.
     fn remember_tracks(&self, id: &str, choices: SeriesTracks) -> Result<(), StoreError>;
 
     /// Local-only IMDb IDs excluded from recommendations.
@@ -1472,11 +1490,33 @@ mod tests {
     }
 
     #[test]
-    fn series_languages_merge_and_survive_reopen() {
+    fn legacy_series_languages_and_off_still_load() {
+        let data: StoreData =
+            serde_json::from_str(r#"{"series_tracks":{"show":{"audio":"deu","subtitles":"off"}}}"#)
+                .unwrap();
+        assert_eq!(
+            data.series_tracks["show"],
+            SeriesTracks {
+                audio: Some(SeriesTrack::Language("deu".into())),
+                subtitles: Some(SeriesTrack::Language("off".into())),
+            }
+        );
+    }
+
+    #[test]
+    fn series_tracks_merge_and_survive_reopen() {
         let file = temp_path("tracks").join("state.json");
         let store = JsonFileStore::open(&file).unwrap();
-        let audio = Some("deu".into());
-        let subtitles = Some("off".into());
+        let audio = Some(SeriesTrack::Embedded {
+            language: None,
+            title: None,
+            number: 2,
+        });
+        let subtitles = Some(SeriesTrack::Embedded {
+            language: None,
+            title: Some("Full".into()),
+            number: 3,
+        });
         store
             .remember_tracks(
                 "show",

@@ -78,6 +78,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SeriesTrackItem dco_decode_box_autoadd_series_track_item(dynamic raw);
+
+  @protected
   SourceItem dco_decode_box_autoadd_source_item(dynamic raw);
 
   @protected
@@ -228,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_phone_setup_trakt_code_item(dynamic raw);
 
   @protected
+  SeriesTrackItem? dco_decode_opt_box_autoadd_series_track_item(dynamic raw);
+
+  @protected
   SourceItem? dco_decode_opt_box_autoadd_source_item(dynamic raw);
 
   @protected
@@ -255,7 +261,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecommendedShow dco_decode_recommended_show(dynamic raw);
 
   @protected
-  (String?, String?) dco_decode_record_opt_string_opt_string(dynamic raw);
+  (SeriesTrackItem?, SeriesTrackItem?)
+  dco_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
+    dynamic raw,
+  );
+
+  @protected
+  SeriesTrackItem dco_decode_series_track_item(dynamic raw);
 
   @protected
   ShowDetail dco_decode_show_detail(dynamic raw);
@@ -395,6 +407,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhoneSetupTraktCodeItem sse_decode_box_autoadd_phone_setup_trakt_code_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SeriesTrackItem sse_decode_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
 
@@ -585,6 +602,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SeriesTrackItem? sse_decode_opt_box_autoadd_series_track_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SourceItem? sse_decode_opt_box_autoadd_source_item(
     SseDeserializer deserializer,
   );
@@ -622,9 +644,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecommendedShow sse_decode_recommended_show(SseDeserializer deserializer);
 
   @protected
-  (String?, String?) sse_decode_record_opt_string_opt_string(
+  (SeriesTrackItem?, SeriesTrackItem?)
+  sse_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SeriesTrackItem sse_decode_series_track_item(SseDeserializer deserializer);
 
   @protected
   ShowDetail sse_decode_show_detail(SseDeserializer deserializer);
@@ -798,6 +824,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_phone_setup_trakt_code_item(
     PhoneSetupTraktCodeItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_series_track_item(
+    SeriesTrackItem self,
     SseSerializer serializer,
   );
 
@@ -1045,6 +1077,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_series_track_item(
+    SeriesTrackItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_source_item(
     SourceItem? self,
     SseSerializer serializer,
@@ -1093,8 +1131,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_record_opt_string_opt_string(
-    (String?, String?) self,
+  void
+  sse_encode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
+    (SeriesTrackItem?, SeriesTrackItem?) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_series_track_item(
+    SeriesTrackItem self,
     SseSerializer serializer,
   );
 

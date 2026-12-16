@@ -282,8 +282,8 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiStoreRememberTracks({
     required String id,
-    String? audio,
-    String? subtitles,
+    SeriesTrackItem? audio,
+    SeriesTrackItem? subtitles,
   });
 
   Future<void> crateApiStreamRemoveTorrent({
@@ -308,7 +308,9 @@ abstract class RustLibApi extends BaseApi {
     String? preferredLang,
   });
 
-  (String?, String?) crateApiStoreSeriesTracks({required String id});
+  (SeriesTrackItem?, SeriesTrackItem?) crateApiStoreSeriesTracks({
+    required String id,
+  });
 
   Future<void> crateApiDiscoverSetRecommendationHidden({
     required String imdbId,
@@ -2163,16 +2165,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   void crateApiStoreRememberTracks({
     required String id,
-    String? audio,
-    String? subtitles,
+    SeriesTrackItem? audio,
+    SeriesTrackItem? subtitles,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(id, serializer);
-          sse_encode_opt_String(audio, serializer);
-          sse_encode_opt_String(subtitles, serializer);
+          sse_encode_opt_box_autoadd_series_track_item(audio, serializer);
+          sse_encode_opt_box_autoadd_series_track_item(subtitles, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 61)!;
         },
         codec: SseCodec(
@@ -2378,7 +2380,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  (String?, String?) crateApiStoreSeriesTracks({required String id}) {
+  (SeriesTrackItem?, SeriesTrackItem?) crateApiStoreSeriesTracks({
+    required String id,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -2387,7 +2391,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 68)!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_record_opt_string_opt_string,
+          decodeSuccessData:
+              sse_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiStoreSeriesTracksConstMeta,
@@ -3397,6 +3402,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SeriesTrackItem dco_decode_box_autoadd_series_track_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_series_track_item(raw);
+  }
+
+  @protected
   SourceItem dco_decode_box_autoadd_source_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_source_item(raw);
@@ -3808,6 +3819,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SeriesTrackItem? dco_decode_opt_box_autoadd_series_track_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_series_track_item(raw);
+  }
+
+  @protected
   SourceItem? dco_decode_opt_box_autoadd_source_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_source_item(raw);
@@ -3935,13 +3952,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (String?, String?) dco_decode_record_opt_string_opt_string(dynamic raw) {
+  (SeriesTrackItem?, SeriesTrackItem?)
+  dco_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2) {
       throw Exception('Expected 2 elements, got ${arr.length}');
     }
-    return (dco_decode_opt_String(arr[0]), dco_decode_opt_String(arr[1]));
+    return (
+      dco_decode_opt_box_autoadd_series_track_item(arr[0]),
+      dco_decode_opt_box_autoadd_series_track_item(arr[1]),
+    );
+  }
+
+  @protected
+  SeriesTrackItem dco_decode_series_track_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SeriesTrackItem(
+      language: dco_decode_opt_String(arr[0]),
+      title: dco_decode_opt_String(arr[1]),
+      number: dco_decode_opt_box_autoadd_u_32(arr[2]),
+    );
   }
 
   @protected
@@ -4452,6 +4488,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_phone_setup_trakt_code_item(deserializer));
+  }
+
+  @protected
+  SeriesTrackItem sse_decode_box_autoadd_series_track_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_series_track_item(deserializer));
   }
 
   @protected
@@ -5060,6 +5104,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SeriesTrackItem? sse_decode_opt_box_autoadd_series_track_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_series_track_item(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   SourceItem? sse_decode_opt_box_autoadd_source_item(
     SseDeserializer deserializer,
   ) {
@@ -5255,13 +5312,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (String?, String?) sse_decode_record_opt_string_opt_string(
+  (SeriesTrackItem?, SeriesTrackItem?)
+  sse_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_opt_String(deserializer);
-    var var_field1 = sse_decode_opt_String(deserializer);
+    var var_field0 = sse_decode_opt_box_autoadd_series_track_item(deserializer);
+    var var_field1 = sse_decode_opt_box_autoadd_series_track_item(deserializer);
     return (var_field0, var_field1);
+  }
+
+  @protected
+  SeriesTrackItem sse_decode_series_track_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_language = sse_decode_opt_String(deserializer);
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_number = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return SeriesTrackItem(
+      language: var_language,
+      title: var_title,
+      number: var_number,
+    );
   }
 
   @protected
@@ -5878,6 +5949,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_series_track_item(
+    SeriesTrackItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_series_track_item(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_source_item(
     SourceItem self,
     SseSerializer serializer,
@@ -6411,6 +6491,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_series_track_item(
+    SeriesTrackItem? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_series_track_item(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_source_item(
     SourceItem? self,
     SseSerializer serializer,
@@ -6550,13 +6643,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_record_opt_string_opt_string(
-    (String?, String?) self,
+  void
+  sse_encode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
+    (SeriesTrackItem?, SeriesTrackItem?) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_opt_String(self.$1, serializer);
-    sse_encode_opt_String(self.$2, serializer);
+    sse_encode_opt_box_autoadd_series_track_item(self.$1, serializer);
+    sse_encode_opt_box_autoadd_series_track_item(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_series_track_item(
+    SeriesTrackItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.language, serializer);
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.number, serializer);
   }
 
   @protected

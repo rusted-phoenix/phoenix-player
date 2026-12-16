@@ -2201,8 +2201,10 @@ fn wire__crate__api__store__remember_tracks_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_id = <String>::sse_decode(&mut deserializer);
-            let api_audio = <Option<String>>::sse_decode(&mut deserializer);
-            let api_subtitles = <Option<String>>::sse_decode(&mut deserializer);
+            let api_audio =
+                <Option<crate::api::store::SeriesTrackItem>>::sse_decode(&mut deserializer);
+            let api_subtitles =
+                <Option<crate::api::store::SeriesTrackItem>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                 (move || {
@@ -4197,6 +4199,19 @@ impl SseDecode for Option<crate::api::phone_setup::PhoneSetupTraktCodeItem> {
     }
 }
 
+impl SseDecode for Option<crate::api::store::SeriesTrackItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::store::SeriesTrackItem>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::types::SourceItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4389,12 +4404,31 @@ impl SseDecode for crate::api::discover::RecommendedShow {
     }
 }
 
-impl SseDecode for (Option<String>, Option<String>) {
+impl SseDecode
+    for (
+        Option<crate::api::store::SeriesTrackItem>,
+        Option<crate::api::store::SeriesTrackItem>,
+    )
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_field0 = <Option<String>>::sse_decode(deserializer);
-        let mut var_field1 = <Option<String>>::sse_decode(deserializer);
+        let mut var_field0 = <Option<crate::api::store::SeriesTrackItem>>::sse_decode(deserializer);
+        let mut var_field1 = <Option<crate::api::store::SeriesTrackItem>>::sse_decode(deserializer);
         return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for crate::api::store::SeriesTrackItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_language = <Option<String>>::sse_decode(deserializer);
+        let mut var_title = <Option<String>>::sse_decode(deserializer);
+        let mut var_number = <Option<u32>>::sse_decode(deserializer);
+        return crate::api::store::SeriesTrackItem {
+            language: var_language,
+            title: var_title,
+            number: var_number,
+        };
     }
 }
 
@@ -5613,6 +5647,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::discover::RecommendedShow>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::store::SeriesTrackItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.language.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.number.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::store::SeriesTrackItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::store::SeriesTrackItem>
+    for crate::api::store::SeriesTrackItem
+{
+    fn into_into_dart(self) -> crate::api::store::SeriesTrackItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::ShowDetail {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6680,6 +6736,16 @@ impl SseEncode for Option<crate::api::phone_setup::PhoneSetupTraktCodeItem> {
     }
 }
 
+impl SseEncode for Option<crate::api::store::SeriesTrackItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::store::SeriesTrackItem>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::types::SourceItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6803,11 +6869,25 @@ impl SseEncode for crate::api::discover::RecommendedShow {
     }
 }
 
-impl SseEncode for (Option<String>, Option<String>) {
+impl SseEncode
+    for (
+        Option<crate::api::store::SeriesTrackItem>,
+        Option<crate::api::store::SeriesTrackItem>,
+    )
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<String>>::sse_encode(self.0, serializer);
-        <Option<String>>::sse_encode(self.1, serializer);
+        <Option<crate::api::store::SeriesTrackItem>>::sse_encode(self.0, serializer);
+        <Option<crate::api::store::SeriesTrackItem>>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for crate::api::store::SeriesTrackItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.language, serializer);
+        <Option<String>>::sse_encode(self.title, serializer);
+        <Option<u32>>::sse_encode(self.number, serializer);
     }
 }
 

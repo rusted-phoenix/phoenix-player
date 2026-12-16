@@ -423,12 +423,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     await _loadDroppedSubtitle(file.path);
   }
 
+  void _rememberSubtitle(SubtitleTrack track) =>
+      _series.selectSubtitle(track, _player.state.tracks.subtitle, _trackFacts.externalSubIds);
+
   /// Shows a subtitle track the player already has: embedded in the video, a local
   /// file loaded earlier, or [SubtitleTrack.no] for off. [path] is the track's file,
   /// for a local one (told to a TV when casting).
   void _selectLoadedSubtitle(SubtitleTrack track, {String? path}) {
     _beginUserSubtitlePick();
-    if (path == null) _series.selectSubtitle(track.language, off: track.id == 'no');
+    if (path == null) _rememberSubtitle(track);
     if (track.id != 'no') {
       _lastSubTrack = track;
       _lastOnlineSub = null;
@@ -750,8 +753,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// 3. Official OpenSubtitles.com API (last resort; uses daily quota)
   void _tryAutoSelectSubtitle() {
     final pref = _defaultSubtitleLanguage;
-    if (!_mediaTracksReady || pref == null || pref.isEmpty || _userPickedSubtitle || _autoSubApplied) return;
-    final embedded = pickEmbeddedSubtitle(
+    if (!_mediaTracksReady || _userPickedSubtitle || _autoSubApplied) return;
+    final embedded = _series.pickSubtitle(
       _player.state.tracks.subtitle,
       _trackFacts.externalSubIds,
       pref,
@@ -761,13 +764,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _lastSubTrack = embedded;
       _subPicks.begin();
       unawaited(_player.setSubtitleTrack(embedded));
-      _showOsd(currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, languageName(pref) ?? pref)));
+      final name = languageName(embedded.language);
+      _showOsd(name == null
+          ? currentL10n.osdSubtitlesOn
+          : currentL10n.osdSubtitlesLanguage(languageLabel(currentL10n, name)));
       return;
     }
     // Never fall back to online subtitles until mpv has opened the file and
     // reported its embedded tracks (avoids online subs beating embedded ones
     // while the torrent is still buffering).
-    if (_onlineSubs.isEmpty || _autoSubInFlight) return;
+    if (pref == null || pref.isEmpty || _onlineSubs.isEmpty || _autoSubInFlight) return;
     final candidates = pickOnlineSubtitleCandidates(_onlineSubs, pref);
     if (candidates.isEmpty) return;
     _autoSubInFlight = true;
@@ -966,7 +972,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           );
       await _player.setSubtitleTrack(track);
       if (_disposed || !mounted || req != _active || !_subPicks.isLatest(ticket)) return false;
-      if (userInitiated) _series.selectSubtitle(item.langCode);
+      if (userInitiated) _series.selectOnlineSubtitle(item.langCode);
       setState(() {
         _lastSubTrack = track;
         _lastOnlineSub = item;
@@ -994,7 +1000,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _selectAudio(AudioTrack track) {
-    _series.selectAudio(track);
+    _series.selectAudio(track, _player.state.tracks.audio);
     unawaited(_player.setAudioTrack(track));
   }
 
@@ -1066,7 +1072,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         }
       }
       _beginUserSubtitlePick();
-      _series.selectSubtitle(null, off: true);
+      _rememberSubtitle(SubtitleTrack.no());
       setState(() => _activeOnlineSubId = null);
       unawaited(_player.setSubtitleTrack(SubtitleTrack.no()));
       _showOsd(currentL10n.osdSubtitlesOff);
@@ -1075,7 +1081,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         unawaited(_selectOnlineSubtitle(_lastOnlineSub!));
       } else if (_lastSubTrack != null && _lastSubTrack!.id != 'no') {
         _beginUserSubtitlePick();
-        _series.selectSubtitle(_lastSubTrack!.language);
+        _rememberSubtitle(_lastSubTrack!);
         unawaited(_player.setSubtitleTrack(_lastSubTrack!));
         _showOsd(currentL10n.osdSubtitlesOn);
       } else {
@@ -1088,7 +1094,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (pick.embedded != null) {
           _beginUserSubtitlePick();
           _lastSubTrack = pick.embedded;
-          _series.selectSubtitle(pick.embedded!.language);
+          _rememberSubtitle(pick.embedded!);
           unawaited(_player.setSubtitleTrack(pick.embedded!));
           _showOsd(currentL10n.osdSubtitlesOn);
         } else if (pick.online != null) {

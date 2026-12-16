@@ -9,17 +9,23 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
+// These functions are ignored because they are not marked as `pub`: `into_choice`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `from`
+
 /// Returns audio and subtitle overrides in that order for one series.
-(String?, String?) seriesTracks({required String id}) =>
+(SeriesTrackItem?, SeriesTrackItem?) seriesTracks({required String id}) =>
     RustLib.instance.api.crateApiStoreSeriesTracks(id: id);
 
 /// Merge explicit player choices without changing the global language settings.
-void rememberTracks({required String id, String? audio, String? subtitles}) =>
-    RustLib.instance.api.crateApiStoreRememberTracks(
-      id: id,
-      audio: audio,
-      subtitles: subtitles,
-    );
+void rememberTracks({
+  required String id,
+  SeriesTrackItem? audio,
+  SeriesTrackItem? subtitles,
+}) => RustLib.instance.api.crateApiStoreRememberTracks(
+  id: id,
+  audio: audio,
+  subtitles: subtitles,
+);
 
 /// Returns persisted settings.
 StoredSettingsItem getSettings() =>
@@ -113,3 +119,24 @@ Future<CacheStatsItem> getCacheStats() =>
 /// and deletes all downloaded files in the torrent cache directory, returning freed bytes.
 Future<PlatformInt64> clearTorrentCache() =>
     RustLib.instance.api.crateApiStoreClearTorrentCache();
+
+/// A remembered choice. Only embedded tracks have a one-based number.
+class SeriesTrackItem {
+  final String? language;
+  final String? title;
+  final int? number;
+
+  const SeriesTrackItem({this.language, this.title, this.number});
+
+  @override
+  int get hashCode => language.hashCode ^ title.hashCode ^ number.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SeriesTrackItem &&
+          runtimeType == other.runtimeType &&
+          language == other.language &&
+          title == other.title &&
+          number == other.number;
+}

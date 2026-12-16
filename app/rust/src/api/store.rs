@@ -8,20 +8,71 @@ use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchPro
 use anyhow::Result;
 use phoenix_store::{
     dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, MediaKind,
-    StoredMedia, StoredSettings,
+    SeriesTrack, StoredMedia, StoredSettings,
 };
 use phoenix_torrent::TorrentEngine;
 
+/// A remembered choice. Only embedded tracks have a one-based number.
+#[derive(Clone, Debug)]
+pub struct SeriesTrackItem {
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub number: Option<u32>,
+}
+
+impl From<SeriesTrack> for SeriesTrackItem {
+    fn from(value: SeriesTrack) -> Self {
+        match value {
+            SeriesTrack::Language(tag) => Self {
+                language: Some(tag),
+                title: None,
+                number: None,
+            },
+            SeriesTrack::Embedded {
+                language,
+                title,
+                number,
+            } => Self {
+                language,
+                title,
+                number: Some(number),
+            },
+        }
+    }
+}
+
+impl SeriesTrackItem {
+    fn into_choice(self) -> Option<SeriesTrack> {
+        match self.number {
+            Some(number) if number > 0 => Some(SeriesTrack::Embedded {
+                language: self.language,
+                title: self.title,
+                number,
+            }),
+            _ => self.language.map(SeriesTrack::Language),
+        }
+    }
+}
+
 /// Returns audio and subtitle overrides in that order for one series.
 #[flutter_rust_bridge::frb(sync)]
-pub fn series_tracks(id: String) -> Result<(Option<String>, Option<String>)> {
+pub fn series_tracks(id: String) -> Result<(Option<SeriesTrackItem>, Option<SeriesTrackItem>)> {
     let tracks = state()?.store.series_tracks(&id);
-    Ok((tracks.audio, tracks.subtitles))
+    Ok((
+        tracks.audio.map(Into::into),
+        tracks.subtitles.map(Into::into),
+    ))
 }
 
 /// Merge explicit player choices without changing the global language settings.
 #[flutter_rust_bridge::frb(sync)]
-pub fn remember_tracks(id: String, audio: Option<String>, subtitles: Option<String>) -> Result<()> {
+pub fn remember_tracks(
+    id: String,
+    audio: Option<SeriesTrackItem>,
+    subtitles: Option<SeriesTrackItem>,
+) -> Result<()> {
+    let audio = audio.and_then(SeriesTrackItem::into_choice);
+    let subtitles = subtitles.and_then(SeriesTrackItem::into_choice);
     state()?
         .store
         .remember_tracks(&id, phoenix_store::SeriesTracks { audio, subtitles })?;
