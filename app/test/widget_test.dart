@@ -1144,7 +1144,7 @@ void main() {
         ProviderScope(
           overrides: [
             similarMoviesProvider.overrideWith((ref, id) async => const []),
-            movieSourcesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
           ],
           child: MaterialApp(
             localizationsDelegates: phoenixLocalizationsDelegates,
@@ -1208,7 +1208,7 @@ void main() {
         ProviderScope(
           overrides: [
             similarMoviesProvider.overrideWith((ref, id) async => const []),
-            movieSourcesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
             cachedTorrentHashesProvider.overrideWith((ref) async => const {_hash720}),
             continueWatchingProvider.overrideWith(() => _FixedContinueWatching([savedOn720])),
           ],
@@ -1280,7 +1280,7 @@ void main() {
                 episodes: [s1, ep1, ep2],
               ),
             ),
-            episodeSourcesProvider.overrideWith((ref, q) async => const []),
+            episodeSourcesProvider.overrideWith((ref, q) async => emptySourceResults),
             similarShowsProvider.overrideWith(
               (ref, id) async => const [
                 ShowItem(
@@ -2394,7 +2394,7 @@ void main() {
         ProviderScope(
           overrides: [
             similarMoviesProvider.overrideWith((ref, id) async => const []),
-            movieSourcesProvider.overrideWith((ref, id) async => const []),
+            movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
           ],
           child: MaterialApp(
             localizationsDelegates: phoenixLocalizationsDelegates,

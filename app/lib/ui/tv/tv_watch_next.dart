@@ -69,8 +69,8 @@ class _TvWatchNextHostState extends ConsumerState<TvWatchNextHost> {
       try {
         final key = await widget.channel.invokeMethod<String>('consumePendingOpen');
         if (key != null && mounted) _open(key);
-      } on PlatformException catch (e) {
-        debugPrint('watch next: $e');
+      } on PlatformException catch (_) {
+        debugPrint('watch next');
       } on MissingPluginException catch (_) {}
     });
   }
@@ -110,8 +110,8 @@ class _TvWatchNextHostState extends ConsumerState<TvWatchNextHost> {
     _sent = entries;
     try {
       await widget.channel.invokeMethod<void>('sync', entries);
-    } on PlatformException catch (e) {
-      debugPrint('watch next sync: $e');
+    } on PlatformException catch (_) {
+      debugPrint('watch next sync');
     } on MissingPluginException catch (_) {}
   }
 

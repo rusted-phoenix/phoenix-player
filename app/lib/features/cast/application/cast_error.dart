@@ -9,7 +9,7 @@ final _noAnswer = RegExp(r'no answer from the cast device|timed out|\(os error (
 
 /// Short text for a cast error: a translated sentence for a device that stopped
 /// answering, else the device's own words, without the Rust backtrace,
-/// cause chain or the wrapper prefixes the cast layers add. The full error
+/// cause chain or the wrapper prefixes the cast layers add. A failure category
 /// goes to the on-device error log.
 String friendlyCastError(Object e) {
   final text = _castErrorText(e);

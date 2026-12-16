@@ -1,3 +1,5 @@
+import 'dart:async' show TimeoutException;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
@@ -13,8 +15,7 @@ import '../../player/application/storage_space.dart';
 /// - [friendlyError]: the short text for any error (no Rust backtrace or cause
 ///   chain).
 /// - [logError]: writes an error to the error log (Settings → About → Error log),
-///   once per error object, with its full detail. Personal details are shortened
-///   on the Rust side before anything is written.
+///   once per error object, using only fixed diagnostic codes.
 /// - [reportError]: both, and by default shows it in the app-wide error notice
 ///   ([ErrorNoticeHost]). Errors tied to one field or panel show inline with
 ///   `PhoenixErrorText` instead (`notify: false`).
@@ -51,18 +52,26 @@ String friendlyError(Object err) {
   return msg.isEmpty ? currentL10n.operationFailed : msg;
 }
 
-/// The full error for the log: Rust's cause chain without its (symbol-less)
-/// backtrace, or the Dart error with the first lines of its stack.
-String errorDetail(Object err, [StackTrace? stack]) {
-  var text = err is AnyhowException ? err.message : '$err';
-  final trace = text.indexOf('Stack backtrace');
-  if (trace >= 0) text = text.substring(0, trace);
-  text = text.trim();
-  if (stack != null && err is! AnyhowException) {
-    final lines = '$stack'.split('\n').where((l) => l.trim().isNotEmpty).take(12);
-    text = '$text\n${lines.join('\n')}';
+/// Only fixed codes may cross the diagnostic bridge. Never include captures,
+/// exception text, runtime type names, stacks or translated UI messages.
+String _failureKind(Object error) {
+  if (error is TimeoutException) return 'timeout';
+  if (error is FormatException || error is ArgumentError) return 'invalid_input';
+  if (error is Error) return 'unexpected';
+  final raw = error is AnyhowException ? error.message : error is String ? error : '';
+  final text = (raw.length > 512 ? raw.substring(0, 512) : raw).toLowerCase();
+  if (text.contains('not enough space') || text.contains('disk full')) return 'storage_full';
+  if (text.contains('timed out') || text.contains('timeout')) return 'timeout';
+  if (text.contains('access denied') || text.contains('permission denied') || text.contains('access is denied')) {
+    return 'permission';
   }
-  return text;
+  if (text.contains('404 not found')) return 'not_found';
+  if (text.contains('invalid ') || text.contains('parse error')) return 'invalid_input';
+  if (text.contains('network error') || text.contains('connection refused')) return 'network';
+  if (text.contains('unavailable')) return 'unavailable';
+  if (text.contains('decoding')) return 'decode';
+  if (text.contains('cancelled')) return 'cancelled';
+  return 'failed';
 }
 
 /// Goes up with every entry written, so the Settings panel can recount.
@@ -72,31 +81,30 @@ final ValueNotifier<int> errorLogRevision = ValueNotifier<int>(0);
 final Expando<bool> _logged = Expando<bool>('logged error');
 
 /// The last error that couldn't be marked in [_logged] (a string, a record).
-String? _lastUnmarked;
+int? _lastUnmarked;
 
-/// Writes [error] to the on-device error log under [source] (`downloads`,
-/// `settings`, ...), with its own short text as the message. The sentence the
-/// app shows around it is left out on purpose: it can name a title, a device or
-/// an account, and is in the app's language. An error object is written once
-/// however often this is called. Never throws: when the log can't be written
-/// (tests, before startup) nothing happens.
-void logError(String source, Object error, {StackTrace? stack}) {
+/// Logs a category once per error. Rust independently enforces the vocabulary
+/// for both fields. Unknown areas are always generic.
+void logError(String source, Object error) {
   try {
     if (_logged[error] == true) return;
     _logged[error] = true;
   } on ArgumentError {
     // Strings, numbers and records can't be marked: skip one that repeats the
     // last such error (the same text shown again on a rebuild).
-    final key = '$source\u0000$error';
+    final key = Object.hash(source, error);
     if (key == _lastUnmarked) return;
     _lastUnmarked = key;
   }
   try {
-    diagnostics.logError(
-      source: source,
-      message: friendlyError(error),
-      detail: errorDetail(error, stack),
-    );
+    final area = switch (source) {
+      'flutter' || 'dart' => 'ui',
+      'accounts' || 'browse' || 'cast' || 'catalog' || 'downloads' || 'home' ||
+      'library' || 'load' || 'player' || 'settings' || 'show' || 'sources' ||
+      'startup' || 'subtitles' || 'update' => source,
+      _ => 'app',
+    };
+    diagnostics.logError(area: area, kind: _failureKind(error));
     _bumpRevision();
   } catch (_) {
     // The log is a help, never a reason to fail.
@@ -143,13 +151,12 @@ void showErrorNotice(String message) {
 String reportError(
   String source,
   Object error, {
-  StackTrace? stack,
   String Function(String reason)? describe,
   bool notify = true,
 }) {
   final reason = friendlyError(error);
   final shown = describe == null ? reason : describe(reason);
-  logError(source, error, stack: stack);
+  logError(source, error);
   if (notify) showErrorNotice(shown);
   return shown;
 }

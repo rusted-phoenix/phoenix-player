@@ -9,20 +9,12 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `error_log`, `home_dir`, `open_error_log`
+// These functions are ignored because they are not marked as `pub`: `error_log`, `open_error_log`
 
-/// Adds an error the user saw: `source` says where (`downloads`, `settings`),
-/// `message` is the text shown, `detail` the full error (cause chain, stack).
-/// Does nothing before `init_app`.
-void logError({
-  required String source,
-  required String message,
-  String? detail,
-}) => RustLib.instance.api.crateApiDiagnosticsLogError(
-  source: source,
-  message: message,
-  detail: detail,
-);
+/// Records only an app area and a failure category. Unknown codes are
+/// replaced in Rust. No error text or stack is accepted.
+void logError({required String area, required String kind}) =>
+    RustLib.instance.api.crateApiDiagnosticsLogError(area: area, kind: kind);
 
 /// The whole error log as text, oldest first (empty when nothing was logged).
 String errorLogText() => RustLib.instance.api.crateApiDiagnosticsErrorLogText();

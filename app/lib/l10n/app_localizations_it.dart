@@ -2925,11 +2925,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo dispositivo. Copia il registro e incollalo in una segnalazione di bug: indirizzi, addon, nomi di file, titoli e dati dell\'account vengono omessi.';
+      'Questo dispositivo salva solo la gravità, la sezione dell’app e il tipo di problema. Non registra dati personali né dettagli sui componenti aggiuntivi. Puoi copiare i codici in una segnalazione di bug.';
 
   @override
   String get errorLogSubtitleTv =>
-      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo televisore.';
+      'Questo dispositivo salva solo la gravità, la sezione dell’app e il tipo di problema. Non registra dati personali né dettagli sui componenti aggiuntivi.';
 
   @override
   String get errorLogCopy => 'Copia registro';

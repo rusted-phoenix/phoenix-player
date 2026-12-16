@@ -2,29 +2,10 @@
 //! data-only JSON config import/export.
 
 use super::app::{apply_sources_settings, run, state};
-use super::types::{SourceProviderStatusItem, SourcesImportSummary, StremioAddonInfoItem};
+use super::types::{SourcesImportSummary, StremioAddonInfoItem};
 use anyhow::{bail, Result};
 use phoenix_store::{AppStore, StoredSettings};
 use serde::{Deserialize, Serialize};
-
-/// Live status of configured stream providers (whether any are enabled, any
-/// hosts currently cooling down after HTTP `429`/`403`/`503`, and addons that
-/// last answered with web links only).
-#[flutter_rust_bridge::frb(sync)]
-pub fn sources_provider_status() -> Result<SourceProviderStatusItem> {
-    let st = state()?;
-    let cooling = st
-        .sources
-        .cooling_down_hosts()
-        .into_iter()
-        .map(|(h, secs)| format!("{h} ({secs}s)"))
-        .collect();
-    Ok(SourceProviderStatusItem {
-        has_configured_providers: st.sources.has_configured_providers(),
-        cooling_down_hosts: cooling,
-        web_only_addons: st.sources.web_only_addons(),
-    })
-}
 
 /// Fetches and validates a Stremio addon's `/manifest.json` so Settings can
 /// display its name and detected resource types before saving.

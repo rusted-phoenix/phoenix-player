@@ -287,7 +287,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceItem dco_decode_source_item(dynamic raw);
 
   @protected
-  SourceProviderStatusItem dco_decode_source_provider_status_item(dynamic raw);
+  SourceResultsItem dco_decode_source_results_item(dynamic raw);
 
   @protected
   SourcesImportSummary dco_decode_sources_import_summary(dynamic raw);
@@ -675,7 +675,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceItem sse_decode_source_item(SseDeserializer deserializer);
 
   @protected
-  SourceProviderStatusItem sse_decode_source_provider_status_item(
+  SourceResultsItem sse_decode_source_results_item(
     SseDeserializer deserializer,
   );
 
@@ -1172,8 +1172,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_source_item(SourceItem self, SseSerializer serializer);
 
   @protected
-  void sse_encode_source_provider_status_item(
-    SourceProviderStatusItem self,
+  void sse_encode_source_results_item(
+    SourceResultsItem self,
     SseSerializer serializer,
   );
 

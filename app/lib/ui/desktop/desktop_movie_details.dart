@@ -57,7 +57,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
     final isWatched = library.isWatched(m.imdbId);
     final hidden = ref.watch(recommendationFeedbackProvider).contains(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
-    final allSources = mergeAndSortSources(m.sources, extraAsync.value ?? const []);
+    final allSources = mergeAndSortSources(m.sources, extraAsync.value?.sources ?? const []);
 
     // Per-torrent resume lookup: only match progress saved for the exact torrent info-hash.
     ref.watch(continueWatchingProvider);
@@ -217,6 +217,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   child: SourcesSection(
                     allSources: allSources,
                     selection: selection,
+                    status: extraAsync.value,
                     loading: extraAsync.isLoading,
                     progressByHash: progressByHash,
                     cachedHashes: cachedHashes,

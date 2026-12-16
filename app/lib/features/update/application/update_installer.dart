@@ -142,8 +142,8 @@ class _RealUpdatePlatform implements UpdatePlatform {
     try {
       final dir = Directory(await _dir());
       if (await dir.exists()) await dir.delete(recursive: true);
-    } catch (e) {
-      debugPrint('Update clean-up failed: $e');
+    } catch (_) {
+      debugPrint('Update clean-up failed');
     }
   }
 }
@@ -207,7 +207,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
         try {
           await platform.startDownload(await ref.read(appVersionProvider.future));
         } catch (e) {
-          debugPrint('Update download did not start: $e');
+          debugPrint('Update download did not start');
           logError('update', e);
           state = const UpdateInstallState(
             phase: update_api.UpdateDownloadPhase.failed,
@@ -258,7 +258,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
     try {
       await ref.read(updatePlatformProvider).install(method, path);
     } catch (e) {
-      debugPrint('Update install failed: $e');
+      debugPrint('Update install failed');
       logError('update', e);
       if (!ref.mounted) return;
       state = UpdateInstallState(

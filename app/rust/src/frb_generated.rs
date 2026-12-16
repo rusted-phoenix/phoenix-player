@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -235039412;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 476610708;
 
 // Section: executor
 
@@ -1515,14 +1515,12 @@ fn wire__crate__api__diagnostics__log_error_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_source = <String>::sse_decode(&mut deserializer);
-            let api_message = <String>::sse_decode(&mut deserializer);
-            let api_detail = <Option<String>>::sse_decode(&mut deserializer);
+            let api_area = <String>::sse_decode(&mut deserializer);
+            let api_kind = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                 (move || {
-                    let output_ok =
-                        crate::api::diagnostics::log_error(api_source, api_message, api_detail)?;
+                    let output_ok = crate::api::diagnostics::log_error(api_area, api_kind)?;
                     std::result::Result::Ok(output_ok)
                 })(),
             )
@@ -2851,37 +2849,6 @@ fn wire__crate__api__catalog__similar_shows_impl(
                     .await,
                 )
             }
-        },
-    )
-}
-fn wire__crate__api__sources__sources_provider_status_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "sources_provider_status",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            deserializer.end();
-            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                (move || {
-                    let output_ok = crate::api::sources::sources_provider_status()?;
-                    std::result::Result::Ok(output_ok)
-                })(),
-            )
         },
     )
 }
@@ -4704,14 +4671,14 @@ impl SseDecode for crate::api::types::SourceItem {
     }
 }
 
-impl SseDecode for crate::api::types::SourceProviderStatusItem {
+impl SseDecode for crate::api::types::SourceResultsItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_hasConfiguredProviders = <bool>::sse_decode(deserializer);
+        let mut var_sources = <Vec<crate::api::types::SourceItem>>::sse_decode(deserializer);
         let mut var_coolingDownHosts = <Vec<String>>::sse_decode(deserializer);
         let mut var_webOnlyAddons = <Vec<String>>::sse_decode(deserializer);
-        return crate::api::types::SourceProviderStatusItem {
-            has_configured_providers: var_hasConfiguredProviders,
+        return crate::api::types::SourceResultsItem {
+            sources: var_sources,
             cooling_down_hosts: var_coolingDownHosts,
             web_only_addons: var_webOnlyAddons,
         };
@@ -5267,57 +5234,57 @@ fn pde_ffi_dispatcher_primary_impl(
         77 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
         78 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
         79 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        82 => {
+        80 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
+        81 => {
             wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        82 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        93 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => {
+        95 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        97 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        96 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        98 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        99 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        102 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => {
+        103 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5373,16 +5340,15 @@ fn pde_ffi_dispatcher_sync_impl(
         73 => wire__crate__api__store__series_tracks_impl(ptr, rust_vec_len, data_len),
         75 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
         76 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__sources__sources_provider_status_impl(ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        87 => {
+        83 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        86 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        88 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5979,10 +5945,10 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SourceItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::types::SourceProviderStatusItem {
+impl flutter_rust_bridge::IntoDart for crate::api::types::SourceResultsItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.has_configured_providers.into_into_dart().into_dart(),
+            self.sources.into_into_dart().into_dart(),
             self.cooling_down_hosts.into_into_dart().into_dart(),
             self.web_only_addons.into_into_dart().into_dart(),
         ]
@@ -5990,13 +5956,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::SourceProviderStatusIt
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::types::SourceProviderStatusItem
+    for crate::api::types::SourceResultsItem
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SourceProviderStatusItem>
-    for crate::api::types::SourceProviderStatusItem
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SourceResultsItem>
+    for crate::api::types::SourceResultsItem
 {
-    fn into_into_dart(self) -> crate::api::types::SourceProviderStatusItem {
+    fn into_into_dart(self) -> crate::api::types::SourceResultsItem {
         self
     }
 }
@@ -7170,10 +7136,10 @@ impl SseEncode for crate::api::types::SourceItem {
     }
 }
 
-impl SseEncode for crate::api::types::SourceProviderStatusItem {
+impl SseEncode for crate::api::types::SourceResultsItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.has_configured_providers, serializer);
+        <Vec<crate::api::types::SourceItem>>::sse_encode(self.sources, serializer);
         <Vec<String>>::sse_encode(self.cooling_down_hosts, serializer);
         <Vec<String>>::sse_encode(self.web_only_addons, serializer);
     }

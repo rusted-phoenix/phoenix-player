@@ -371,14 +371,22 @@ pub struct ErrorLogStatusItem {
     pub errors: u32,
 }
 
-/// Live status of configured stream providers for Details UI hints.
+/// Streams and provider hints from a single movie or episode lookup.
 #[derive(Debug, Clone)]
-pub struct SourceProviderStatusItem {
-    pub has_configured_providers: bool,
+pub struct SourceResultsItem {
+    pub sources: Vec<SourceItem>,
     pub cooling_down_hosts: Vec<String>,
-    /// Stream addons whose latest answer held only web links (debrid or HTTP
-    /// streams, which this app skips) and no torrents.
     pub web_only_addons: Vec<String>,
+}
+
+impl From<phoenix_sources::SourceResults> for SourceResultsItem {
+    fn from(result: phoenix_sources::SourceResults) -> Self {
+        Self {
+            sources: result.sources.iter().map(SourceItem::from).collect(),
+            cooling_down_hosts: result.cooling_down_hosts,
+            web_only_addons: result.web_only_addons,
+        }
+    }
 }
 
 impl From<phoenix_store::StoredSettings> for StoredSettingsItem {

@@ -51,7 +51,7 @@ object WatchNext {
                 syncNow(app, items)
             } catch (e: RuntimeException) {
                 // A TV without the TV provider (or a locked-down one): no home row.
-                Log.w(TAG, "sync failed: $e")
+                Log.w(TAG, "sync failed")
             }
         }
     }

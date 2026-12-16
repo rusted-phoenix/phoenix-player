@@ -9,7 +9,6 @@ import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/discover.dart' as discover;
-import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../src/rust/api/store.dart' as store;
 import '../../../src/rust/api/stream.dart' as stream_api;
 import '../../../src/rust/api/types.dart';
@@ -182,8 +181,8 @@ class RecommendationFeedback extends Notifier<Set<String>> {
     if (RustLib.instance.initialized) {
       try {
         await discover.setRecommendationHidden(imdbId: id, hidden: hide);
-      } catch (e, st) {
-        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e, st);
+      } catch (e) {
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
         return;
       }
     }
@@ -335,34 +334,24 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
   },
 );
 
-/// Aggregates multi-provider torrents across user-configured providers
-/// for a movie, sorted by swarm health (seeds + peers).
-final movieSourcesProvider = FutureProvider.autoDispose.family<List<SourceItem>, String>(
+/// Hints always travel with the sources that produced them, including cache hits.
+const emptySourceResults = SourceResultsItem(sources: [], coolingDownHosts: [], webOnlyAddons: []);
+
+final movieSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, String>(
   (ref, imdbId) async {
     ref.cacheFor(perTitleCacheDuration);
     try {
       return await catalog.fetchMovieSources(imdbId: imdbId);
     } catch (_) {
-      return const [];
-    } finally {
-      _refreshSourceStatus(ref);
+      return emptySourceResults;
     }
   },
 );
 
-/// Rereads [sourceProviderStatusProvider] once a source query has finished, so
-/// the empty state names the hosts that cooled down or answered with web links
-/// only during that query (the status is otherwise read once per settings change).
-void _refreshSourceStatus(Ref ref) {
-  if (ref.mounted) ref.invalidate(sourceProviderStatusProvider);
-}
-
 /// Query key for live multi-provider episode torrent lookup.
 typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
 
-/// Aggregates multi-provider torrents across user-configured providers for an episode.
-final episodeSourcesProvider =
-    FutureProvider.autoDispose.family<List<SourceItem>, EpisodeSourcesQuery>(
+final episodeSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, EpisodeSourcesQuery>(
   (ref, q) async {
     ref.cacheFor(perTitleCacheDuration);
     try {
@@ -372,9 +361,7 @@ final episodeSourcesProvider =
         episode: q.episode,
       );
     } catch (_) {
-      return const [];
-    } finally {
-      _refreshSourceStatus(ref);
+      return emptySourceResults;
     }
   },
 );
@@ -523,7 +510,7 @@ bool _persist(Ref ref, void Function() write) {
     write();
     return true;
   } catch (e) {
-    debugPrint('Library write failed: $e');
+    debugPrint('Library write failed');
     ref.read(libraryWriteFailureProvider.notifier).report(e);
     return false;
   }
@@ -534,8 +521,8 @@ class LibraryWriteFailure extends Notifier<int> {
   int build() => 0;
 
   /// Counts a failed library write (the app shows a notice) and logs [error].
-  void report(Object error, [StackTrace? stack]) {
-    logError('library', error, stack: stack);
+  void report(Object error) {
+    logError('library', error);
     state++;
   }
 }
@@ -856,7 +843,7 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
     try {
       await store.saveWatchProgress(progress: progress);
     } catch (e) {
-      debugPrint('saveWatchProgress failed: $e');
+      debugPrint('saveWatchProgress failed');
       if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
       return false;
     }
@@ -876,7 +863,7 @@ class ContinueWatchingNotifier extends Notifier<List<WatchProgressItem>> {
           await store.clearWatchProgress(key: key);
         }
       } catch (e) {
-        debugPrint('clearWatchProgress failed: $e');
+        debugPrint('clearWatchProgress failed');
         if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
       } finally {
         if (ref.mounted) refresh();
@@ -1281,16 +1268,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
-
-/// Live status of configured stream providers (and any hosts currently cooling down).
-final sourceProviderStatusProvider = Provider<SourceProviderStatusItem?>((ref) {
-  ref.watch(settingsProvider);
-  try {
-    return sources_api.sourcesProviderStatus();
-  } catch (_) {
-    return null;
-  }
-});
 
 /// Live torrent cache directory path & disk usage.
 final cacheStatsProvider = FutureProvider<CacheStatsItem>((ref) => store.getCacheStats());

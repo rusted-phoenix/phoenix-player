@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
-import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/episode_file_picker.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
@@ -93,13 +93,12 @@ Future<void> queueTorrentDownload(
               : null,
         ),
       );
-  } catch (e, st) {
+  } catch (e) {
     if (context.mounted) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     // Not enough space already says what failed.
     reportError(
       'downloads',
       e,
-      stack: st,
       describe: parseNotEnoughSpace(e) == null ? l.couldNotStartDownload : null,
     );
   }
@@ -754,6 +753,7 @@ class DetailsSectionHeader extends StatelessWidget {
 class SourcesSection extends ConsumerWidget {
   const SourcesSection({
     super.key,
+    required this.status,
     required this.allSources,
     required this.selection,
     required this.loading,
@@ -765,6 +765,7 @@ class SourcesSection extends ConsumerWidget {
     this.onDownload,
   });
 
+  final SourceResultsItem? status;
   final List<SourceItem> allSources;
   final SourceSelection selection;
   final bool loading;
@@ -780,9 +781,7 @@ class SourcesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final qualities = qualitiesFor(allSources);
-    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
-    final status = ref.watch(sourceProviderStatusProvider);
-    final hasProviders = status?.hasConfiguredProviders ?? configured;
+    final hasProviders = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
     final webOnlyAddons = status?.webOnlyAddons ?? const <String>[];
     return Column(
@@ -957,7 +956,7 @@ class TorrentSourcesList extends StatefulWidget {
   final bool hasConfiguredProviders;
   final List<String> coolingDownHosts;
 
-  /// Addons that last answered with web links only (debrid or HTTP), which
+  /// Addons that answered this query with web links only (debrid or HTTP), which
   /// are skipped; named in the empty state so it says why nothing shows.
   final List<String> webOnlyAddons;
   final VoidCallback? onConfigureSources;
@@ -1049,11 +1048,7 @@ class _TorrentSourcesListState extends State<TorrentSourcesList> {
         );
       }
 
-      final hint = widget.webOnlyAddons.isNotEmpty
-          ? context.l10n.noSourcesFoundWebOnly(widget.webOnlyAddons.join(', '))
-          : widget.coolingDownHosts.isNotEmpty
-              ? context.l10n.noSourcesFoundCooling(widget.coolingDownHosts.join(', '))
-              : context.l10n.noSourcesFound;
+      final hint = emptySourceHint(context.l10n, widget.coolingDownHosts, widget.webOnlyAddons);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         decoration: phoenixPanelDecoration(),

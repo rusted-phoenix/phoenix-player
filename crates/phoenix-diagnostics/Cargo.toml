@@ -1,13 +1,12 @@
 [package]
 name = "phoenix-diagnostics"
-description = "Local error log for Phoenix Player: errors the user saw and the app's own warnings, with personal details shortened, kept on the device."
+description = "Local error log for Phoenix Player: errors the user saw and the app's own warnings, using a closed vocabulary, kept on the device."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-regex.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

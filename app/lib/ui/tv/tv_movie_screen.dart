@@ -73,7 +73,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
     final isFav = library.isFavorite(m.imdbId);
     final isWatched = library.isWatched(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
-    final allSources = mergeAndSortSources(m.sources, extraAsync.value ?? const []);
+    final allSources = mergeAndSortSources(m.sources, extraAsync.value?.sources ?? const []);
     ref.watch(continueWatchingProvider);
     final cw = ref.read(continueWatchingProvider.notifier);
     final progressByHash = cw.byHashForScope(imdbId: m.imdbId);
@@ -101,6 +101,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
       sources: allSources,
       progressByHash: progressByHash,
       cachedHashes: cachedHashes,
+      status: extraAsync.value,
       loading: extraAsync.isLoading,
       selected: selected,
     );

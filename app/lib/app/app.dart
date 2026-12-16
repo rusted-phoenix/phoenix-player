@@ -312,8 +312,8 @@ final _routerProvider = Provider<GoRouter>((ref) {
       try {
         final movie = await catalog.movieDetail(imdbId: movieId);
         unawaited(router.push('/movie', extra: movie));
-      } catch (e) {
-        debugPrint('--open-movie $movieId failed: $e');
+      } catch (_) {
+        debugPrint('--open-movie failed');
       }
     });
   }
@@ -324,8 +324,8 @@ final _routerProvider = Provider<GoRouter>((ref) {
       try {
         final detail = await catalog.showDetail(imdbId: showId);
         unawaited(router.push('/show', extra: detail.show_));
-      } catch (e) {
-        debugPrint('--open-show $showId failed: $e');
+      } catch (_) {
+        debugPrint('--open-show failed');
       }
     });
   }

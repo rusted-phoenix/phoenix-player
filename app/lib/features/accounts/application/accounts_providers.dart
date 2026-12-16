@@ -97,8 +97,8 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
   return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
 }
 
-/// Short, user-facing text for an account error (no Rust backtrace). The full
-/// error goes to the on-device error log (a cancelled sign-in is no error).
+/// Short, user-facing text for an account error (no Rust backtrace). A failure
+/// category goes to the on-device error log (a cancelled sign-in is no error).
 String friendlyAccountError(Object e) {
   final text = _accountErrorText(e);
   if (!text.contains('was cancelled')) logError('accounts', e);

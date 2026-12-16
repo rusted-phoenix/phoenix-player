@@ -2307,11 +2307,11 @@
       }
     }
   },
-  "errorLogSubtitle": "Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report: addresses, addons, file names, titles and account details are left out.",
+  "errorLogSubtitle": "This device saves only the severity, app area and type of problem. No personal or addon details are recorded. Copy these codes into a bug report.",
   "@errorLogSubtitle": {
     "description": "Settings → About: what the error log is (desktop and phones)."
   },
-  "errorLogSubtitleTv": "Errors the app shows are also saved here, on this TV only.",
+  "errorLogSubtitleTv": "This device saves only the severity, app area and type of problem. No personal or addon details are recorded.",
   "@errorLogSubtitleTv": {
     "description": "Settings → About on Android TV: what the error log is (no copy button there)."
   },

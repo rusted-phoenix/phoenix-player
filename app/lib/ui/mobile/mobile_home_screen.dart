@@ -414,7 +414,7 @@ class _MobileHeroBanner extends ConsumerWidget {
     final art = movie.poster ?? movie.fanart;
     // Live multi-provider sources (the catalog entry rarely carries torrents).
     final extra = ref.watch(movieSourcesProvider(movie.imdbId));
-    final sources = mergeAndSortSources(movie.sources, extra.value ?? const []);
+    final sources = mergeAndSortSources(movie.sources, extra.value?.sources ?? const []);
     // Same resume rule as the details screen: the torrent the user was
     // watching wins, and playback continues where they stopped.
     ref.watch(continueWatchingProvider);

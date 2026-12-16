@@ -104,7 +104,7 @@ Future<bool> probeGpu({Duration timeout = const Duration(seconds: 5)}) async {
     image.dispose();
     return true;
   } catch (e) {
-    debugPrint('RenderWatchdog: GPU probe failed: $e');
+    debugPrint('RenderWatchdog: GPU probe failed');
     return false;
   } finally {
     picture.dispose();
@@ -124,7 +124,7 @@ Future<void> _offerRestart(List<String> args) async {
       mode: ProcessStartMode.detached,
     );
   } catch (e) {
-    debugPrint('RenderWatchdog: relaunch failed: $e');
+    debugPrint('RenderWatchdog: relaunch failed');
     return;
   }
   // TerminateProcess, not exit(): threads stuck in the graphics driver can

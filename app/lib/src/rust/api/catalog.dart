@@ -80,12 +80,12 @@ Future<List<GenreItem>> listGenres({required bool movies}) =>
 
 /// Fetches aggregated, deduplicated, peer-sorted torrent sources for a movie
 /// from all user-configured providers in parallel.
-Future<List<SourceItem>> fetchMovieSources({required String imdbId}) =>
+Future<SourceResultsItem> fetchMovieSources({required String imdbId}) =>
     RustLib.instance.api.crateApiCatalogFetchMovieSources(imdbId: imdbId);
 
 /// Fetches aggregated, deduplicated, peer-sorted torrent sources for a TV episode
 /// from all user-configured providers in parallel.
-Future<List<SourceItem>> fetchEpisodeSources({
+Future<SourceResultsItem> fetchEpisodeSources({
   required String imdbId,
   required int season,
   required int episode,

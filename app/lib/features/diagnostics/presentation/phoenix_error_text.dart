@@ -58,7 +58,7 @@ class PhoenixErrorText extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Flexible(
-          // A huge error (a server's whole HTML page) is cut; the log has it all.
+          // A huge error (a server's whole HTML page) is cut; only a category is logged.
           child: Text(
             text,
             maxLines: 6,

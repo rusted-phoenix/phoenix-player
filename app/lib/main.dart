@@ -45,16 +45,11 @@ Future<void> main(List<String> args) async {
   launchShowImdbId = parseLaunchMovieId(args, flag: '--open-show');
   launchTorrentPath = parseLaunchTorrentPath(args);
 
-  // Uncaught errors go to the on-device error log (Settings → About → Error
-  // log) as well as wherever they went before.
-  final previousOnError = FlutterError.onError;
-  FlutterError.onError = (details) {
-    logError('flutter', details.exception, stack: details.stack);
-    previousOnError?.call(details);
-  };
-  PlatformDispatcher.instance.onError = (error, stack) {
-    logError('dart', error, stack: stack);
-    return false;
+  // The default handlers dump exception text, which can contain credentials.
+  FlutterError.onError = (details) => logError('flutter', details.exception);
+  PlatformDispatcher.instance.onError = (error, _) {
+    logError('dart', error);
+    return true;
   };
 
   // Never show Flutter's default grey/white box in release builds on widget errors.
@@ -120,10 +115,9 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
       if (mounted) {
         setState(() => _ready = true);
       }
-    } catch (e, st) {
-      debugPrint('Phoenix startup failed: $e\n$st');
+    } catch (e) {
       // Logged if the error log was opened before the failure.
-      final shown = reportError('startup', e, stack: st, notify: false);
+      final shown = reportError('startup', e, notify: false);
       if (mounted) {
         setState(() => _error = shown);
       }

@@ -74,6 +74,9 @@ pub enum SourcesError {
     /// Parsing provider JSON failed.
     #[error("sources parse error: {0}")]
     Parse(#[from] serde_json::Error),
+    /// This request was throttled or skipped because its host is cooling down.
+    #[error("source temporarily unavailable")]
+    CoolingDown,
     /// Invalid IMDb ID, addon URL, or parameters.
     #[error("invalid source query: {0}")]
     InvalidQuery(String),
@@ -237,39 +240,18 @@ impl HostCooldown {
     }
 }
 
-/// Addons whose latest answer held web links (debrid or HTTP streams) but no
-/// torrents. Those links are skipped (this is a torrent player, see the
-/// roadmap), so the UI can say why such an addon shows no sources.
-#[derive(Debug, Default)]
-struct WebOnlyAddons {
-    by_addon: Mutex<HashMap<String, bool>>,
+/// The streams and explanations for one movie or episode lookup.
+#[derive(Debug, Clone, Default)]
+pub struct SourceResults {
+    /// All playable sources, sorted by peer health.
+    pub sources: Vec<TorrentSource>,
+    /// Labels of providers with only web links in this response.
+    pub web_only_addons: Vec<String>,
+    /// Hosts throttled or skipped during this lookup.
+    pub cooling_down_hosts: Vec<String>,
 }
 
-impl WebOnlyAddons {
-    /// Remembers whether `answer` from the addon at `base_url` was web links only.
-    fn record(&self, base_url: &str, answer: &ParsedStreams) {
-        if let Ok(mut g) = self.by_addon.lock() {
-            g.insert(base_url.to_owned(), answer.is_web_only());
-        }
-    }
-
-    /// Display labels (hosts) of addons whose latest answer was web links only.
-    fn labels(&self) -> Vec<String> {
-        let Ok(g) = self.by_addon.lock() else {
-            return Vec::new();
-        };
-        let mut out: Vec<String> = g
-            .iter()
-            .filter(|&(_, &web_only)| web_only)
-            .map(|(url, _)| label_for_url(url))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-}
-
-type CachedSources = Arc<[TorrentSource]>;
+type CachedSources = Arc<SourceResults>;
 type SourceTx = watch::Sender<Option<Option<CachedSources>>>;
 
 #[derive(Debug, Default)]
@@ -292,7 +274,6 @@ pub struct SourceAggregator {
 struct ProviderSet {
     config: SourcesConfig,
     cooldown: Arc<HostCooldown>,
-    web_only: Arc<WebOnlyAddons>,
     cache: Mutex<SourcesCacheInner>,
 }
 
@@ -339,12 +320,6 @@ impl SourceAggregator {
     /// Returns whether at least one stream addon is configured.
     pub fn has_configured_providers(&self) -> bool {
         !self.current_config().config.stremio_addons.is_empty()
-    }
-
-    /// Labels (hosts) of stream addons whose latest answer held only web links
-    /// (debrid or HTTP streams), which are skipped, and no torrents.
-    pub fn web_only_addons(&self) -> Vec<String> {
-        self.current_config().web_only.labels()
     }
 
     /// Lists hosts currently in HTTP `429`/`403`/`503` cooldown as `(host, remaining_secs)`.
@@ -405,10 +380,10 @@ impl ProviderSet {
         &self,
         key: &str,
         fetch: F,
-    ) -> Result<Vec<TorrentSource>, SourcesError>
+    ) -> Result<SourceResults, SourcesError>
     where
         F: FnOnce() -> Fut,
-        Fut: Future<Output = Result<Vec<TorrentSource>, SourcesError>>,
+        Fut: Future<Output = Result<SourceResults, SourcesError>>,
     {
         enum Action {
             Hit(CachedSources),
@@ -432,12 +407,12 @@ impl ProviderSet {
         });
 
         match action {
-            Some(Action::Hit(list)) => Ok(list.to_vec()),
+            Some(Action::Hit(list)) => Ok((*list).clone()),
             Some(Action::Wait(mut rx)) => {
                 loop {
                     if let Some(res) = rx.borrow().clone() {
                         if let Some(list) = res {
-                            return Ok(list.to_vec());
+                            return Ok((*list).clone());
                         }
                         break;
                     }
@@ -470,10 +445,10 @@ impl ProviderSet {
                 };
                 match fetch().await {
                     Ok(list) => {
-                        let shared: CachedSources = Arc::from(list.as_slice());
+                        let shared: CachedSources = Arc::new(list.clone());
                         if let Ok(mut g) = self.cache.lock() {
                             g.in_flight.remove(key);
-                            if !list.is_empty() {
+                            if !list.sources.is_empty() {
                                 if g.entries.len() >= SOURCES_CACHE_MAX {
                                     g.entries
                                         .retain(|_, (at, _)| at.elapsed() < SOURCES_CACHE_TTL);
@@ -505,101 +480,53 @@ impl ProviderSet {
 }
 
 impl SourceAggregator {
-    /// Queries all configured providers in parallel for a movie and returns a
-    /// merged, deduplicated, peer-sorted list.
-    pub async fn movie_sources(&self, imdb_id: &str) -> Result<Vec<TorrentSource>, SourcesError> {
-        let imdb = normalize_imdb(imdb_id)?;
-        let cfg = self.current_config();
-        if cfg.config.stremio_addons.is_empty() {
-            return Ok(Vec::new());
-        }
-        let key = format!("movie:{imdb}");
-        cfg.cached_or_fetch(&key, || async {
-            let mut set: tokio::task::JoinSet<Vec<TorrentSource>> = tokio::task::JoinSet::new();
-
-            for addon in &cfg.config.stremio_addons {
-                let addon = addon.clone();
-                let http = self.http.clone();
-                let cooldown = Arc::clone(&cfg.cooldown);
-                let web_only = Arc::clone(&cfg.web_only);
-                let imdb = imdb.clone();
-                set.spawn(async move {
-                    match tokio::time::timeout(
-                        STREMIO_TIMEOUT,
-                        fetch_stremio_movie(&http, &cooldown, &addon, &imdb),
-                    )
-                    .await
-                    {
-                        Ok(Ok(answer)) => {
-                            web_only.record(&addon, &answer);
-                            answer.sources
-                        }
-                        Ok(Err(e)) => {
-                            tracing::warn!(provider = %addon, imdb = %imdb, error = %e, "stremio movie source query failed");
-                            Vec::new()
-                        }
-                        Err(_) => {
-                            tracing::debug!(provider = %addon, imdb = %imdb, "stremio movie source query timed out");
-                            Vec::new()
-                        }
-                    }
-                });
-            }
-
-            let all = collect_with_straggler_grace(set, STRAGGLER_GRACE).await;
-            Ok(merge_and_sort(all))
-        })
-        .await
+    /// Looks up a movie with its own provider hints.
+    pub async fn movie_sources(&self, imdb_id: &str) -> Result<SourceResults, SourcesError> {
+        let id = normalize_imdb(imdb_id)?;
+        self.lookup(format!("movie/{id}")).await
     }
 
-    /// Queries all configured providers in parallel for a TV episode and returns
-    /// a merged, deduplicated, peer-sorted list.
+    /// Looks up an episode with its own provider hints.
     pub async fn episode_sources(
         &self,
         imdb_id: &str,
         season: u32,
         episode: u32,
-    ) -> Result<Vec<TorrentSource>, SourcesError> {
-        let imdb = normalize_imdb(imdb_id)?;
-        let cfg = self.current_config();
-        if cfg.config.stremio_addons.is_empty() {
-            return Ok(Vec::new());
-        }
-        let key = format!("episode:{imdb}:{season}:{episode}");
-        cfg.cached_or_fetch(&key, || async {
-            let mut set: tokio::task::JoinSet<Vec<TorrentSource>> = tokio::task::JoinSet::new();
+    ) -> Result<SourceResults, SourcesError> {
+        let id = normalize_imdb(imdb_id)?;
+        self.lookup(format!("series/{id}:{season}:{episode}")).await
+    }
 
+    async fn lookup(&self, resource: String) -> Result<SourceResults, SourcesError> {
+        let cfg = self.current_config();
+        cfg.cached_or_fetch(&resource, || async {
+            let mut set = tokio::task::JoinSet::new();
             for addon in &cfg.config.stremio_addons {
-                let addon = addon.clone();
+                let label = label_for_url(addon);
+                let url = format!("{addon}/stream/{resource}.json");
                 let http = self.http.clone();
                 let cooldown = Arc::clone(&cfg.cooldown);
-                let web_only = Arc::clone(&cfg.web_only);
-                let imdb = imdb.clone();
                 set.spawn(async move {
-                    match tokio::time::timeout(
-                        STREMIO_TIMEOUT,
-                        fetch_stremio_episode(&http, &cooldown, &addon, &imdb, season, episode),
-                    )
-                    .await
-                    {
+                    let fetch = async {
+                        let body = send_with_cooldown(&http, &cooldown, &url).await?;
+                        parse_stremio_streams_bytes(&body, &label)
+                    };
+                    let mut batch = SourceResults::default();
+                    match tokio::time::timeout(STREMIO_TIMEOUT, fetch).await {
                         Ok(Ok(answer)) => {
-                            web_only.record(&addon, &answer);
-                            answer.sources
+                            if answer.is_web_only() {
+                                batch.web_only_addons.push(label);
+                            }
+                            batch.sources = answer.sources;
                         }
-                        Ok(Err(e)) => {
-                            tracing::warn!(provider = %addon, imdb = %imdb, season, episode, error = %e, "stremio episode source query failed");
-                            Vec::new()
-                        }
-                        Err(_) => {
-                            tracing::debug!(provider = %addon, imdb = %imdb, season, episode, "stremio episode source query timed out");
-                            Vec::new()
-                        }
+                        Ok(Err(SourcesError::CoolingDown)) => batch.cooling_down_hosts.push(label),
+                        Ok(Err(_)) => tracing::warn!("source query failed"),
+                        Err(_) => tracing::debug!("source query timed out"),
                     }
+                    batch
                 });
             }
-
-            let all = collect_with_straggler_grace(set, STRAGGLER_GRACE).await;
-            Ok(merge_and_sort(all))
+            Ok(collect_with_straggler_grace(set, STRAGGLER_GRACE).await)
         })
         .await
     }
@@ -621,10 +548,10 @@ fn normalize_config(cfg: SourcesConfig) -> SourcesConfig {
 /// results, remaining stragglers share a bounded `grace` window so one hung
 /// provider never stalls the Details screen.
 async fn collect_with_straggler_grace(
-    mut set: tokio::task::JoinSet<Vec<TorrentSource>>,
+    mut set: tokio::task::JoinSet<SourceResults>,
     grace: Duration,
-) -> Vec<TorrentSource> {
-    let mut all = Vec::new();
+) -> SourceResults {
+    let mut all = SourceResults::default();
     let mut deadline: Option<tokio::time::Instant> = None;
 
     while !set.is_empty() {
@@ -641,14 +568,19 @@ async fn collect_with_straggler_grace(
         let Some(joined) = next else {
             break;
         };
-        if let Ok(batch) = joined
-            && !batch.is_empty()
-        {
-            if deadline.is_none() {
+        if let Ok(batch) = joined {
+            if !batch.sources.is_empty() && deadline.is_none() {
                 deadline = Some(tokio::time::Instant::now() + grace);
             }
-            all.extend(batch);
+            all.sources.extend(batch.sources);
+            all.web_only_addons.extend(batch.web_only_addons);
+            all.cooling_down_hosts.extend(batch.cooling_down_hosts);
         }
+    }
+    all.sources = merge_and_sort(all.sources);
+    for labels in [&mut all.web_only_addons, &mut all.cooling_down_hosts] {
+        labels.sort();
+        labels.dedup();
     }
     all
 }
@@ -916,11 +848,9 @@ async fn send_with_cooldown(
 ) -> Result<Vec<u8>, SourcesError> {
     let host = HostCooldown::host_key(url);
     if let Some(ref h) = host
-        && let Some(rem) = cooldown.remaining_secs(h)
+        && cooldown.remaining_secs(h).is_some()
     {
-        return Err(SourcesError::InvalidQuery(format!(
-            "{h} cooling down after rate limit ({rem}s remaining)"
-        )));
+        return Err(SourcesError::CoolingDown);
     }
     let resp = http.get(url).send().await?;
     let status = resp.status();
@@ -929,43 +859,16 @@ async fn send_with_cooldown(
             .headers()
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok());
-        if let Some(dur) = cooldown.record_http_status(h, status, retry_after) {
-            tracing::warn!(
-                host = %h,
-                %status,
-                cooldown_secs = dur.as_secs(),
-                "source provider rate-limited or blocked; entering cooldown"
-            );
+        if cooldown
+            .record_http_status(h, status, retry_after)
+            .is_some()
+        {
+            tracing::warn!("source temporarily unavailable");
+            return Err(SourcesError::CoolingDown);
         }
     }
     let resp = resp.error_for_status()?;
     read_bounded_bytes(resp, MAX_ADDON_BODY_BYTES).await
-}
-
-async fn fetch_stremio_movie(
-    http: &reqwest::Client,
-    cooldown: &HostCooldown,
-    base_url: &str,
-    imdb_id: &str,
-) -> Result<ParsedStreams, SourcesError> {
-    let url = format!("{base_url}/stream/movie/{imdb_id}.json");
-    let body = send_with_cooldown(http, cooldown, &url).await?;
-    let label = label_for_url(base_url);
-    parse_stremio_streams_bytes(&body, &label)
-}
-
-async fn fetch_stremio_episode(
-    http: &reqwest::Client,
-    cooldown: &HostCooldown,
-    base_url: &str,
-    imdb_id: &str,
-    season: u32,
-    episode: u32,
-) -> Result<ParsedStreams, SourcesError> {
-    let url = format!("{base_url}/stream/series/{imdb_id}:{season}:{episode}.json");
-    let body = send_with_cooldown(http, cooldown, &url).await?;
-    let label = label_for_url(base_url);
-    parse_stremio_streams_bytes(&body, &label)
 }
 
 /// Parses a Stremio stream addon JSON response into normalized [`TorrentSource`]s.
@@ -1270,7 +1173,10 @@ mod tests {
             .lock()
             .map_err(|_| "cache lock poisoned")?
             .entries
-            .insert("test".into(), (Instant::now(), Arc::from([])));
+            .insert(
+                "test".into(),
+                (Instant::now(), Arc::new(SourceResults::default())),
+            );
         a.cooldown
             .record_http_status("test", reqwest::StatusCode::TOO_MANY_REQUESTS, None);
         assert!(
@@ -1534,14 +1440,22 @@ mod tests {
             file_index: None,
         };
         let mut set = tokio::task::JoinSet::new();
-        set.spawn(async move { vec![mk("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] });
+        set.spawn(async move {
+            SourceResults {
+                sources: vec![mk("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")],
+                ..Default::default()
+            }
+        });
         set.spawn(async move {
             tokio::time::sleep(Duration::from_secs(10)).await;
-            vec![mk("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+            SourceResults {
+                sources: vec![mk("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")],
+                ..Default::default()
+            }
         });
         let started = Instant::now();
         let res = collect_with_straggler_grace(set, Duration::from_millis(40)).await;
-        assert_eq!(res.len(), 1);
+        assert_eq!(res.sources.len(), 1);
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "took {:?}",
@@ -1576,8 +1490,7 @@ mod tests {
         assert!(!empty.is_web_only());
     }
 
-    /// Serves `/stream/movie/{id}.json`: `tt1000001` gets web links only, any
-    /// other id one torrent.
+    /// A loopback addon with web-only, throttled, malformed and torrent replies.
     async fn serve_web_or_torrent_addon() -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1597,13 +1510,20 @@ mod tests {
                         }
                     }
                     let request = String::from_utf8_lossy(&buf);
-                    let body = if request.contains("tt1000001") {
+                    let status = if request.contains("tt1000003") {
+                        "429 Too Many Requests"
+                    } else {
+                        "200 OK"
+                    };
+                    let body = if request.contains("tt1000004") {
+                        "invalid"
+                    } else if request.contains("tt1000001") {
                         r#"{"streams":[{"name":"1080p","title":"Sintel.2010.1080p","url":"https://cdn.example.test/a.mkv"}]}"#
                     } else {
                         r#"{"streams":[{"name":"1080p","title":"Sintel.2010.1080p","infoHash":"0123456789abcdef0123456789abcdef01234567"}]}"#
                     };
                     let reply = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = conn.write_all(reply.as_bytes()).await;
@@ -1621,13 +1541,38 @@ mod tests {
             stremio_addons: vec![format!("{base}/manifest.json")],
         })
         .unwrap();
-        assert!(agg.web_only_addons().is_empty());
+        let (movie, episode, second) = tokio::join!(
+            agg.movie_sources("tt1000001"),
+            agg.episode_sources("tt1000002", 1, 2),
+            agg.movie_sources("tt1000001"),
+        );
+        let movie = movie.unwrap();
+        assert!(movie.sources.is_empty());
+        assert_eq!(movie.web_only_addons, ["127.0.0.1"]);
+        assert_eq!(second.unwrap().web_only_addons, movie.web_only_addons);
+        let episode = episode.unwrap();
+        assert_eq!(episode.sources.len(), 1);
+        assert!(episode.web_only_addons.is_empty());
+        assert!(
+            agg.movie_sources("tt1000004")
+                .await
+                .unwrap()
+                .web_only_addons
+                .is_empty()
+        );
 
-        assert!(agg.movie_sources("tt1000001").await.unwrap().is_empty());
-        assert_eq!(agg.web_only_addons(), vec!["127.0.0.1".to_owned()]);
-
-        // The next answer with a torrent clears it.
-        assert_eq!(agg.movie_sources("tt1000002").await.unwrap().len(), 1);
-        assert!(agg.web_only_addons().is_empty());
+        // A later failure cannot inherit an earlier successful answer.
+        let web = agg.movie_sources("tt1000001").await.unwrap();
+        let limited = agg.movie_sources("tt1000003").await.unwrap();
+        let skipped = agg.episode_sources("tt1000001", 1, 1).await.unwrap();
+        for result in [limited, skipped] {
+            assert!(result.web_only_addons.is_empty());
+            assert_eq!(result.cooling_down_hosts, ["127.0.0.1"]);
+        }
+        assert_eq!(web.web_only_addons, ["127.0.0.1"]);
+        assert!(web.cooling_down_hosts.is_empty());
+        let cached = agg.episode_sources("tt1000002", 1, 2).await.unwrap();
+        assert_eq!(cached.sources.len(), 1);
+        assert!(cached.cooling_down_hosts.is_empty());
     }
 }

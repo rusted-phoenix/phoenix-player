@@ -105,7 +105,7 @@ body:
       label: Error log
       description: |
         Settings → About → Error log → Copy, then paste it here.
-        The copied log leaves out addresses, addons, file names, titles and account details, but please read it over before posting.
+        The log contains only severity, app area and failure codes. Please review your report before posting.
       render: text
     validations:
       required: false

@@ -99,12 +99,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let error_log = super::diagnostics::open_error_log(&data_root);
     {
         use tracing_subscriber::prelude::*;
-        let console = tracing_subscriber::fmt::layer().with_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,phoenix_torrent=info".into()),
-        );
+        // A formatting layer would echo raw provider URLs and exception text.
         let _ = tracing_subscriber::registry()
-            .with(console)
             .with(phoenix_diagnostics::tracing_layer(error_log))
             .try_init();
     }
@@ -407,7 +403,13 @@ pub(crate) fn reveal_dir(dir: &Path) -> Result<()> {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_bridge() {
-    flutter_rust_bridge::setup_default_user_utils();
+    // The default bridge initializer installs a raw trace logger on Android
+    // and Apple platforms. Keep panic payloads out of stderr as well. Avoid
+    // taking the diagnostic mutex here: a panic can occur while it is held.
+    std::panic::set_hook(Box::new(|_| {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "ERROR app unexpected");
+    }));
 }
 
 /// File name of the local state (settings, library, progress).

@@ -2375,7 +2375,6 @@ dependencies = [
 name = "phoenix-diagnostics"
 version = "1.0.0"
 dependencies = [
- "regex",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

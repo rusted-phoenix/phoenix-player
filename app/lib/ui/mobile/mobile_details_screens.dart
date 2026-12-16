@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
-import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_show_details.dart' show episodeCode, pickInitialEpisode;
@@ -59,7 +59,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
     final isFav = library.isFavorite(m.imdbId);
     final isWatched = library.isWatched(m.imdbId);
     final extraAsync = ref.watch(movieSourcesProvider(m.imdbId));
-    final allSources = mergeAndSortSources(m.sources, extraAsync.value ?? const []);
+    final allSources = mergeAndSortSources(m.sources, extraAsync.value?.sources ?? const []);
 
     ref.watch(continueWatchingProvider);
     final cw = ref.read(continueWatchingProvider.notifier);
@@ -204,6 +204,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                     visible: selection.visible,
                     activeFilter: selection.activeFilter,
                     selected: selected,
+                    status: extraAsync.value,
                     loading: extraAsync.isLoading,
                     progressByHash: progressByHash,
                     showAll: _showAllSources,
@@ -521,7 +522,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
     final extraAsync = ref.watch(
       episodeSourcesProvider((imdbId: show.imdbId, season: ep.season, episode: ep.episode)),
     );
-    final allSources = mergeAndSortSources(ep.sources, extraAsync.value ?? const []);
+    final allSources = mergeAndSortSources(ep.sources, extraAsync.value?.sources ?? const []);
     ref.watch(continueWatchingProvider);
     final cw = ref.read(continueWatchingProvider.notifier);
     final progressByHash = cw.byHashForScope(
@@ -656,6 +657,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
               visible: selection.visible,
               activeFilter: selection.activeFilter,
               selected: selected,
+              status: extraAsync.value,
               loading: extraAsync.isLoading,
               progressByHash: progressByHash,
               showAll: _showAllSources,
@@ -856,6 +858,7 @@ class _CreditsLine extends StatelessWidget {
 /// "Sources" header, quality chips and the torrent list.
 class _SourcesSection extends ConsumerWidget {
   const _SourcesSection({
+    required this.status,
     required this.allSources,
     required this.visible,
     required this.activeFilter,
@@ -868,6 +871,7 @@ class _SourcesSection extends ConsumerWidget {
     required this.onSelect,
   });
 
+  final SourceResultsItem? status;
   final List<SourceItem> allSources;
   final List<SourceItem> visible;
   final String? activeFilter;
@@ -884,9 +888,7 @@ class _SourcesSection extends ConsumerWidget {
     final qualities = qualitiesFor(allSources);
     final shown = showAll ? visible : visible.take(_collapsedSourceCount).toList();
     final fits = ref.watch(sourceFitsProvider);
-    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
-    final status = ref.watch(sourceProviderStatusProvider);
-    final hasProviders = status?.hasConfiguredProviders ?? configured;
+    final hasProviders = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final coolingHosts = status?.coolingDownHosts ?? const <String>[];
     final webOnlyAddons = status?.webOnlyAddons ?? const <String>[];
     return Column(
@@ -961,11 +963,7 @@ class _SourcesSection extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              webOnlyAddons.isNotEmpty
-                  ? context.l10n.noTorrentsWebOnly(webOnlyAddons.join(', '))
-                  : coolingHosts.isNotEmpty
-                      ? context.l10n.noTorrentsCooling(coolingHosts.join(', '))
-                      : context.l10n.noTorrentsFound,
+              emptySourceHint(context.l10n, coolingHosts, webOnlyAddons, compact: true),
               style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body, height: 1.4),
             ),
           ),

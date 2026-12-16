@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,16 +14,19 @@ import 'package:phoenix/src/rust/frb_generated.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart' show debugTvUiOverride;
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
-typedef _Entry = ({String source, String message, String? detail});
+typedef _Entry = ({String area, String kind});
 
 /// The error log as the bridge would keep it, in memory.
 class _LogApi implements RustLibApi {
   final entries = <_Entry>[];
 
   @override
-  void crateApiDiagnosticsLogError({required String source, required String message, String? detail}) {
-    entries.add((source: source, message: message, detail: detail));
+  void crateApiDiagnosticsLogError({required String area, required String kind}) {
+    entries.add((area: area, kind: kind));
   }
+
+  @override
+  String crateApiDiagnosticsErrorLogText() => entries.map((e) => 'ERROR ${e.area} ${e.kind}\n').join();
 
   @override
   ErrorLogStatusItem crateApiDiagnosticsErrorLogStatus() =>
@@ -87,25 +91,43 @@ void main() {
     expect(api.entries, hasLength(2));
   });
 
-  test('reportError logs the full error once and returns the short text', () {
+  test('reportError logs only a category once and returns the short text', () {
     final err = _rustError();
     final shown = reportError('settings', err, describe: (r) => 'Could not open folder: $r', notify: false);
 
     expect(shown, 'Could not open folder: could not open the cache folder');
     expect(api.entries, hasLength(1));
     final entry = api.entries.single;
-    expect(entry.source, 'settings');
-    // The log keeps the error's own words, not the sentence around it, which can
-    // name a title or a device and is in the app's language.
-    expect(entry.message, 'could not open the cache folder');
-    // The cause chain is kept for the log; the symbol-less backtrace is not.
-    expect(entry.detail, contains('access denied (os error 5)'));
-    expect(entry.detail, isNot(contains('Stack backtrace')));
+    expect(entry, (area: 'settings', kind: 'permission'));
     expect(errorNotices.value, isNull);
 
     // The same error shown again (a rebuild) is not logged twice.
     reportError('settings', err, notify: false);
     expect(api.entries, hasLength(1));
+  });
+
+  test('untrusted area, multiline details and very long messages cannot reach the bridge', () {
+    final long = 'x' * 300000;
+    logError('addon.example.test/privateKey42', AnyhowException('Big Buck Bunny.mkv\n$long'));
+    logError('accounts', AnyhowException('{"password":"demoOnly"}'));
+    expect(api.entries, [(area: 'app', kind: 'failed'), (area: 'accounts', kind: 'failed')]);
+  });
+
+  testWidgets('Copy contains only validated codes, without device headers or exception text', (tester) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    logError('sources', AnyhowException('404 Not Found https://addon.example.test/config(test)/accountKey42'));
+    await tester.pumpWidget(_app(const ErrorLogPanel()));
+    await tester.tap(find.text('Copy log'));
+    await tester.pump();
+    expect(copied, 'ERROR sources not_found\n');
   });
 
   testWidgets('the error notice shows the short text, then goes away', (tester) async {
@@ -141,7 +163,7 @@ void main() {
 
     expect(find.text('could not open the cache folder'), findsOneWidget);
     expect(api.entries, hasLength(1));
-    expect(api.entries.single.source, 'home');
+    expect(api.entries.single.area, 'home');
   });
 
   testWidgets('an error logged while another widget builds updates the panel after the frame', (tester) async {

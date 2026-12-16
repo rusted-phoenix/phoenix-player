@@ -50,7 +50,7 @@ object AppUpdateInstaller {
                 null
             } catch (e: Exception) {
                 active.compareAndSet(PREPARING, IDLE)
-                Log.w(TAG, "update install failed", e)
+                Log.w(TAG, "update install failed")
                 e.message ?: e.javaClass.simpleName
             }
             done(error)

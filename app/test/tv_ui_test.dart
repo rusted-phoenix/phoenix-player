@@ -76,7 +76,7 @@ List<Override> get _overrides => [
   continueWatchingProvider.overrideWith(_NoProgress.new),
   browseProvider.overrideWith2(_EmptyBrowse.new),
   genresProvider.overrideWith((ref, kind) async => const []),
-  movieSourcesProvider.overrideWith((ref, id) async => const []),
+  movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
   similarMoviesProvider.overrideWith((ref, id) async => [_bunny, _tears]),
   cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
 ];

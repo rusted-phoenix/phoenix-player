@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -599,33 +599,28 @@ class SourceItem {
           fileIndex == other.fileIndex;
 }
 
-/// Live status of configured stream providers for Details UI hints.
-class SourceProviderStatusItem {
-  final bool hasConfiguredProviders;
+/// Streams and provider hints from a single movie or episode lookup.
+class SourceResultsItem {
+  final List<SourceItem> sources;
   final List<String> coolingDownHosts;
-
-  /// Stream addons whose latest answer held only web links (debrid or HTTP
-  /// streams, which this app skips) and no torrents.
   final List<String> webOnlyAddons;
 
-  const SourceProviderStatusItem({
-    required this.hasConfiguredProviders,
+  const SourceResultsItem({
+    required this.sources,
     required this.coolingDownHosts,
     required this.webOnlyAddons,
   });
 
   @override
   int get hashCode =>
-      hasConfiguredProviders.hashCode ^
-      coolingDownHosts.hashCode ^
-      webOnlyAddons.hashCode;
+      sources.hashCode ^ coolingDownHosts.hashCode ^ webOnlyAddons.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is SourceProviderStatusItem &&
+      other is SourceResultsItem &&
           runtimeType == other.runtimeType &&
-          hasConfiguredProviders == other.hasConfiguredProviders &&
+          sources == other.sources &&
           coolingDownHosts == other.coolingDownHosts &&
           webOnlyAddons == other.webOnlyAddons;
 }

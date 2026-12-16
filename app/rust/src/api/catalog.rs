@@ -3,6 +3,7 @@
 use super::app::{run, state};
 use super::types::{
     GenreItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy, SourceItem,
+    SourceResultsItem,
 };
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
@@ -182,11 +183,11 @@ pub async fn list_genres(movies: bool) -> Result<Vec<GenreItem>> {
 
 /// Fetches aggregated, deduplicated, peer-sorted torrent sources for a movie
 /// from all user-configured providers in parallel.
-pub async fn fetch_movie_sources(imdb_id: String) -> Result<Vec<SourceItem>> {
+pub async fn fetch_movie_sources(imdb_id: String) -> Result<SourceResultsItem> {
     let sources = state()?.sources.clone();
     run(async move {
         let list = sources.movie_sources(&imdb_id).await?;
-        Ok(list.iter().map(SourceItem::from).collect())
+        Ok(list.into())
     })
     .await
 }
@@ -197,11 +198,11 @@ pub async fn fetch_episode_sources(
     imdb_id: String,
     season: u32,
     episode: u32,
-) -> Result<Vec<SourceItem>> {
+) -> Result<SourceResultsItem> {
     let sources = state()?.sources.clone();
     run(async move {
         let list = sources.episode_sources(&imdb_id, season, episode).await?;
-        Ok(list.iter().map(SourceItem::from).collect())
+        Ok(list.into())
     })
     .await
 }

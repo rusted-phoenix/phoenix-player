@@ -53,7 +53,7 @@ class PerfProbe {
     try {
       sink = File(path).openWrite(mode: FileMode.append);
     } catch (e) {
-      debugPrint('PerfProbe: cannot open $path: $e');
+      debugPrint('PerfProbe: cannot open');
       return;
     }
     final views = WidgetsBinding.instance.platformDispatcher.views;

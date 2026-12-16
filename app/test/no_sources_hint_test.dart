@@ -8,50 +8,41 @@ import 'package:phoenix/src/rust/frb_generated.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
-/// An addon that answers with web links only: the source list comes back
-/// empty, and from then on the status names it.
 class _WebOnlyAddonApi implements RustLibApi {
-  bool queried = false;
-
   @override
-  Future<List<SourceItem>> crateApiCatalogFetchMovieSources({required String imdbId}) async {
-    queried = true;
-    return const [];
+  Future<SourceResultsItem> crateApiCatalogFetchMovieSources({required String imdbId}) async {
+    if (imdbId == 'tt1000003') throw Exception('failed');
+    return SourceResultsItem(
+      sources: const [],
+      coolingDownHosts: imdbId == 'tt1000002' ? const ['addon.example.test'] : const [],
+      webOnlyAddons: imdbId == 'tt1000001' ? const ['addon.example.test'] : const [],
+    );
   }
 
   @override
-  SourceProviderStatusItem crateApiSourcesSourcesProviderStatus() => SourceProviderStatusItem(
-        hasConfiguredProviders: true,
-        coolingDownHosts: const [],
-        webOnlyAddons: queried ? const ['addon.example.test'] : const [],
-      );
-
-  @override
   dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('not mocked');
-}
-
-class _Settings extends SettingsNotifier {
-  @override
-  AppSettings build() => const AppSettings();
 }
 
 void main() {
   final api = _WebOnlyAddonApi();
   setUpAll(() => RustLib.initMock(api: api));
 
-  test('the provider status is read again once a source query finishes', () async {
-    final container = ProviderContainer(
-      overrides: [settingsProvider.overrideWith(_Settings.new)],
-    );
+  test('web-only, rate-limited and failed lookups never share hints', () async {
+    final container = ProviderContainer();
     addTearDown(container.dispose);
-    container.listen(sourceProviderStatusProvider, (_, _) {});
-    expect(container.read(sourceProviderStatusProvider)!.webOnlyAddons, isEmpty);
-
-    final sub = container.listen(movieSourcesProvider('tt1000001'), (_, _) {});
-    addTearDown(sub.close);
-    expect(await container.read(movieSourcesProvider('tt1000001').future), isEmpty);
-
-    expect(container.read(sourceProviderStatusProvider)!.webOnlyAddons, ['addon.example.test']);
+    final first = movieSourcesProvider('tt1000001');
+    final limited = movieSourcesProvider('tt1000002');
+    final failed = movieSourcesProvider('tt1000003');
+    for (final provider in [first, limited, failed]) {
+      final sub = container.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await container.read(provider.future);
+    }
+    expect(container.read(limited).requireValue.webOnlyAddons, isEmpty);
+    expect(container.read(limited).requireValue.coolingDownHosts, ['addon.example.test']);
+    expect(container.read(failed).requireValue, emptySourceResults);
+    expect(container.read(first).requireValue.webOnlyAddons, ['addon.example.test']);
+    expect(container.read(first).requireValue.coolingDownHosts, isEmpty);
   });
 
   testWidgets('an empty source list names addons that sent only web links', (tester) async {
@@ -81,6 +72,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('addon.example.test sent only web links'), findsOneWidget);
-    expect(find.textContaining('Rate-limited'), findsNothing);
+    expect(find.textContaining('Rate-limited'), findsOneWidget);
   });
 }

@@ -242,7 +242,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _playingSub;
-  StreamSubscription<String>? _errorSub;
   StreamSubscription<PlayerLog>? _logSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<Track>? _trackSub;
@@ -534,13 +533,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       unawaited(_refreshTrackFacts());
       _scheduleCastSubtitleSync();
     });
-    _errorSub = _player.stream.error.listen((msg) {
-      if (!_disposed && mounted && msg.trim().isNotEmpty) {
-        debugPrint('media_kit error: $msg');
-      }
-    });
     _logSub = _player.stream.log.listen((log) {
-      debugPrint('mpv [${log.level}] ${log.prefix}: ${log.text.trim()}');
       if (_isVideoOutputFailure(log) && !_videoOutputFailed && !_disposed && mounted) {
         setState(() => _videoOutputFailed = true);
       }
@@ -667,7 +660,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() {
           _noSpace = short != null;
           // Short text, no Rust error chain or backtrace (e.g. the VPN kill
-          // switch refusal); the full error goes to the error log.
+          // switch refusal); only a code goes to the error log.
           _error = reportError('player', e, notify: false);
           // Couldn't open this torrent at all: offer another one right away.
           if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
@@ -1424,8 +1417,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     CastSessionItem? live;
     try {
       live = cast_api.activeCastSession();
-    } catch (e) {
-      debugPrint('cast poll failed: $e');
+    } catch (_) {
+      debugPrint('cast poll failed');
     }
     final playing = live?.playing ?? false;
     _castClock.sync(live?.positionSecs, playing: playing);
@@ -1515,7 +1508,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             episode: req.episode,
             progress: pct,
           )
-          .catchError((Object e) => debugPrint('trakt scrobble $action failed: $e')),
+          .catchError((Object e) => debugPrint('trakt scrobble failed')),
     );
   }
 
@@ -1547,11 +1540,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         loadEpisodes: () async => (detail = await catalog.showDetail(imdbId: imdb)).episodes,
         loadSources: (next) async => mergeAndSortSources(
           next.sources,
-          await catalog.fetchEpisodeSources(
+          (await catalog.fetchEpisodeSources(
             imdbId: imdb,
             season: next.season,
             episode: next.episode,
-          ),
+          )).sources,
         ),
         stillWanted: stillWanted,
         readFits: () => ref.read(sourcePlayableProvider),
@@ -1573,8 +1566,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           alternatives: sources,
         );
       });
-    } catch (e) {
-      debugPrint('next episode lookup failed: $e');
+    } catch (_) {
+      debugPrint('next episode lookup failed');
     }
   }
 
@@ -1604,7 +1597,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       // Doesn't fit: don't try again (it starts, with room made, when played).
       if (parseNotEnoughSpace(e) != null || needsEpisodeFileChoice(e)) return;
       // No peers yet, VPN kill switch, ...: try again in a minute.
-      debugPrint('next episode download failed: $e');
+      debugPrint('next episode download failed');
       _preloadingNextMagnet = null;
       _nextDownloadRetryAt = DateTime.now().add(const Duration(minutes: 1));
     }
@@ -1613,8 +1606,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _stopForTransition() async {
     try {
       await _player.stop();
-    } catch (e) {
-      debugPrint('stop before transition failed: $e');
+    } catch (_) {
+      debugPrint('stop before transition failed');
     }
   }
 
@@ -1625,8 +1618,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ref.invalidate(cachedTorrentHashesProvider);
         ref.invalidate(cacheStatsProvider);
       }
-    } catch (e) {
-      debugPrint('stopStream($id) failed: $e');
+    } catch (_) {
+      debugPrint('stopStream failed');
     }
   }
 
@@ -1803,8 +1796,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 live.playing != prev.playing)) {
           setState(() => _castSession = live);
         }
-      } catch (e) {
-        debugPrint('external player poll failed: $e');
+      } catch (_) {
+        debugPrint('external player poll failed');
       }
     }
     _ticks++;
@@ -1915,8 +1908,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         // An episode played to the end may finish the whole show.
         if (request.season != null) unawaited(library.syncShowWatched(media.imdbId));
       }
-    } catch (e) {
-      debugPrint('persistProgress failed: $e');
+    } catch (_) {
+      debugPrint('persistProgress failed');
     }
   }
 
@@ -2511,7 +2504,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _durationSub?.cancel();
     _completedSub?.cancel();
     _playingSub?.cancel();
-    _errorSub?.cancel();
     _logSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();

@@ -1,7 +1,4 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
@@ -10,22 +7,21 @@ import '../../../src/rust/api/types.dart' show ErrorLogStatusItem;
 import '../../../ui/desktop/window_chrome.dart' show isDesktopHost;
 import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_theme.dart';
-import '../../update/application/update_providers.dart';
 import '../application/error_report.dart';
 import 'phoenix_error_text.dart';
 
 /// Settings → About → Error log: how many errors the on-device log holds, and
 /// Copy (for a bug report), Open folder (desktop) and Clear. The log never
 /// leaves the device on its own.
-class ErrorLogPanel extends ConsumerStatefulWidget {
+class ErrorLogPanel extends StatefulWidget {
   /// Creates the panel.
   const ErrorLogPanel({super.key});
 
   @override
-  ConsumerState<ErrorLogPanel> createState() => _ErrorLogPanelState();
+  State<ErrorLogPanel> createState() => _ErrorLogPanelState();
 }
 
-class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
+class _ErrorLogPanelState extends State<ErrorLogPanel> {
   ErrorLogStatusItem? _status;
   String? _notice;
   bool _noticeIsError = false;
@@ -64,9 +60,7 @@ class _ErrorLogPanelState extends ConsumerState<ErrorLogPanel> {
   Future<void> _copy() async {
     final l = context.l10n;
     try {
-      final version = ref.read(appVersionProvider).value ?? '?';
-      final header = 'Phoenix Player $version, ${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
-      await Clipboard.setData(ClipboardData(text: '$header\n\n${diagnostics.errorLogText()}'));
+      await Clipboard.setData(ClipboardData(text: diagnostics.errorLogText()));
       _say(l.errorLogCopied);
     } catch (e) {
       _say(reportError('settings', e, notify: false), error: true);

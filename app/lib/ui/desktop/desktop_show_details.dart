@@ -181,7 +181,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
 
     // Sources for the active episode (same rules as movies).
     final extraAsync = activeEp == null
-        ? const AsyncData<List<SourceItem>>([])
+        ? const AsyncData(emptySourceResults)
         : ref.watch(
             episodeSourcesProvider(
               (imdbId: show.imdbId, season: activeEp.season, episode: activeEp.episode),
@@ -189,7 +189,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
           );
     final allSources = activeEp == null
         ? const <SourceItem>[]
-        : mergeAndSortSources(activeEp.sources, extraAsync.value ?? const []);
+        : mergeAndSortSources(activeEp.sources, extraAsync.value?.sources ?? const []);
     final progressByHash = activeEp == null
         ? const <String, WatchProgressItem>{}
         : cwNotifier.byHashForScope(
@@ -463,6 +463,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                     child: SourcesSection(
                       allSources: allSources,
                       selection: selection,
+                      status: extraAsync.value,
                       loading: extraAsync.isLoading,
                       progressByHash: progressByHash,
                       cachedHashes: cachedHashes,

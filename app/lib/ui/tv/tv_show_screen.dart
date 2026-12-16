@@ -119,11 +119,11 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
         : episodes.firstWhere((e) => e.episode == wantedEp, orElse: () => episodes.first);
 
     final extraAsync = activeEp == null
-        ? const AsyncData<List<SourceItem>>([])
+        ? const AsyncData(emptySourceResults)
         : ref.watch(episodeSourcesProvider((imdbId: show.imdbId, season: activeEp.season, episode: activeEp.episode)));
     final allSources = activeEp == null
         ? const <SourceItem>[]
-        : mergeAndSortSources(activeEp.sources, extraAsync.value ?? const []);
+        : mergeAndSortSources(activeEp.sources, extraAsync.value?.sources ?? const []);
     final progressByHash = activeEp == null
         ? const <String, WatchProgressItem>{}
         : cw.byHashForScope(imdbId: show.imdbId, season: activeEp.season, episode: activeEp.episode);
@@ -156,6 +156,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
       sources: allSources,
       progressByHash: progressByHash,
       cachedHashes: cachedHashes,
+      status: extraAsync.value,
       loading: activeEp == null ? d == null : extraAsync.isLoading,
       selected: selected,
     );

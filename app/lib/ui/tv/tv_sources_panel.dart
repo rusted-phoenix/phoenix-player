@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
-import '../../features/details/presentation/source_picker.dart' show formatBytes;
+import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/application/device_decoders.dart';
 import '../../features/player/application/storage_space.dart';
 import '../../l10n/l10n.dart';
@@ -22,6 +22,7 @@ class TvSourcesData {
     required this.progressByHash,
     required this.cachedHashes,
     required this.loading,
+    this.status,
     this.selected,
   });
 
@@ -31,6 +32,7 @@ class TvSourcesData {
   final Map<String, WatchProgressItem> progressByHash;
   final Set<String> cachedHashes;
   final bool loading;
+  final SourceResultsItem? status;
 
   /// What Play would use: it gets the focus when the panel opens.
   final SourceItem? selected;
@@ -121,7 +123,7 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
             const SizedBox(height: 14),
             Expanded(
               child: visible.isEmpty
-                  ? _Empty(loading: d.loading)
+                  ? _Empty(loading: d.loading, status: d.status)
                   : ListView.separated(
                       clipBehavior: Clip.none,
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -153,16 +155,15 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
 }
 
 class _Empty extends ConsumerWidget {
-  const _Empty({required this.loading});
+  const _Empty({required this.loading, required this.status});
 
   final bool loading;
+  final SourceResultsItem? status;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final configured = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
-    final status = ref.watch(sourceProviderStatusProvider);
-    final hasProviders = status?.hasConfiguredProviders ?? configured;
+    final hasProviders = ref.watch(settingsProvider.select((s) => s.hasConfiguredStreamSources));
     final cooling = status?.coolingDownHosts ?? const <String>[];
     final webOnly = status?.webOnlyAddons ?? const <String>[];
     final String text;
@@ -170,12 +171,8 @@ class _Empty extends ConsumerWidget {
       text = l.searchingProviders;
     } else if (!hasProviders) {
       text = '${l.noSourcesConfigured}\n${l.noSourcesConfiguredHint}';
-    } else if (webOnly.isNotEmpty) {
-      text = l.noSourcesFoundWebOnly(webOnly.join(', '));
-    } else if (cooling.isNotEmpty) {
-      text = l.noSourcesFoundCooling(cooling.join(', '));
     } else {
-      text = l.noSourcesFound;
+      text = emptySourceHint(l, cooling, webOnly);
     }
     return Padding(
       padding: const EdgeInsets.only(top: 12),

@@ -5,7 +5,7 @@
 use super::types::ErrorLogStatusItem;
 use anyhow::{Context, Result};
 use phoenix_diagnostics::{ErrorLog, Severity};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 /// File name of the error log in the data folder.
@@ -16,30 +16,20 @@ static ERROR_LOG: OnceLock<Arc<ErrorLog>> = OnceLock::new();
 /// Opens the error log in `data_root` (once; later calls return the first one).
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) fn open_error_log(data_root: &Path) -> Arc<ErrorLog> {
-    Arc::clone(
-        ERROR_LOG
-            .get_or_init(|| Arc::new(ErrorLog::new(data_root.join(ERROR_LOG_FILE), home_dir()))),
-    )
-}
-
-fn home_dir() -> Option<PathBuf> {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(var).map(PathBuf::from)
+    Arc::clone(ERROR_LOG.get_or_init(|| Arc::new(ErrorLog::new(data_root.join(ERROR_LOG_FILE)))))
 }
 
 fn error_log() -> Result<&'static Arc<ErrorLog>> {
     ERROR_LOG.get().context("init_app() has not been called")
 }
 
-/// Adds an error the user saw: `source` says where (`downloads`, `settings`),
-/// `message` is the text shown, `detail` the full error (cause chain, stack).
-/// Does nothing before `init_app`.
+/// Records only an app area and a failure category. Unknown codes are
+/// replaced in Rust. No error text or stack is accepted.
 #[flutter_rust_bridge::frb(sync)]
-pub fn log_error(source: String, message: String, detail: Option<String>) -> Result<()> {
-    let Some(log) = ERROR_LOG.get() else {
-        return Ok(());
-    };
-    log.record(Severity::Error, &source, &message, detail.as_deref())?;
+pub fn log_error(area: String, kind: String) -> Result<()> {
+    if let Some(log) = ERROR_LOG.get() {
+        log.record(Severity::Error, &area, &kind)?;
+    }
     Ok(())
 }
 
