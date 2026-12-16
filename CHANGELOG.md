@@ -5,6 +5,20 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.5.0] - Unreleased
+
+### Added
+
+- Adjust audio timing for headphones and receivers in the player's Audio panel.
+- Phoenix remembers your audio and subtitle languages for each series, including when you turn subtitles off.
+- When starting playback with `--play`, you can specify `--season` and `--episode` alongside `--imdb`.
+- Desktop and phone controls show when playback will finish, adjusted for playback speed.
+- Keep watching in a small always-on-top desktop window and return to your previous window size.
+
+### Fixed
+
+- Desktop test runs using `PHOENIX_DATA_DIR` now keep account sign-ins in memory so test playback stays out of your watch history.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

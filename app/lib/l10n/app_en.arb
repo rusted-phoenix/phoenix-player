@@ -2126,6 +2126,11 @@
       }
     }
   },
+  "audioDelay": "Audio delay",
+  "audioDelayValue": "{offset} ms",
+  "@audioDelayValue": {"placeholders": {"offset": {"type": "String"}}},
+  "miniPlayer": "Mini player",
+  "restorePlayer": "Restore player",
   "tvPlayerEndsAt": "Ends at {time}",
   "@tvPlayerEndsAt": {
     "description": "TV player: time of day when the video ends.",

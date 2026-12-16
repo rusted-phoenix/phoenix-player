@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/player/application/dialogue_boost.dart';
+import '../../features/player/application/player_timing.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
@@ -570,6 +571,8 @@ class TvTracksPanel extends StatelessWidget {
     super.key,
     this.dialogueBoost,
     this.onChangeDialogueBoost,
+    this.audioDelayMs = 0,
+    this.onChangeAudioDelay,
     required this.subtitles,
     required this.audio,
     required this.subScale,
@@ -588,6 +591,8 @@ class TvTracksPanel extends StatelessWidget {
   final List<TvTrackOption> audio;
   final DialogueBoost? dialogueBoost;
   final ValueChanged<DialogueBoost>? onChangeDialogueBoost;
+  final int audioDelayMs;
+  final ValueChanged<num>? onChangeAudioDelay;
 
   /// Whether the online subtitles section shows (the title has an IMDb id).
   final bool showOnline;
@@ -650,6 +655,13 @@ class TvTracksPanel extends StatelessWidget {
                   // so Audio and the subtitle look are never far away.
                   children: [
                     _PanelLabel(l.audio),
+                    if (onChangeAudioDelay case final change?)
+                      TvStepRow(
+                        title: l.audioDelay,
+                        value: l.audioDelayValue(signedDelay(audioDelayMs)),
+                        onStep: (d) => change(snapAudioDelay(audioDelayMs + d * audioDelayStepMs)),
+                        onReset: () => change(0),
+                      ),
                     if (dialogueBoost case final level?) ...[
                       if (onChangeDialogueBoost case final change?)
                         TvStepRow(
@@ -763,9 +775,10 @@ class TvStepRow extends StatelessWidget {
             children: [
               Icon(Icons.chevron_left_rounded, size: 22, color: c),
               SizedBox(
-                width: 72,
+                width: 84,
                 child: Text(
                   value,
+                  maxLines: 1,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: c,

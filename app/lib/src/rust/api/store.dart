@@ -9,6 +9,18 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
+/// Returns audio and subtitle overrides in that order for one series.
+(String?, String?) seriesTracks({required String id}) =>
+    RustLib.instance.api.crateApiStoreSeriesTracks(id: id);
+
+/// Merge explicit player choices without changing the global language settings.
+void rememberTracks({required String id, String? audio, String? subtitles}) =>
+    RustLib.instance.api.crateApiStoreRememberTracks(
+      id: id,
+      audio: audio,
+      subtitles: subtitles,
+    );
+
 /// Returns persisted settings.
 StoredSettingsItem getSettings() =>
     RustLib.instance.api.crateApiStoreGetSettings();

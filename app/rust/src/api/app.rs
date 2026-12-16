@@ -190,7 +190,11 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     cast.set_converter(transcoder.clone());
     // Account API keys come from the OS keychain (set in Settings → Accounts)
     // with optional build-time defaults from secrets.json / CI env vars.
-    let secrets = open_secret_store(&data_root);
+    let secrets = playback_secret_store(
+        &data_root,
+        std::env::var_os("PHOENIX_DATA_DIR"),
+        open_secret_store,
+    );
     let trakt = super::accounts::build_initial_trakt(secrets.clone());
     let oscom = super::accounts::build_initial_oscom(secrets.as_ref());
     let recommender = Arc::new(phoenix_recommend::Recommender::new(catalog.clone()));
@@ -437,6 +441,22 @@ fn migrate_state_file(from: &Path, to: &Path) {
     }
 }
 
+// A desktop playback test must never submit synthetic history using a real account.
+fn playback_secret_store(
+    root: &Path,
+    test_dir: Option<std::ffi::OsString>,
+    open: impl FnOnce(&Path) -> Arc<dyn SecretStore>,
+) -> Arc<dyn SecretStore> {
+    if !cfg!(any(target_os = "android", target_os = "ios"))
+        && test_dir
+            .as_deref()
+            .is_some_and(|dir| !dir.is_empty() && Path::new(dir) == root)
+    {
+        return Arc::new(phoenix_secrets::MemorySecretStore::default());
+    }
+    open(root)
+}
+
 /// Where account secrets live: an owner-only file in the app's private data dir
 /// on Android (no `keyring` backend there) and macOS (ADR 0031), the OS
 /// keychain elsewhere (Windows Credential Manager, iOS Keychain).
@@ -494,6 +514,21 @@ fn open_secret_store(_data_root: &Path) -> Arc<dyn SecretStore> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn desktop_playback_tests_never_share_account_state() {
+        let root = std::path::Path::new("isolated-player-test");
+        let isolated = || {
+            super::playback_secret_store(root, Some(root.into()), |_| {
+                panic!("opened real credentials")
+            })
+        };
+        let first = isolated();
+        first.set("test-key", "sample").unwrap();
+        let next = isolated();
+        assert_eq!(next.get("test-key").unwrap(), None);
+    }
+
     #[test]
     fn addon_cache_identity_preserves_order_and_ignores_trailing_slashes() {
         let urls = [

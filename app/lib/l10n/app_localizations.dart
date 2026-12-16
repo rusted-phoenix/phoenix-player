@@ -4400,6 +4400,30 @@ abstract class AppLocalizations {
   /// **'{size} free'**
   String storageFree(String size);
 
+  /// No description provided for @audioDelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio delay'**
+  String get audioDelay;
+
+  /// No description provided for @audioDelayValue.
+  ///
+  /// In en, this message translates to:
+  /// **'{offset} ms'**
+  String audioDelayValue(String offset);
+
+  /// No description provided for @miniPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini player'**
+  String get miniPlayer;
+
+  /// No description provided for @restorePlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore player'**
+  String get restorePlayer;
+
   /// TV player: time of day when the video ends.
   ///
   /// In en, this message translates to:

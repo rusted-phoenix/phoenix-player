@@ -14,6 +14,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/downloads/application/drop_providers.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_shell.dart';
+import 'mini_player_window.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
@@ -121,7 +122,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   void _scheduleWindowBoundsSave() {
     _boundsSaveTimer?.cancel();
     _boundsSaveTimer = Timer(const Duration(milliseconds: 500), () {
-      if (!mounted) return;
+      if (!mounted || MiniPlayerWindow.active) return;
       try {
         final window = WindowManager.instance.getCurrent();
         if (window == null || window.isMinimized || window.isFullScreen) return;

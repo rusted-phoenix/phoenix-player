@@ -280,7 +280,12 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
 
   final magnet = valueOf('--play');
   if (magnet == null) return null;
+  final season = int.tryParse(valueOf('--season') ?? '');
+  final episode = int.tryParse(valueOf('--episode') ?? '');
+  final series = season != null && season >= 0 && episode != null && episode > 0;
   return PlayRequest(
+    season: series ? season : null,
+    episode: series ? episode : null,
     title: valueOf('--title') ?? currentL10n.commandLineStream,
     source: SourceItem(magnet: magnet, quality: 'auto', height: 0, seeds: 0, peers: 0),
     imdbId: parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']),

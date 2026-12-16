@@ -349,6 +349,7 @@ void main() {
       final scales = <double>[];
       final delays = <double>[];
       final boosts = <DialogueBoost>[];
+      final audioDelays = <num>[];
       await _pumpTv(
         tester,
         Align(
@@ -364,6 +365,7 @@ void main() {
               audio: [TvTrackOption(title: '1 · English · 5.1', selected: true, onSelect: () => picked.add('audio'))],
               dialogueBoost: DialogueBoost.medium,
               onChangeDialogueBoost: boosts.add,
+                onChangeAudioDelay: audioDelays.add,
               subScale: 1.0,
               subDelaySecs: 0,
               onChangeSubScale: scales.add,
@@ -406,6 +408,11 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.select);
       expect(boosts, [DialogueBoost.high, DialogueBoost.low, DialogueBoost.off]);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(audioDelays, [-50, 50, 0]);
       // The focus does not leave the panel.
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.arrowDown);

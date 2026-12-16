@@ -46,7 +46,7 @@ String? parseLaunchTorrentPath(List<String> args) {
     final v = args[flagIdx + 1].trim();
     return v.isEmpty ? null : v;
   }
-  const flagsWithValues = {'--play', '--title', '--imdb', '--open-movie', '--open-show'};
+  const flagsWithValues = {'--play', '--title', '--imdb', '--season', '--episode', '--open-movie', '--open-show'};
   for (var i = 0; i < args.length; i++) {
     final arg = args[i].trim();
     if (flagsWithValues.contains(arg)) {

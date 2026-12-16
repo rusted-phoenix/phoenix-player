@@ -23,6 +23,7 @@ import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
 import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
+import '../../../ui/desktop/mini_player_window.dart';
 import '../../../ui/mobile/mobile_platform.dart'
     show enterMobilePlayerMode, exitMobilePlayerMode, kDirectVideoEdgeTrim, useAndroidDirectVideo;
 import '../../../ui/theme/phoenix_glass.dart';
@@ -46,6 +47,8 @@ import '../application/dialogue_boost.dart';
 import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
+import '../application/player_timing.dart';
+import '../application/series_tracks.dart';
 import '../application/player_volume.dart';
 import '../application/volume_keys.dart';
 import '../application/source_fallback.dart';
@@ -261,6 +264,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _downloadNextEpisode = true;
   String _preferredLanguage = 'English';
   String? _defaultSubtitleLanguage;
+  SeriesTracks _series = SeriesTracks(null);
+  int _audioDelayMs = 0;
   String _subtitleColor = '#FFFFFF';
   String _subtitleBackground = 'outline';
   bool _audioPassthrough = false;
@@ -283,6 +288,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Where the last double tap landed (touch: left / right third seeks).
   double _doubleTapX = 0;
   bool _isFullScreen = false;
+  final _mini = MiniPlayerWindow();
   bool _enteredFullScreenHere = false;
   bool _drawerOpen = false;
   String? _osdMessage;
@@ -422,6 +428,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// for a local one (told to a TV when casting).
   void _selectLoadedSubtitle(SubtitleTrack track, {String? path}) {
     _beginUserSubtitlePick();
+    if (path == null) _series.selectSubtitle(track.language, off: track.id == 'no');
     if (track.id != 'no') {
       _lastSubTrack = track;
       _lastOnlineSub = null;
@@ -451,7 +458,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _preferredLanguage = settings.language;
     _softwareVideo = settings.softwareVideoRendering;
     _directVideo = useAndroidDirectVideo(compatibilityMode: _softwareVideo);
-    _defaultSubtitleLanguage = settings.defaultSubtitleLanguage;
     _subScale = (settings.subtitleScalePct / 100.0).clamp(0.5, 2.0);
     _subtitleColor = settings.subtitleColor;
     _subtitleBackground = settings.subtitleBackground;
@@ -588,6 +594,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _externalDurationSecs = null;
     _pendingLocalSeekSecs = null;
     _ticks = 0;
+    _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
+    _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
+    _trackFacts = const MpvTrackFacts();
+    _subPicks.begin();
+    _onlineSubKeys.clear();
+    _downloadingSubId = null;
     _onlineSubs = const [];
     _onlineSubsError = null;
     _activeOnlineSubId = null;
@@ -738,7 +750,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// 3. Official OpenSubtitles.com API (last resort; uses daily quota)
   void _tryAutoSelectSubtitle() {
     final pref = _defaultSubtitleLanguage;
-    if (pref == null || pref.isEmpty || _userPickedSubtitle || _autoSubApplied) return;
+    if (!_mediaTracksReady || pref == null || pref.isEmpty || _userPickedSubtitle || _autoSubApplied) return;
     final embedded = pickEmbeddedSubtitle(
       _player.state.tracks.subtitle,
       _trackFacts.externalSubIds,
@@ -755,7 +767,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Never fall back to online subtitles until mpv has opened the file and
     // reported its embedded tracks (avoids online subs beating embedded ones
     // while the torrent is still buffering).
-    if (!_mediaTracksReady || _onlineSubs.isEmpty || _autoSubInFlight) return;
+    if (_onlineSubs.isEmpty || _autoSubInFlight) return;
     final candidates = pickOnlineSubtitleCandidates(_onlineSubs, pref);
     if (candidates.isEmpty) return;
     _autoSubInFlight = true;
@@ -777,13 +789,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           return;
         }
         final ok = await _selectOnlineSubtitle(sub, userInitiated: false);
+        if (req != _active) return;
         if (ok) {
           _autoSubApplied = true;
           return;
         }
       }
     } finally {
-      _autoSubInFlight = false;
+      if (req == _active) _autoSubInFlight = false;
     }
   }
 
@@ -802,7 +815,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     try {
       do {
         _tracksRefreshPending = false;
+        final request = _active;
         final next = await _readTrackFactsOnce(p);
+        if (request != _active || _closing) continue;
         if (!_disposed && !_closing && _boost != DialogueBoost.off) {
           unawaited(_dialogue?.refresh(_boost));
         }
@@ -812,6 +827,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (!_disposed && mounted) {
           if (_mediaOpened && (_fileLoadedSignal || _player.state.duration > Duration.zero)) {
             _mediaTracksReady = true;
+            final audio = _series.pickAudio(_player.state.tracks.audio);
+            if (audio != null) unawaited(_player.setAudioTrack(audio));
           }
           _tryAutoSelectSubtitle();
         }
@@ -936,9 +953,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         url: item.url,
         langCode: item.langCode,
       );
-      _onlineSubKeys.add(subtitlePathKey(localPath));
       // Another episode / source started meanwhile, or another subtitle was picked.
       if (_disposed || !mounted || req != _active || !_subPicks.isLatest(ticket)) return false;
+      _onlineSubKeys.add(subtitlePathKey(localPath));
       if (!userInitiated && _userPickedSubtitle) return false;
       // Picked before: select the track mpv already has instead of loading it twice.
       final track = _loadedSubtitleTrack(localPath) ??
@@ -948,7 +965,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             language: item.langCode,
           );
       await _player.setSubtitleTrack(track);
-      if (_disposed || !mounted || !_subPicks.isLatest(ticket)) return false;
+      if (_disposed || !mounted || req != _active || !_subPicks.isLatest(ticket)) return false;
+      if (userInitiated) _series.selectSubtitle(item.langCode);
       setState(() {
         _lastSubTrack = track;
         _lastOnlineSub = item;
@@ -966,12 +984,27 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } finally {
       // On every way out: a flag left set would block every later subtitle pick
       // (the first line above), e.g. after the next episode started mid-download.
-      if (!_disposed && mounted && _downloadingSubId == item.id) {
+      if (!_disposed && mounted && req == _active && _downloadingSubId == item.id) {
         setState(() => _downloadingSubId = null);
       }
       if (isOpenSubtitlesComItem(item) && !_disposed && mounted) {
         ref.invalidate(openSubtitlesStatusProvider);
       }
+    }
+  }
+
+  void _selectAudio(AudioTrack track) {
+    _series.selectAudio(track);
+    unawaited(_player.setAudioTrack(track));
+  }
+
+  void _setAudioDelay(num milliseconds) {
+    final delay = snapAudioDelay(milliseconds);
+    if (delay == _audioDelayMs) return;
+    setState(() => _audioDelayMs = delay);
+    final mpv = _player.platform;
+    if (mpv is NativePlayer) {
+      unawaited(mpv.setProperty('audio-delay', (delay / 1000).toStringAsFixed(2)));
     }
   }
 
@@ -1033,6 +1066,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         }
       }
       _beginUserSubtitlePick();
+      _series.selectSubtitle(null, off: true);
       setState(() => _activeOnlineSubId = null);
       unawaited(_player.setSubtitleTrack(SubtitleTrack.no()));
       _showOsd(currentL10n.osdSubtitlesOff);
@@ -1041,6 +1075,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         unawaited(_selectOnlineSubtitle(_lastOnlineSub!));
       } else if (_lastSubTrack != null && _lastSubTrack!.id != 'no') {
         _beginUserSubtitlePick();
+        _series.selectSubtitle(_lastSubTrack!.language);
         unawaited(_player.setSubtitleTrack(_lastSubTrack!));
         _showOsd(currentL10n.osdSubtitlesOn);
       } else {
@@ -1053,6 +1088,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (pick.embedded != null) {
           _beginUserSubtitlePick();
           _lastSubTrack = pick.embedded;
+          _series.selectSubtitle(pick.embedded!.language);
           unawaited(_player.setSubtitleTrack(pick.embedded!));
           _showOsd(currentL10n.osdSubtitlesOn);
         } else if (pick.online != null) {
@@ -1065,8 +1101,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _showControls();
   }
 
+  void _toggleMini() {
+    if (_closing || !isDesktopHost) return;
+    if (_mini.showing) {
+      _mini.leave();
+    } else {
+      _mini.enter();
+    }
+    setState(() {
+      _drawerOpen = false;
+      _isFullScreen = isDesktopFullScreen();
+    });
+    _showControls();
+    _focusNode.requestFocus();
+  }
+
   void _toggleFullScreen() {
     if (!isDesktopHost) return;
+    if (_mini.showing) return _toggleMini();
     final target = !_isFullScreen;
     setDesktopFullScreen(target);
     final actual = isDesktopFullScreen();
@@ -1638,6 +1690,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         for (final p in seekProperties.entries) platform.setProperty(p.key, p.value),
         platform.setProperty('network-timeout', '120'),
         platform.setProperty('alang', _mpvLangCodes(_preferredLanguage)),
+        platform.setProperty('audio-delay', (_audioDelayMs / 1000).toStringAsFixed(2)),
+        // A reused player can otherwise carry a numeric ID into the next file.
+        if (_series.id != null) ...[
+          platform.setProperty('aid', 'auto'),
+          platform.setProperty('sid', _series.subtitlesOff ? 'no' : 'auto'),
+        ],
         platform.setProperty('sub-scale', _subScale.toStringAsFixed(2)),
         platform.setProperty('sub-delay', _subDelaySecs.toStringAsFixed(1)),
         platform.setProperty('sub-color', _subtitleColor),
@@ -1863,6 +1921,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// exits fullscreen, and closes the player.
   Future<void> _closePlayer() async {
     if (_closing) return;
+    _mini.leave(closing: true);
     if (_lastPlaybackWasExternal) {
       try {
         _absorbExternalSnapshot(
@@ -2157,7 +2216,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   /// Height of the controls at the bottom while they show.
-  double get _chromeHeight => isTvUi ? kTvPlayerChromeHeight : 132;
+  double get _chromeHeight => _mini.showing ? 60 : isTvUi ? kTvPlayerChromeHeight : 132;
 
   /// Keeps subtitles above the controls while they show (applied after this
   /// frame: called from build).
@@ -2233,6 +2292,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
           final hasImdb = _active.imdbId != null && _active.imdbId!.isNotEmpty;
           return TvTracksPanel(
+            audioDelayMs: _audioDelayMs,
+            onChangeAudioDelay: _castSession == null ? _setAudioDelay : null,
             dialogueBoost: boost,
             onChangeDialogueBoost: _audioPassthrough ? null : ref.read(settingsProvider.notifier).setDialogueBoost,
             subtitles: [
@@ -2285,7 +2346,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     channelCount: a.channelscount,
                   ),
                   selected: activeAudioId == a.id,
-                  onSelect: () => unawaited(_player.setAudioTrack(a)),
+                  onSelect: () => _selectAudio(a),
                 ),
             ],
             subScale: _subScale,
@@ -2386,6 +2447,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
+      if (_mini.showing) {
+        _toggleMini();
+        return KeyEventResult.handled;
+      }
       if (_drawerOpen) {
         setState(() => _drawerOpen = false);
         _scheduleHideControls();
@@ -2416,6 +2481,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   @override
   void dispose() {
+    _mini.leave(closing: true);
     SmoothWheel.resume();
     _openPlayers.remove(this);
     _keepAwake.set(false);
@@ -2528,6 +2594,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: isDesktopHost ? _handleCanvasTap : _handleTouchTap,
+                      onPanStart: _mini.showing ? (_) => _mini.drag() : null,
                       onDoubleTapDown:
                           isDesktopHost ? null : (d) => _doubleTapX = d.localPosition.dx,
                       onDoubleTap: isDesktopHost ? null : _handleTouchDoubleTap,
@@ -2684,7 +2751,48 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
 
               // TOP CHROME BAR (TV: TvPlayerChrome below)
-              if (!isTvUi)
+              if (_mini.showing && showChrome)
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 8,
+                  child: Center(
+                    child: PhoenixIsland(
+                      children: [
+                        PhoenixIconButton(
+                          icon: Icons.open_in_full_rounded,
+                          tooltip: context.l10n.restorePlayer,
+                          onTap: _toggleMini,
+                        ),
+                        PhoenixIconButton(
+                          icon: Icons.replay_10_rounded,
+                          tooltip: context.l10n.back10s,
+                          onTap: () => _seekRelative(-10),
+                        ),
+                        StreamBuilder<bool>(
+                          stream: _player.stream.playing,
+                          initialData: _player.state.playing,
+                          builder: (context, snap) => PhoenixIconButton(
+                            icon: snap.data == true ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            tooltip: snap.data == true ? context.l10n.pause : context.l10n.play,
+                            onTap: () => unawaited(_player.playOrPause()),
+                          ),
+                        ),
+                        PhoenixIconButton(
+                          icon: Icons.forward_10_rounded,
+                          tooltip: context.l10n.forward10s,
+                          onTap: () => _seekRelative(10),
+                        ),
+                        PhoenixIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: context.l10n.close,
+                          onTap: () => unawaited(_closePlayer()),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (!isTvUi && !_mini.showing)
               Positioned(
                 top: 0,
                 left: 0,
@@ -2818,7 +2926,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
 
               // BOTTOM CINEMA NOIR TRANSPORT BAR
-              if (!isTvUi && _info != null && _error == null && _castSession == null)
+              if (!isTvUi && !_mini.showing && _info != null && _error == null && _castSession == null)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -2863,6 +2971,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         },
                         onOpenCast: _openCastPicker,
                         onToggleFullScreen: isDesktopHost ? _toggleFullScreen : null,
+                        onToggleMini: isDesktopHost && !(Platform.isMacOS && _isFullScreen) ? _toggleMini : null,
                         onInteract: () {
                           _showControls();
                           _focusNode.requestFocus();
@@ -2873,7 +2982,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
 
               // UP NEXT COUNTDOWN CARD (final 60s of an episode)
-              if ((_nextCountdownSecs != null || _playbackEnded) &&
+              if (!_mini.showing && (_nextCountdownSecs != null || _playbackEnded) &&
                   !_nextCountdownDismissed &&
                   hasNext &&
                   !_drawerOpen &&
@@ -2922,7 +3031,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onlineSubKeys: _onlineSubKeys,
                     onSelectLocalSub: (local) => _selectLoadedSubtitle(local.track, path: local.path),
                     onOpenSubtitleFile: isDesktopHost ? () => unawaited(_openSubtitleFile()) : null,
-                    onSelectAudio: (track) => unawaited(_player.setAudioTrack(track)),
+                    onSelectAudio: _selectAudio,
+                    audioDelayMs: _audioDelayMs,
+                    onChangeAudioDelay: _castSession == null ? _setAudioDelay : null,
                     onChangeSubDelay: _setSubDelay,
                     onChangeSubScale: _setSubScale,
                     onChangeVolume: (v) => _setVolume(v, showControls: false),
@@ -2976,6 +3087,7 @@ class _BottomTransportBar extends StatelessWidget {
     required this.onToggleSubtitlesDrawer,
     required this.onOpenCast,
     required this.onToggleFullScreen,
+    required this.onToggleMini,
     required this.onInteract,
   });
 
@@ -2994,6 +3106,7 @@ class _BottomTransportBar extends StatelessWidget {
   final VoidCallback onToggleSubtitlesDrawer;
   final VoidCallback onOpenCast;
   final VoidCallback? onToggleFullScreen;
+  final VoidCallback? onToggleMini;
   final VoidCallback onInteract;
 
 
@@ -3166,6 +3279,13 @@ class _BottomTransportBar extends StatelessWidget {
               tooltip: l.castToTvTooltip,
               onTap: onOpenCast,
             ),
+            if (onToggleMini != null)
+              PhoenixIconButton(
+                icon: Icons.picture_in_picture_alt_rounded,
+                iconSize: 20,
+                tooltip: l.miniPlayer,
+                onTap: onToggleMini!,
+              ),
             if (onToggleFullScreen != null)
               PhoenixIconButton(
                 icon: isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
@@ -3204,7 +3324,24 @@ class _BottomTransportBar extends StatelessWidget {
                         child: _CinemaScrubBar(player: player, liveUpdates: liveUpdates, onInteract: onInteract),
                       ),
                       const SizedBox(width: 14),
-                      _times((_, dur) => _timeText(formatTimestamp(dur.inSeconds))),
+                      // Keep wall time moving even while paused or waiting for pieces.
+                      StreamBuilder<Object?>(
+                        stream: liveUpdates
+                            ? mergeTicks([
+                                player.stream.position,
+                                player.stream.duration,
+                                Stream<int>.periodic(const Duration(seconds: 5), (i) => i),
+                              ])
+                            : null,
+                        builder: (context, _) {
+                          final dur = player.state.duration;
+                          final end = playbackEndsAt(DateTime.now(), player.state.position, dur, playbackRate);
+                          return _timeText([
+                            formatTimestamp(dur.inSeconds),
+                            if (end != null) l.tvPlayerEndsAt(TimeOfDay.fromDateTime(end).format(context)),
+                          ].join('  ·  '));
+                        },
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -3440,6 +3577,8 @@ class _AudioSubtitlePanel extends StatefulWidget {
     required this.onSelectLocalSub,
     required this.onOpenSubtitleFile,
     required this.onSelectAudio,
+    required this.audioDelayMs,
+    required this.onChangeAudioDelay,
     required this.onChangeSubDelay,
     required this.onChangeSubScale,
     required this.onChangeVolume,
@@ -3469,6 +3608,8 @@ class _AudioSubtitlePanel extends StatefulWidget {
   /// Opens a file picker for a subtitle file; null where there is none (phones).
   final VoidCallback? onOpenSubtitleFile;
   final ValueChanged<AudioTrack> onSelectAudio;
+  final int audioDelayMs;
+  final ValueChanged<num>? onChangeAudioDelay;
   final ValueChanged<double> onChangeSubDelay;
   final ValueChanged<double> onChangeSubScale;
 
@@ -3541,6 +3682,8 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                           if (volumeRow) PanelVolumeRow(player: widget.player, onChange: widget.onChangeVolume),
                           if (widget.dialogueBoost case final level?)
                             PanelDialogueBoost(level: level, onChange: widget.onChangeDialogueBoost),
+                          if (widget.onChangeAudioDelay case final change?)
+                            PanelAudioDelay(milliseconds: widget.audioDelayMs, onChange: change),
                           if (audios.isEmpty)
                             Padding(
                               padding: const EdgeInsets.all(12),
@@ -3717,6 +3860,43 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Fine adjustment for headphones and receivers. Zero restores the original timing.
+class PanelAudioDelay extends StatelessWidget {
+  const PanelAudioDelay({super.key, required this.milliseconds, required this.onChange});
+
+  final int milliseconds;
+  final ValueChanged<num> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final value = l.audioDelayValue(signedDelay(milliseconds));
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: _PanelSectionLabel(label: l.audioDelay.toUpperCase(), color: PhoenixColors.textSecondary)),
+            Text(value, style: const TextStyle(fontSize: PhoenixType.small, fontFeatures: [FontFeature.tabularFigures()])),
+            IconButton(
+              tooltip: l.reset,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              onPressed: milliseconds == 0 ? null : () => onChange(0),
+            ),
+          ],
+        ),
+        Slider(
+          min: -audioDelayLimitMs.toDouble(),
+          max: audioDelayLimitMs.toDouble(),
+          divisions: 2 * audioDelayLimitMs ~/ audioDelayStepMs,
+          value: milliseconds.toDouble(),
+          semanticFormatterCallback: (v) => l.audioDelayValue(signedDelay(v.round())),
+          onChanged: onChange,
+        ),
+      ],
     );
   }
 }

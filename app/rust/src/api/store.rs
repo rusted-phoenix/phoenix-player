@@ -12,6 +12,22 @@ use phoenix_store::{
 };
 use phoenix_torrent::TorrentEngine;
 
+/// Returns audio and subtitle overrides in that order for one series.
+#[flutter_rust_bridge::frb(sync)]
+pub fn series_tracks(id: String) -> Result<(Option<String>, Option<String>)> {
+    let tracks = state()?.store.series_tracks(&id);
+    Ok((tracks.audio, tracks.subtitles))
+}
+
+/// Merge explicit player choices without changing the global language settings.
+#[flutter_rust_bridge::frb(sync)]
+pub fn remember_tracks(id: String, audio: Option<String>, subtitles: Option<String>) -> Result<()> {
+    state()?
+        .store
+        .remember_tracks(&id, phoenix_store::SeriesTracks { audio, subtitles })?;
+    Ok(())
+}
+
 /// Returns persisted settings.
 #[flutter_rust_bridge::frb(sync)]
 pub fn get_settings() -> Result<StoredSettingsItem> {

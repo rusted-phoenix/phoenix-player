@@ -2627,6 +2627,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get audioDelay => 'Audio delay';
+
+  @override
+  String audioDelayValue(String offset) {
+    return '$offset ms';
+  }
+
+  @override
+  String get miniPlayer => 'Mini player';
+
+  @override
+  String get restorePlayer => 'Restore player';
+
+  @override
   String tvPlayerEndsAt(String time) {
     return 'Ends at $time';
   }

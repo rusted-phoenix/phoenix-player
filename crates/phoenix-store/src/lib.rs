@@ -267,12 +267,26 @@ pub fn parse_episode_watched_key(key: &str) -> Option<(String, u32, u32)> {
     Some((imdb.trim().to_owned(), season, episode))
 }
 
+/// Explicit language choices for a series, independent of file-specific track IDs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesTracks {
+    /// Preferred audio language, or the global preference when absent.
+    pub audio: Option<String>,
+    /// Preferred subtitle language, "off" for disabled or absent for global defaults.
+    pub subtitles: Option<String>,
+}
+
 /// Storage backend trait so JSON persistence can later be swapped for SQLite or sync.
 pub trait AppStore: Send + Sync {
     /// Returns current settings.
     fn load_settings(&self) -> StoredSettings;
     /// Persists updated settings.
     fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError>;
+
+    /// Looks up language overrides by series ID.
+    fn series_tracks(&self, id: &str) -> SeriesTracks;
+    /// Update only the languages explicitly selected in the player.
+    fn remember_tracks(&self, id: &str, choices: SeriesTracks) -> Result<(), StoreError>;
 
     /// Local-only IMDb IDs excluded from recommendations.
     fn hidden_recommendations(&self) -> Vec<String>;
@@ -444,6 +458,8 @@ impl PickDays {
 #[serde(default)]
 struct StoreData {
     settings: StoredSettings,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    series_tracks: BTreeMap<String, SeriesTracks>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     hidden_recommendations: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -624,6 +640,31 @@ impl JsonFileStore {
 }
 
 impl AppStore for JsonFileStore {
+    fn series_tracks(&self, id: &str) -> SeriesTracks {
+        self.state
+            .read()
+            .ok()
+            .and_then(|s| s.series_tracks.get(id).cloned())
+            .unwrap_or_default()
+    }
+
+    fn remember_tracks(&self, id: &str, choices: SeriesTracks) -> Result<(), StoreError> {
+        if id.trim().is_empty() || choices == SeriesTracks::default() {
+            return Ok(());
+        }
+        self.write_and_persist(|g| {
+            let tracks = g.series_tracks.entry(id.to_owned()).or_default();
+            let before = tracks.clone();
+            if choices.audio.is_some() {
+                tracks.audio = choices.audio;
+            }
+            if choices.subtitles.is_some() {
+                tracks.subtitles = choices.subtitles;
+            }
+            ((), *tracks != before)
+        })
+    }
+
     fn load_settings(&self) -> StoredSettings {
         self.state
             .read()
@@ -1428,6 +1469,38 @@ mod tests {
             serde_json::from_str(r#"{"audio_passthrough":true}"#).unwrap();
         assert!(settings.audio_passthrough);
         assert_eq!(settings.dialogue_boost, 0);
+    }
+
+    #[test]
+    fn series_languages_merge_and_survive_reopen() {
+        let file = temp_path("tracks").join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        let audio = Some("deu".into());
+        let subtitles = Some("off".into());
+        store
+            .remember_tracks(
+                "show",
+                SeriesTracks {
+                    audio: audio.clone(),
+                    subtitles: None,
+                },
+            )
+            .unwrap();
+        store
+            .remember_tracks(
+                "show",
+                SeriesTracks {
+                    audio: None,
+                    subtitles: subtitles.clone(),
+                },
+            )
+            .unwrap();
+        let reopened = JsonFileStore::open(&file).unwrap();
+        assert_eq!(
+            reopened.series_tracks("show"),
+            SeriesTracks { audio, subtitles }
+        );
+        assert_eq!(reopened.series_tracks("other"), SeriesTracks::default());
     }
 
     #[test]

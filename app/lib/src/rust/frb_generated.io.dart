@@ -253,6 +253,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecommendedShow dco_decode_recommended_show(dynamic raw);
 
   @protected
+  (String?, String?) dco_decode_record_opt_string_opt_string(dynamic raw);
+
+  @protected
   ShowDetail dco_decode_show_detail(dynamic raw);
 
   @protected
@@ -615,6 +618,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecommendedShow sse_decode_recommended_show(SseDeserializer deserializer);
+
+  @protected
+  (String?, String?) sse_decode_record_opt_string_opt_string(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ShowDetail sse_decode_show_detail(SseDeserializer deserializer);
@@ -1079,6 +1087,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_recommended_show(
     RecommendedShow self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_opt_string_opt_string(
+    (String?, String?) self,
     SseSerializer serializer,
   );
 
