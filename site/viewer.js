@@ -1,3 +1,23 @@
+// Page effects that don't depend on the release data (that's app.js).
+
+// Sections fade in once as they scroll into view (see `.js .reveal` in style.css).
+(() => {
+  'use strict';
+  const els = document.querySelectorAll('.reveal');
+  if (!('IntersectionObserver' in window)) {
+    els.forEach((el) => el.classList.add('in'));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add('in');
+      io.unobserve(entry.target);
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  els.forEach((el) => io.observe(el));
+})();
+
 // Full-screen screenshot viewer: every `a.zoomable` opens its image here. Arrow keys or a
 // swipe move between screenshots; the wheel, a pinch, a double-click/double-tap or the
 // + and - keys zoom; dragging moves a zoomed image; Esc, the back button or a click
