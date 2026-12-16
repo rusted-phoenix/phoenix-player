@@ -1,0 +1,49 @@
+name: Feature request
+description: An idea that would make the app better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The app comes with no content sources and won't add any, so requests to add a specific addon, site or tracker are closed.
+        Please don't link to any.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What's missing or hard to do
+      description: The problem first. What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you'd like it to work. Screenshots or sketches help.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Android phone or tablet
+        - Android TV
+        - iPhone or iPad
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you post
+      options:
+        - label: This isn't a request to add or link a specific addon, site, tracker or torrent.
+          required: true
+        - label: I searched the existing issues and this isn't one of them.
+          required: true

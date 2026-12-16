@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A source or addon shows nothing or wrong results
+    url: https://github.com/rusted-phoenix/phoenix-player#sources
+    about: The app ships with no sources. Problems with what an addon returns go to that addon's author.

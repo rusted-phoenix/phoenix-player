@@ -1,0 +1,24 @@
+name: Rights concern
+description: You think a file in this repository infringes your rights.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository doesn't host, index or link to any media, torrents, magnet links or addons.
+        If you think a file here infringes your rights anyway, say which one and why, and it will be looked at and removed if needed.
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Which files
+      description: Paths or links to files in this repository.
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What the problem is and which rights it concerns.
+    validations:
+      required: true
