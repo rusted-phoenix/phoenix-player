@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/player/application/dialogue_boost.dart';
 import 'package:phoenix/features/player/application/player_keys.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
@@ -347,6 +348,7 @@ void main() {
       final picked = <String>[];
       final scales = <double>[];
       final delays = <double>[];
+      final boosts = <DialogueBoost>[];
       await _pumpTv(
         tester,
         Align(
@@ -360,6 +362,8 @@ void main() {
                 TvTrackOption(title: '2 · German', selected: false, onSelect: () => picked.add('de')),
               ],
               audio: [TvTrackOption(title: '1 · English · 5.1', selected: true, onSelect: () => picked.add('audio'))],
+              dialogueBoost: DialogueBoost.medium,
+              onChangeDialogueBoost: boosts.add,
               subScale: 1.0,
               subDelaySecs: 0,
               onChangeSubScale: scales.add,
@@ -394,9 +398,14 @@ void main() {
       expect(picked.last, 'audio');
       expect(
         tester.getTopLeft(find.text('1 · English · 5.1')).dy,
-        lessThan(tester.getTopLeft(find.text('Off')).dy),
+        lessThan(tester.getTopLeft(find.text('Off', skipOffstage: false)).dy),
         reason: 'Audio sits above the subtitle list',
       );
+      await _press(tester, LogicalKeyboardKey.arrowUp); // Dialogue boost scrolls Off out of view.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(boosts, [DialogueBoost.high, DialogueBoost.low, DialogueBoost.off]);
       // The focus does not leave the panel.
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.arrowDown);

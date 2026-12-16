@@ -4460,6 +4460,42 @@ abstract class AppLocalizations {
   /// **'Volume'**
   String get playerVolume;
 
+  /// No description provided for @dialogueBoost.
+  ///
+  /// In en, this message translates to:
+  /// **'Dialogue boost'**
+  String get dialogueBoost;
+
+  /// No description provided for @dialogueBoostOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get dialogueBoostOff;
+
+  /// No description provided for @dialogueBoostLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get dialogueBoostLow;
+
+  /// No description provided for @dialogueBoostMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get dialogueBoostMedium;
+
+  /// No description provided for @dialogueBoostHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get dialogueBoostHigh;
+
+  /// No description provided for @dialogueBoostPassthrough.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off audio passthrough to use dialogue boost.'**
+  String get dialogueBoostPassthrough;
+
   /// No description provided for @playerVolumeHint.
   ///
   /// In en, this message translates to:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/player/application/dialogue_boost.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
@@ -567,6 +568,8 @@ double tvStepSubtitleDelay(double current, int direction) =>
 class TvTracksPanel extends StatelessWidget {
   const TvTracksPanel({
     super.key,
+    this.dialogueBoost,
+    this.onChangeDialogueBoost,
     required this.subtitles,
     required this.audio,
     required this.subScale,
@@ -583,6 +586,8 @@ class TvTracksPanel extends StatelessWidget {
   /// Off, then the subtitles inside the file.
   final List<TvTrackOption> subtitles;
   final List<TvTrackOption> audio;
+  final DialogueBoost? dialogueBoost;
+  final ValueChanged<DialogueBoost>? onChangeDialogueBoost;
 
   /// Whether the online subtitles section shows (the title has an IMDb id).
   final bool showOnline;
@@ -645,6 +650,18 @@ class TvTracksPanel extends StatelessWidget {
                   // so Audio and the subtitle look are never far away.
                   children: [
                     _PanelLabel(l.audio),
+                    if (dialogueBoost case final level?) ...[
+                      if (onChangeDialogueBoost case final change?)
+                        TvStepRow(
+                          title: l.dialogueBoost,
+                          value: dialogueBoostLabel(l, level),
+                          onStep: (delta) => change(level.step(delta)),
+                          onReset: () => change(DialogueBoost.off),
+                        )
+                      else
+                        _PanelNote(l.dialogueBoostPassthrough),
+                      const SizedBox(height: 6),
+                    ],
                     if (audio.isEmpty) _PanelNote(l.defaultAudioOnly),
                     for (final o in audio) option(o),
                     _PanelLabel(l.tvPlayerSubtitleLook),

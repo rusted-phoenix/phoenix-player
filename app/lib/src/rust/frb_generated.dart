@@ -4007,8 +4007,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StoredSettingsItem dco_decode_stored_settings_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return StoredSettingsItem(
       defaultQualityHeight: dco_decode_u_32(arr[0]),
       startFullscreen: dco_decode_bool(arr[1]),
@@ -4026,17 +4026,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       subtitleColor: dco_decode_String(arr[13]),
       subtitleBackground: dco_decode_String(arr[14]),
       audioPassthrough: dco_decode_bool(arr[15]),
-      windowX: dco_decode_opt_box_autoadd_i_32(arr[16]),
-      windowY: dco_decode_opt_box_autoadd_i_32(arr[17]),
-      windowWidth: dco_decode_opt_box_autoadd_u_32(arr[18]),
-      windowHeight: dco_decode_opt_box_autoadd_u_32(arr[19]),
-      windowMaximized: dco_decode_bool(arr[20]),
-      streamAddons: dco_decode_list_String(arr[21]),
-      subtitleAddons: dco_decode_list_String(arr[22]),
-      customCatalogAddon: dco_decode_opt_String(arr[23]),
-      killSwitchInterface: dco_decode_opt_String(arr[24]),
-      uiLanguage: dco_decode_opt_String(arr[25]),
-      checkForUpdates: dco_decode_bool(arr[26]),
+      dialogueBoost: dco_decode_u_8(arr[16]),
+      windowX: dco_decode_opt_box_autoadd_i_32(arr[17]),
+      windowY: dco_decode_opt_box_autoadd_i_32(arr[18]),
+      windowWidth: dco_decode_opt_box_autoadd_u_32(arr[19]),
+      windowHeight: dco_decode_opt_box_autoadd_u_32(arr[20]),
+      windowMaximized: dco_decode_bool(arr[21]),
+      streamAddons: dco_decode_list_String(arr[22]),
+      subtitleAddons: dco_decode_list_String(arr[23]),
+      customCatalogAddon: dco_decode_opt_String(arr[24]),
+      killSwitchInterface: dco_decode_opt_String(arr[25]),
+      uiLanguage: dco_decode_opt_String(arr[26]),
+      checkForUpdates: dco_decode_bool(arr[27]),
     );
   }
 
@@ -5359,6 +5360,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_subtitleColor = sse_decode_String(deserializer);
     var var_subtitleBackground = sse_decode_String(deserializer);
     var var_audioPassthrough = sse_decode_bool(deserializer);
+    var var_dialogueBoost = sse_decode_u_8(deserializer);
     var var_windowX = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_windowY = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_windowWidth = sse_decode_opt_box_autoadd_u_32(deserializer);
@@ -5387,6 +5389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       subtitleColor: var_subtitleColor,
       subtitleBackground: var_subtitleBackground,
       audioPassthrough: var_audioPassthrough,
+      dialogueBoost: var_dialogueBoost,
       windowX: var_windowX,
       windowY: var_windowY,
       windowWidth: var_windowWidth,
@@ -6589,6 +6592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.subtitleColor, serializer);
     sse_encode_String(self.subtitleBackground, serializer);
     sse_encode_bool(self.audioPassthrough, serializer);
+    sse_encode_u_8(self.dialogueBoost, serializer);
     sse_encode_opt_box_autoadd_i_32(self.windowX, serializer);
     sse_encode_opt_box_autoadd_i_32(self.windowY, serializer);
     sse_encode_opt_box_autoadd_u_32(self.windowWidth, serializer);

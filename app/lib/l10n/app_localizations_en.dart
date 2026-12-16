@@ -2659,6 +2659,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerVolume => 'Volume';
 
   @override
+  String get dialogueBoost => 'Dialogue boost';
+
+  @override
+  String get dialogueBoostOff => 'Off';
+
+  @override
+  String get dialogueBoostLow => 'Low';
+
+  @override
+  String get dialogueBoostMedium => 'Medium';
+
+  @override
+  String get dialogueBoostHigh => 'High';
+
+  @override
+  String get dialogueBoostPassthrough =>
+      'Turn off audio passthrough to use dialogue boost.';
+
+  @override
   String get playerVolumeHint =>
       'Above 100% makes quiet audio louder. You can also swipe up or down on the right half of the video.';
 

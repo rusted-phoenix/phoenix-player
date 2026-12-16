@@ -2682,6 +2682,25 @@ class AppLocalizationsIt extends AppLocalizations {
   String get playerVolume => 'Volume';
 
   @override
+  String get dialogueBoost => 'Enfasi dialoghi';
+
+  @override
+  String get dialogueBoostOff => 'No';
+
+  @override
+  String get dialogueBoostLow => 'Bassa';
+
+  @override
+  String get dialogueBoostMedium => 'Media';
+
+  @override
+  String get dialogueBoostHigh => 'Alta';
+
+  @override
+  String get dialogueBoostPassthrough =>
+      'Disattiva il passthrough audio per dare risalto ai dialoghi.';
+
+  @override
   String get playerVolumeHint =>
       'Oltre il 100% l\'audio troppo basso diventa più forte. Puoi anche scorrere in su o in giù sulla metà destra del video.';
 

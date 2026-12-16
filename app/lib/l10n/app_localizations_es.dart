@@ -2687,6 +2687,25 @@ class AppLocalizationsEs extends AppLocalizations {
   String get playerVolume => 'Volumen';
 
   @override
+  String get dialogueBoost => 'Realce de voces';
+
+  @override
+  String get dialogueBoostOff => 'No';
+
+  @override
+  String get dialogueBoostLow => 'Bajo';
+
+  @override
+  String get dialogueBoostMedium => 'Medio';
+
+  @override
+  String get dialogueBoostHigh => 'Alto';
+
+  @override
+  String get dialogueBoostPassthrough =>
+      'Desactiva el paso directo de audio para realzar las voces.';
+
+  @override
   String get playerVolumeHint =>
       'Por encima del 100 % el audio bajo suena más fuerte. También puedes deslizar hacia arriba o abajo en la mitad derecha del vídeo.';
 

@@ -754,6 +754,9 @@ class StoredSettingsItem {
   /// HDMI/optical surround passthrough (`audio-spdif`).
   final bool audioPassthrough;
 
+  /// Dialogue boost (0 off, 1 low, 2 medium, 3 high).
+  final int dialogueBoost;
+
   /// Last desktop window X position.
   final int? windowX;
 
@@ -804,6 +807,7 @@ class StoredSettingsItem {
     required this.subtitleColor,
     required this.subtitleBackground,
     required this.audioPassthrough,
+    required this.dialogueBoost,
     this.windowX,
     this.windowY,
     this.windowWidth,
@@ -835,6 +839,7 @@ class StoredSettingsItem {
       subtitleColor.hashCode ^
       subtitleBackground.hashCode ^
       audioPassthrough.hashCode ^
+      dialogueBoost.hashCode ^
       windowX.hashCode ^
       windowY.hashCode ^
       windowWidth.hashCode ^
@@ -868,6 +873,7 @@ class StoredSettingsItem {
           subtitleColor == other.subtitleColor &&
           subtitleBackground == other.subtitleBackground &&
           audioPassthrough == other.audioPassthrough &&
+          dialogueBoost == other.dialogueBoost &&
           windowX == other.windowX &&
           windowY == other.windowY &&
           windowWidth == other.windowWidth &&

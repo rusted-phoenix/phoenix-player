@@ -286,6 +286,8 @@ pub struct StoredSettingsItem {
     pub subtitle_background: String,
     /// HDMI/optical surround passthrough (`audio-spdif`).
     pub audio_passthrough: bool,
+    /// Dialogue boost (0 off, 1 low, 2 medium, 3 high).
+    pub dialogue_boost: u8,
     /// Last desktop window X position.
     pub window_x: Option<i32>,
     /// Last desktop window Y position.
@@ -386,6 +388,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             subtitle_color: s.subtitle_color,
             subtitle_background: s.subtitle_background,
             audio_passthrough: s.audio_passthrough,
+            dialogue_boost: s.dialogue_boost,
             window_x: s.window_x,
             window_y: s.window_y,
             window_width: s.window_width,
@@ -420,6 +423,7 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             subtitle_color: s.subtitle_color,
             subtitle_background: s.subtitle_background,
             audio_passthrough: s.audio_passthrough,
+            dialogue_boost: s.dialogue_boost,
             window_x: s.window_x,
             window_y: s.window_y,
             window_width: s.window_width,

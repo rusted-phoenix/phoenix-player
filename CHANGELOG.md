@@ -9,6 +9,7 @@ also its release notes on GitHub.
 
 ### Added
 
+- Dialogue boost makes voices easier to hear in the built-in player. Choose Low, Medium or High in the Audio panel. Phoenix remembers your choice and mixes 5.1 and 7.1 sound to stereo while boost is on. Turn off audio passthrough to use it.
 - Choose “Not interested” to hide a movie or series from recommendations on this device. You can undo it on the title’s page or from the TV card menu.
 - Volume boost up to 200% for quiet films. Every video still starts at 100%. On a computer, turn it up past 100% with the volume slider, the mouse wheel or the Up arrow key. On a phone, use the Volume row in the Audio panel or swipe up on the right half of the video. On Android phones and TV boxes, pressing volume up when the volume is already at maximum boosts it further.
 - Subtitle files from your computer now have their own Local files list in Audio & subtitles. Load one with the folder button or drop it on the player, and switch back to it any time.

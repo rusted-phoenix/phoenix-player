@@ -4510,6 +4510,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
         let mut var_subtitleColor = <String>::sse_decode(deserializer);
         let mut var_subtitleBackground = <String>::sse_decode(deserializer);
         let mut var_audioPassthrough = <bool>::sse_decode(deserializer);
+        let mut var_dialogueBoost = <u8>::sse_decode(deserializer);
         let mut var_windowX = <Option<i32>>::sse_decode(deserializer);
         let mut var_windowY = <Option<i32>>::sse_decode(deserializer);
         let mut var_windowWidth = <Option<u32>>::sse_decode(deserializer);
@@ -4538,6 +4539,7 @@ impl SseDecode for crate::api::types::StoredSettingsItem {
             subtitle_color: var_subtitleColor,
             subtitle_background: var_subtitleBackground,
             audio_passthrough: var_audioPassthrough,
+            dialogue_boost: var_dialogueBoost,
             window_x: var_windowX,
             window_y: var_windowY,
             window_width: var_windowWidth,
@@ -5755,6 +5757,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::StoredSettingsItem {
             self.subtitle_color.into_into_dart().into_dart(),
             self.subtitle_background.into_into_dart().into_dart(),
             self.audio_passthrough.into_into_dart().into_dart(),
+            self.dialogue_boost.into_into_dart().into_dart(),
             self.window_x.into_into_dart().into_dart(),
             self.window_y.into_into_dart().into_dart(),
             self.window_width.into_into_dart().into_dart(),
@@ -6852,6 +6855,7 @@ impl SseEncode for crate::api::types::StoredSettingsItem {
         <String>::sse_encode(self.subtitle_color, serializer);
         <String>::sse_encode(self.subtitle_background, serializer);
         <bool>::sse_encode(self.audio_passthrough, serializer);
+        <u8>::sse_encode(self.dialogue_boost, serializer);
         <Option<i32>>::sse_encode(self.window_x, serializer);
         <Option<i32>>::sse_encode(self.window_y, serializer);
         <Option<u32>>::sse_encode(self.window_width, serializer);

@@ -2691,6 +2691,25 @@ class AppLocalizationsFr extends AppLocalizations {
   String get playerVolume => 'Volume';
 
   @override
+  String get dialogueBoost => 'Voix renforcées';
+
+  @override
+  String get dialogueBoostOff => 'Non';
+
+  @override
+  String get dialogueBoostLow => 'Faible';
+
+  @override
+  String get dialogueBoostMedium => 'Moyen';
+
+  @override
+  String get dialogueBoostHigh => 'Fort';
+
+  @override
+  String get dialogueBoostPassthrough =>
+      'Désactivez la sortie audio directe pour renforcer les voix.';
+
+  @override
   String get playerVolumeHint =>
       'Au-delà de 100 %, le son trop faible est amplifié. Vous pouvez aussi glisser vers le haut ou le bas sur la moitié droite de la vidéo.';
 

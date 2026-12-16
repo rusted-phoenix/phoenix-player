@@ -42,6 +42,7 @@ import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
 import '../application/trakt_scrobble.dart';
 import '../application/device_decoders.dart';
+import '../application/dialogue_boost.dart';
 import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
@@ -263,6 +264,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   String _subtitleColor = '#FFFFFF';
   String _subtitleBackground = 'outline';
   bool _audioPassthrough = false;
+  DialogueFilter? _dialogue;
+  DialogueBoost _boost = DialogueBoost.off;
   int _ticks = 0;
 
   /// What the last progress save stored (key, position, duration, file), so
@@ -496,6 +499,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final mpv = _player.platform;
     if (mpv is NativePlayer) {
       unawaited(mpv.setProperty('volume-max', kMaxPlayerVolume.round().toString()).catchError((Object _) {}));
+      if (!_audioPassthrough) {
+        _boost = settings.dialogueBoost;
+        _dialogue = DialogueFilter(
+          () => mpv.getProperty('audio-params/channels'),
+          (filter) {
+            if (_disposed || _closing) return;
+            unawaited(mpv.command(['af', 'set', filter], waitForInitialization: false));
+          },
+        );
+        ref.listenManual(settingsProvider.select((s) => s.dialogueBoost), (_, level) {
+          _boost = level;
+          unawaited(_dialogue?.refresh(level));
+        });
+      }
     }
     _volumeKeys.attach();
     _volumeSub = _player.stream.volume.listen((v) => _volumeKeys.setBoosted(isBoostedVolume(v)));
@@ -786,6 +803,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       do {
         _tracksRefreshPending = false;
         final next = await _readTrackFactsOnce(p);
+        if (!_disposed && !_closing && _boost != DialogueBoost.off) {
+          unawaited(_dialogue?.refresh(_boost));
+        }
         if (next != null && !_disposed && mounted && next != _trackFacts) {
           setState(() => _trackFacts = next);
         }
@@ -1690,6 +1710,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
     final cast = _castSession;
+    // The decoder may still have been opening at track-selection time.
+    if (cast == null && _boost != DialogueBoost.off) unawaited(_dialogue?.refresh(_boost));
     if (cast != null && cast.device.kind != 'external') _syncTvCast(cast);
     // Sync live playback position from external players (VLC/mpv) and auto-close
     // the player screen + flush Continue Watching as soon as the external window exits.
@@ -2185,7 +2207,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ]);
 
   /// The TV subtitles & audio panel, from the player's live tracks.
-  Widget _tvTracksPanel() {
+  Widget _tvTracksPanel(DialogueBoost? boost) {
     final l = context.l10n;
     return StreamBuilder<Tracks>(
       stream: _player.stream.tracks,
@@ -2211,6 +2233,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
           final hasImdb = _active.imdbId != null && _active.imdbId!.isNotEmpty;
           return TvTracksPanel(
+            dialogueBoost: boost,
+            onChangeDialogueBoost: _audioPassthrough ? null : ref.read(settingsProvider.notifier).setDialogueBoost,
             subtitles: [
               TvTrackOption(
                 title: l.off,
@@ -2464,6 +2488,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Widget build(BuildContext context) => PhoenixLiveBackdrop(child: _buildPlayer(context));
 
   Widget _buildPlayer(BuildContext context) {
+    final boost = _drawerOpen && _castSession == null
+        ? ref.watch(settingsProvider.select((s) => s.dialogueBoost))
+        : null;
     final nextReq = _nextRequest;
     final hasNext = nextReq != null;
     final showChrome = _controlsVisible || _info == null || _error != null || _drawerOpen;
@@ -2867,7 +2894,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
               // TV: subtitles & audio as a full-height panel for the remote
               if (_drawerOpen && isTvUi)
-                Positioned(top: 0, right: 0, bottom: 0, width: 400, child: _tvTracksPanel()),
+                Positioned(top: 0, right: 0, bottom: 0, width: 400, child: _tvTracksPanel(boost)),
 
               // SUBTITLES & AUDIO SIDE PANEL
               if (_drawerOpen && !isTvUi)
@@ -2878,6 +2905,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   width: (MediaQuery.sizeOf(context).width - 32).clamp(240.0, 356.0),
                   child: _AudioSubtitlePanel(
                     player: _player,
+                    dialogueBoost: boost,
+                    onChangeDialogueBoost: _audioPassthrough ? null : ref.read(settingsProvider.notifier).setDialogueBoost,
                     onlineSubs: _onlineSubs,
                     loadingOnline: _loadingOnlineSubs,
                     onlineError: _onlineSubsError,
@@ -3393,6 +3422,8 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
 class _AudioSubtitlePanel extends StatefulWidget {
   const _AudioSubtitlePanel({
     required this.player,
+    required this.dialogueBoost,
+    required this.onChangeDialogueBoost,
     required this.onlineSubs,
     required this.loadingOnline,
     required this.onlineError,
@@ -3416,6 +3447,8 @@ class _AudioSubtitlePanel extends StatefulWidget {
   });
 
   final Player player;
+  final DialogueBoost? dialogueBoost;
+  final ValueChanged<DialogueBoost>? onChangeDialogueBoost;
   final List<SubtitleItem> onlineSubs;
   final bool loadingOnline;
   final String? onlineError;
@@ -3502,19 +3535,13 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                       // Desktop has its volume slider in the controls; phones get it here.
                       // (TVs have their own panel and leave volume to the remote.)
                       final volumeRow = !isDesktopHost && !isTvUi;
-                      if (audios.isEmpty && !volumeRow) {
-                        return Center(
-                          child: Text(
-                            context.l10n.defaultAudioOnly,
-                            style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                          ),
-                        );
-                      }
                       return ListView(
                         padding: const EdgeInsets.all(8),
                         children: [
                           if (volumeRow) PanelVolumeRow(player: widget.player, onChange: widget.onChangeVolume),
-                          if (volumeRow && audios.isEmpty)
+                          if (widget.dialogueBoost case final level?)
+                            PanelDialogueBoost(level: level, onChange: widget.onChangeDialogueBoost),
+                          if (audios.isEmpty)
                             Padding(
                               padding: const EdgeInsets.all(12),
                               child: Text(
@@ -3688,6 +3715,56 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
               },
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Desktop and phone audio controls. Passthrough keeps the saved selection.
+class PanelDialogueBoost extends StatelessWidget {
+  const PanelDialogueBoost({super.key, required this.level, required this.onChange});
+
+  final DialogueBoost level;
+  final ValueChanged<DialogueBoost>? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PanelSectionLabel(label: l.dialogueBoost.toUpperCase(), color: PhoenixColors.textSecondary),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              spacing: 6,
+              children: [
+                for (final choice in DialogueBoost.values)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: choice == level,
+                      enabled: onChange != null,
+                      child: _SmallActionChip(
+                        label: dialogueBoostLabel(l, choice),
+                        compact: true,
+                        active: choice == level,
+                        onTap: onChange == null ? null : () => onChange!(choice),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (onChange == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              child: Text(l.dialogueBoostPassthrough,
+                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small)),
+            ),
         ],
       ),
     );
@@ -3878,35 +3955,40 @@ class _SmallActionChip extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
+    this.compact = false,
   });
 
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool active;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
           height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? PhoenixColors.accentTint : const Color(0x14FFFFFF),
+            color: active && onTap != null ? PhoenixColors.accentTint : const Color(0x14FFFFFF),
             borderRadius: BorderRadius.circular(PhoenixRadius.sm),
             border: Border.all(
-              color: active ? PhoenixColors.accent : PhoenixColors.borderSubtle,
+              color: active && onTap != null ? PhoenixColors.accent : PhoenixColors.borderSubtle,
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: active ? PhoenixColors.accent : PhoenixColors.textPrimary,
-              fontSize: PhoenixType.small,
-              fontWeight: FontWeight.w600,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: onTap == null ? PhoenixColors.textMuted : active ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                fontSize: PhoenixType.small,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -3949,9 +4031,10 @@ class _PanelTab extends StatelessWidget {
 }
 
 class _PanelSectionLabel extends StatelessWidget {
-  const _PanelSectionLabel({required this.label});
+  const _PanelSectionLabel({required this.label, this.color = PhoenixColors.textDim});
 
   final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -3959,8 +4042,8 @@ class _PanelSectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
       child: Text(
         label,
-        style: const TextStyle(
-          color: PhoenixColors.textDim,
+        style: TextStyle(
+          color: color,
           fontSize: PhoenixType.micro,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.1,

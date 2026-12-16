@@ -16,6 +16,7 @@ import '../../../src/rust/api/types.dart';
 import '../../../ui/mobile/mobile_platform.dart' show compatibilityVideoModeByDefault, isAndroidTv;
 import '../../details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../details/presentation/source_picker.dart' show formatBytes;
+import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
 import '../../../l10n/l10n.dart';
 
@@ -929,6 +930,7 @@ class AppSettings {
     this.subtitleColor = '#FFFFFF',
     this.subtitleBackground = 'outline',
     this.audioPassthrough = false,
+    this.dialogueBoost = DialogueBoost.off,
     this.windowX,
     this.windowY,
     this.windowWidth,
@@ -975,6 +977,7 @@ class AppSettings {
 
   /// HDMI/optical surround passthrough (`audio-spdif` in libmpv).
   final bool audioPassthrough;
+  final DialogueBoost dialogueBoost;
 
   final int? windowX;
   final int? windowY;
@@ -1020,6 +1023,7 @@ class AppSettings {
     String? subtitleColor,
     String? subtitleBackground,
     bool? audioPassthrough,
+    DialogueBoost? dialogueBoost,
     int? Function()? windowX,
     int? Function()? windowY,
     int? Function()? windowWidth,
@@ -1051,6 +1055,7 @@ class AppSettings {
       subtitleColor: subtitleColor ?? this.subtitleColor,
       subtitleBackground: subtitleBackground ?? this.subtitleBackground,
       audioPassthrough: audioPassthrough ?? this.audioPassthrough,
+      dialogueBoost: dialogueBoost ?? this.dialogueBoost,
       windowX: windowX != null ? windowX() : this.windowX,
       windowY: windowY != null ? windowY() : this.windowY,
       windowWidth: windowWidth != null ? windowWidth() : this.windowWidth,
@@ -1084,6 +1089,7 @@ class AppSettings {
         subtitleColor: subtitleColor,
         subtitleBackground: subtitleBackground,
         audioPassthrough: audioPassthrough,
+        dialogueBoost: dialogueBoost.index,
         windowX: windowX,
         windowY: windowY,
         windowWidth: windowWidth,
@@ -1115,6 +1121,7 @@ class AppSettings {
         subtitleColor: s.subtitleColor.isNotEmpty ? s.subtitleColor : '#FFFFFF',
         subtitleBackground: s.subtitleBackground.isNotEmpty ? s.subtitleBackground : 'outline',
         audioPassthrough: s.audioPassthrough,
+        dialogueBoost: DialogueBoost.fromStored(s.dialogueBoost),
         windowX: s.windowX,
         windowY: s.windowY,
         windowWidth: s.windowWidth,
@@ -1199,6 +1206,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setSubtitleColor(String hex) => _update(state.copyWith(subtitleColor: hex));
   void setSubtitleBackground(String style) => _update(state.copyWith(subtitleBackground: style));
   void setAudioPassthrough(bool v) => _update(state.copyWith(audioPassthrough: v));
+  void setDialogueBoost(DialogueBoost v) => _update(state.copyWith(dialogueBoost: v));
   void setCheckForUpdates(bool v) => _update(state.copyWith(checkForUpdates: v));
 
   /// Sets the VPN kill switch interface (`null` or empty = off). Applied live.

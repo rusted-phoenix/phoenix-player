@@ -62,6 +62,7 @@ extension on StoredSettingsItem {
         subtitleColor: subtitleColor,
         subtitleBackground: subtitleBackground,
         audioPassthrough: audioPassthrough,
+        dialogueBoost: dialogueBoost,
         windowX: windowX,
         windowY: windowY,
         windowWidth: windowWidth,

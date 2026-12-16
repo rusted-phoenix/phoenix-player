@@ -2147,6 +2147,12 @@
   "tvPlayerSubtitleDelay": "Subtitle timing",
   "tvPlayerStepHint": "← → change · OK resets",
   "playerVolume": "Volume",
+  "dialogueBoost": "Dialogue boost",
+  "dialogueBoostOff": "Off",
+  "dialogueBoostLow": "Low",
+  "dialogueBoostMedium": "Medium",
+  "dialogueBoostHigh": "High",
+  "dialogueBoostPassthrough": "Turn off audio passthrough to use dialogue boost.",
   "playerVolumeHint": "Above 100% makes quiet audio louder. You can also swipe up or down on the right half of the video.",
   "playerVolumeReset": "Back to 100%",
   "@tvPlayerStepHint": {

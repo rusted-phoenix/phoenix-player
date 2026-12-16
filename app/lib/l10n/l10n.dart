@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../features/player/application/dialogue_boost.dart';
 import 'app_localizations.dart';
 
 export 'app_localizations.dart';
@@ -248,6 +249,14 @@ String languageLabel(AppLocalizations l, String englishName) {
     _ => englishName,
   };
 }
+
+/// Short labels shared by the player's audio panel and TV stepper.
+String dialogueBoostLabel(AppLocalizations l, DialogueBoost level) => switch (level) {
+  DialogueBoost.off => l.dialogueBoostOff,
+  DialogueBoost.low => l.dialogueBoostLow,
+  DialogueBoost.medium => l.dialogueBoostMedium,
+  DialogueBoost.high => l.dialogueBoostHigh,
+};
 
 /// `context.l10n` shorthand for [AppLocalizations.of].
 extension L10nContext on BuildContext {

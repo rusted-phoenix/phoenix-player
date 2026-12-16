@@ -2675,6 +2675,25 @@ class AppLocalizationsDe extends AppLocalizations {
   String get playerVolume => 'Lautstärke';
 
   @override
+  String get dialogueBoost => 'Dialogverstärkung';
+
+  @override
+  String get dialogueBoostOff => 'Aus';
+
+  @override
+  String get dialogueBoostLow => 'Niedrig';
+
+  @override
+  String get dialogueBoostMedium => 'Mittel';
+
+  @override
+  String get dialogueBoostHigh => 'Hoch';
+
+  @override
+  String get dialogueBoostPassthrough =>
+      'Deaktiviere die Audio-Durchleitung, um Dialoge zu verstärken.';
+
+  @override
   String get playerVolumeHint =>
       'Über 100 % wird leiser Ton lauter. Du kannst auch auf der rechten Bildhälfte nach oben oder unten wischen.';
 

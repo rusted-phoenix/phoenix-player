@@ -75,6 +75,8 @@ pub struct StoredSettings {
     pub subtitle_background: String,
     /// HDMI/optical surround audio passthrough (`audio-spdif` in libmpv).
     pub audio_passthrough: bool,
+    /// Dialogue boost in the built-in player (0 off, 1 low, 2 medium, 3 high).
+    pub dialogue_boost: u8,
     /// Last desktop window X position in logical pixels.
     pub window_x: Option<i32>,
     /// Last desktop window Y position in logical pixels.
@@ -120,6 +122,7 @@ impl Default for StoredSettings {
             subtitle_color: "#FFFFFF".into(),
             subtitle_background: "outline".into(),
             audio_passthrough: false,
+            dialogue_boost: 0,
             window_x: None,
             window_y: None,
             window_width: None,
@@ -1420,6 +1423,14 @@ mod tests {
     }
 
     #[test]
+    fn older_settings_leave_dialogue_boost_off() {
+        let settings: StoredSettings =
+            serde_json::from_str(r#"{"audio_passthrough":true}"#).unwrap();
+        assert!(settings.audio_passthrough);
+        assert_eq!(settings.dialogue_boost, 0);
+    }
+
+    #[test]
     fn settings_and_favorites_persist_across_reopen() {
         let dir = temp_path("persist");
         let file = dir.join("state.json");
@@ -1443,6 +1454,7 @@ mod tests {
                 subtitle_color: "#F5D76E".into(),
                 subtitle_background: "box".into(),
                 audio_passthrough: true,
+                dialogue_boost: 2,
                 window_x: Some(120),
                 window_y: Some(80),
                 window_width: Some(1440),
@@ -1479,6 +1491,7 @@ mod tests {
         assert_eq!(loaded.subtitle_color, "#F5D76E");
         assert_eq!(loaded.subtitle_background, "box");
         assert!(loaded.audio_passthrough);
+        assert_eq!(loaded.dialogue_boost, 2);
         assert!(loaded.share_downloads);
         assert_eq!(loaded.window_width, Some(1440));
         assert!(loaded.window_maximized);
