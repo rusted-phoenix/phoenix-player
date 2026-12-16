@@ -237,7 +237,25 @@
     $('releases').innerHTML = `<div class="glass error">${msg}</div>`;
   }
 
+  // Sections fade in once as they scroll into view (see `.js .reveal` in style.css).
+  function revealOnScroll() {
+    const els = document.querySelectorAll('.reveal');
+    if (!('IntersectionObserver' in window)) {
+      els.forEach((el) => el.classList.add('in'));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    els.forEach((el) => io.observe(el));
+  }
+
   async function main() {
+    revealOnScroll();
     const current = detectPlatform();
     try {
       const releases = await loadReleases();
