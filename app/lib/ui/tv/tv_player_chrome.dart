@@ -650,77 +650,83 @@ class TvTracksPanel extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: ListView(
+                child: SingleChildScrollView(
                   // Short sections first, the subtitle lists (often long) last,
-                  // so Audio and the subtitle look are never far away.
-                  children: [
-                    _PanelLabel(l.audio),
-                    if (onChangeAudioDelay case final change?)
-                      TvStepRow(
-                        title: l.audioDelay,
-                        value: l.audioDelayValue(signedDelay(audioDelayMs)),
-                        onStep: (d) => change(snapAudioDelay(audioDelayMs + d * audioDelayStepMs)),
-                        onReset: () => change(0),
-                      ),
-                    if (dialogueBoost case final level?) ...[
-                      if (onChangeDialogueBoost case final change?)
+                  // so Audio and the subtitle look are never far away. Every row is
+                  // built (no lazy list): the selected subtitle takes the focus with
+                  // autofocus, and a row that was never built would leave the remote
+                  // with nothing to focus.
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                        _PanelLabel(l.audio),
+                        if (onChangeAudioDelay case final change?)
+                          TvStepRow(
+                            title: l.audioDelay,
+                            value: l.audioDelayValue(signedDelay(audioDelayMs)),
+                            onStep: (d) => change(snapAudioDelay(audioDelayMs + d * audioDelayStepMs)),
+                            onReset: () => change(0),
+                          ),
+                        if (dialogueBoost case final level?) ...[
+                          if (onChangeDialogueBoost case final change?)
+                            TvStepRow(
+                              title: l.dialogueBoost,
+                              value: dialogueBoostLabel(l, level),
+                              onStep: (delta) => change(level.step(delta)),
+                              onReset: () => change(DialogueBoost.off),
+                            )
+                          else
+                            _PanelNote(l.dialogueBoostPassthrough),
+                          const SizedBox(height: 6),
+                        ],
+                        if (audio.isEmpty) _PanelNote(l.defaultAudioOnly),
+                        for (final o in audio) option(o),
+                        _PanelLabel(l.tvPlayerSubtitleLook),
                         TvStepRow(
-                          title: l.dialogueBoost,
-                          value: dialogueBoostLabel(l, level),
-                          onStep: (delta) => change(level.step(delta)),
-                          onReset: () => change(DialogueBoost.off),
-                        )
-                      else
-                        _PanelNote(l.dialogueBoostPassthrough),
-                      const SizedBox(height: 6),
+                          title: l.subtitleSize,
+                          value: '${(subScale * 100).round()}%',
+                          onStep: (d) => onChangeSubScale(tvStepSubtitleScale(subScale, d)),
+                          onReset: () => onChangeSubScale(1.0),
+                        ),
+                        const SizedBox(height: 6),
+                        TvStepRow(
+                          title: l.tvPlayerSubtitleDelay,
+                          value: '${subDelaySecs > 0 ? '+' : ''}${subDelaySecs.toStringAsFixed(2)} s',
+                          onStep: (d) => onChangeSubDelay(tvStepSubtitleDelay(subDelaySecs, d)),
+                          onReset: () => onChangeSubDelay(0),
+                        ),
+                        _PanelLabel(l.settingsSubtitles),
+                        for (final (i, o) in subtitles.indexed)
+                          option(o, autofocus: o.selected || (!anySelected && i == 0)),
+                        if (showOnline) ...[
+                          _PanelLabel(l.opensubtitlesOnline),
+                          if (onlineLoading)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.accent),
+                                ),
+                              ),
+                            )
+                          else ...[
+                            for (final o in online) option(o),
+                            if (onlineNote != null) _PanelNote(onlineNote!),
+                            if (onRefreshOnline != null && online.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: TvPanelRow(
+                                  icon: Icons.refresh_rounded,
+                                  title: l.reloadOnlineSubtitles,
+                                  onPressed: onRefreshOnline,
+                                ),
+                              ),
+                          ],
+                        ],
                     ],
-                    if (audio.isEmpty) _PanelNote(l.defaultAudioOnly),
-                    for (final o in audio) option(o),
-                    _PanelLabel(l.tvPlayerSubtitleLook),
-                    TvStepRow(
-                      title: l.subtitleSize,
-                      value: '${(subScale * 100).round()}%',
-                      onStep: (d) => onChangeSubScale(tvStepSubtitleScale(subScale, d)),
-                      onReset: () => onChangeSubScale(1.0),
-                    ),
-                    const SizedBox(height: 6),
-                    TvStepRow(
-                      title: l.tvPlayerSubtitleDelay,
-                      value: '${subDelaySecs > 0 ? '+' : ''}${subDelaySecs.toStringAsFixed(2)} s',
-                      onStep: (d) => onChangeSubDelay(tvStepSubtitleDelay(subDelaySecs, d)),
-                      onReset: () => onChangeSubDelay(0),
-                    ),
-                    _PanelLabel(l.settingsSubtitles),
-                    for (final (i, o) in subtitles.indexed)
-                      option(o, autofocus: o.selected || (!anySelected && i == 0)),
-                    if (showOnline) ...[
-                      _PanelLabel(l.opensubtitlesOnline),
-                      if (onlineLoading)
-                        const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.accent),
-                            ),
-                          ),
-                        )
-                      else ...[
-                        for (final o in online) option(o),
-                        if (onlineNote != null) _PanelNote(onlineNote!),
-                        if (onRefreshOnline != null && online.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: TvPanelRow(
-                              icon: Icons.refresh_rounded,
-                              title: l.reloadOnlineSubtitles,
-                              onPressed: onRefreshOnline,
-                            ),
-                          ),
-                      ],
-                    ],
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 12),

@@ -419,5 +419,43 @@ void main() {
       expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvTracksPanel>(), isNotNull);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('a current subtitle far down the list still gets the focus', (tester) async {
+      // Three audio tracks push the subtitle list below the first screen:
+      // the selected row must still be built and focused, or the remote does
+      // nothing until Back.
+      final picked = <String>[];
+      TvTrackOption track(String id, {bool selected = false}) =>
+          TvTrackOption(title: id, selected: selected, onSelect: () => picked.add(id));
+      await _pumpTv(
+        tester,
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: 400,
+            child: TvTracksPanel(
+              subtitles: [track('Off'), track('Track 1'), track('Track 2'), track('Track 3', selected: true)],
+              audio: [track('Audio 1'), track('Audio 2'), track('Audio 3')],
+              dialogueBoost: DialogueBoost.off,
+              onChangeDialogueBoost: (_) {},
+              onChangeAudioDelay: (_) {},
+              subScale: 1.0,
+              subDelaySecs: 0,
+              onChangeSubScale: (_) {},
+              onChangeSubDelay: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvTracksPanel>(), isNotNull);
+      expect(tester.getRect(find.text('Track 3')).bottom, lessThanOrEqualTo(540));
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(picked, ['Track 3']);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(picked, ['Track 3', 'Track 2']);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

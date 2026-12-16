@@ -9,15 +9,14 @@ also its release notes on GitHub.
 
 ### Added
 
-- Adjust audio timing for headphones and receivers in the player's Audio panel.
-- Phoenix remembers audio and subtitle choices for each series, including when you turn subtitles off. It matches language first, then track title, and uses track number for unlabeled tracks.
-- When starting playback with `--play`, you can specify `--season` and `--episode` alongside `--imdb`.
-- Desktop and phone controls show when playback will finish, adjusted for playback speed.
-- Keep watching in a small always-on-top desktop window and return to your previous window size.
+- Audio delay fixes sound that runs ahead of or behind the picture, for example over Bluetooth headphones or a receiver. Shift it up to 2 seconds either way in the Audio panel.
+- Each series remembers the audio track and subtitles you choose, including subtitles off, so the next episode starts the same way. Phoenix looks for the same language first, then the same track name, and uses the track's position when a file labels neither.
+- The player shows when the video will end, taking playback speed into account. On Android TV it was already there.
+- Mini player on Windows and macOS: keep watching in a small window that stays on top of other apps, then go back to the full window where you left it.
 
 ### Fixed
 
-- Desktop test runs using `PHOENIX_DATA_DIR` now keep account sign-ins in memory so test playback stays out of your watch history.
+- On Android TV, Audio & subtitles sometimes opened with nothing selected when a video had several audio tracks, and the remote did nothing until you pressed Back. It now always opens on the subtitle that is on.
 
 ## [1.4.0] - 2026-12-16
 
