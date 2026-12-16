@@ -1,3 +1,7 @@
 [toolchain]
-channel = "stable"
+# Pinned, so a new Rust release can't break a build or add clippy errors on its own.
+# Every cargo command, CI and the app builds (cargokit) use this version. Upgrade it in
+# its own commit after `tools\check.ps1` passes with the new version.
+channel = "1.100.0"
+profile = "minimal"
 components = ["rustfmt", "clippy"]

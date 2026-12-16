@@ -1,0 +1,13 @@
+# Keeps the workflow actions (pinned to commits) up to date: one grouped pull request a
+# month. Rust, Flutter and app dependencies are upgraded by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci

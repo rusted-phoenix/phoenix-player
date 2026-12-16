@@ -66,6 +66,12 @@ try {
             Write-Host "`n(skipping the iOS check: rustup target add aarch64-apple-ios)" -ForegroundColor Yellow
         }
         Invoke-Step 'cargo test' { cargo test --workspace }
+        # Licenses (GPL-3.0 compatible only), security advisories, crate sources: deny.toml.
+        if (Get-Command cargo-deny -ErrorAction SilentlyContinue) {
+            Invoke-Step 'cargo deny' { cargo deny --log-level error check }
+        } else {
+            Write-Host "`n(skipping cargo deny: cargo install cargo-deny --locked)" -ForegroundColor Yellow
+        }
     }
 
     if (-not $SkipFlutter) {

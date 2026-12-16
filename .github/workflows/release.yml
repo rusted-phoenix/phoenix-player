@@ -1,17 +1,26 @@
 name: Release
 
-# Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand
-# from the Actions tab (builds everything, uploads the files to the run, no release).
+# Runs on a v* tag (builds everything and creates a draft GitHub Release), by hand from
+# the Actions tab, or on a schedule on main (both: builds everything, uploads the files to
+# the run, no release).
 #
-# Speed: the platform builds start right away, in parallel with the checks; only the
-# release itself waits for all of them. Cargokit's Rust build folders are cached per
-# job. A tag run can only restore caches saved on main, so the hand-started run on
-# main before tagging fills them (save-if below).
+# Order: the checks (changelog, Rust, Flutter) run first; the platform builds start only
+# when all of them pass, so a red check never spends macOS time; the release waits for all.
+#
+# Caches: a cache saved by a tag run can only be restored by that same tag, so tag runs
+# never save the big ones (save-if below), and an exact hit saves nothing anyway. The
+# scheduled runs on main keep the caches filled and fresh for the next tag (GitHub drops a
+# cache after 7 days without use), and catch runner or toolchain breakage before a release.
+#
+# Third-party and GitHub actions are pinned to a commit (the comment names its version);
+# Dependabot (.github/dependabot.yml) proposes updates.
 
 on:
   push:
     tags:
       - 'v*'
+  schedule:
+    - cron: '17 3 * * 1,4' # Monday and Thursday, 03:17 UTC
   workflow_dispatch:
 
 concurrency:
@@ -24,17 +33,22 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # Same as ci.yml. Upgrade both together, in a commit of its own. Rust is pinned in
+  # rust-toolchain.toml.
+  FLUTTER_VERSION: 3.50.3
 
 jobs:
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -42,16 +56,20 @@ jobs:
   flutter-test:
     name: Flutter (analyze, test)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Linux desktop headers
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev
-      - uses: subosito/flutter-action@v2
+      # Only the pub packages are cached: the SDK downloads as fast as a cache restores,
+      # and SDK caches (~2 GB each) would crowd the 10 GB cache limit.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          cache: true
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
       - working-directory: app
         run: |
           flutter pub get
@@ -59,12 +77,13 @@ jobs:
           flutter test
 
   # The version's CHANGELOG.md section becomes the release notes. Fails a tag run in
-  # seconds when it's missing; a manual run only warns.
+  # seconds when it's missing; other runs only warn.
   changelog:
     name: Changelog
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Release version
         run: bash tools/release-version.sh
       - name: Extract release notes
@@ -81,28 +100,31 @@ jobs:
             echo "::warning::No CHANGELOG.md section for $BUILD_NAME yet (fine for a test build)."
             : > release-notes.md
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: release-notes.md
+          retention-days: 7
 
   # Windows Server 2025 + Visual Studio 2026 + Windows SDK 10.0.26100. Not VS 2027 yet:
   # Flutter stable only knows CMake generators up to "Visual Studio 18 2026".
   build-windows:
     name: Build Windows (x64)
+    needs: [changelog, rust, flutter-test]
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustup target add x86_64-pc-windows-msvc && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-targets: false
           cache-directories: app/build/windows/x64/plugins/phoenix_bridge/cargokit_build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # flutter-action unpacks the Flutter SDK with `unzip` (when its cache misses), which
-      # the Windows runner image no longer always has.
+      # flutter-action unpacks the Flutter SDK with `unzip`, which the Windows runner
+      # image no longer always has.
       - name: Make sure unzip is there
         shell: pwsh
         run: |
@@ -110,10 +132,11 @@ jobs:
             choco install unzip -y --no-progress
           }
           (Get-Command unzip).Source
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          cache: true
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
       - name: Release version
         shell: bash
         run: bash tools/release-version.sh
@@ -135,35 +158,44 @@ jobs:
       - name: Package (installer + portable zip)
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
           path: |
             dist/Phoenix-windows-x64-setup.exe
             dist/Phoenix-windows-x64.zip
+          retention-days: 7
 
   # Apple Silicon only (M1 and later): one Rust target instead of two.
   build-macos:
     name: Build macOS (Apple Silicon)
+    needs: [changelog, rust, flutter-test]
     runs-on: xcode-27
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Use the newest stable Xcode
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install && rustup target add aarch64-apple-darwin && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-targets: false
           cache-directories: app/build/macos/Build/Intermediates.noindex/Pods.build/Release/phoenix_bridge.build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          cache: true
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
       - name: Release version
         run: bash tools/release-version.sh
       - working-directory: app
@@ -188,15 +220,18 @@ jobs:
           cp -R "app/build/macos/Build/Products/Release/Phoenix Player.app" "$stage/"
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-arm64.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
           path: Phoenix-macos-arm64.dmg
+          retention-days: 7
 
   # arm64-v8a (almost every phone) and armeabi-v7a (old phones); no x86_64.
   build-android:
     name: Build Android (split APKs)
+    needs: [changelog, rust, flutter-test]
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       # The Linux runner has ~14 GB free; release Rust builds + Gradle + the SDK need
       # more. Drop preinstalled toolchains this job never uses.
@@ -208,24 +243,27 @@ jobs:
             /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /usr/local/julia* || true
           sudo docker image prune --all --force > /dev/null 2>&1 || true
           df -h /
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-      - uses: Swatinem/rust-cache@v2
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-targets: false
           cache-directories: app/build/phoenix_bridge/build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          cache: true
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
       # The NDK version pinned in app/android/app/build.gradle.kts.
       - name: Ensure Android NDK is installed
         run: |
@@ -251,7 +289,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       # Cast conversion on phones: ffmpeg + ffprobe built from pinned sources, packed into
       # the APK as native libraries (cached by the build script's own pins).
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/ffmpeg/android
           key: ffmpeg-android-${{ hashFiles('tools/build-ffmpeg-android.sh', 'tools/ffmpeg-common.sh') }}-${{ hashFiles('app/android/app/build.gradle.kts') }}
@@ -305,40 +343,49 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../release-android/Phoenix-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
           df -h /
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-android
           path: release-android/*.apk
+          retention-days: 7
 
   build-ios:
     name: Build iOS (unsigned IPA)
+    needs: [changelog, rust, flutter-test]
     runs-on: xcode-27
+    timeout-minutes: 60
     # Fixed intermediates folder, so cargokit's Rust build can be cached.
     env:
       FLUTTER_XCODE_OBJROOT: ${{ github.workspace }}/app/build/ios-obj
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Use the newest stable Xcode
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install && rustup target add aarch64-apple-ios && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-targets: false
           cache-directories: app/build/ios-obj/Pods.build/Release-iphoneos/phoenix_bridge.build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          cache: true
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
       - name: Release version
         run: bash tools/release-version.sh
       # Cast conversion: FFmpeg linked into the app (iOS apps can't start programs),
       # built from pinned sources; the Rust build and the pod pick it up.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/ffmpeg/ios
           key: ffmpeg-ios-${{ hashFiles('tools/build-ffmpeg-ios.sh', 'tools/ffmpeg-common.sh') }}
@@ -368,21 +415,27 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
           cd build/ios/ipa
           zip -ry ../../../../Phoenix-ios-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-ios
           path: Phoenix-ios-unsigned.ipa
+          retention-days: 7
 
   publish:
     name: Publish Draft Release
     needs: [changelog, rust, flutter-test, build-windows, build-macos, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+      # Build provenance (actions/attest): signs which workflow run built each file.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           pattern: release-*
@@ -404,7 +457,12 @@ jobs:
         run: |
           sha256sum * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      # Anyone can check a download with: gh attestation verify <file> --repo <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           draft: true
           body_path: ${{ runner.temp }}/release-notes.md

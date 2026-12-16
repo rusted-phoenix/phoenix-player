@@ -101,7 +101,9 @@ class Rustup {
 
     // To list all non-custom toolchains, we need to filter out lines that
     // don't start with "stable", "beta", or "nightly".
-    final nonCustom = RegExp(r'^(stable|beta|nightly)');
+    // PHOENIX PATCH: or with a version ("1.100.0-x86_64-..."), so the version
+    // pinned in rust-toolchain.toml is found once installed.
+    final nonCustom = RegExp(r'^(stable|beta|nightly|\d+\.\d+)');
     final lines = res.stdout
         .toString()
         .split('\n')

@@ -13,6 +13,7 @@ import 'environment.dart';
 import 'options.dart';
 import 'rustup.dart';
 import 'target.dart';
+import 'toolchain_file.dart';
 import 'util.dart';
 
 final _log = Logger('builder');
@@ -147,7 +148,12 @@ class RustBuilder {
   CargoBuildOptions? get _buildOptions =>
       environment.crateOptions.cargo[environment.configuration];
 
-  String get _toolchain => _buildOptions?.toolchain.name ?? 'stable';
+  // PHOENIX PATCH: without a toolchain in cargokit.yaml, use the version pinned
+  // in rust-toolchain.toml (see toolchain_file.dart) before falling back to stable.
+  String get _toolchain =>
+      _buildOptions?.toolchain.name ??
+      pinnedToolchainChannel(environment.manifestDir) ??
+      'stable';
   String get _effectiveToolchain => _resolvedToolchain ?? _toolchain;
 
   /// Returns the path of directory containing build artifacts.
