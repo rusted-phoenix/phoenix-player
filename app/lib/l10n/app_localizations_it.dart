@@ -2925,7 +2925,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo dispositivo. Copia il registro e incollalo in una segnalazione di bug; link e cartella utente vengono prima abbreviati.';
+      'Gli errori mostrati dall\'app vengono salvati anche qui, solo su questo dispositivo. Copia il registro e incollalo in una segnalazione di bug: indirizzi, addon, nomi di file, titoli e dati dell\'account vengono omessi.';
 
   @override
   String get errorLogSubtitleTv =>

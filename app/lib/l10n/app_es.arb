@@ -791,7 +791,7 @@
   "castErrorNoAnswer": "el dispositivo no respondió a tiempo",
   "errorLogTitle": "Registro de errores",
   "errorLogCount": "{count, plural, =0{Ningún error registrado} =1{1 error registrado} other{{count} errores registrados}}",
-  "errorLogSubtitle": "Los errores que muestra la app también se guardan aquí, solo en este dispositivo. Copia el registro y pégalo en un informe de error; los enlaces y tu carpeta de usuario se acortan antes.",
+  "errorLogSubtitle": "Los errores que muestra la app también se guardan aquí, solo en este dispositivo. Copia el registro y pégalo en un informe de error: se omiten direcciones, addons, nombres de archivo, títulos y datos de cuenta.",
   "errorLogSubtitleTv": "Los errores que muestra la app también se guardan aquí, solo en este televisor.",
   "errorLogCopy": "Copiar registro",
   "errorLogCopied": "Registro de errores copiado al portapapeles.",

@@ -13,7 +13,7 @@ final _noAnswer = RegExp(r'no answer from the cast device|timed out|\(os error (
 /// goes to the on-device error log.
 String friendlyCastError(Object e) {
   final text = _castErrorText(e);
-  logError('cast', e, shown: text);
+  logError('cast', e);
   return text;
 }
 

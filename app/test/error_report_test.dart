@@ -95,7 +95,9 @@ void main() {
     expect(api.entries, hasLength(1));
     final entry = api.entries.single;
     expect(entry.source, 'settings');
-    expect(entry.message, shown);
+    // The log keeps the error's own words, not the sentence around it, which can
+    // name a title or a device and is in the app's language.
+    expect(entry.message, 'could not open the cache folder');
     // The cause chain is kept for the log; the symbol-less backtrace is not.
     expect(entry.detail, contains('access denied (os error 5)'));
     expect(entry.detail, isNot(contains('Stack backtrace')));

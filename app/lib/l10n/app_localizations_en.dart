@@ -2900,7 +2900,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report; links and your user folder are shortened first.';
+      'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report: addresses, addons, file names, titles and account details are left out.';
 
   @override
   String get errorLogSubtitleTv =>

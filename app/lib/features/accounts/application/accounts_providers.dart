@@ -101,7 +101,7 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
 /// error goes to the on-device error log (a cancelled sign-in is no error).
 String friendlyAccountError(Object e) {
   final text = _accountErrorText(e);
-  if (!text.contains('was cancelled')) logError('accounts', e, shown: text);
+  if (!text.contains('was cancelled')) logError('accounts', e);
   return text;
 }
 

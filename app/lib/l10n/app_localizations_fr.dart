@@ -2935,7 +2935,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Les erreurs affichées par l\'app sont aussi enregistrées ici, sur cet appareil uniquement. Copiez le journal et collez-le dans un rapport de bug ; les liens et votre dossier utilisateur sont d\'abord raccourcis.';
+      'Les erreurs affichées par l\'app sont aussi enregistrées ici, sur cet appareil uniquement. Copiez le journal et collez-le dans un rapport de bug : les adresses, addons, noms de fichiers, titres et données de compte en sont retirés.';
 
   @override
   String get errorLogSubtitleTv =>

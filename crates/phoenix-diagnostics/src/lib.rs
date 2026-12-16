@@ -4,20 +4,25 @@
 //! `WARN`/`ERROR` tracing events go to one plain-text file on the device, so a
 //! user can copy it into a bug report later. Nothing is sent anywhere.
 //!
-//! Before an entry is written, personal details are shortened ([`redact`]): the
-//! user's home folder becomes `~`, web addresses keep only their host (addon URLs
-//! often carry account keys in the path), and magnet links lose everything after
-//! `magnet:?`. The file is capped at [`DEFAULT_MAX_BYTES`]; when full it moves to
-//! `<name>.old.log` (one generation) and a new file starts.
+//! A log may be pasted into a public bug report, so it holds no user data and
+//! nothing about addons ([`redact`]): addresses, magnet links, info-hashes,
+//! paths, file names, IP and e-mail addresses, secrets, title ids and the user's
+//! name become placeholders (`<url>`, `<file>.mkv`, ...), both when an entry is
+//! written and again when the log is read for copying ([`ErrorLog::text`]), so
+//! entries from older versions come out clean too. The file is capped at
+//! [`DEFAULT_MAX_BYTES`]; when full it moves to `<name>.old.log` (one generation)
+//! and a new file starts.
+
+mod redact;
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use regex::{Captures, Regex};
+use regex::Regex;
 use tracing::callsite::Identifier;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -78,7 +83,7 @@ pub struct ErrorLog {
     path: PathBuf,
     old_path: PathBuf,
     /// The home folder in each slash style (see [`home_patterns`]).
-    home: Vec<Regex>,
+    home: Vec<(Regex, &'static str)>,
     max_bytes: u64,
     lock: Mutex<()>,
 }
@@ -146,8 +151,15 @@ impl ErrorLog {
         Ok(())
     }
 
-    /// The whole log, older file first; empty when nothing was logged.
+    /// The whole log, older file first, with personal data stripped again
+    /// ([`redact`], covers entries written by older versions); empty when
+    /// nothing was logged. This is what the user copies.
     pub fn text(&self) -> Result<String, ErrorLogError> {
+        Ok(redact_with(&self.raw_text()?, &self.home))
+    }
+
+    /// The log files as they are on disk, older first.
+    fn raw_text(&self) -> Result<String, ErrorLogError> {
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = String::new();
         for p in [&self.old_path, &self.path] {
@@ -167,7 +179,7 @@ impl ErrorLog {
 
     /// How many entries the log holds, and how many of them are errors.
     pub fn counts(&self) -> Result<LogCounts, ErrorLogError> {
-        let text = self.text()?;
+        let text = self.raw_text()?;
         let mut counts = LogCounts::default();
         for line in text
             .lines()
@@ -231,22 +243,23 @@ impl ErrorLog {
     }
 }
 
-/// Shortens personal details in `text`: `home` (any slash style, any case)
-/// becomes `~`, `http(s)://` and `stremio://` addresses keep only scheme and
-/// host (`https://addon.example.test/…`), user names and passwords in them are
-/// dropped, and magnet links become `magnet:?…`.
+/// Strips user data and anything about addons from `text`: the home folder
+/// and the user's name (taken from `home`), then every address, magnet link,
+/// info-hash, path, file name (only a media file's extension stays: `<file>.mkv`),
+/// IP and e-mail address, secret and title id (see `redact.rs`).
 pub fn redact(text: &str, home: Option<&str>) -> String {
     redact_with(text, &home.map(home_patterns).unwrap_or_default())
 }
 
 /// Patterns for `home` written with `\`, `/` and `\\` (JSON) separators, each
-/// matching only the whole folder: `C:\Users\Al` must not turn
-/// `C:\Users\Alice` into `~ice`. Nothing for a root-like home (`/`, `C:`).
-fn home_patterns(home: &str) -> Vec<Regex> {
+/// matching only the whole folder (`C:\Users\Al` must not turn `C:\Users\Alice`
+/// into `~ice`), then the user's name on its own (the folder's last part).
+/// Nothing for a root-like home (`/`, `C:`).
+fn home_patterns(home: &str) -> Vec<(Regex, &'static str)> {
     if home.len() < 3 {
         return Vec::new();
     }
-    [
+    let mut patterns: Vec<(Regex, &'static str)> = [
         home.to_owned(),
         home.replace('\\', "/"),
         home.replace('\\', "\\\\"),
@@ -258,38 +271,25 @@ fn home_patterns(home: &str) -> Vec<Regex> {
             regex::escape(v)
         ))
         .ok()
+        .map(|re| (re, "~${after}"))
     })
-    .collect()
+    .collect();
+    let name = home.rsplit(['\\', '/']).next().unwrap_or_default();
+    if name.chars().count() >= 3 {
+        if let Ok(re) = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name))) {
+            patterns.push((re, "<user>"));
+        }
+    }
+    patterns
 }
 
-fn redact_with(text: &str, home: &[Regex]) -> String {
-    static URL: OnceLock<Regex> = OnceLock::new();
-    static MAGNET: OnceLock<Regex> = OnceLock::new();
-    // Provably valid literal patterns.
-    #[allow(clippy::expect_used)]
-    let url = URL.get_or_init(|| {
-        Regex::new(r#"(?i)\b(https?|stremio)://(?:[^\s/@"'<>()\[\]]*@)?([^\s/"'<>()\[\]?#]+)([^\s"'<>()\[\]]*)"#)
-            .expect("valid URL pattern")
-    });
-    #[allow(clippy::expect_used)]
-    let magnet = MAGNET.get_or_init(|| {
-        Regex::new(r#"(?i)\bmagnet:\?[^\s"'<>()\[\]]*"#).expect("valid magnet pattern")
-    });
-
+fn redact_with(text: &str, home: &[(Regex, &'static str)]) -> String {
     let mut out = text.to_owned();
-    for re in home {
-        out = re.replace_all(&out, "~${after}").into_owned();
+    // The whole folder first (`~`), then the name on its own (`<user>`).
+    for (re, with) in home {
+        out = re.replace_all(&out, *with).into_owned();
     }
-    out = magnet.replace_all(&out, "magnet:?…").into_owned();
-    url.replace_all(&out, |c: &Captures<'_>| {
-        let rest = c.get(3).map_or("", |m| m.as_str());
-        if rest.is_empty() || rest == "/" {
-            format!("{}://{}", &c[1], &c[2])
-        } else {
-            format!("{}://{}/…", &c[1], &c[2])
-        }
-    })
-    .into_owned()
+    redact::strip_personal_data(&out)
 }
 
 fn single_line(s: &str) -> String {
@@ -443,20 +443,23 @@ mod tests {
     #[test]
     fn redacts_home_urls_credentials_and_magnets() {
         let home = Some(r"D:\Profiles\Viewer");
-        let text = r#"open D:\Profiles\Viewer\Videos\a.mkv and d:/profiles/viewer/x and "D:\\Profiles\\Viewer\\y" via https://addon.example.test/secretkey123/stream/movie/tt1.json?x=1 or http://user:pw@host.example.test:8080/ or https://bare.example.test and magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sintel stremio://addon.example.test/key/manifest.json"#;
+        let text = r#"open D:\Profiles\Viewer\Videos\a.mkv and d:/profiles/viewer/x and "D:\\Profiles\\Viewer\\y" as viewer via https://addon.example.test/secretkey123/stream/movie/tt1.json?x=1 or http://user:pw@host.example.test:8080/ or https://bare.example.test and magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sintel stremio://addon.example.test/key/manifest.json"#;
         let out = redact(text, home);
-        assert!(!out.contains("Viewer") && !out.contains("viewer"), "{out}");
-        assert!(out.contains(r"~\Videos\a.mkv"), "{out}");
-        assert!(out.contains("~/x"), "{out}");
-        assert!(!out.contains("secretkey123"), "{out}");
-        assert!(out.contains("https://addon.example.test/…"), "{out}");
-        assert!(out.contains("http://host.example.test:8080"), "{out}");
-        assert!(!out.contains("user:pw"), "{out}");
-        assert!(out.contains("https://bare.example.test "), "{out}");
-        assert!(out.contains("magnet:?… "), "{out}");
-        assert!(!out.contains("0123456789abcdef"), "{out}");
-        assert!(out.contains("stremio://addon.example.test/…"), "{out}");
-        assert!(!out.contains("/key/"), "{out}");
+        assert_eq!(
+            out,
+            r#"open <file>.mkv and <path> "<path>" as <user> via <url> or <url> or <url> and <magnet> <url>"#
+        );
+        for gone in [
+            "iewer",
+            "example",
+            "secretkey",
+            "user:pw",
+            "Sintel",
+            "0123",
+            "key/",
+        ] {
+            assert!(!out.contains(gone), "{gone} in {out}");
+        }
     }
 
     #[test]
@@ -517,12 +520,13 @@ mod tests {
 
     #[test]
     fn redaction_survives_odd_homes_and_addresses() {
-        // Regex metacharacters in the home folder are taken literally.
+        // Regex metacharacters in the home folder are taken literally; the other
+        // folder is a path of its own.
         let out = redact(
             r"C:\Users\a.b (c)+\x C:\Users\aXb (c)+\x",
             Some(r"C:\Users\a.b (c)+"),
         );
-        assert_eq!(out, r"~\x C:\Users\aXb (c)+\x", "{out}");
+        assert_eq!(out, "<path> <path>", "{out}");
         // No home, or a root-like one: nothing but addresses change.
         assert_eq!(redact("/ is root", Some("/")), "/ is root");
         assert_eq!(redact("plain text", None), "plain text");
@@ -530,21 +534,47 @@ mod tests {
             "a (https://addon.example.test/key/manifest.json) b [http://[::1]:8080/x] c https://host.example.test:443 d",
             None,
         );
-        assert!(out.contains("(https://addon.example.test/…)"), "{out}");
-        assert!(!out.contains("key"), "{out}");
-        assert!(out.contains("https://host.example.test:443 d"), "{out}");
-        // A magnet inside a URL query is cut too.
+        assert_eq!(out, "a (<url>) b [<url>] c <url> d");
+        // A magnet inside a URL query goes with it.
         let out = redact("https://x.example.test/?m=magnet:?xt=urn:btih:a111", None);
-        assert!(!out.contains("a111"), "{out}");
+        assert_eq!(out, "<url>");
     }
 
     #[test]
     fn home_is_only_replaced_as_a_whole_folder() {
+        // `Al` is too short to be taken out on its own; the folders still go.
         let out = redact(
-            r"D:\Profiles\Al\a.mkv D:\Profiles\Alice\b.mkv D:\Profiles\Al",
+            r"D:\Profiles\Al\a.mkv D:\Profiles\Alice\b.mkv D:\Profiles\Al Al",
             Some(r"D:\Profiles\Al"),
         );
-        assert_eq!(out, r"~\a.mkv D:\Profiles\Alice\b.mkv ~", "{out}");
+        assert_eq!(out, "<file>.mkv <file>.mkv ~ Al", "{out}");
+        // A longer user name is taken out wherever it stands, as a whole word.
+        // (A folder name may hold spaces, so a path runs up to the next quote
+        // or known file name: `~/x and` above loses its "and".)
+        let out = redact(
+            "viewer@ or Viewer, not Viewers",
+            Some(r"D:\Profiles\Viewer"),
+        );
+        assert_eq!(out, "<user>@ or <user>, not Viewers", "{out}");
+    }
+
+    #[test]
+    fn copy_strips_entries_written_before_this_redaction() {
+        let (dir, log) = temp_log("old-entries");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            log.path(),
+            "2026-01-01 00:00:00Z ERROR sources: failed for https://addon.example.test/…\n    at D:\\Torrents\\Sintel (2010)\\Sintel.mkv\n",
+        )
+        .unwrap();
+        let text = log.text().unwrap();
+        assert_eq!(
+            text,
+            "2026-01-01 00:00:00Z ERROR sources: failed for <url>\n    at <file>.mkv\n"
+        );
+        assert_eq!(log.counts().unwrap().errors, 1);
+        drop(log);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -623,7 +653,7 @@ mod tests {
             first.as_bytes()[0].is_ascii_digit() && first.contains('Z'),
             "{first}"
         );
-        assert!(text.contains(r"    Caused by: ~\x.torrent"), "{text}");
+        assert!(text.contains("    Caused by: <file>.torrent"), "{text}");
         assert!(
             text.contains("WARN  phoenix_sources: addon failed"),
             "{text}"
@@ -667,7 +697,12 @@ mod tests {
         });
         let text = log.text().unwrap();
         assert_eq!(log.entry_count().unwrap(), 2, "{text}");
-        assert!(text.contains("WARN  phoenix_sources: stremio movie source query failed provider=https://addon.example.test/…"), "{text}");
+        assert!(
+            text.contains(
+                "WARN  phoenix_sources: stremio movie source query failed provider=<url>"
+            ),
+            "{text}"
+        );
         assert!(
             text.contains("ERROR phoenix_torrent::rqbit: disk full"),
             "{text}"

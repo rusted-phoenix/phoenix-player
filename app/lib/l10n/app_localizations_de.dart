@@ -2919,7 +2919,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Gerät. Kopiere das Protokoll und füge es in einen Fehlerbericht ein; Links und dein Benutzerordner werden vorher gekürzt.';
+      'Fehler, die die App anzeigt, werden auch hier gespeichert, nur auf diesem Gerät. Kopiere das Protokoll und füge es in einen Fehlerbericht ein: Adressen, Addons, Dateinamen, Titel und Kontodaten werden weggelassen.';
 
   @override
   String get errorLogSubtitleTv =>

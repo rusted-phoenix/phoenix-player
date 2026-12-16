@@ -11,7 +11,6 @@ import '../../../src/rust/api/update.dart' as update_api;
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
 import 'update_providers.dart';
 import '../../diagnostics/application/error_report.dart';
-import '../../../l10n/l10n.dart';
 
 /// Why an in-app update stopped (shown translated in Settings and the notice).
 enum UpdateInstallError { network, verification, storage, notAvailable, installFailed }
@@ -209,7 +208,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
           await platform.startDownload(await ref.read(appVersionProvider.future));
         } catch (e) {
           debugPrint('Update download did not start: $e');
-          logError('update', e, shown: currentL10n.updateFailedNetwork);
+          logError('update', e);
           state = const UpdateInstallState(
             phase: update_api.UpdateDownloadPhase.failed,
             error: UpdateInstallError.network,
@@ -260,7 +259,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
       await ref.read(updatePlatformProvider).install(method, path);
     } catch (e) {
       debugPrint('Update install failed: $e');
-      logError('update', e, shown: currentL10n.updateInstallFailed);
+      logError('update', e);
       if (!ref.mounted) return;
       state = UpdateInstallState(
         phase: update_api.UpdateDownloadPhase.ready,

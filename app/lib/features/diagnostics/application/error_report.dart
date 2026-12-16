@@ -75,10 +75,12 @@ final Expando<bool> _logged = Expando<bool>('logged error');
 String? _lastUnmarked;
 
 /// Writes [error] to the on-device error log under [source] (`downloads`,
-/// `settings`, ...), with [shown] as its one-line message (default: its short
-/// text). An error object is written once however often this is called. Never
-/// throws: when the log can't be written (tests, before startup) nothing happens.
-void logError(String source, Object error, {StackTrace? stack, String? shown}) {
+/// `settings`, ...), with its own short text as the message. The sentence the
+/// app shows around it is left out on purpose: it can name a title, a device or
+/// an account, and is in the app's language. An error object is written once
+/// however often this is called. Never throws: when the log can't be written
+/// (tests, before startup) nothing happens.
+void logError(String source, Object error, {StackTrace? stack}) {
   try {
     if (_logged[error] == true) return;
     _logged[error] = true;
@@ -92,7 +94,7 @@ void logError(String source, Object error, {StackTrace? stack, String? shown}) {
   try {
     diagnostics.logError(
       source: source,
-      message: shown ?? friendlyError(error),
+      message: friendlyError(error),
       detail: errorDetail(error, stack),
     );
     _bumpRevision();
@@ -147,7 +149,7 @@ String reportError(
 }) {
   final reason = friendlyError(error);
   final shown = describe == null ? reason : describe(reason);
-  logError(source, error, stack: stack, shown: shown);
+  logError(source, error, stack: stack);
   if (notify) showErrorNotice(shown);
   return shown;
 }

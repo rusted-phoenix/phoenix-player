@@ -14,7 +14,7 @@ also its release notes on GitHub.
 - The player shows when the video will end, taking playback speed into account. On Android TV it was already there.
 - Mini player on Windows and macOS: keep watching in a small window that stays on top of other apps, then go back to the full window where you left it.
 - Drag a magnet link from your browser onto the window on Windows and macOS to open it in Downloads, the same as a .torrent file.
-- An error log in Settings → About keeps the errors Phoenix shows, on your device only. Copy it into a bug report to show what went wrong; links and your user folder are shortened first, and nothing is sent anywhere.
+- An error log in Settings → About keeps the errors Phoenix shows, on your device only. Copy it into a bug report to show what went wrong: addresses, addons, file names, titles and account details are left out, and nothing is sent anywhere.
 
 ### Fixed
 

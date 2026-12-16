@@ -123,7 +123,8 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 - On Windows, settings and history live in `%LOCALAPPDATA%\Phoenix Player`.
   Delete that folder to start fresh.
 - Errors the app shows are also written to an error log on your device
-  (`errors.log` next to the settings), with links and your user folder shortened.
+  (`errors.log` next to the settings). Addresses, addons, file names, titles and
+  account details are left out, both when it is written and when you copy it.
   It is never sent anywhere: **Settings → About → Copy log** puts it on the clipboard
   so you can paste it into a bug report.
 

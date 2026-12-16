@@ -629,7 +629,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         return;
       }
       final shown = e.message ?? context.l10n.traktSignInFailed;
-      logError('accounts', e, shown: shown);
+      logError('accounts', e);
       setState(() => _error = shown);
     } catch (e) {
       if (!mounted) return;

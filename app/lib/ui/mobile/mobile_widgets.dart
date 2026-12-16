@@ -420,7 +420,7 @@ class MobileLoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    logError('load', error, shown: context.l10n.loadErrorMessage);
+    logError('load', error);
     return MobileStateMessage(
       icon: Icons.cloud_off_rounded,
       title: context.l10n.loadErrorTitle,

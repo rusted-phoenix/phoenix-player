@@ -535,7 +535,7 @@ class LibraryWriteFailure extends Notifier<int> {
 
   /// Counts a failed library write (the app shows a notice) and logs [error].
   void report(Object error, [StackTrace? stack]) {
-    logError('library', error, stack: stack, shown: currentL10n.libraryWriteFailed);
+    logError('library', error, stack: stack);
     state++;
   }
 }

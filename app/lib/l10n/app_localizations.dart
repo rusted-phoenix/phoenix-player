@@ -4853,7 +4853,7 @@ abstract class AppLocalizations {
   /// Settings → About: what the error log is (desktop and phones).
   ///
   /// In en, this message translates to:
-  /// **'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report; links and your user folder are shortened first.'**
+  /// **'Errors the app shows are also saved here, on this device only. Copy the log and paste it into a bug report: addresses, addons, file names, titles and account details are left out.'**
   String get errorLogSubtitle;
 
   /// Settings → About on Android TV: what the error log is (no copy button there).

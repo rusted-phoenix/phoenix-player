@@ -2930,7 +2930,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Los errores que muestra la app también se guardan aquí, solo en este dispositivo. Copia el registro y pégalo en un informe de error; los enlaces y tu carpeta de usuario se acortan antes.';
+      'Los errores que muestra la app también se guardan aquí, solo en este dispositivo. Copia el registro y pégalo en un informe de error: se omiten direcciones, addons, nombres de archivo, títulos y datos de cuenta.';
 
   @override
   String get errorLogSubtitleTv =>
