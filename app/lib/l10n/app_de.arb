@@ -813,5 +813,17 @@
   "playbackStatsDownload": "Download",
   "playbackStatsPeers": "Peers",
   "playbackStatsOnDisk": "Auf dem Datenträger",
-  "playbackStatsPercent": "{percent} %"
+  "playbackStatsPercent": "{percent} %",
+  "subtitleAutoSync": "Automatisch synchronisieren",
+  "subtitleAutoSyncBusy": "Dialog wird analysiert…",
+  "subtitleAutoSyncHint": "Passt die Untertitel an die Sprache im bereits heruntergeladenen Teil des Videos an.",
+  "subtitleAutoSyncUndo": "Synchronisierung rückgängig",
+  "osdSubtitlesSynced": "Untertitel synchronisiert: {offset} s",
+  "osdSubtitlesSyncedRate": "Untertitel synchronisiert: {offset} s, Bildrate angepasst",
+  "osdSubtitlesAlreadyInSync": "Die Untertitel passen bereits zum Dialog",
+  "osdSubtitleSyncNoFit": "Kein besseres Timing für diese Untertitel gefunden",
+  "osdSubtitleSyncNotEnoughSpeech": "Zu wenig Dialog zum Synchronisieren. Während eines Gesprächs erneut versuchen",
+  "osdSubtitleSyncNeedsDownload": "Lass um diese Stelle noch ein paar Minuten herunterladen und versuche es dann erneut",
+  "osdSubtitleSyncFailed": "Untertitel konnten nicht synchronisiert werden",
+  "osdSubtitleSyncUndone": "Untertitel-Timing wiederhergestellt"
 }

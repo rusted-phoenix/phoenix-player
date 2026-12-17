@@ -15,11 +15,13 @@ pub mod plan;
 pub mod probe;
 mod runner;
 mod server;
+pub mod speech;
 pub mod tools;
 pub mod vtt;
 
 pub use plan::{DeviceProfile, Level, Output, Plan, Target};
 pub use probe::MediaInfo;
+pub use speech::{SPEECH_RATE, SpeechRequest, decode_speech};
 pub use tools::{FfmpegTools, VideoEncoder};
 
 use std::collections::HashMap;
@@ -43,6 +45,9 @@ pub enum TranscodeError {
     /// Running a program failed.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// Decoding audio for subtitle sync failed.
+    #[error("could not decode the audio: {0}")]
+    Decode(String),
 }
 
 /// A registered conversion.

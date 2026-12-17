@@ -237,6 +237,10 @@ pub trait TorrentEngine: Send + Sync {
     /// the torrent has no piece map yet (still opening or checking files).
     fn file_pieces(&self, id: &str, slices: usize) -> Result<Option<Vec<u8>>, TorrentError>;
 
+    /// Where the stream's file is written on disk (it may not be complete: check
+    /// [`Self::file_pieces`] before reading a part). `None` while the torrent is opening.
+    fn file_path(&self, id: &str) -> Result<Option<std::path::PathBuf>, TorrentError>;
+
     /// Stops a stream. `delete_files` also removes the downloaded data.
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError>;
 

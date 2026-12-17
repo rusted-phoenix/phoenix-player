@@ -60,6 +60,8 @@ pub(crate) struct AppState {
     pub oscom: RwLock<Option<Arc<OpenSubtitlesComProvider>>>,
     pub torrent_cache_dir: PathBuf,
     pub subtitle_cache_dir: PathBuf,
+    /// The bundled FFmpeg, when found (cast conversion, subtitle sync).
+    pub ffmpeg: Option<phoenix_transcode::FfmpegTools>,
 }
 
 static STATE: OnceLock<AppState> = OnceLock::new();
@@ -192,6 +194,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         tracing::info!("no FFmpeg found: casts send the original file only");
     }
     cast.set_converter(transcoder.clone());
+    let ffmpeg = transcoder.as_ref().map(|t| t.tools().clone());
     // Account API keys come from the OS keychain (set in Settings → Accounts)
     // with optional build-time defaults from secrets.json / CI env vars.
     let secrets = playback_secret_store(
@@ -218,6 +221,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         oscom: RwLock::new(oscom),
         torrent_cache_dir,
         subtitle_cache_dir,
+        ffmpeg,
     });
     let _ = state().map(|s| {
         s.engine.set_kill_switch(kill_switch_interface);

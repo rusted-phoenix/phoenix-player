@@ -233,6 +233,25 @@ String? activeSubtitleFileKey(SubtitleTrack current, MpvTrackFacts facts) {
   return null;
 }
 
+/// The file on this device of the subtitle the player shows now, or null when it is
+/// off, embedded in the video, or not a local file (automatic sync reads it).
+String? activeSubtitleFile(SubtitleTrack current, MpvTrackFacts facts) {
+  final selected = facts.selectedSubId;
+  final file = (selected == null ? null : facts.externalSubFiles[selected]) ?? (current.uri ? current.id : null);
+  if (file == null) return null;
+  final lower = file.trim().toLowerCase();
+  if (lower.startsWith('file://')) {
+    try {
+      return Uri.parse(file.trim()).toFilePath();
+    } catch (_) {
+      return null;
+    }
+  }
+  // A web address (another app's subtitle URL), not a file here.
+  if (RegExp(r'^[a-z][a-z0-9+.-]+://').hasMatch(lower)) return null;
+  return file;
+}
+
 /// The id of an external subtitle track already loaded from [path], or null, so
 /// loading the same file again selects it instead of adding a duplicate.
 String? loadedSubtitleTrackId(MpvTrackFacts facts, String path) {

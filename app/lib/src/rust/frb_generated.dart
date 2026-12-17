@@ -81,7 +81,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1093069731;
+  int get rustContentHash => -1284538964;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -380,6 +380,10 @@ abstract class RustLibApi extends BaseApi {
   StreamProgress crateApiStreamStreamProgress({required String id});
 
   Future<bool> crateApiStoreSyncShowWatched({required String showImdbId});
+
+  Future<SubtitleSyncResult> crateApiSubtitlesSyncSubtitle({
+    required SubtitleSyncRequest req,
+  });
 
   CastSessionItem? crateApiCastTakeLastEndedCastSession();
 
@@ -2948,12 +2952,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<SubtitleSyncResult> crateApiSubtitlesSyncSubtitle({
+    required SubtitleSyncRequest req,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_subtitle_sync_request(req, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 87,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_subtitle_sync_result,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSubtitlesSyncSubtitleConstMeta,
+        argValues: [req],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSubtitlesSyncSubtitleConstMeta =>
+      const TaskConstMeta(debugName: "sync_subtitle", argNames: ["req"]);
+
+  @override
   CastSessionItem? crateApiCastTakeLastEndedCastSession() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 87)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 88)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_cast_session_item,
@@ -2985,7 +3019,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(showImdbId, serializer);
           sse_encode_u_32(season, serializer);
           sse_encode_u_32(episode, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 88)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 89)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -3011,7 +3045,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_stored_media_item(item, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 89)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 90)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -3034,7 +3068,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_stored_media_item(item, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 90)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 91)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -3059,7 +3093,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 91,
+            funcId: 92,
             port: port_,
           );
         },
@@ -3083,7 +3117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 92)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 93)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -3108,7 +3142,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 93,
+            funcId: 94,
             port: port_,
           );
         },
@@ -3135,7 +3169,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 94,
+            funcId: 95,
             port: port_,
           );
         },
@@ -3165,7 +3199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 95,
+            funcId: 96,
             port: port_,
           );
         },
@@ -3198,7 +3232,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 96,
+            funcId: 97,
             port: port_,
           );
         },
@@ -3239,7 +3273,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 97,
+            funcId: 98,
             port: port_,
           );
         },
@@ -3269,7 +3303,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 98,
+            funcId: 99,
             port: port_,
           );
         },
@@ -3296,7 +3330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 99,
+            funcId: 100,
             port: port_,
           );
         },
@@ -3323,7 +3357,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 100,
+            funcId: 101,
             port: port_,
           );
         },
@@ -3350,7 +3384,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 101,
+            funcId: 102,
             port: port_,
           );
         },
@@ -3377,7 +3411,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 102,
+            funcId: 103,
             port: port_,
           );
         },
@@ -3407,7 +3441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 103,
+            funcId: 104,
             port: port_,
           );
         },
@@ -3434,7 +3468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 104,
+            funcId: 105,
             port: port_,
           );
         },
@@ -3461,7 +3495,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 105,
+            funcId: 106,
           )!;
         },
         codec: SseCodec(
@@ -3590,6 +3624,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StoredSettingsItem dco_decode_box_autoadd_stored_settings_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_stored_settings_item(raw);
+  }
+
+  @protected
+  SubtitleSyncRequest dco_decode_box_autoadd_subtitle_sync_request(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_subtitle_sync_request(raw);
   }
 
   @protected
@@ -4404,6 +4446,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SubtitleSyncRequest dco_decode_subtitle_sync_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return SubtitleSyncRequest(
+      streamId: dco_decode_String(arr[0]),
+      subtitlePath: dco_decode_String(arr[1]),
+      audioFfIndex: dco_decode_opt_box_autoadd_u_32(arr[2]),
+      audioChannels: dco_decode_u_32(arr[3]),
+      positionSecs: dco_decode_f_64(arr[4]),
+      durationSecs: dco_decode_f_64(arr[5]),
+      currentDelaySecs: dco_decode_f_64(arr[6]),
+      currentSpeed: dco_decode_f_64(arr[7]),
+    );
+  }
+
+  @protected
+  SubtitleSyncResult dco_decode_subtitle_sync_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SubtitleSyncResult(
+      status: dco_decode_subtitle_sync_status(arr[0]),
+      delaySecs: dco_decode_f_64(arr[1]),
+      speed: dco_decode_f_64(arr[2]),
+    );
+  }
+
+  @protected
+  SubtitleSyncStatus dco_decode_subtitle_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SubtitleSyncStatus.values[raw as int];
+  }
+
+  @protected
   TorrentFileItem dco_decode_torrent_file_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -4704,6 +4783,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_stored_settings_item(deserializer));
+  }
+
+  @protected
+  SubtitleSyncRequest sse_decode_box_autoadd_subtitle_sync_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_subtitle_sync_request(deserializer));
   }
 
   @protected
@@ -5852,6 +5939,55 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SubtitleSyncRequest sse_decode_subtitle_sync_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_streamId = sse_decode_String(deserializer);
+    var var_subtitlePath = sse_decode_String(deserializer);
+    var var_audioFfIndex = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_audioChannels = sse_decode_u_32(deserializer);
+    var var_positionSecs = sse_decode_f_64(deserializer);
+    var var_durationSecs = sse_decode_f_64(deserializer);
+    var var_currentDelaySecs = sse_decode_f_64(deserializer);
+    var var_currentSpeed = sse_decode_f_64(deserializer);
+    return SubtitleSyncRequest(
+      streamId: var_streamId,
+      subtitlePath: var_subtitlePath,
+      audioFfIndex: var_audioFfIndex,
+      audioChannels: var_audioChannels,
+      positionSecs: var_positionSecs,
+      durationSecs: var_durationSecs,
+      currentDelaySecs: var_currentDelaySecs,
+      currentSpeed: var_currentSpeed,
+    );
+  }
+
+  @protected
+  SubtitleSyncResult sse_decode_subtitle_sync_result(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_subtitle_sync_status(deserializer);
+    var var_delaySecs = sse_decode_f_64(deserializer);
+    var var_speed = sse_decode_f_64(deserializer);
+    return SubtitleSyncResult(
+      status: var_status,
+      delaySecs: var_delaySecs,
+      speed: var_speed,
+    );
+  }
+
+  @protected
+  SubtitleSyncStatus sse_decode_subtitle_sync_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SubtitleSyncStatus.values[inner];
+  }
+
+  @protected
   TorrentFileItem sse_decode_torrent_file_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_index = sse_decode_u_32(deserializer);
@@ -6191,6 +6327,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_stored_settings_item(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_subtitle_sync_request(
+    SubtitleSyncRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_subtitle_sync_request(self, serializer);
   }
 
   @protected
@@ -7088,6 +7233,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.filename, serializer);
     sse_encode_opt_String(self.releaseName, serializer);
     sse_encode_String(self.source, serializer);
+  }
+
+  @protected
+  void sse_encode_subtitle_sync_request(
+    SubtitleSyncRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.streamId, serializer);
+    sse_encode_String(self.subtitlePath, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.audioFfIndex, serializer);
+    sse_encode_u_32(self.audioChannels, serializer);
+    sse_encode_f_64(self.positionSecs, serializer);
+    sse_encode_f_64(self.durationSecs, serializer);
+    sse_encode_f_64(self.currentDelaySecs, serializer);
+    sse_encode_f_64(self.currentSpeed, serializer);
+  }
+
+  @protected
+  void sse_encode_subtitle_sync_result(
+    SubtitleSyncResult self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_subtitle_sync_status(self.status, serializer);
+    sse_encode_f_64(self.delaySecs, serializer);
+    sse_encode_f_64(self.speed, serializer);
+  }
+
+  @protected
+  void sse_encode_subtitle_sync_status(
+    SubtitleSyncStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

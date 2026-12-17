@@ -12,6 +12,7 @@ use super::types::SubtitleItem;
 use anyhow::Result;
 use phoenix_subtitles::opensubtitles_com::FILE_URL_PREFIX;
 use phoenix_subtitles::{rank_and_limit, SubtitleError, SubtitleProvider, SubtitleTrack};
+use phoenix_torrent::TorrentEngine;
 
 /// Merges keyless Stremio v3 / custom subtitle addon results (always first) with
 /// optional OpenSubtitles.com results (appended last). If keyless providers fail
@@ -240,4 +241,136 @@ mod tests {
         assert_eq!(v3_only.len(), 1);
         assert_eq!(v3_only[0].source, "opensubtitles-v3");
     }
+}
+
+/// What [`sync_subtitle`] needs from the player.
+pub struct SubtitleSyncRequest {
+    /// The playing stream (`"{torrent}/{file}"`).
+    pub stream_id: String,
+    /// The subtitle file on disk (a downloaded or local subtitle).
+    pub subtitle_path: String,
+    /// FFmpeg's index of the playing audio stream (mpv `ff-index`), if known.
+    pub audio_ff_index: Option<u32>,
+    /// Its channel count (mpv `demux-channel-count`): 5 or more have a centre channel.
+    pub audio_channels: u32,
+    /// Playback position and video length, seconds.
+    pub position_secs: f64,
+    pub duration_secs: f64,
+    /// The timing the player uses now (mpv `sub-delay`, `sub-speed`).
+    pub current_delay_secs: f64,
+    pub current_speed: f64,
+}
+
+/// How [`sync_subtitle`] went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubtitleSyncStatus {
+    /// A better timing was found: apply `delay_secs` and `speed`.
+    Improved,
+    /// The current timing already fits.
+    AlreadyInSync,
+    /// Nothing fits clearly better.
+    NoBetterFit,
+    /// Too little speech or too few subtitle lines here.
+    NotEnoughSpeech,
+    /// Too little of the video around the position is downloaded.
+    NeedsDownload,
+    /// No FFmpeg in this build, or the audio could not be read.
+    Unavailable,
+}
+
+/// The result of [`sync_subtitle`].
+pub struct SubtitleSyncResult {
+    pub status: SubtitleSyncStatus,
+    /// The timing to apply when `status` is `Improved`; else the current one.
+    pub delay_secs: f64,
+    pub speed: f64,
+}
+
+/// Fits a subtitle file's timing to the speech in the downloaded part of the video around
+/// the playback position (ADR 0050). Reads only parts already on disk; never fetches.
+pub async fn sync_subtitle(req: SubtitleSyncRequest) -> Result<SubtitleSyncResult> {
+    run(async move { sync_subtitle_inner(req).await }).await
+}
+
+/// Bigger subtitle files are not subtitles.
+const MAX_SUBTITLE_FILE: u64 = 8 * 1024 * 1024;
+/// Downloaded-part resolution for picking the audio window.
+const SYNC_SLICES: usize = 1000;
+
+async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncResult> {
+    use phoenix_subtitles::sync::{self, SyncOutcome, Timing};
+    use phoenix_transcode::{decode_speech, SpeechRequest, SPEECH_RATE};
+
+    let current = Timing {
+        delay: req.current_delay_secs,
+        speed: if req.current_speed > 0.0 {
+            req.current_speed
+        } else {
+            1.0
+        },
+    };
+    let done = |status, timing: Timing| SubtitleSyncResult {
+        status,
+        delay_secs: timing.delay,
+        speed: timing.speed,
+    };
+    let st = state()?;
+    let Some(tools) = st.ffmpeg.clone() else {
+        return Ok(done(SubtitleSyncStatus::Unavailable, current));
+    };
+    let path = std::path::PathBuf::from(&req.subtitle_path);
+    if tokio::fs::metadata(&path).await?.len() > MAX_SUBTITLE_FILE {
+        return Ok(done(SubtitleSyncStatus::NotEnoughSpeech, current));
+    }
+    // Cue times are ASCII; a legacy text encoding only garbles the words.
+    let text = String::from_utf8_lossy(&tokio::fs::read(&path).await?).into_owned();
+    let cues = sync::parse_cues(&text);
+
+    let pieces = st.engine.file_pieces(&req.stream_id, SYNC_SLICES)?;
+    let video = st.engine.file_path(&req.stream_id)?;
+    let full: Vec<bool> = pieces
+        .unwrap_or_default()
+        .iter()
+        .map(|&p| p == 255)
+        .collect();
+    let window = sync::pick_audio_window(&full, req.duration_secs, req.position_secs);
+    let (Some(video), Some((start, secs))) = (video, window) else {
+        return Ok(done(SubtitleSyncStatus::NeedsDownload, current));
+    };
+
+    let request = |centre| SpeechRequest {
+        path: &video,
+        stream: req.audio_ff_index,
+        start_secs: start,
+        secs,
+        centre,
+    };
+    let enough = |pcm: &Vec<i16>| pcm.len() as f64 >= secs * f64::from(SPEECH_RATE) * 0.5;
+    let mut pcm = decode_speech(&tools, &request(req.audio_channels >= 5)).await;
+    // A layout without a centre channel after all: the whole mix.
+    if req.audio_channels >= 5 && !pcm.as_ref().is_ok_and(enough) {
+        pcm = decode_speech(&tools, &request(false)).await;
+    }
+    let pcm = match pcm {
+        Ok(pcm) if enough(&pcm) => pcm,
+        Ok(_) => return Ok(done(SubtitleSyncStatus::NeedsDownload, current)),
+        Err(e) => {
+            tracing::debug!(error = %e, "subtitle sync: audio decode failed");
+            tracing::warn!(target: "phoenix_diag::subtitles.sync::decode", "audio decode failed");
+            return Ok(done(SubtitleSyncStatus::Unavailable, current));
+        }
+    };
+
+    let outcome = tokio::task::spawn_blocking(move || {
+        let speech = sync::speech_frames(&pcm, SPEECH_RATE);
+        sync::fit_timing(&speech, start, &cues, current)
+    })
+    .await?;
+    tracing::info!(start, secs, ?outcome, "subtitle sync");
+    Ok(match outcome {
+        SyncOutcome::Improved { timing, .. } => done(SubtitleSyncStatus::Improved, timing),
+        SyncOutcome::AlreadyInSync => done(SubtitleSyncStatus::AlreadyInSync, current),
+        SyncOutcome::NoBetterFit => done(SubtitleSyncStatus::NoBetterFit, current),
+        SyncOutcome::NotEnoughData => done(SubtitleSyncStatus::NotEnoughSpeech, current),
+    })
 }

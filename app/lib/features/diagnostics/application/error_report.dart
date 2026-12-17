@@ -100,6 +100,7 @@ const diagnosticOperations = {
   'stream.seek',
   'subtitles.search',
   'subtitles.load',
+  'subtitles.sync',
   'accounts.save',
   'accounts.clear',
   'accounts.sign_in',

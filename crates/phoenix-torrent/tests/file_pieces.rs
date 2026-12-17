@@ -102,6 +102,14 @@ async fn a_damaged_middle_shows_as_a_gap_and_the_rest_as_downloaded() {
         "unknown stream is an error"
     );
 
+    // Subtitle sync reads the downloaded parts from this file: the one the torrent writes.
+    let path = engine.file_path(&h.id).unwrap().expect("path once open");
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        dir.join(FILE_NAME).canonicalize().unwrap()
+    );
+    assert!(engine.file_path("9999/0").is_err());
+
     engine.shutdown().await;
     drop(engine);
     let _ = std::fs::remove_dir_all(&dir);

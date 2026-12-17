@@ -813,5 +813,17 @@
   "playbackStatsDownload": "Téléchargement",
   "playbackStatsPeers": "Pairs",
   "playbackStatsOnDisk": "Sur le disque",
-  "playbackStatsPercent": "{percent} %"
+  "playbackStatsPercent": "{percent} %",
+  "subtitleAutoSync": "Synchroniser automatiquement",
+  "subtitleAutoSyncBusy": "Écoute des dialogues…",
+  "subtitleAutoSyncHint": "Cale les sous-titres sur les dialogues de la partie de la vidéo déjà téléchargée.",
+  "subtitleAutoSyncUndo": "Annuler la synchronisation",
+  "osdSubtitlesSynced": "Sous-titres synchronisés : {offset} s",
+  "osdSubtitlesSyncedRate": "Sous-titres synchronisés : {offset} s, fréquence d'images corrigée",
+  "osdSubtitlesAlreadyInSync": "Les sous-titres sont déjà calés sur les dialogues",
+  "osdSubtitleSyncNoFit": "Aucun meilleur calage trouvé pour ces sous-titres",
+  "osdSubtitleSyncNotEnoughSpeech": "Trop peu de dialogues pour synchroniser. Réessayez pendant une conversation",
+  "osdSubtitleSyncNeedsDownload": "Laissez télécharger quelques minutes de plus autour de ce moment, puis réessayez",
+  "osdSubtitleSyncFailed": "Impossible de synchroniser les sous-titres",
+  "osdSubtitleSyncUndone": "Calage des sous-titres rétabli"
 }

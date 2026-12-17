@@ -147,6 +147,10 @@ pub(super) const AREAS: Codes = &[
         "Check subtitle download, conversion and track attachment.",
     ),
     (
+        "subtitles.sync",
+        "Check the downloaded-part window, FFmpeg audio decode and cue parsing.",
+    ),
+    (
         "accounts.save",
         "Check credential validation and secret store writes.",
     ),

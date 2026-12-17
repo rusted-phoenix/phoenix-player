@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/player/application/dialogue_boost.dart';
 import '../../features/player/application/player_timing.dart';
+import '../../features/player/application/subtitle_sync.dart';
 import '../../features/player/presentation/downloaded_parts.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_focus.dart';
@@ -600,6 +601,7 @@ class TvTracksPanel extends StatelessWidget {
     required this.subDelaySecs,
     required this.onChangeSubScale,
     required this.onChangeSubDelay,
+    this.autoSync = SubtitleAutoSync.unavailable,
     this.showOnline = false,
     this.online = const [],
     this.onlineLoading = false,
@@ -627,6 +629,9 @@ class TvTracksPanel extends StatelessWidget {
   final double subDelaySecs;
   final ValueChanged<double> onChangeSubScale;
   final ValueChanged<double> onChangeSubDelay;
+
+  /// "Sync automatically" and Undo under the delay (a subtitle file is showing).
+  final SubtitleAutoSync autoSync;
 
   @override
   Widget build(BuildContext context) {
@@ -716,6 +721,22 @@ class TvTracksPanel extends StatelessWidget {
                           onStep: (d) => onChangeSubDelay(tvStepSubtitleDelay(subDelaySecs, d)),
                           onReset: () => onChangeSubDelay(0),
                         ),
+                        if (autoSync.shown) ...[
+                          const SizedBox(height: 6),
+                          TvPanelRow(
+                            icon: Icons.graphic_eq_rounded,
+                            title: autoSync.busy ? l.subtitleAutoSyncBusy : l.subtitleAutoSync,
+                            onPressed: autoSync.busy ? null : autoSync.onSync,
+                          ),
+                        ],
+                        if (autoSync.onUndo case final undo?) ...[
+                          const SizedBox(height: 6),
+                          TvPanelRow(
+                            icon: Icons.undo_rounded,
+                            title: l.subtitleAutoSyncUndo,
+                            onPressed: autoSync.busy ? null : undo,
+                          ),
+                        ],
                         _PanelLabel(l.settingsSubtitles),
                         for (final (i, o) in subtitles.indexed)
                           option(o, autofocus: o.selected || (!anySelected && i == 0)),

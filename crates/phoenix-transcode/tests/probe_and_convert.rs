@@ -943,3 +943,85 @@ async fn a_real_matroska_film_tells_its_key_frames() {
         }
     }
 }
+
+/// Subtitle sync's decoder (ADR 0050) takes the centre channel of a 5.1 file: dialogue
+/// bursts there come through, the steady tone on the front left / right does not.
+#[tokio::test]
+async fn speech_audio_comes_from_the_centre_channel_at_the_asked_time() {
+    let Some(tools) = tools() else {
+        eprintln!("no FFmpeg: skipped");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("phoenix-speech-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("dialogue51.mkv");
+    // FL FR: a steady tone. FC: 300 Hz bursts during the first 1.5 s of every 3 s.
+    let tone = "0.3*sin(2*PI*1000*t)";
+    let voice = r"if(lt(mod(t\,3)\,1.5)\,0.5*sin(2*PI*300*t)\,0)"; // commas escaped for the filter
+    let source = format!("aevalsrc=exprs={tone}|{tone}|{voice}|0|0|0:c=5.1:s=48000:d=40");
+    let made = tokio::process::Command::new(program(&tools.ffmpeg))
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &source,
+        ])
+        .args(["-c:a", "flac"])
+        .arg(&file)
+        .status()
+        .await
+        .unwrap();
+    assert!(made.success());
+
+    let request = |centre| phoenix_transcode::SpeechRequest {
+        path: &file,
+        stream: None,
+        start_secs: 10.5,
+        secs: 12.0,
+        centre,
+    };
+    let pcm = phoenix_transcode::decode_speech(&tools, &request(true))
+        .await
+        .unwrap();
+    let rate = phoenix_transcode::SPEECH_RATE as usize;
+    assert!(
+        (pcm.len() as i64 - 12 * rate as i64).abs() < rate as i64 / 10,
+        "{} samples",
+        pcm.len()
+    );
+    // RMS of each half second, by the time in the file it came from.
+    let rms = |from: usize| {
+        let block = &pcm[from..from + rate / 2];
+        (block.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / block.len() as f64).sqrt()
+    };
+    for k in 0..23 {
+        let file_time = 10.5 + k as f64 * 0.5;
+        let phase = file_time % 3.0;
+        let loud = rms(k * rate / 2) > 2000.0;
+        // Blocks across a burst's edge are not judged.
+        let burst = phase + 0.5 <= 1.5 + 1e-9;
+        let quiet = phase >= 1.5 - 1e-9 && phase + 0.5 <= 3.0 + 1e-9;
+        if burst {
+            assert!(loud, "burst at {file_time} s should be heard");
+        } else if quiet {
+            assert!(!loud, "the tone on left / right leaked in at {file_time} s");
+        }
+    }
+    // Without the centre choice the tone is everywhere.
+    let mixed = phoenix_transcode::decode_speech(&tools, &request(false))
+        .await
+        .unwrap();
+    let quiet_part = &mixed[2 * rate..2 * rate + rate / 2]; // file 12.5–13 s: no burst
+    let level = (quiet_part
+        .iter()
+        .map(|&s| f64::from(s).powi(2))
+        .sum::<f64>()
+        / quiet_part.len() as f64)
+        .sqrt();
+    assert!(level > 500.0, "downmix keeps the side channels ({level})");
+    let _ = std::fs::remove_dir_all(&dir);
+}

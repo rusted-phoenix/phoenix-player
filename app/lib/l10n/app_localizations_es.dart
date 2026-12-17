@@ -3019,4 +3019,50 @@ class AppLocalizationsEs extends AppLocalizations {
   String playbackStatsPercent(int percent) {
     return '$percent %';
   }
+
+  @override
+  String get subtitleAutoSync => 'Sincronizar automáticamente';
+
+  @override
+  String get subtitleAutoSyncBusy => 'Escuchando los diálogos…';
+
+  @override
+  String get subtitleAutoSyncHint =>
+      'Ajusta los subtítulos a los diálogos de la parte del vídeo ya descargada.';
+
+  @override
+  String get subtitleAutoSyncUndo => 'Deshacer sincronización';
+
+  @override
+  String osdSubtitlesSynced(String offset) {
+    return 'Subtítulos sincronizados: $offset s';
+  }
+
+  @override
+  String osdSubtitlesSyncedRate(String offset) {
+    return 'Subtítulos sincronizados: $offset s, velocidad de fotogramas corregida';
+  }
+
+  @override
+  String get osdSubtitlesAlreadyInSync =>
+      'Los subtítulos ya coinciden con los diálogos';
+
+  @override
+  String get osdSubtitleSyncNoFit =>
+      'No se encontró una sincronización mejor para estos subtítulos';
+
+  @override
+  String get osdSubtitleSyncNotEnoughSpeech =>
+      'Hay muy pocos diálogos para sincronizar. Prueba durante una conversación';
+
+  @override
+  String get osdSubtitleSyncNeedsDownload =>
+      'Deja que se descarguen unos minutos más alrededor de este punto y vuelve a intentarlo';
+
+  @override
+  String get osdSubtitleSyncFailed =>
+      'No se pudieron sincronizar los subtítulos';
+
+  @override
+  String get osdSubtitleSyncUndone => 'Sincronización de subtítulos restaurada';
 }

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1093069731;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1284538964;
 
 // Section: executor
 
@@ -3111,6 +3111,43 @@ fn wire__crate__api__store__sync_show_watched_impl(
         },
     )
 }
+fn wire__crate__api__subtitles__sync_subtitle_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sync_subtitle",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_req =
+                <crate::api::subtitles::SubtitleSyncRequest>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::subtitles::sync_subtitle(api_req).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__cast__take_last_ended_cast_session_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4966,6 +5003,60 @@ impl SseDecode for crate::api::types::SubtitleItem {
     }
 }
 
+impl SseDecode for crate::api::subtitles::SubtitleSyncRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_streamId = <String>::sse_decode(deserializer);
+        let mut var_subtitlePath = <String>::sse_decode(deserializer);
+        let mut var_audioFfIndex = <Option<u32>>::sse_decode(deserializer);
+        let mut var_audioChannels = <u32>::sse_decode(deserializer);
+        let mut var_positionSecs = <f64>::sse_decode(deserializer);
+        let mut var_durationSecs = <f64>::sse_decode(deserializer);
+        let mut var_currentDelaySecs = <f64>::sse_decode(deserializer);
+        let mut var_currentSpeed = <f64>::sse_decode(deserializer);
+        return crate::api::subtitles::SubtitleSyncRequest {
+            stream_id: var_streamId,
+            subtitle_path: var_subtitlePath,
+            audio_ff_index: var_audioFfIndex,
+            audio_channels: var_audioChannels,
+            position_secs: var_positionSecs,
+            duration_secs: var_durationSecs,
+            current_delay_secs: var_currentDelaySecs,
+            current_speed: var_currentSpeed,
+        };
+    }
+}
+
+impl SseDecode for crate::api::subtitles::SubtitleSyncResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status = <crate::api::subtitles::SubtitleSyncStatus>::sse_decode(deserializer);
+        let mut var_delaySecs = <f64>::sse_decode(deserializer);
+        let mut var_speed = <f64>::sse_decode(deserializer);
+        return crate::api::subtitles::SubtitleSyncResult {
+            status: var_status,
+            delay_secs: var_delaySecs,
+            speed: var_speed,
+        };
+    }
+}
+
+impl SseDecode for crate::api::subtitles::SubtitleSyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::subtitles::SubtitleSyncStatus::Improved,
+            1 => crate::api::subtitles::SubtitleSyncStatus::AlreadyInSync,
+            2 => crate::api::subtitles::SubtitleSyncStatus::NoBetterFit,
+            3 => crate::api::subtitles::SubtitleSyncStatus::NotEnoughSpeech,
+            4 => crate::api::subtitles::SubtitleSyncStatus::NeedsDownload,
+            5 => crate::api::subtitles::SubtitleSyncStatus::Unavailable,
+            _ => unreachable!("Invalid variant for SubtitleSyncStatus: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::types::TorrentFileItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5315,51 +5406,52 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         82 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
         86 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        87 => wire__crate__api__subtitles__sync_subtitle_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        95 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => {
+        97 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        97 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        98 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        100 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        101 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        104 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => {
+        105 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5418,14 +5510,14 @@ fn pde_ffi_dispatcher_sync_impl(
         83 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
         84 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
         85 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        87 => {
+        88 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        88 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6260,6 +6352,80 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SubtitleItem>
     for crate::api::types::SubtitleItem
 {
     fn into_into_dart(self) -> crate::api::types::SubtitleItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::subtitles::SubtitleSyncRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.stream_id.into_into_dart().into_dart(),
+            self.subtitle_path.into_into_dart().into_dart(),
+            self.audio_ff_index.into_into_dart().into_dart(),
+            self.audio_channels.into_into_dart().into_dart(),
+            self.position_secs.into_into_dart().into_dart(),
+            self.duration_secs.into_into_dart().into_dart(),
+            self.current_delay_secs.into_into_dart().into_dart(),
+            self.current_speed.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::subtitles::SubtitleSyncRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::subtitles::SubtitleSyncRequest>
+    for crate::api::subtitles::SubtitleSyncRequest
+{
+    fn into_into_dart(self) -> crate::api::subtitles::SubtitleSyncRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::subtitles::SubtitleSyncResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.status.into_into_dart().into_dart(),
+            self.delay_secs.into_into_dart().into_dart(),
+            self.speed.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::subtitles::SubtitleSyncResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::subtitles::SubtitleSyncResult>
+    for crate::api::subtitles::SubtitleSyncResult
+{
+    fn into_into_dart(self) -> crate::api::subtitles::SubtitleSyncResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::subtitles::SubtitleSyncStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Improved => 0.into_dart(),
+            Self::AlreadyInSync => 1.into_dart(),
+            Self::NoBetterFit => 2.into_dart(),
+            Self::NotEnoughSpeech => 3.into_dart(),
+            Self::NeedsDownload => 4.into_dart(),
+            Self::Unavailable => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::subtitles::SubtitleSyncStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::subtitles::SubtitleSyncStatus>
+    for crate::api::subtitles::SubtitleSyncStatus
+{
+    fn into_into_dart(self) -> crate::api::subtitles::SubtitleSyncStatus {
         self
     }
 }
@@ -7348,6 +7514,49 @@ impl SseEncode for crate::api::types::SubtitleItem {
         <Option<String>>::sse_encode(self.filename, serializer);
         <Option<String>>::sse_encode(self.release_name, serializer);
         <String>::sse_encode(self.source, serializer);
+    }
+}
+
+impl SseEncode for crate::api::subtitles::SubtitleSyncRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.stream_id, serializer);
+        <String>::sse_encode(self.subtitle_path, serializer);
+        <Option<u32>>::sse_encode(self.audio_ff_index, serializer);
+        <u32>::sse_encode(self.audio_channels, serializer);
+        <f64>::sse_encode(self.position_secs, serializer);
+        <f64>::sse_encode(self.duration_secs, serializer);
+        <f64>::sse_encode(self.current_delay_secs, serializer);
+        <f64>::sse_encode(self.current_speed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::subtitles::SubtitleSyncResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::subtitles::SubtitleSyncStatus>::sse_encode(self.status, serializer);
+        <f64>::sse_encode(self.delay_secs, serializer);
+        <f64>::sse_encode(self.speed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::subtitles::SubtitleSyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::subtitles::SubtitleSyncStatus::Improved => 0,
+                crate::api::subtitles::SubtitleSyncStatus::AlreadyInSync => 1,
+                crate::api::subtitles::SubtitleSyncStatus::NoBetterFit => 2,
+                crate::api::subtitles::SubtitleSyncStatus::NotEnoughSpeech => 3,
+                crate::api::subtitles::SubtitleSyncStatus::NeedsDownload => 4,
+                crate::api::subtitles::SubtitleSyncStatus::Unavailable => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

@@ -89,6 +89,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredSettingsItem dco_decode_box_autoadd_stored_settings_item(dynamic raw);
 
   @protected
+  SubtitleSyncRequest dco_decode_box_autoadd_subtitle_sync_request(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
@@ -317,6 +320,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubtitleItem dco_decode_subtitle_item(dynamic raw);
 
   @protected
+  SubtitleSyncRequest dco_decode_subtitle_sync_request(dynamic raw);
+
+  @protected
+  SubtitleSyncResult dco_decode_subtitle_sync_result(dynamic raw);
+
+  @protected
+  SubtitleSyncStatus dco_decode_subtitle_sync_status(dynamic raw);
+
+  @protected
   TorrentFileItem dco_decode_torrent_file_item(dynamic raw);
 
   @protected
@@ -430,6 +442,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StoredSettingsItem sse_decode_box_autoadd_stored_settings_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SubtitleSyncRequest sse_decode_box_autoadd_subtitle_sync_request(
     SseDeserializer deserializer,
   );
 
@@ -716,6 +733,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubtitleItem sse_decode_subtitle_item(SseDeserializer deserializer);
 
   @protected
+  SubtitleSyncRequest sse_decode_subtitle_sync_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SubtitleSyncResult sse_decode_subtitle_sync_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SubtitleSyncStatus sse_decode_subtitle_sync_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TorrentFileItem sse_decode_torrent_file_item(SseDeserializer deserializer);
 
   @protected
@@ -861,6 +893,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_stored_settings_item(
     StoredSettingsItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_subtitle_sync_request(
+    SubtitleSyncRequest self,
     SseSerializer serializer,
   );
 
@@ -1230,6 +1268,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_subtitle_item(SubtitleItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_subtitle_sync_request(
+    SubtitleSyncRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_subtitle_sync_result(
+    SubtitleSyncResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_subtitle_sync_status(
+    SubtitleSyncStatus self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_torrent_file_item(

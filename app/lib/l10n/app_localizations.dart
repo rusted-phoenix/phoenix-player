@@ -4987,6 +4987,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{percent}%'**
   String playbackStatsPercent(int percent);
+
+  /// Subtitle Sync tab button: fits the subtitle timing to the speech in the video.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync automatically'**
+  String get subtitleAutoSync;
+
+  /// Shown on the sync button while it works.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening to the dialogue…'**
+  String get subtitleAutoSyncBusy;
+
+  /// Under the sync button.
+  ///
+  /// In en, this message translates to:
+  /// **'Matches the subtitles to the speech in the part of the video that is already downloaded.'**
+  String get subtitleAutoSyncHint;
+
+  /// Puts back the subtitle timing from before the automatic sync.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo sync'**
+  String get subtitleAutoSyncUndo;
+
+  /// No description provided for @osdSubtitlesSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles synced: {offset}s'**
+  String osdSubtitlesSynced(String offset);
+
+  /// The subtitles were made for another frame rate (e.g. 25 fps) and were sped up or slowed down to match.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles synced: {offset}s, frame rate fixed'**
+  String osdSubtitlesSyncedRate(String offset);
+
+  /// No description provided for @osdSubtitlesAlreadyInSync.
+  ///
+  /// In en, this message translates to:
+  /// **'The subtitles already match the dialogue'**
+  String get osdSubtitlesAlreadyInSync;
+
+  /// No description provided for @osdSubtitleSyncNoFit.
+  ///
+  /// In en, this message translates to:
+  /// **'No better timing found for these subtitles'**
+  String get osdSubtitleSyncNoFit;
+
+  /// No description provided for @osdSubtitleSyncNotEnoughSpeech.
+  ///
+  /// In en, this message translates to:
+  /// **'Too little dialogue here to sync. Try again during a conversation'**
+  String get osdSubtitleSyncNotEnoughSpeech;
+
+  /// No description provided for @osdSubtitleSyncNeedsDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Let a few more minutes download around this point, then try again'**
+  String get osdSubtitleSyncNeedsDownload;
+
+  /// No description provided for @osdSubtitleSyncFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t sync the subtitles'**
+  String get osdSubtitleSyncFailed;
+
+  /// No description provided for @osdSubtitleSyncUndone.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitle timing restored'**
+  String get osdSubtitleSyncUndone;
 }
 
 class _AppLocalizationsDelegate

@@ -11,6 +11,11 @@ also its release notes on GitHub.
 
 - The seek bar shows in green which parts of the video are already downloaded, including parts further ahead after you skip forward. Partly downloaded stretches look fainter, and what the player has already loaded stays white.
 - Press I in the player on Windows and macOS for playback stats: resolution, codec, hardware decoding, dropped frames, how much video is buffered ahead, download speed, peers and how much of the file is downloaded.
+- Subtitles can sync themselves to the dialogue. In the Sync tab of the subtitles panel (on TV, under the subtitle delay), Sync automatically listens to the part of the video that is already downloaded and shifts a downloaded or local subtitle file until it matches the speech. It also fixes subtitles made for a different frame rate, which drift further off as the video goes on. Undo puts the old timing back, and choosing another subtitle does the same.
+
+### Fixed
+
+- On TV, the subtitle delay moves in the 0.25 second steps it shows and can be lowered again after raising it. Before, it jumped in half seconds and stuck at +0.5 s.
 
 ## [1.5.0] - 2026-12-17
 

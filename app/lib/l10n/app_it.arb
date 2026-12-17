@@ -813,5 +813,17 @@
   "playbackStatsDownload": "Download",
   "playbackStatsPeers": "Peer",
   "playbackStatsOnDisk": "Su disco",
-  "playbackStatsPercent": "{percent}%"
+  "playbackStatsPercent": "{percent}%",
+  "subtitleAutoSync": "Sincronizza automaticamente",
+  "subtitleAutoSyncBusy": "Ascolto dei dialoghi…",
+  "subtitleAutoSyncHint": "Allinea i sottotitoli ai dialoghi nella parte del video già scaricata.",
+  "subtitleAutoSyncUndo": "Annulla sincronizzazione",
+  "osdSubtitlesSynced": "Sottotitoli sincronizzati: {offset} s",
+  "osdSubtitlesSyncedRate": "Sottotitoli sincronizzati: {offset} s, frequenza fotogrammi corretta",
+  "osdSubtitlesAlreadyInSync": "I sottotitoli corrispondono già ai dialoghi",
+  "osdSubtitleSyncNoFit": "Nessuna sincronizzazione migliore trovata per questi sottotitoli",
+  "osdSubtitleSyncNotEnoughSpeech": "Troppi pochi dialoghi per sincronizzare. Riprova durante una conversazione",
+  "osdSubtitleSyncNeedsDownload": "Lascia scaricare qualche minuto in più attorno a questo punto, poi riprova",
+  "osdSubtitleSyncFailed": "Impossibile sincronizzare i sottotitoli",
+  "osdSubtitleSyncUndone": "Sincronizzazione dei sottotitoli ripristinata"
 }

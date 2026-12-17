@@ -1241,6 +1241,22 @@ impl TorrentEngine for RqbitEngine {
         })))
     }
 
+    fn file_path(&self, id: &str) -> Result<Option<PathBuf>, TorrentError> {
+        let (handle, chosen) = self.handle(id)?;
+        let relative = handle
+            .with_metadata(|m| {
+                m.file_infos
+                    .get(chosen)
+                    .map(|f| f.relative_filename.clone())
+            })
+            .ok()
+            .flatten();
+        // The same join librqbit's file storage makes.
+        Ok(relative
+            .filter(|r| is_safe_relative_path(r))
+            .map(|r| handle.output_folder().join(r)))
+    }
+
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError> {
         let (torrent, _) = Self::parse_id(id)?;
         if self.sharing.closed(torrent) > 0 {

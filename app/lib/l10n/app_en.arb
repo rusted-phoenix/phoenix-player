@@ -2400,5 +2400,44 @@
         "type": "int"
       }
     }
-  }
+  },
+  "subtitleAutoSync": "Sync automatically",
+  "@subtitleAutoSync": {
+    "description": "Subtitle Sync tab button: fits the subtitle timing to the speech in the video."
+  },
+  "subtitleAutoSyncBusy": "Listening to the dialogue…",
+  "@subtitleAutoSyncBusy": {
+    "description": "Shown on the sync button while it works."
+  },
+  "subtitleAutoSyncHint": "Matches the subtitles to the speech in the part of the video that is already downloaded.",
+  "@subtitleAutoSyncHint": {
+    "description": "Under the sync button."
+  },
+  "subtitleAutoSyncUndo": "Undo sync",
+  "@subtitleAutoSyncUndo": {
+    "description": "Puts back the subtitle timing from before the automatic sync."
+  },
+  "osdSubtitlesSynced": "Subtitles synced: {offset}s",
+  "@osdSubtitlesSynced": {
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
+  "osdSubtitlesSyncedRate": "Subtitles synced: {offset}s, frame rate fixed",
+  "@osdSubtitlesSyncedRate": {
+    "description": "The subtitles were made for another frame rate (e.g. 25 fps) and were sped up or slowed down to match.",
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
+  "osdSubtitlesAlreadyInSync": "The subtitles already match the dialogue",
+  "osdSubtitleSyncNoFit": "No better timing found for these subtitles",
+  "osdSubtitleSyncNotEnoughSpeech": "Too little dialogue here to sync. Try again during a conversation",
+  "osdSubtitleSyncNeedsDownload": "Let a few more minutes download around this point, then try again",
+  "osdSubtitleSyncFailed": "Couldn't sync the subtitles",
+  "osdSubtitleSyncUndone": "Subtitle timing restored"
 }

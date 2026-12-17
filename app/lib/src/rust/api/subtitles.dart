@@ -9,7 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `combine_in_provider_order`, `merge_subtitle_results`, `search_one`
+// These functions are ignored because they are not marked as `pub`: `combine_in_provider_order`, `merge_subtitle_results`, `search_one`, `sync_subtitle_inner`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 /// Searches external subtitles for a movie (`season` and `episode` omitted) or
 /// a TV episode (`season` and `episode` provided), ordering `preferred_lang` first.
@@ -35,3 +36,115 @@ Future<String> downloadSubtitle({
   url: url,
   langCode: langCode,
 );
+
+/// Fits a subtitle file's timing to the speech in the downloaded part of the video around
+/// the playback position (ADR 0050). Reads only parts already on disk; never fetches.
+Future<SubtitleSyncResult> syncSubtitle({required SubtitleSyncRequest req}) =>
+    RustLib.instance.api.crateApiSubtitlesSyncSubtitle(req: req);
+
+/// What [`sync_subtitle`] needs from the player.
+class SubtitleSyncRequest {
+  /// The playing stream (`"{torrent}/{file}"`).
+  final String streamId;
+
+  /// The subtitle file on disk (a downloaded or local subtitle).
+  final String subtitlePath;
+
+  /// FFmpeg's index of the playing audio stream (mpv `ff-index`), if known.
+  final int? audioFfIndex;
+
+  /// Its channel count (mpv `demux-channel-count`): 5 or more have a centre channel.
+  final int audioChannels;
+
+  /// Playback position and video length, seconds.
+  final double positionSecs;
+  final double durationSecs;
+
+  /// The timing the player uses now (mpv `sub-delay`, `sub-speed`).
+  final double currentDelaySecs;
+  final double currentSpeed;
+
+  const SubtitleSyncRequest({
+    required this.streamId,
+    required this.subtitlePath,
+    this.audioFfIndex,
+    required this.audioChannels,
+    required this.positionSecs,
+    required this.durationSecs,
+    required this.currentDelaySecs,
+    required this.currentSpeed,
+  });
+
+  @override
+  int get hashCode =>
+      streamId.hashCode ^
+      subtitlePath.hashCode ^
+      audioFfIndex.hashCode ^
+      audioChannels.hashCode ^
+      positionSecs.hashCode ^
+      durationSecs.hashCode ^
+      currentDelaySecs.hashCode ^
+      currentSpeed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubtitleSyncRequest &&
+          runtimeType == other.runtimeType &&
+          streamId == other.streamId &&
+          subtitlePath == other.subtitlePath &&
+          audioFfIndex == other.audioFfIndex &&
+          audioChannels == other.audioChannels &&
+          positionSecs == other.positionSecs &&
+          durationSecs == other.durationSecs &&
+          currentDelaySecs == other.currentDelaySecs &&
+          currentSpeed == other.currentSpeed;
+}
+
+/// The result of [`sync_subtitle`].
+class SubtitleSyncResult {
+  final SubtitleSyncStatus status;
+
+  /// The timing to apply when `status` is `Improved`; else the current one.
+  final double delaySecs;
+  final double speed;
+
+  const SubtitleSyncResult({
+    required this.status,
+    required this.delaySecs,
+    required this.speed,
+  });
+
+  @override
+  int get hashCode => status.hashCode ^ delaySecs.hashCode ^ speed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SubtitleSyncResult &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          delaySecs == other.delaySecs &&
+          speed == other.speed;
+}
+
+/// How [`sync_subtitle`] went.
+enum SubtitleSyncStatus {
+  /// A better timing was found: apply `delay_secs` and `speed`.
+  improved,
+
+  /// The current timing already fits.
+  alreadyInSync,
+
+  /// Nothing fits clearly better.
+  noBetterFit,
+
+  /// Too little speech or too few subtitle lines here.
+  notEnoughSpeech,
+
+  /// Too little of the video around the position is downloaded.
+  needsDownload,
+
+  /// No FFmpeg in this build, or the audio could not be read.
+  unavailable,
+}

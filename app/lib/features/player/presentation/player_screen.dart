@@ -59,6 +59,7 @@ import '../../../ui/tv/tv_player_chrome.dart';
 import '../application/stream_ids.dart';
 import '../application/subtitle_layout.dart';
 import '../application/subtitle_selection.dart';
+import '../application/subtitle_sync.dart';
 import 'episode_file_picker.dart';
 import '../application/track_labels.dart';
 import '../application/playback_stats.dart';
@@ -308,6 +309,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   // Subtitle state
   double _subDelaySecs = 0.0;
+  /// mpv `sub-speed`: 1 unless an automatic sync fixed a frame-rate mix-up.
+  double _subSpeed = 1.0;
+  /// The timing from before the last automatic sync (Undo), and the file it fitted
+  /// ([subtitlePathKey]); showing another subtitle puts that timing back.
+  SubtitleTiming? _timingBeforeSync;
+  String? _syncedSubKey;
+  bool _syncingSubs = false;
   double _subScale = 1.0;
   bool _loadingOnlineSubs = false;
   String? _onlineSubsError;
@@ -609,6 +617,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
     _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
     _trackFacts = const MpvTrackFacts();
+    // A sync fitted the last file's subtitle; the next one starts from the timing before.
+    if (_timingBeforeSync case final before?) {
+      _subDelaySecs = before.delay;
+      _subSpeed = before.speed;
+    }
+    _timingBeforeSync = null;
+    _syncedSubKey = null;
     _subPicks.begin();
     _onlineSubKeys.clear();
     _downloadingSubId = null;
@@ -843,6 +858,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         }
         if (next != null && !_disposed && mounted && next != _trackFacts) {
           setState(() => _trackFacts = next);
+          _leaveSyncedSubtitle();
         }
         if (!_disposed && mounted) {
           if (_mediaOpened && (_fileLoadedSignal || _player.state.duration > Duration.zero)) {
@@ -1030,14 +1046,116 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _setSubDelay(double next) async {
-    final clamped = (next * 2).round() / 2.0; // snap to 0.5s increments
-    setState(() => _subDelaySecs = clamped);
+    // Hundredths: desktop steps by 0.5 s, TV by 0.25 s, a sync finds any value.
+    final delay = snapSubDelay(next);
+    setState(() => _subDelaySecs = delay);
     final platform = _player.platform;
     if (platform is NativePlayer) {
-      await platform.setProperty('sub-delay', clamped.toStringAsFixed(1));
+      await platform.setProperty('sub-delay', delay.toStringAsFixed(2));
     }
-    final sign = clamped > 0 ? '+' : '';
-    _showOsd(currentL10n.osdSubtitleSync('$sign${clamped.toStringAsFixed(1)}'));
+    _showOsd(currentL10n.osdSubtitleSync(formatSubDelay(delay)));
+  }
+
+  /// Puts [timing] on the subtitles (delay and speed together).
+  Future<void> _applySubTiming(SubtitleTiming timing) async {
+    setState(() {
+      _subDelaySecs = snapSubDelay(timing.delay);
+      _subSpeed = timing.speed;
+    });
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      await platform.setProperty('sub-speed', mpvSubSpeed(timing.speed));
+      await platform.setProperty('sub-delay', _subDelaySecs.toStringAsFixed(2));
+    }
+  }
+
+  /// The "Sync automatically" button: shown for a subtitle file on this device while
+  /// playing here (not casting).
+  SubtitleAutoSync get _subtitleAutoSync {
+    final file = activeSubtitleFile(_player.state.track.subtitle, _trackFacts);
+    final undo = _timingBeforeSync == null ? null : () => unawaited(_undoSubtitleSync());
+    if (_syncingSubs) return SubtitleAutoSync(busy: true, onUndo: undo);
+    if (file == null || _info == null || _castSession != null) {
+      return SubtitleAutoSync(onUndo: undo);
+    }
+    return SubtitleAutoSync(onSync: () => unawaited(_autoSyncSubtitles(file)), onUndo: undo);
+  }
+
+  /// Fits the timing of subtitle [file] to the speech around the playback position, in
+  /// the part of the video already downloaded (ADR 0050).
+  Future<void> _autoSyncSubtitles(String file) async {
+    final info = _info;
+    final mpv = _player.platform;
+    if (info == null || mpv is! NativePlayer || _syncingSubs || _disposed) return;
+    final request = _active;
+    setState(() => _syncingSubs = true);
+    try {
+      // Unknown (an older mpv, an external audio file): the first audio stream, as stereo.
+      Future<int?> number(String prop) async {
+        try {
+          return int.tryParse(await mpv.getProperty(prop));
+        } catch (_) {
+          return null;
+        }
+      }
+      final ffIndex = await number('current-tracks/audio/ff-index');
+      final channels = await number('current-tracks/audio/demux-channel-count');
+      final state = _player.state;
+      final durationSecs = state.duration > Duration.zero
+          ? state.duration.inMilliseconds / 1000
+          : (request.fallbackDurationSecs ?? 0).toDouble();
+      final before = (delay: _subDelaySecs, speed: _subSpeed);
+      final result = await subs_api.syncSubtitle(
+        req: subs_api.SubtitleSyncRequest(
+          streamId: info.id,
+          subtitlePath: file,
+          audioFfIndex: ffIndex,
+          audioChannels: channels ?? 2,
+          positionSecs: state.position.inMilliseconds / 1000,
+          durationSecs: durationSecs,
+          currentDelaySecs: before.delay,
+          currentSpeed: before.speed,
+        ),
+      );
+      final still = activeSubtitleFile(_player.state.track.subtitle, _trackFacts);
+      if (_disposed || !mounted || request != _active || still == null ||
+          subtitlePathKey(still) != subtitlePathKey(file)) {
+        return;
+      }
+      if (result.status == subs_api.SubtitleSyncStatus.improved) {
+        // Undo goes back to before the first sync of this file, not to a sync of it.
+        _timingBeforeSync ??= before;
+        _syncedSubKey = subtitlePathKey(file);
+        await _applySubTiming(timingAfterSync(before, result));
+      }
+      _showOsd(subtitleSyncMessage(currentL10n, result));
+    } catch (e) {
+      logError('subtitles.sync', e);
+      if (!_disposed && mounted) _showOsd(currentL10n.osdSubtitleSyncFailed);
+    } finally {
+      if (!_disposed && mounted) setState(() => _syncingSubs = false);
+    }
+  }
+
+  Future<void> _undoSubtitleSync() async {
+    final before = _timingBeforeSync;
+    if (before == null) return;
+    _timingBeforeSync = null;
+    _syncedSubKey = null;
+    await _applySubTiming(before);
+    _showOsd(currentL10n.osdSubtitleSyncUndone);
+  }
+
+  /// Another subtitle is showing than the one a sync fitted: its timing goes back.
+  void _leaveSyncedSubtitle() {
+    final synced = _syncedSubKey;
+    if (synced == null || _syncingSubs) return;
+    final now = activeSubtitleFile(_player.state.track.subtitle, _trackFacts);
+    if (now != null && subtitlePathKey(now) == synced) return;
+    final before = _timingBeforeSync;
+    _timingBeforeSync = null;
+    _syncedSubKey = null;
+    if (before != null) unawaited(_applySubTiming(before));
   }
 
   Future<void> _setSubScale(double scale) async {
@@ -1720,7 +1838,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           platform.setProperty('sid', _series.subtitlesOff ? 'no' : 'auto'),
         ],
         platform.setProperty('sub-scale', _subScale.toStringAsFixed(2)),
-        platform.setProperty('sub-delay', _subDelaySecs.toStringAsFixed(1)),
+        platform.setProperty('sub-delay', _subDelaySecs.toStringAsFixed(2)),
+        platform.setProperty('sub-speed', mpvSubSpeed(_subSpeed)),
         platform.setProperty('sub-color', _subtitleColor),
         platform.setProperty('sub-back-color', backColor),
         platform.setProperty('sub-border-size', borderSize),
@@ -2423,6 +2542,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             subDelaySecs: _subDelaySecs,
             onChangeSubScale: (v) => unawaited(_setSubScale(v)),
             onChangeSubDelay: (v) => unawaited(_setSubDelay(v)),
+            autoSync: _subtitleAutoSync,
           );
         },
       ),
@@ -3115,6 +3235,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     hasImdbId: _active.imdbId != null && _active.imdbId!.isNotEmpty,
                     subDelaySecs: _subDelaySecs,
                     subScale: _subScale,
+                    autoSync: _subtitleAutoSync,
                     onRefreshOnline: () => _fetchOnlineSubtitles(_active),
                     onSelectOnline: _selectOnlineSubtitle,
                     onSelectEmbeddedSub: _selectLoadedSubtitle,
@@ -3686,6 +3807,7 @@ class _AudioSubtitlePanel extends StatefulWidget {
     required this.trackFacts,
     required this.subDelaySecs,
     required this.subScale,
+    required this.autoSync,
     required this.onRefreshOnline,
     required this.onSelectOnline,
     required this.onSelectEmbeddedSub,
@@ -3713,6 +3835,7 @@ class _AudioSubtitlePanel extends StatefulWidget {
   final MpvTrackFacts trackFacts;
   final double subDelaySecs;
   final double subScale;
+  final SubtitleAutoSync autoSync;
   final VoidCallback onRefreshOnline;
   final ValueChanged<SubtitleItem> onSelectOnline;
   final ValueChanged<SubtitleTrack> onSelectEmbeddedSub;
@@ -3828,6 +3951,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
                       return SyncAndStyleTab(
                         delaySecs: widget.subDelaySecs,
                         scale: widget.subScale,
+                        autoSync: widget.autoSync,
                         onChangeDelay: widget.onChangeSubDelay,
                         onChangeScale: widget.onChangeSubScale,
                       );
@@ -4141,22 +4265,24 @@ class PanelVolumeRow extends StatelessWidget {
 /// (public for its layout test).
 @visibleForTesting
 class SyncAndStyleTab extends StatelessWidget {
-  /// Timing [delaySecs] and size [scale], changed through the callbacks.
+  /// Timing [delaySecs] and size [scale], changed through the callbacks; [autoSync]
+  /// adds the "Sync automatically" button.
   const SyncAndStyleTab({
     required this.delaySecs,
     required this.scale,
     required this.onChangeDelay,
     required this.onChangeScale,
+    this.autoSync = SubtitleAutoSync.unavailable,
   });
 
   final double delaySecs;
   final double scale;
+  final SubtitleAutoSync autoSync;
   final ValueChanged<double> onChangeDelay;
   final ValueChanged<double> onChangeScale;
 
   @override
   Widget build(BuildContext context) {
-    final sign = delaySecs > 0 ? '+' : '';
     // Scrolls: a phone on its side leaves the panel little height.
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -4180,7 +4306,7 @@ class SyncAndStyleTab extends StatelessWidget {
               Expanded(
                 child: Center(
                   child: Text(
-                    '$sign${delaySecs.toStringAsFixed(1)}s',
+                    '${formatSubDelay(delaySecs)}s',
                     style: const TextStyle(
                       color: PhoenixColors.textPrimary,
                       fontSize: PhoenixType.lead,
@@ -4205,6 +4331,10 @@ class SyncAndStyleTab extends StatelessWidget {
               ),
             ),
           ),
+          if (autoSync.shown || autoSync.onUndo != null) ...[
+            const SizedBox(height: 6),
+            _AutoSyncRow(autoSync: autoSync),
+          ],
           const SizedBox(height: 18),
           const Divider(height: 1, color: PhoenixColors.borderSubtle),
           const SizedBox(height: 18),
@@ -4239,6 +4369,46 @@ class SyncAndStyleTab extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Sync automatically" (or its progress) and Undo, under the offset.
+class _AutoSyncRow extends StatelessWidget {
+  const _AutoSyncRow({required this.autoSync});
+
+  final SubtitleAutoSync autoSync;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (autoSync.shown)
+          _SmallActionChip(
+            label: autoSync.busy ? l.subtitleAutoSyncBusy : l.subtitleAutoSync,
+            onTap: autoSync.busy ? null : autoSync.onSync,
+          ),
+        if (autoSync.shown) ...[
+          const SizedBox(height: 6),
+          Text(
+            l.subtitleAutoSyncHint,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.micro),
+          ),
+        ],
+        if (autoSync.onUndo case final undo?)
+          Center(
+            child: TextButton(
+              onPressed: autoSync.busy ? null : undo,
+              child: Text(
+                l.subtitleAutoSyncUndo,
+                style: TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

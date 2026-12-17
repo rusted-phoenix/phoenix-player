@@ -71,7 +71,7 @@ const SPEEDS: [f64; 7] = [
 /// How far from the file's own timing a delay is searched. A frame-rate mix-up is right at
 /// the film's start and drifts from there, so every speed is searched around delay 0.
 const SEARCH_SECS: f64 = 60.0;
-/// Coarse search step; the best few are refined in [`FRAME_SECS`] steps.
+/// Coarse search step; the best range is searched again in [`FRAME_SECS`] steps.
 const COARSE_SECS: f64 = 0.1;
 /// Least audio and least cue time (inside the audio) worth judging.
 const MIN_AUDIO_SECS: f64 = 120.0;
@@ -85,6 +85,61 @@ const MIN_PEAK: f64 = 0.04;
 const PEAK_SECS: f64 = 2.0;
 /// A found delay this close to the current one (same speed) counts as "already in sync".
 const SAME_SECS: f64 = 0.2;
+/// Scores this close count as equal for one speed…
+const PLATEAU: f64 = 0.005;
+/// …and between speeds, where the cue starts decide.
+const NEAR: f64 = 0.01;
+/// How long after a cue appears its words are expected to start, in frames.
+const ONSET_FRAMES: usize = 30;
+
+/// Most audio worth decoding for one sync.
+pub const MAX_WINDOW_SECS: f64 = 600.0;
+/// Kept off each end of a downloaded stretch: bytes map to time only roughly.
+const EDGE_SECS: f64 = 20.0;
+
+/// The stretch of the video to listen to, `(start, secs)`: up to [`MAX_WINDOW_SECS`]
+/// around `position`, inside the parts that are fully downloaded. `full` cuts the file
+/// into equal slices (bytes, taken as equal time); `None` when no downloaded stretch is
+/// long enough.
+pub fn pick_audio_window(full: &[bool], duration: f64, position: f64) -> Option<(f64, f64)> {
+    if full.is_empty() || duration.is_nan() || duration <= 0.0 {
+        return None;
+    }
+    let slice = duration / full.len() as f64;
+    let mut best: Option<(f64, f64, f64)> = None; // (distance to position, start, secs)
+    let mut i = 0;
+    while i < full.len() {
+        if !full[i] {
+            i += 1;
+            continue;
+        }
+        let first = i;
+        while i < full.len() && full[i] {
+            i += 1;
+        }
+        // The file's own start and end need no margin.
+        let a = if first == 0 {
+            0.0
+        } else {
+            first as f64 * slice + EDGE_SECS
+        };
+        let b = if i == full.len() {
+            duration
+        } else {
+            i as f64 * slice - EDGE_SECS
+        };
+        if b - a < MIN_AUDIO_SECS {
+            continue;
+        }
+        let secs = (b - a).min(MAX_WINDOW_SECS);
+        let start = (position - secs / 2.0).clamp(a, b - secs);
+        let distance = (start + secs / 2.0 - position).abs();
+        if best.is_none_or(|(d, _, s)| distance < d - 1.0 || (distance < d + 1.0 && secs > s)) {
+            best = Some((distance, start, secs));
+        }
+    }
+    best.map(|(_, start, secs)| (start, secs))
+}
 
 /// Reads cue times from SubRip, WebVTT or ASS/SSA text. Cues with no spoken words
 /// (only `[sound]`, `(music)`, `♪`, tags) are left out: they don't mark speech.
@@ -256,8 +311,7 @@ pub fn fit_timing(
     };
     let middle = window_start + frames as f64 * FRAME_SECS / 2.0;
 
-    // Per speed: its best timing, score, and the best score of a delay away from it.
-    let mut candidates: Vec<(Timing, f64, f64)> = Vec::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
     for speed in SPEEDS {
         let steps = (SEARCH_SECS / COARSE_SECS) as i32;
         let coarse: Vec<(f64, f64)> = (-steps..=steps)
@@ -266,43 +320,71 @@ pub fn fit_timing(
                 scorer.score(Timing { delay, speed }).map(|s| (delay, s))
             })
             .collect();
-        let Some(&(top_delay, _)) = coarse.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+        let Some(peak) = coarse
+            .iter()
+            .position(|c| coarse.iter().all(|o| o.1 <= c.1))
+        else {
             continue;
         };
-        // Refine around the coarse peak. Cues outlast the speech in them, so a range of
-        // delays scores the same: take the middle of the best range.
-        let fine: Vec<(f64, f64)> = (-50..=50)
+        // Cues outlast the speech in them, so a range of delays scores about the same.
+        // Search all of it finely and take the delay where cues start as speech starts
+        // (subtitles appear with the words, then linger).
+        let level = coarse[peak].1 - PLATEAU;
+        let lo = (0..=peak)
+            .rev()
+            .take_while(|&i| coarse[i].1 >= level)
+            .last()
+            .unwrap_or(peak);
+        let hi = (peak..coarse.len())
+            .take_while(|&i| coarse[i].1 >= level)
+            .last()
+            .unwrap_or(peak);
+        let from = coarse[lo].0 - 2.0 * COARSE_SECS;
+        let to = coarse[hi].0 + 2.0 * COARSE_SECS;
+        let fine_steps = ((to - from) / FRAME_SECS).round() as i32;
+        let fine: Vec<(f64, f64)> = (0..=fine_steps)
             .filter_map(|k| {
-                let delay = top_delay + f64::from(k) * FRAME_SECS;
+                let delay = from + f64::from(k) * FRAME_SECS;
                 scorer.score(Timing { delay, speed }).map(|s| (delay, s))
             })
             .collect();
-        let Some(peak) = fine.iter().position(|f| fine.iter().all(|g| g.1 <= f.1)) else {
+        let score = fine.iter().map(|f| f.1).fold(f64::NEG_INFINITY, f64::max);
+        let Some((delay, onset)) = fine
+            .iter()
+            .filter(|f| f.1 >= score - PLATEAU)
+            .map(|&(d, _)| (d, scorer.onset(Timing { delay: d, speed })))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
             continue;
         };
-        let score = fine[peak].1;
-        let level = |i: &usize| fine[*i].1 >= score - 5e-3;
-        let first = (0..=peak).rev().take_while(level).last().unwrap_or(peak);
-        let last = (peak..fine.len()).take_while(level).last().unwrap_or(peak);
-        let delay = (fine[first].0 + fine[last].0) / 2.0;
         let away = coarse
             .iter()
             .filter(|(d, _)| (d - delay).abs() > PEAK_SECS)
             .map(|&(_, s)| s)
             .fold(0.0, f64::max);
-        candidates.push((Timing { delay, speed }, score, away));
+        candidates.push(Candidate {
+            timing: Timing { delay, speed },
+            score,
+            onset,
+            away,
+        });
     }
+    // Close speeds (25/24 against 25/23.976 is 0.1 %) score about alike over a few
+    // minutes; how well cue starts meet speech starts tells them apart.
     let top = candidates
         .iter()
-        .map(|c| c.1)
+        .map(|c| c.score)
         .fold(f64::NEG_INFINITY, f64::max);
-    // The best score wins, but the current speed is kept when it is about as good: close
-    // speeds (25/24 against 25/23.976 is 0.1 %) score alike over a few minutes.
-    let best = candidates.iter().max_by(|a, b| a.1.total_cmp(&b.1));
-    let kept = candidates
+    let Some(&Candidate {
+        timing,
+        score,
+        away,
+        ..
+    }) = candidates
         .iter()
-        .find(|c| (c.0.speed - current.speed).abs() < 1e-9 && c.1 >= top - 0.005);
-    let Some(&(timing, score, away)) = kept.or(best) else {
+        .filter(|c| c.score >= top - NEAR)
+        .max_by(|a, b| a.onset.total_cmp(&b.onset))
+    else {
         return SyncOutcome::NotEnoughData;
     };
     let same_speed = (timing.speed - current.speed).abs() < 1e-6;
@@ -318,6 +400,17 @@ pub fn fit_timing(
     } else {
         SyncOutcome::NoBetterFit
     }
+}
+
+/// The best timing found for one speed.
+struct Candidate {
+    timing: Timing,
+    /// Share of cue time on speech.
+    score: f64,
+    /// How well cue starts meet speech starts ([`Scorer::onset`]).
+    onset: f64,
+    /// The best score of a delay more than [`PEAK_SECS`] away.
+    away: f64,
 }
 
 struct Scorer<'a> {
@@ -345,6 +438,29 @@ impl Scorer<'_> {
             }
         }
         (total >= self.min_frames).then(|| f64::from(on_speech) / f64::from(total))
+    }
+
+    /// How well cue starts sit on speech starts: speech just after each start, minus
+    /// speech just before it (−1 to 1).
+    fn onset(&self, timing: Timing) -> f64 {
+        let frames = self.prefix.len() - 1;
+        let speech =
+            |a: usize, b: usize| f64::from(self.prefix[b.min(frames)] - self.prefix[a.min(frames)]);
+        let (mut sum, mut n) = (0.0, 0usize);
+        for cue in self.cues {
+            let f = ((timing.at(cue.start) - self.window_start) / FRAME_SECS).round();
+            if f < ONSET_FRAMES as f64 || f + ONSET_FRAMES as f64 > frames as f64 {
+                continue;
+            }
+            let f = f as usize;
+            sum += speech(f, f + ONSET_FRAMES) - speech(f - ONSET_FRAMES, f);
+            n += 1;
+        }
+        if n == 0 {
+            0.0
+        } else {
+            sum / (n * ONSET_FRAMES) as f64
+        }
     }
 }
 
@@ -382,15 +498,16 @@ mod tests {
     }
 
     /// Speech frames for the window `[start, start + secs)` where the actors really speak:
-    /// each cue placed with `truth`, a little shorter at both ends, with some
+    /// each cue placed with `truth`; the words start just after the cue appears and end
+    /// well before it goes (subtitles linger), with some
     /// pauses inside and some loud non-speech noise outside.
     fn speech_for(cues: &[Cue], truth: Timing, start: f64, secs: f64, seed: u64) -> Vec<bool> {
         let n = (secs / FRAME_SECS) as usize;
         let mut s = vec![false; n];
         let mut r = Lcg(seed);
         for cue in cues {
-            let a = truth.at(cue.start) + 0.2;
-            let b = truth.at(cue.end) - 0.2;
+            let a = truth.at(cue.start) + 0.05;
+            let b = truth.at(cue.end) - 0.5;
             let (fa, fb) = (
                 ((a - start) / FRAME_SECS) as i64,
                 ((b - start) / FRAME_SECS) as i64,
@@ -407,6 +524,45 @@ mod tests {
             s[at..(at + len).min(n)].fill(v);
         }
         s
+    }
+
+    #[test]
+    fn the_window_sits_around_the_playhead_inside_downloaded_parts() {
+        // A 100-minute film in 100 one-minute slices.
+        let mut full = vec![true; 100];
+        assert_eq!(
+            pick_audio_window(&full, 6000.0, 3000.0),
+            Some((2700.0, 600.0))
+        );
+        // Near the start it shifts right, never before 0:00.
+        assert_eq!(pick_audio_window(&full, 6000.0, 60.0), Some((0.0, 600.0)));
+        assert_eq!(
+            pick_audio_window(&full, 6000.0, 5990.0),
+            Some((5400.0, 600.0))
+        );
+        // Only minutes 40–46 downloaded around the playhead: 6 minutes less the margins.
+        full.fill(false);
+        full[40..46].fill(true);
+        assert_eq!(
+            pick_audio_window(&full, 6000.0, 2500.0),
+            Some((2420.0, 320.0))
+        );
+        // Too short a stretch is not used; a longer one further away is.
+        full.fill(false);
+        full[50..52].fill(true);
+        full[80..95].fill(true);
+        assert_eq!(
+            pick_audio_window(&full, 6000.0, 3060.0),
+            Some((4820.0, 600.0))
+        );
+        // Nothing downloaded, or no length yet.
+        assert_eq!(pick_audio_window(&[false; 100], 6000.0, 0.0), None);
+        assert_eq!(pick_audio_window(&[true; 100], 0.0, 0.0), None);
+        // A short episode, all there: all of it.
+        assert_eq!(
+            pick_audio_window(&[true; 10], 300.0, 100.0),
+            Some((0.0, 300.0))
+        );
     }
 
     #[test]
