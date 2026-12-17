@@ -276,6 +276,8 @@ pub enum SubtitleSyncStatus {
     NeedsDownload,
     /// No FFmpeg in this build, or the audio could not be read.
     Unavailable,
+    /// Stopped by [`cancel_subtitle_sync`] or a newer sync.
+    Cancelled,
 }
 
 /// The result of [`sync_subtitle`].
@@ -288,9 +290,40 @@ pub struct SubtitleSyncResult {
 
 /// Fits a subtitle file's timing to the speech in the downloaded part of the video around
 /// the playback position (ADR 0050). Reads only parts already on disk; never fetches.
+/// One runs at a time: a new one stops the one before.
 pub async fn sync_subtitle(req: SubtitleSyncRequest) -> Result<SubtitleSyncResult> {
-    run(async move { sync_subtitle_inner(req).await }).await
+    let current = (req.current_delay_secs, req.current_speed);
+    let task = state()?.runtime.spawn(sync_subtitle_inner(req));
+    let before = SYNC_TASK
+        .lock()
+        .ok()
+        .and_then(|mut running| running.replace(task.abort_handle()));
+    if let Some(before) = before {
+        before.abort();
+    }
+    match task.await {
+        Ok(result) => result,
+        Err(e) if e.is_cancelled() => Ok(SubtitleSyncResult {
+            status: SubtitleSyncStatus::Cancelled,
+            delay_secs: current.0,
+            speed: current.1,
+        }),
+        Err(e) => Err(anyhow::anyhow!("subtitle sync failed: {e}")),
+    }
 }
+
+/// Stops a running [`sync_subtitle`] and the FFmpeg runs reading its audio (the player
+/// closed, or moved to another video). Nothing happens when none runs.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cancel_subtitle_sync() {
+    let running = SYNC_TASK.lock().ok().and_then(|mut running| running.take());
+    if let Some(task) = running {
+        task.abort();
+    }
+}
+
+/// The running [`sync_subtitle`], to stop it.
+static SYNC_TASK: std::sync::Mutex<Option<tokio::task::AbortHandle>> = std::sync::Mutex::new(None);
 
 /// Bigger subtitle files are not subtitles.
 const MAX_SUBTITLE_FILE: u64 = 8 * 1024 * 1024;
@@ -301,7 +334,7 @@ const SYNC_WINDOWS: usize = 3;
 
 async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncResult> {
     use phoenix_subtitles::sync::{self, SyncOutcome, Timing};
-    use phoenix_transcode::{decode_speech, SpeechRequest, SPEECH_RATE};
+    use phoenix_transcode::{decode_speech_window, SPEECH_RATE};
 
     let current = Timing {
         delay: req.current_delay_secs,
@@ -324,8 +357,7 @@ async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncRes
     if tokio::fs::metadata(&path).await?.len() > MAX_SUBTITLE_FILE {
         return Ok(done(SubtitleSyncStatus::NotEnoughSpeech, current));
     }
-    // Cue times are ASCII; a legacy text encoding only garbles the words.
-    let text = String::from_utf8_lossy(&tokio::fs::read(&path).await?).into_owned();
+    let text = sync::subtitle_text(&tokio::fs::read(&path).await?);
     let cues = sync::parse_cues(&text);
 
     let pieces = st.engine.file_pieces(&req.stream_id, SYNC_SLICES)?;
@@ -342,50 +374,50 @@ async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncRes
     };
 
     // Around the playhead first; a scene too loud to judge sends it to another part.
-    let mut status = SubtitleSyncStatus::NeedsDownload;
-    for (start, secs) in windows {
-        let request = |centre| SpeechRequest {
-            path: &video,
-            stream: req.audio_ff_index,
-            start_secs: start,
-            secs,
-            centre,
-        };
-        let enough = |pcm: &Vec<i16>| pcm.len() as f64 >= secs * f64::from(SPEECH_RATE) * 0.5;
-        let mut pcm = decode_speech(&tools, &request(req.audio_channels >= 5)).await;
-        // A layout without a centre channel after all: the whole mix.
-        if req.audio_channels >= 5 && !pcm.as_ref().is_ok_and(enough) {
-            pcm = decode_speech(&tools, &request(false)).await;
-        }
-        let pcm = match pcm {
-            Ok(pcm) if enough(&pcm) => pcm,
-            Ok(_) => continue,
-            Err(e) => {
+    let read = |start, secs| {
+        let (tools, video) = (&tools, &video);
+        async move {
+            decode_speech_window(
+                tools,
+                video,
+                req.audio_ff_index,
+                req.audio_channels,
+                start,
+                secs,
+            )
+            .await
+            .map_err(|e| {
                 tracing::debug!(error = %e, "subtitle sync: audio decode failed");
                 tracing::warn!(target: "phoenix_diag::subtitles.sync::decode", "audio decode failed");
-                return Ok(done(SubtitleSyncStatus::Unavailable, current));
-            }
-        };
-        let cues = cues.clone();
-        let outcome = tokio::task::spawn_blocking(move || {
-            let speech = sync::speech_frames(&pcm, SPEECH_RATE);
-            sync::fit_timing(&speech, start, &cues, current)
-        })
-        .await?;
-        tracing::info!(start, secs, ?outcome, "subtitle sync");
-        match outcome {
-            SyncOutcome::Improved { timing, .. } => {
-                return Ok(done(SubtitleSyncStatus::Improved, timing));
-            }
-            SyncOutcome::AlreadyInSync => {
-                return Ok(done(SubtitleSyncStatus::AlreadyInSync, current));
-            }
-            SyncOutcome::NoBetterFit => status = SubtitleSyncStatus::NoBetterFit,
-            SyncOutcome::NotEnoughData if status != SubtitleSyncStatus::NoBetterFit => {
-                status = SubtitleSyncStatus::NotEnoughSpeech;
-            }
-            SyncOutcome::NotEnoughData => {}
+                SyncError::Decode
+            })
         }
+    };
+    let run = match sync::sync_to_audio(cues.into(), &windows, current, SPEECH_RATE, read).await {
+        Ok(run) => run,
+        Err(SyncError::Decode) => return Ok(done(SubtitleSyncStatus::Unavailable, current)),
+        Err(SyncError::Task(e)) => return Err(e.into()),
+    };
+    tracing::info!(tries = ?run.tries, "subtitle sync");
+    Ok(match run.outcome {
+        Some(SyncOutcome::Improved { timing, .. }) => done(SubtitleSyncStatus::Improved, timing),
+        Some(SyncOutcome::AlreadyInSync) => done(SubtitleSyncStatus::AlreadyInSync, current),
+        Some(SyncOutcome::NoBetterFit) => done(SubtitleSyncStatus::NoBetterFit, current),
+        Some(SyncOutcome::NotEnoughData) => done(SubtitleSyncStatus::NotEnoughSpeech, current),
+        None => done(SubtitleSyncStatus::NeedsDownload, current),
+    })
+}
+
+/// Why [`sync::sync_to_audio`] stopped early.
+enum SyncError {
+    /// FFmpeg could not read the audio.
+    Decode,
+    /// The fit's worker thread failed.
+    Task(tokio::task::JoinError),
+}
+
+impl From<tokio::task::JoinError> for SyncError {
+    fn from(e: tokio::task::JoinError) -> Self {
+        Self::Task(e)
     }
-    Ok(done(status, current))
 }

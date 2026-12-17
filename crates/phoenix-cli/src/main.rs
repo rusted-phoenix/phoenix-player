@@ -9,6 +9,8 @@
 //! phoenix stream "magnet:?xt=..." --season 1 --episode 4
 //! ```
 
+mod subsync;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use phoenix_catalog::{CatalogClient, ListQuery, Sort};
@@ -115,6 +117,45 @@ enum Command {
         /// Exit after this many seconds.
         #[arg(long)]
         seconds: Option<u64>,
+    },
+    /// Sync a subtitle file to a video's speech, as the player's "Sync automatically" does.
+    SyncSubs {
+        /// The video file.
+        video: PathBuf,
+        /// The subtitle file (SRT, VTT, ASS).
+        subtitle: PathBuf,
+        /// Playback position, seconds.
+        #[arg(long, default_value_t = 600.0)]
+        position: f64,
+        /// FFmpeg index of the audio stream (default: the main one).
+        #[arg(long)]
+        audio: Option<u32>,
+        /// Current subtitle delay, seconds.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        delay: f64,
+        /// Current subtitle speed.
+        #[arg(long, default_value_t = 1.0)]
+        speed: f64,
+        /// Downloaded parts in seconds, e.g. `0-900,2000-2600` (default: all).
+        #[arg(long)]
+        have: Option<String>,
+    },
+    /// Damage a subtitle known to fit in many ways and check that sync repairs each, then
+    /// check that subtitles of other films get no timing.
+    SyncBench {
+        /// The video file.
+        video: PathBuf,
+        /// A subtitle that fits the video.
+        truth: PathBuf,
+        /// Subtitles of other films.
+        #[arg(long)]
+        wrong: Vec<PathBuf>,
+        /// FFmpeg index of the audio stream (default: the main one).
+        #[arg(long)]
+        audio: Option<u32>,
+        /// Fewer damages.
+        #[arg(long)]
+        quick: bool,
     },
 }
 
@@ -243,6 +284,36 @@ async fn main() -> std::process::ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    match cli.command {
+        Command::SyncSubs {
+            video,
+            subtitle,
+            position,
+            audio,
+            delay,
+            speed,
+            have,
+        } => {
+            let current = phoenix_subtitles::sync::Timing { delay, speed };
+            return subsync::sync_subs(
+                &video,
+                &subtitle,
+                position,
+                audio,
+                current,
+                have.as_deref(),
+            )
+            .await;
+        }
+        Command::SyncBench {
+            video,
+            truth,
+            wrong,
+            audio,
+            quick,
+        } => return subsync::bench(&video, &truth, &wrong, audio, quick).await,
+        _ => {}
+    }
     let catalog = CatalogClient::new()?;
 
     match cli.command {
@@ -346,6 +417,7 @@ async fn run(cli: Cli) -> Result<()> {
             };
             stream(&source.magnet, hint, None, dir, mpv, seconds).await?;
         }
+        Command::SyncSubs { .. } | Command::SyncBench { .. } => {}
     }
     Ok(())
 }

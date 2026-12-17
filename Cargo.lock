@@ -2359,7 +2359,9 @@ dependencies = [
  "phoenix-catalog",
  "phoenix-core",
  "phoenix-diagnostics",
+ "phoenix-subtitles",
  "phoenix-torrent",
+ "phoenix-transcode",
  "tokio",
  "tracing-subscriber",
 ]

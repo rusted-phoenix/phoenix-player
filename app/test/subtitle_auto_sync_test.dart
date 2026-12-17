@@ -40,7 +40,11 @@ void main() {
     for (final status in SubtitleSyncStatus.values.where((s) => s != SubtitleSyncStatus.improved)) {
       final r = result(status, delay: 9);
       expect(timingAfterSync(now, r), now, reason: '$status');
-      expect(subtitleSyncMessage(l, r), isNotEmpty);
+      if (status == SubtitleSyncStatus.cancelled) {
+        expect(subtitleSyncMessage(l, r), isNull, reason: 'a stopped sync says nothing');
+      } else {
+        expect(subtitleSyncMessage(l, r), isNotEmpty, reason: '$status');
+      }
     }
     expect(subtitleSyncMessage(l, result(SubtitleSyncStatus.needsDownload)), l.osdSubtitleSyncNeedsDownload);
     expect(mpvSubSpeed(25 / 23.976), '1.042709');

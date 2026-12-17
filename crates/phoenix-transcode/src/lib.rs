@@ -21,7 +21,9 @@ pub mod vtt;
 
 pub use plan::{DeviceProfile, Level, Output, Plan, Target};
 pub use probe::MediaInfo;
-pub use speech::{SPEECH_RATE, SpeechRequest, decode_speech};
+pub use speech::{
+    SPEECH_RATE, SpeechRequest, decode_speech, decode_speech_window, speech_channels,
+};
 pub use tools::{FfmpegTools, VideoEncoder};
 
 use std::collections::HashMap;

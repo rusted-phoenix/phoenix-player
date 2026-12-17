@@ -617,7 +617,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
     _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
     _trackFacts = const MpvTrackFacts();
-    // A sync fitted the last file's subtitle; the next one starts from the timing before.
+    // A sync of the last file's subtitle is no use now; the next file starts from the
+    // timing before any sync.
+    if (_syncingSubs) subs_api.cancelSubtitleSync();
     if (_timingBeforeSync case final before?) {
       _subDelaySecs = before.delay;
       _subSpeed = before.speed;
@@ -1128,7 +1130,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _syncedSubKey = subtitlePathKey(file);
         await _applySubTiming(timingAfterSync(before, result));
       }
-      _showOsd(subtitleSyncMessage(currentL10n, result));
+      if (subtitleSyncMessage(currentL10n, result) case final message?) _showOsd(message);
     } catch (e) {
       logError('subtitles.sync', e);
       if (!_disposed && mounted) _showOsd(currentL10n.osdSubtitleSyncFailed);
@@ -2689,6 +2691,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _disposed = true;
     _closing = true;
+    // A sync still reading audio for this video is no use any more (and costs a TV's CPU).
+    if (_syncingSubs) subs_api.cancelSubtitleSync();
     if (_perfStats != null && identical(PerfProbe.mediaStats, _perfStats)) {
       PerfProbe.mediaStats = null;
     }

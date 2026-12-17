@@ -3,7 +3,17 @@
 //!
 //! The player shows a cue at `cue × speed + delay` (mpv `sub-speed`, `sub-delay`). The fit
 //! tries a few frame-rate speeds and every delay near "no change", scores each by how much
-//! cue time falls on speech, and only answers with a new timing when it is clearly better.
+//! cue time falls on speech and how well cue starts meet speech starts, and only answers
+//! with a new timing when it is clearly better. [`sync_to_audio`] runs it over a few
+//! stretches of the video, the way the player does.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// After this long, [`sync_to_audio`] tries no further stretch: a slow device reading a
+/// heavy audio format (TrueHD on a TV) answers with what it has.
+pub const SYNC_BUDGET: Duration = Duration::from_secs(30);
 
 /// Length of one audio frame of the speech detector, in seconds.
 pub const FRAME_SECS: f64 = 0.01;
@@ -33,7 +43,8 @@ impl Timing {
         speed: 1.0,
     };
 
-    fn at(self, cue_time: f64) -> f64 {
+    /// Where in the video a cue time is shown.
+    pub fn at(self, cue_time: f64) -> f64 {
         cue_time * self.speed + self.delay
     }
 
@@ -64,7 +75,7 @@ pub enum SyncOutcome {
 }
 
 /// Speeds tried: as is, and the common frame-rate mix-ups (PAL 25 fps, 24 fps, 23.976 fps).
-const SPEEDS: [f64; 7] = [
+pub const SPEEDS: [f64; 7] = [
     1.0,
     25.0 / 23.976,
     23.976 / 25.0,
@@ -85,14 +96,18 @@ const MIN_CUE_SECS: f64 = 30.0;
 const MIN_ONSET: f64 = 0.15;
 /// …this much better than any timing that shows the cues more than [`PEAK_SECS`] off,
 /// and this much better than the current timing.
-const MIN_ONSET_LEAD: f64 = 0.08;
+const MIN_ONSET_LEAD: f64 = 0.10;
 const PEAK_SECS: f64 = 2.0;
-/// Timings that put this share of cue time on speech, less than the best, still compete.
-const SCORE_SLACK: f64 = 0.03;
+/// …from at least this many cue starts inside the audio (a few can fit by chance)…
+const MIN_ONSET_CUES: usize = 15;
+/// …and this many for a new speed that no second stretch could confirm.
+const UNCONFIRMED_CUES: usize = 40;
+/// Close speeds whose cue-start fits differ by no more than this are a tie.
+const TIE: f64 = 0.03;
 /// How long before the words a subtitle appears.
 const LEAD_SECS: f64 = 0.1;
 /// A found delay this close to the current one (same speed) counts as "already in sync".
-const SAME_SECS: f64 = 0.25;
+const SAME_SECS: f64 = 0.15;
 /// How long after a cue appears its words are expected to start, in frames.
 const ONSET_FRAMES: usize = 30;
 
@@ -136,7 +151,8 @@ pub fn pick_audio_window(full: &[bool], duration: f64, position: f64) -> Option<
             continue;
         }
         let secs = (b - a).min(MAX_WINDOW_SECS);
-        let start = (position - secs / 2.0).clamp(a, b - secs);
+        // max/min, not clamp: `b - secs` can round to just below `a`.
+        let start = (position - secs / 2.0).min(b - secs).max(a);
         let distance = (start + secs / 2.0 - position).abs();
         if best.is_none_or(|(d, _, s)| distance < d - 1.0 || (distance < d + 1.0 && secs > s)) {
             best = Some((distance, start, secs));
@@ -172,6 +188,232 @@ pub fn pick_audio_windows(
         }
     }
     out
+}
+
+/// One stretch of audio tried by [`sync_to_audio`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowTry {
+    /// Where it starts, seconds of video.
+    pub start: f64,
+    /// How long it is, seconds.
+    pub secs: f64,
+    /// What the fit found there; `None` when too little audio could be read.
+    pub outcome: Option<SyncOutcome>,
+    /// Time spent reading the audio, seconds.
+    pub decode_secs: f64,
+    /// Time spent finding speech and fitting, seconds.
+    pub fit_secs: f64,
+    /// Fitted together with the stretch before it, to confirm that one's answer.
+    pub joint: bool,
+}
+
+/// What [`sync_to_audio`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncRun {
+    /// The answer: the first new or confirmed timing, else "no better fit" if any stretch
+    /// was judged, else "not enough data"; `None` when no stretch had audio to read.
+    pub outcome: Option<SyncOutcome>,
+    /// Every stretch tried, in order.
+    pub tries: Vec<WindowTry>,
+}
+
+/// Fits `cues` to the audio of `windows` in turn (from [`pick_audio_windows`]) and stops
+/// at the first clear answer. `audio(start, secs)` reads that stretch as mono samples at
+/// `rate`, one or more takes best first (a surround track's centre channel, then its whole
+/// mix), or `None` when too little of it is there.
+pub async fn sync_to_audio<A, F, E>(
+    cues: Arc<[Cue]>,
+    windows: &[(f64, f64)],
+    current: Timing,
+    rate: u32,
+    audio: A,
+) -> Result<SyncRun, E>
+where
+    A: FnMut(f64, f64) -> F,
+    F: Future<Output = Result<Option<Vec<Vec<i16>>>, E>>,
+    E: From<tokio::task::JoinError>,
+{
+    sync_within(SYNC_BUDGET, cues, windows, current, rate, audio).await
+}
+
+/// [`sync_to_audio`] that starts no new stretch once `budget` is spent (but still lets
+/// one confirm an answer).
+async fn sync_within<A, F, E>(
+    budget: Duration,
+    cues: Arc<[Cue]>,
+    windows: &[(f64, f64)],
+    current: Timing,
+    rate: u32,
+    mut audio: A,
+) -> Result<SyncRun, E>
+where
+    A: FnMut(f64, f64) -> F,
+    F: Future<Output = Result<Option<Vec<Vec<i16>>>, E>>,
+    E: From<tokio::task::JoinError>,
+{
+    let mut run = SyncRun {
+        outcome: None,
+        tries: Vec::new(),
+    };
+    // An answer another stretch should confirm, with the speech it came from.
+    let mut pending: Option<(Arc<[bool]>, f64, Fit)> = None;
+    let since = Instant::now();
+    for &(start, secs) in windows {
+        if pending.is_none() && since.elapsed() > budget {
+            break;
+        }
+        let began = Instant::now();
+        let pcm = audio(start, secs).await?;
+        let decode_secs = began.elapsed().as_secs_f64();
+        let Some(pcm) = pcm else {
+            run.tries.push(WindowTry {
+                start,
+                secs,
+                outcome: None,
+                decode_secs,
+                fit_secs: 0.0,
+                joint: false,
+            });
+            continue;
+        };
+        let began = Instant::now();
+        let cues = Arc::clone(&cues);
+        let earlier = pending.as_ref().map(|(s, at, _)| (Arc::clone(s), *at));
+        let (speech, fit) = tokio::task::spawn_blocking(move || {
+            let mut last = None;
+            for take in pcm {
+                let speech: Arc<[bool]> = speech_frames(&take, rate).into();
+                let here = Segment {
+                    speech: &speech,
+                    start,
+                };
+                let fit = match &earlier {
+                    Some((before, at)) => fit_segments(
+                        &[
+                            Segment {
+                                speech: before,
+                                start: *at,
+                            },
+                            here,
+                        ],
+                        &cues,
+                        current,
+                    ),
+                    None => fit_segments(&[here], &cues, current),
+                };
+                let answered = matches!(
+                    fit.outcome,
+                    SyncOutcome::Improved { .. } | SyncOutcome::AlreadyInSync
+                );
+                // A take that judged beats one with too little speech to judge.
+                let judged = fit.outcome != SyncOutcome::NotEnoughData;
+                if answered || last.is_none() || judged {
+                    last = Some((speech, fit));
+                }
+                if answered {
+                    break;
+                }
+            }
+            last
+        })
+        .await?
+        .unzip();
+        let (Some(speech), Some(fit)) = (speech, fit) else {
+            continue;
+        };
+        run.tries.push(WindowTry {
+            start,
+            secs,
+            outcome: Some(fit.outcome),
+            decode_secs,
+            fit_secs: began.elapsed().as_secs_f64(),
+            joint: pending.is_some(),
+        });
+        if let Some((_, _, first)) = pending.take() {
+            // Both stretches together decide; if they are not clear together (a loud
+            // second stretch), the first one's answer stands if it can alone.
+            run.outcome = Some(match fit.outcome {
+                SyncOutcome::Improved { .. } | SyncOutcome::AlreadyInSync => fit.outcome,
+                _ => unconfirmed(first, current),
+            });
+            return Ok(run);
+        }
+        match fit.outcome {
+            SyncOutcome::Improved { .. } | SyncOutcome::AlreadyInSync => {
+                run.outcome = Some(fit.outcome);
+                if fit.settled {
+                    return Ok(run);
+                }
+                pending = Some((speech, start, fit));
+            }
+            SyncOutcome::NoBetterFit => run.outcome = Some(fit.outcome),
+            SyncOutcome::NotEnoughData => {
+                if run.outcome.is_none() {
+                    run.outcome = Some(fit.outcome);
+                }
+            }
+        }
+    }
+    // No other stretch to confirm with: the answer stands if it can alone.
+    if let Some((_, _, first)) = pending {
+        run.outcome = Some(unconfirmed(first, current));
+    }
+    Ok(run)
+}
+
+/// An answer no second stretch confirmed: kept when it keeps the current speed (close
+/// speeds then agree around here), or rests on enough cues.
+fn unconfirmed(fit: Fit, current: Timing) -> SyncOutcome {
+    let new_speed = matches!(
+        fit.outcome,
+        SyncOutcome::Improved { timing, .. } if (timing.speed - current.speed).abs() > 1e-6
+    );
+    if !new_speed || fit.cues >= UNCONFIRMED_CUES {
+        fit.outcome
+    } else {
+        SyncOutcome::NoBetterFit
+    }
+}
+
+/// A subtitle file's text: UTF-16 (with a byte-order mark, or plainly so from its zero
+/// bytes) or else UTF-8. Cue times are ASCII, so a legacy 8-bit encoding only garbles
+/// the words, which sync does not read.
+pub fn subtitle_text(bytes: &[u8]) -> String {
+    let utf16 = |little: bool, body: &[u8]| {
+        let units: Vec<u16> = body
+            .chunks_exact(2)
+            .map(|b| {
+                if little {
+                    u16::from_le_bytes([b[0], b[1]])
+                } else {
+                    u16::from_be_bytes([b[0], b[1]])
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, body @ ..] => return utf16(true, body),
+        [0xFE, 0xFF, body @ ..] => return utf16(false, body),
+        _ => {}
+    }
+    // No mark: ASCII digits and arrows in UTF-16 put a zero byte beside each.
+    let head = &bytes[..bytes.len().min(4096)];
+    let zeros = |odd: bool| {
+        head.iter()
+            .skip(usize::from(odd))
+            .step_by(2)
+            .filter(|&&b| b == 0)
+            .count()
+    };
+    let pairs = head.len() / 2;
+    if pairs >= 16 && zeros(true) * 10 > pairs * 4 && zeros(false) * 10 < pairs {
+        return utf16(true, bytes);
+    }
+    if pairs >= 16 && zeros(false) * 10 > pairs * 4 && zeros(true) * 10 < pairs {
+        return utf16(false, bytes);
+    }
+    String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)).into_owned()
 }
 
 /// Reads cue times from SubRip, WebVTT or ASS/SSA text. Cues with no spoken words
@@ -310,6 +552,28 @@ fn fill_runs(frames: &mut [bool], value: bool, max_len: usize) {
     }
 }
 
+/// A stretch of audio with the speech found in it ([`speech_frames`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Segment<'a> {
+    /// Speech flags, one per [`FRAME_SECS`].
+    pub speech: &'a [bool],
+    /// Where the first frame is, seconds of video.
+    pub start: f64,
+}
+
+/// What [`fit_segments`] found, and whether it can stand on its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// The answer.
+    pub outcome: SyncOutcome,
+    /// `false` when another stretch of the film should confirm it: a new speed found in
+    /// one stretch, or close speeds (0.1 % apart) that fit alike here but drift apart
+    /// over the film.
+    pub settled: bool,
+    /// Cue starts the answer rests on.
+    pub cues: usize,
+}
+
 /// Finds the subtitle timing that puts `cues` on the speech in `speech` (frames of
 /// [`FRAME_SECS`], the first at `window_start` seconds of the video), compared with the
 /// player's `current` timing.
@@ -319,184 +583,329 @@ pub fn fit_timing(
     cues: &[Cue],
     current: Timing,
 ) -> SyncOutcome {
-    let frames = speech.len();
-    if (frames as f64) * FRAME_SECS < MIN_AUDIO_SECS {
-        return SyncOutcome::NotEnoughData;
-    }
-    let mut prefix = Vec::with_capacity(frames + 1);
-    prefix.push(0u32);
-    for &s in speech {
-        let last = prefix.last().copied().unwrap_or(0);
-        prefix.push(last + u32::from(s));
-    }
-    let chance = f64::from(prefix[frames]) / frames as f64;
-    if chance < 0.05 {
-        return SyncOutcome::NotEnoughData;
-    }
-    let scorer = Scorer {
-        prefix: &prefix,
-        window_start,
+    fit_segments(
+        &[Segment {
+            speech,
+            start: window_start,
+        }],
         cues,
-        min_frames: (MIN_CUE_SECS / FRAME_SECS) as u32,
+        current,
+    )
+    .outcome
+}
+
+/// Like [`fit_timing`], over several stretches at once: one timing has to fit them all,
+/// which tells close speeds apart when the stretches are far apart.
+pub fn fit_segments(segments: &[Segment<'_>], cues: &[Cue], current: Timing) -> Fit {
+    let done = |outcome| Fit {
+        outcome,
+        settled: true,
+        cues: 0,
     };
+    let frames: usize = segments.iter().map(|s| s.speech.len()).sum();
+    if (frames as f64) * FRAME_SECS < MIN_AUDIO_SECS {
+        return done(SyncOutcome::NotEnoughData);
+    }
+    let speech: usize = segments
+        .iter()
+        .map(|s| s.speech.iter().filter(|&&x| x).count())
+        .sum();
+    let chance = speech as f64 / frames as f64;
+    if chance < 0.05 {
+        return done(SyncOutcome::NotEnoughData);
+    }
+    let scorer = Scorer::new(segments, cues, current);
     let Some(before) = scorer.score(current) else {
-        return SyncOutcome::NotEnoughData;
+        return done(SyncOutcome::NotEnoughData);
     };
+
     let mut candidates: Vec<Candidate> = Vec::new();
     for speed in SPEEDS {
         let steps = (SEARCH_SECS / COARSE_SECS) as i32;
-        // (delay, share of cue time on speech, cue-start fit) every 0.1 s.
-        let coarse: Vec<(f64, f64, f64)> = (-steps..=steps)
+        // (delay, cue-start fit) every 0.1 s, for delays that put enough cues on the audio.
+        let coarse: Vec<(f64, f64)> = (-steps..=steps)
             .filter_map(|k| {
                 let timing = Timing {
                     delay: f64::from(k) * COARSE_SECS,
                     speed,
                 };
                 scorer
-                    .score(timing)
-                    .map(|s| (timing.delay, s, scorer.onset(timing)))
+                    .covers(timing)
+                    .then(|| (timing.delay, scorer.onset(timing)))
             })
             .collect();
-        let top = coarse.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
-        // Cues outlast their words and a soundtrack is loud throughout, so many delays
-        // put about as much cue time on "speech": of those, the one where cues start as
-        // speech starts (subtitles appear with the words, then linger).
-        let best_of = |options: &mut dyn Iterator<Item = (f64, f64, f64)>| {
-            options
-                .filter(|c| c.1 >= top - SCORE_SLACK)
-                .max_by(|a, b| a.2.total_cmp(&b.2))
-        };
-        let Some((rough, _, _)) = best_of(&mut coarse.iter().copied()) else {
+        let Some(&(rough, _)) = coarse.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
             continue;
         };
-        let mut fine = (-20..=20).filter_map(|k| {
-            let timing = Timing {
-                delay: rough + f64::from(k) * FRAME_SECS,
-                speed,
-            };
-            scorer
-                .score(timing)
-                .map(|s| (timing.delay, s, scorer.onset(timing)))
-        });
-        let Some((delay, score, onset)) = best_of(&mut fine) else {
+        // Then to the frame around it.
+        let Some((delay, onset)) = (-20..=20)
+            .map(|k| {
+                let delay = rough + f64::from(k) * FRAME_SECS;
+                (delay, scorer.onset(Timing { delay, speed }))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
             continue;
         };
-        // The best cue-start fit of this speed with a clearly different delay.
+        // The best fit of this speed with a clearly different delay.
         let away = coarse
             .iter()
             .filter(|c| (c.0 - delay).abs() > PEAK_SECS)
-            .map(|c| c.2)
+            .map(|c| c.1)
             .fold(f64::NEG_INFINITY, f64::max);
         candidates.push(Candidate {
             timing: Timing { delay, speed },
-            score,
             onset,
             away,
         });
     }
-    // In a film, music and effects are loud too: the share of cue time on "speech" is
-    // much the same for every timing. Where cues start as speech starts is what stands
-    // out, and also tells close speeds (25/24 against 25/23.976) apart.
-    let top = candidates
+    // Music and effects are loud too, so the share of cue time on "speech" is much the
+    // same for every timing; where cues start as speech starts is what stands out.
+    let Some(top) = candidates
         .iter()
-        .map(|c| c.score)
-        .fold(f64::NEG_INFINITY, f64::max);
-    let Some(best) = candidates
-        .iter()
-        .filter(|c| c.score >= top - SCORE_SLACK)
         .max_by(|a, b| a.onset.total_cmp(&b.onset))
+        .copied()
     else {
-        return SyncOutcome::NotEnoughData;
+        return done(SyncOutcome::NotEnoughData);
     };
-    let window_end = window_start + frames as f64 * FRAME_SECS;
-    // Another speed that puts the window's cues somewhere else is a rival; a close speed
-    // that shows them at about the same times is the same answer.
+    let edges: Vec<f64> = segments
+        .iter()
+        .flat_map(|s| [s.start, s.start + s.speech.len() as f64 * FRAME_SECS])
+        .collect();
+    // Shows the stretches' cues more than [`PEAK_SECS`] elsewhere than `top`.
+    let elsewhere = |c: &Candidate| {
+        edges
+            .iter()
+            .any(|&v| (c.timing.cue_at(v) - top.timing.cue_at(v)).abs() > PEAK_SECS)
+    };
     let rival = candidates
         .iter()
-        .filter(|c| c.timing.speed != best.timing.speed)
-        .filter(|c| {
-            [window_start, window_end]
-                .iter()
-                .any(|&v| (c.timing.cue_at(v) - best.timing.cue_at(v)).abs() > PEAK_SECS)
-        })
+        .filter(|c| c.timing.speed != top.timing.speed && elsewhere(c))
         .map(|c| c.onset)
-        .fold(best.away, f64::max);
-    if best.onset < MIN_ONSET || best.onset - rival < MIN_ONSET_LEAD {
-        return SyncOutcome::NoBetterFit;
+        .fold(top.away, f64::max);
+    if top.onset < MIN_ONSET
+        || top.onset - rival < MIN_ONSET_LEAD
+        || scorer.onset_cues(top.timing) < MIN_ONSET_CUES
+    {
+        return done(SyncOutcome::NoBetterFit);
     }
+    // Close speeds that fit about as well here but would drift apart later in the film:
+    // keep the current speed if it is one of them, else the more common mix-up, and ask
+    // for another stretch to settle it.
+    let (first, last) = scorer.cue_span();
+    let drifts = |c: &Candidate| {
+        [first, last]
+            .iter()
+            .any(|&t| (c.timing.at(t) - top.timing.at(t)).abs() > SAME_SECS)
+    };
+    let tied: Vec<Candidate> = candidates
+        .iter()
+        .filter(|c| !elsewhere(c) && top.onset - c.onset <= TIE)
+        .copied()
+        .collect();
+    let ambiguous = tied.iter().any(drifts);
+    let best = if ambiguous {
+        tied.iter()
+            .min_by_key(|c| {
+                if (c.timing.speed - current.speed).abs() < 1e-6 {
+                    0
+                } else {
+                    1 + SPEEDS
+                        .iter()
+                        .position(|&s| s == c.timing.speed)
+                        .unwrap_or(SPEEDS.len())
+                }
+            })
+            .copied()
+            .unwrap_or(top)
+    } else {
+        top
+    };
+    let same_speed = (best.timing.speed - current.speed).abs() < 1e-6;
+    let settled = !ambiguous && (same_speed || segments.len() > 1);
+    let cues = scorer.onset_cues(best.timing);
     // Subtitles appear a moment before the words.
     let timing = Timing {
         delay: best.timing.delay - LEAD_SECS,
         speed: best.timing.speed,
     };
-    let middle = window_start + frames as f64 * FRAME_SECS / 2.0;
-    let same_speed = (timing.speed - current.speed).abs() < 1e-6;
-    if same_speed && (timing.at(middle) - current.at(middle)).abs() < SAME_SECS {
-        return SyncOutcome::AlreadyInSync;
+    let in_sync = same_speed
+        && segments.iter().all(|s| {
+            let middle = s.start + s.speech.len() as f64 * FRAME_SECS / 2.0;
+            (timing.at(middle) - current.at(middle)).abs() < SAME_SECS
+        });
+    if in_sync {
+        return Fit {
+            outcome: SyncOutcome::AlreadyInSync,
+            settled,
+            cues,
+        };
     }
     if best.onset - scorer.onset(current) < MIN_ONSET_LEAD {
-        return SyncOutcome::NoBetterFit;
+        return done(SyncOutcome::NoBetterFit);
     }
-    SyncOutcome::Improved {
-        timing,
-        score: best.score,
-        before,
+    Fit {
+        outcome: SyncOutcome::Improved {
+            timing,
+            score: scorer.score(timing).unwrap_or(before),
+            before,
+        },
+        settled,
+        cues,
     }
 }
 
 /// The best timing found for one speed.
+#[derive(Debug, Clone, Copy)]
 struct Candidate {
     timing: Timing,
-    /// Share of cue time on speech.
-    score: f64,
     /// How well cue starts meet speech starts ([`Scorer::onset`]).
     onset: f64,
     /// The best onset of this speed with a delay more than [`PEAK_SECS`] away.
     away: f64,
 }
 
-struct Scorer<'a> {
-    prefix: &'a [u32],
-    window_start: f64,
-    cues: &'a [Cue],
+/// One stretch of audio for [`Scorer`]: running speech count and the cues that can land
+/// on it.
+struct Track {
+    prefix: Vec<u32>,
+    start: f64,
+    cues: Vec<Cue>,
+}
+
+struct Scorer {
+    tracks: Vec<Track>,
+    /// First and last cue time of the whole subtitle.
+    span: (f64, f64),
     min_frames: u32,
 }
 
-impl Scorer<'_> {
+impl Scorer {
+    fn new(segments: &[Segment<'_>], cues: &[Cue], current: Timing) -> Self {
+        // Only cues that some searched timing (or the current one) can put on a stretch;
+        // the rest are skipped in every one of the thousands of tries.
+        let mut timings: Vec<Timing> = SPEEDS
+            .iter()
+            .flat_map(|&speed| {
+                [-1.0, 1.0].map(|side| Timing {
+                    delay: side * (SEARCH_SECS + PEAK_SECS),
+                    speed,
+                })
+            })
+            .collect();
+        timings.push(current);
+        let tracks = segments
+            .iter()
+            .map(|s| {
+                let end = s.start + s.speech.len() as f64 * FRAME_SECS;
+                let lo = timings
+                    .iter()
+                    .map(|t| t.cue_at(s.start))
+                    .fold(f64::INFINITY, f64::min)
+                    - 1.0;
+                let hi = timings
+                    .iter()
+                    .map(|t| t.cue_at(end))
+                    .fold(f64::NEG_INFINITY, f64::max)
+                    + 1.0;
+                let mut prefix = Vec::with_capacity(s.speech.len() + 1);
+                prefix.push(0u32);
+                for &x in s.speech {
+                    let last = prefix.last().copied().unwrap_or(0);
+                    prefix.push(last + u32::from(x));
+                }
+                Track {
+                    prefix,
+                    start: s.start,
+                    cues: cues
+                        .iter()
+                        .filter(|c| c.end >= lo && c.start <= hi)
+                        .copied()
+                        .collect(),
+                }
+            })
+            .collect();
+        let first = cues.iter().map(|c| c.start).fold(f64::INFINITY, f64::min);
+        let last = cues.iter().map(|c| c.end).fold(f64::NEG_INFINITY, f64::max);
+        Self {
+            tracks,
+            span: (first.min(last), last.max(first)),
+            min_frames: (MIN_CUE_SECS / FRAME_SECS) as u32,
+        }
+    }
+
+    fn cue_span(&self) -> (f64, f64) {
+        self.span
+    }
+
+    /// Cue frames inside the audio and how many of them are on speech.
+    fn coverage(&self, timing: Timing) -> (u32, u32) {
+        let (mut total, mut on_speech) = (0u32, 0u32);
+        for track in &self.tracks {
+            let frames = track.prefix.len() - 1;
+            let frame_of = |t: f64| {
+                let f = ((timing.at(t) - track.start) / FRAME_SECS).round();
+                f.clamp(0.0, frames as f64) as usize
+            };
+            for cue in &track.cues {
+                let (a, b) = (frame_of(cue.start), frame_of(cue.end));
+                if b > a {
+                    total += (b - a) as u32;
+                    on_speech += track.prefix[b] - track.prefix[a];
+                }
+            }
+        }
+        (total, on_speech)
+    }
+
+    /// Enough cue time lands inside the audio to judge `timing`.
+    fn covers(&self, timing: Timing) -> bool {
+        self.coverage(timing).0 >= self.min_frames
+    }
+
     /// Share of the cue time inside the audio that falls on speech; `None` when too
     /// little cue time lands inside the audio.
     fn score(&self, timing: Timing) -> Option<f64> {
-        let frames = self.prefix.len() - 1;
-        let frame_of = |t: f64| {
-            let f = ((timing.at(t) - self.window_start) / FRAME_SECS).round();
-            f.clamp(0.0, frames as f64) as usize
-        };
-        let (mut total, mut on_speech) = (0u32, 0u32);
-        for cue in self.cues {
-            let (a, b) = (frame_of(cue.start), frame_of(cue.end));
-            if b > a {
-                total += (b - a) as u32;
-                on_speech += self.prefix[b] - self.prefix[a];
-            }
-        }
+        let (total, on_speech) = self.coverage(timing);
         (total >= self.min_frames).then(|| f64::from(on_speech) / f64::from(total))
+    }
+
+    /// How many cue starts [`Scorer::onset`] judges for `timing`.
+    fn onset_cues(&self, timing: Timing) -> usize {
+        self.tracks
+            .iter()
+            .map(|track| {
+                let frames = (track.prefix.len() - 1) as f64;
+                track
+                    .cues
+                    .iter()
+                    .filter(|cue| {
+                        let f = ((timing.at(cue.start) - track.start) / FRAME_SECS).round();
+                        f >= ONSET_FRAMES as f64 && f + ONSET_FRAMES as f64 <= frames
+                    })
+                    .count()
+            })
+            .sum()
     }
 
     /// How well cue starts sit on speech starts: speech just after each start, minus
     /// speech just before it (−1 to 1).
     fn onset(&self, timing: Timing) -> f64 {
-        let frames = self.prefix.len() - 1;
-        let speech =
-            |a: usize, b: usize| f64::from(self.prefix[b.min(frames)] - self.prefix[a.min(frames)]);
         let (mut sum, mut n) = (0.0, 0usize);
-        for cue in self.cues {
-            let f = ((timing.at(cue.start) - self.window_start) / FRAME_SECS).round();
-            if f < ONSET_FRAMES as f64 || f + ONSET_FRAMES as f64 > frames as f64 {
-                continue;
+        for track in &self.tracks {
+            let frames = track.prefix.len() - 1;
+            let speech = |a: usize, b: usize| {
+                f64::from(track.prefix[b.min(frames)] - track.prefix[a.min(frames)])
+            };
+            for cue in &track.cues {
+                let f = ((timing.at(cue.start) - track.start) / FRAME_SECS).round();
+                if f < ONSET_FRAMES as f64 || f + ONSET_FRAMES as f64 > frames as f64 {
+                    continue;
+                }
+                let f = f as usize;
+                sum += speech(f, f + ONSET_FRAMES) - speech(f - ONSET_FRAMES, f);
+                n += 1;
             }
-            let f = f as usize;
-            sum += speech(f, f + ONSET_FRAMES) - speech(f - ONSET_FRAMES, f);
-            n += 1;
         }
         if n == 0 {
             0.0
@@ -608,6 +1017,27 @@ mod tests {
     }
 
     #[test]
+    fn a_part_just_long_enough_does_not_crash_on_rounding() {
+        // Downloaded 150–510 s of a 5262.378 s video: b − secs came out a hair below a,
+        // and `clamp` panicked.
+        let d = 5262.378;
+        let full: Vec<bool> = (0..1000)
+            .map(|i| {
+                let (a, b) = (i as f64 * d / 1000.0, (i + 1) as f64 * d / 1000.0);
+                (150.0..=510.0).contains(&a) && b <= 510.0
+            })
+            .collect();
+        let Some((start, secs)) = pick_audio_window(&full, d, 210.0) else {
+            panic!("no window");
+        };
+        assert!(
+            (start - 172.6).abs() < 0.1 && secs > 300.0,
+            "{start} {secs}"
+        );
+        assert_eq!(pick_audio_windows(&full, d, 210.0, 3).len(), 1);
+    }
+
+    #[test]
     fn other_parts_of_the_film_are_tried_after_the_playhead() {
         let full = vec![true; 100];
         // 100 minutes, at minute 70: then minutes 25 and 50; 75 overlaps the first.
@@ -627,6 +1057,29 @@ mod tests {
             vec![(300.0, 600.0)]
         );
         assert!(pick_audio_windows(&[false; 100], 6000.0, 600.0, 3).is_empty());
+    }
+
+    #[test]
+    fn utf16_subtitles_are_read_with_or_without_a_mark() {
+        let srt = "1\r\n00:00:01,500 --> 00:00:03,000\r\nHéllo there\r\n\r\n\
+                   2\r\n00:00:04,000 --> 00:00:06,250\r\nGeneral Kenobi\r\n";
+        let le: Vec<u8> = srt.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let be: Vec<u8> = srt.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for bytes in [
+            [&[0xFF, 0xFE][..], &le].concat(),
+            [&[0xFE, 0xFF][..], &be].concat(),
+            le.clone(),
+            be.clone(),
+            [&[0xEF, 0xBB, 0xBF][..], srt.as_bytes()].concat(),
+            srt.as_bytes().to_vec(),
+        ] {
+            let text = subtitle_text(&bytes);
+            assert_eq!(text, srt);
+            assert_eq!(parse_cues(&text).len(), 2);
+        }
+        // Latin-1 words do not hide the times.
+        let latin1 = b"1\n00:00:01,000 --> 00:00:02,000\nCaf\xe9 cr\xe8me\n";
+        assert_eq!(parse_cues(&subtitle_text(latin1)).len(), 1);
     }
 
     #[test]
@@ -842,6 +1295,126 @@ mod tests {
             fit_timing(&noise, 1200.0, &cues, Timing::AS_IS),
             SyncOutcome::NoBetterFit
         );
+    }
+
+    #[test]
+    fn close_speeds_are_settled_by_a_second_stretch_far_away() {
+        // 24 against 23.976 fps: 0.1 % apart, 0.3 s over five minutes, 3.6 s over an hour.
+        let cues = dialogue(41, 0.0, 6000.0);
+        let truth = Timing {
+            delay: 1.5,
+            speed: 24.0 / 23.976,
+        };
+        let early = speech_for(&cues, truth, 300.0, 300.0, 42);
+        let late = speech_for(&cues, truth, 4200.0, 300.0, 43);
+        let first = Segment {
+            speech: &early,
+            start: 300.0,
+        };
+        let one = fit_segments(&[first], &cues, Timing::AS_IS);
+        // One short stretch cannot tell, so it asks for another.
+        assert!(!one.settled, "{one:?}");
+        let second = Segment {
+            speech: &late,
+            start: 4200.0,
+        };
+        let both = fit_segments(&[first, second], &cues, Timing::AS_IS);
+        assert!(both.settled);
+        assert_found(both.outcome, truth);
+    }
+
+    const TEST_RATE: u32 = 16_000;
+
+    /// Audio samples at [`TEST_RATE`] that the detector reads as `speech`.
+    fn pcm_for(speech: &[bool], seed: u64) -> Vec<i16> {
+        let mut r = Lcg(seed);
+        let per = (f64::from(TEST_RATE) * FRAME_SECS) as usize;
+        speech
+            .iter()
+            .flat_map(|&s| {
+                let level = if s { 8000.0 } else { 150.0 };
+                (0..per)
+                    .map(|_| ((r.next() * 2.0 - 1.0) * level) as i16)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_silent_centre_channel_falls_back_to_the_mix() {
+        let cues: Arc<[Cue]> = dialogue(51, 0.0, 3000.0).into();
+        let truth = Timing {
+            delay: -2.4,
+            speed: 1.0,
+        };
+        let (start, secs) = (900.0, 300.0);
+        let mix = pcm_for(&speech_for(&cues, truth, start, secs, 52), 53);
+        let quiet_centre = pcm_for(&vec![false; (secs / FRAME_SECS) as usize], 54);
+        let run = sync_to_audio(cues, &[(start, secs)], Timing::AS_IS, TEST_RATE, |_, _| {
+            let takes = vec![quiet_centre.clone(), mix.clone()];
+            async move { Ok::<_, tokio::task::JoinError>(Some(takes)) }
+        })
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+        let Some(outcome) = run.outcome else {
+            panic!("no outcome")
+        };
+        assert_found(outcome, truth);
+    }
+
+    #[tokio::test]
+    async fn a_new_speed_is_confirmed_with_the_next_stretch() {
+        let cues: Arc<[Cue]> = dialogue(61, 0.0, 6000.0).into();
+        let truth = Timing {
+            delay: 0.8,
+            speed: 25.0 / 23.976,
+        };
+        let windows = [(1500.0, 600.0), (3000.0, 600.0), (4500.0, 600.0)];
+        let audio: Vec<Vec<i16>> = windows
+            .iter()
+            .zip(70..)
+            .map(|(&(s, l), seed)| pcm_for(&speech_for(&cues, truth, s, l, seed), seed))
+            .collect();
+        let run = sync_to_audio(cues, &windows, Timing::AS_IS, TEST_RATE, |start, _| {
+            let i = windows.iter().position(|w| w.0 == start).unwrap_or(0);
+            let take = audio[i].clone();
+            async move { Ok::<_, tokio::task::JoinError>(Some(vec![take])) }
+        })
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+        // The first stretch found it, the second confirmed it together with the first.
+        assert_eq!(run.tries.len(), 2, "{:?}", run.tries);
+        assert!(run.tries[1].joint);
+        let Some(outcome) = run.outcome else {
+            panic!("no outcome")
+        };
+        assert_found(outcome, truth);
+    }
+
+    #[tokio::test]
+    async fn a_slow_read_stops_trying_further_stretches() {
+        let cues: Arc<[Cue]> = dialogue(91, 0.0, 6000.0).into();
+        // Speech that fits no timing, read slowly: after the budget no third stretch.
+        let noise = pcm_for(&speech_for(&cues, Timing::AS_IS, 0.0, 300.0, 92), 93);
+        let windows = [(600.0, 300.0), (2000.0, 300.0), (4000.0, 300.0)];
+        let run = sync_within(
+            Duration::from_millis(30),
+            cues,
+            &windows,
+            Timing::AS_IS,
+            TEST_RATE,
+            |_, _| {
+                let take = noise.clone();
+                async move {
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                    Ok::<_, tokio::task::JoinError>(Some(vec![take]))
+                }
+            },
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(run.tries.len(), 1, "{:?}", run.tries);
+        assert_eq!(run.outcome, Some(SyncOutcome::NoBetterFit));
     }
 
     #[test]

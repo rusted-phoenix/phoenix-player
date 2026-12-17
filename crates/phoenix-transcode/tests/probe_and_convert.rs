@@ -984,9 +984,13 @@ async fn speech_audio_comes_from_the_centre_channel_at_the_asked_time() {
         secs: 12.0,
         centre,
     };
-    let pcm = phoenix_transcode::decode_speech(&tools, &request(true))
+    let both = phoenix_transcode::decode_speech(&tools, &request(true))
         .await
         .unwrap();
+    // Two channels: the centre, then the whole mix.
+    assert_eq!(phoenix_transcode::speech_channels(&request(true)), 2);
+    let pcm: Vec<i16> = both.iter().step_by(2).copied().collect();
+    let mix_too: Vec<i16> = both.iter().skip(1).step_by(2).copied().collect();
     let rate = phoenix_transcode::SPEECH_RATE as usize;
     assert!(
         (pcm.len() as i64 - 12 * rate as i64).abs() < rate as i64 / 10,
@@ -1023,5 +1027,86 @@ async fn speech_audio_comes_from_the_centre_channel_at_the_asked_time() {
         / quiet_part.len() as f64)
         .sqrt();
     assert!(level > 500.0, "downmix keeps the side channels ({level})");
+    // The mix that comes with the centre is the same downmix.
+    let quiet_too = &mix_too[2 * rate..2 * rate + rate / 2];
+    let level_too = (quiet_too.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>()
+        / quiet_too.len() as f64)
+        .sqrt();
+    assert!(
+        (level_too - level).abs() < level * 0.2,
+        "mix with the centre {level_too}, alone {level}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_stretch_read_in_parts_keeps_every_sound_at_its_time() {
+    let Some(tools) = tools() else {
+        eprintln!("no FFmpeg: skipped");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("phoenix-speech-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("bursts51.mka");
+    // FC: a 300 Hz burst for 1 s every 7 s; FL/FR: quiet noise. 200 s of AC-3 5.1.
+    let voice = r"if(lt(mod(t\,7)\,1)\,0.5*sin(2*PI*300*t)\,0)";
+    let hiss = "0.01*random(0)";
+    let source = format!("aevalsrc=exprs={hiss}|{hiss}|{voice}|0|0|0:c=5.1:s=48000:d=200");
+    let made = tokio::process::Command::new(program(&tools.ffmpeg))
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &source,
+        ])
+        .args(["-c:a", "ac3"])
+        .arg(&file)
+        .status()
+        .await
+        .unwrap();
+    assert!(made.success());
+
+    let (start, secs) = (10.0, 180.0);
+    let takes = phoenix_transcode::decode_speech_window(&tools, &file, None, 6, start, secs)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(takes.len(), 2, "centre and mix");
+    let rate = phoenix_transcode::SPEECH_RATE as usize;
+    for take in &takes {
+        assert_eq!(
+            take.len(),
+            180 * rate,
+            "exactly the stretch, however many parts"
+        );
+    }
+    // Every burst onset in the centre take is where the file has it (to 20 ms).
+    let centre = &takes[0];
+    let loud = |i: usize| {
+        let block = &centre[i..i + rate / 100];
+        (block.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / block.len() as f64).sqrt()
+            > 2000.0
+    };
+    let mut onsets = Vec::new();
+    let mut was = false;
+    for i in (0..centre.len() - rate / 100).step_by(rate / 100) {
+        let now = loud(i);
+        if now && !was {
+            onsets.push(i as f64 / rate as f64 + start);
+        }
+        was = now;
+    }
+    assert!(onsets.len() >= 25, "{} bursts", onsets.len());
+    for t in onsets {
+        let off = (t / 7.0).round() * 7.0 - t;
+        assert!(
+            off.abs() < 0.03,
+            "burst at {t:.3} s, {off:+.3} s off its time"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

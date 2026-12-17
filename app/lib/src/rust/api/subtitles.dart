@@ -10,7 +10,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `combine_in_provider_order`, `merge_subtitle_results`, `search_one`, `sync_subtitle_inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SyncError`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `from`
 
 /// Searches external subtitles for a movie (`season` and `episode` omitted) or
 /// a TV episode (`season` and `episode` provided), ordering `preferred_lang` first.
@@ -39,8 +40,14 @@ Future<String> downloadSubtitle({
 
 /// Fits a subtitle file's timing to the speech in the downloaded part of the video around
 /// the playback position (ADR 0050). Reads only parts already on disk; never fetches.
+/// One runs at a time: a new one stops the one before.
 Future<SubtitleSyncResult> syncSubtitle({required SubtitleSyncRequest req}) =>
     RustLib.instance.api.crateApiSubtitlesSyncSubtitle(req: req);
+
+/// Stops a running [`sync_subtitle`] and the FFmpeg runs reading its audio (the player
+/// closed, or moved to another video). Nothing happens when none runs.
+void cancelSubtitleSync() =>
+    RustLib.instance.api.crateApiSubtitlesCancelSubtitleSync();
 
 /// What [`sync_subtitle`] needs from the player.
 class SubtitleSyncRequest {
@@ -147,4 +154,7 @@ enum SubtitleSyncStatus {
 
   /// No FFmpeg in this build, or the audio could not be read.
   unavailable,
+
+  /// Stopped by [`cancel_subtitle_sync`] or a newer sync.
+  cancelled,
 }

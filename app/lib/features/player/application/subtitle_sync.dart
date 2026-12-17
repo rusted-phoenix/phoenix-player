@@ -46,8 +46,8 @@ class SubtitleAutoSync {
   bool get shown => onSync != null || busy;
 }
 
-/// The on-screen message after a sync.
-String subtitleSyncMessage(AppLocalizations l, SubtitleSyncResult result) => switch (result.status) {
+/// The on-screen message after a sync; none after one that was stopped.
+String? subtitleSyncMessage(AppLocalizations l, SubtitleSyncResult result) => switch (result.status) {
   SubtitleSyncStatus.improved when (result.speed - 1).abs() > 1e-6 => l.osdSubtitlesSyncedRate(
     formatSubDelay(result.delaySecs),
   ),
@@ -57,6 +57,7 @@ String subtitleSyncMessage(AppLocalizations l, SubtitleSyncResult result) => swi
   SubtitleSyncStatus.notEnoughSpeech => l.osdSubtitleSyncNotEnoughSpeech,
   SubtitleSyncStatus.needsDownload => l.osdSubtitleSyncNeedsDownload,
   SubtitleSyncStatus.unavailable => l.osdSubtitleSyncFailed,
+  SubtitleSyncStatus.cancelled => null,
 };
 
 /// The timing to show after [result], given the one in use now.
