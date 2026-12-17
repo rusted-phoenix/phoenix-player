@@ -16,7 +16,7 @@ import 'types.dart';
 void logError({required String area, required String kind}) =>
     RustLib.instance.api.crateApiDiagnosticsLogError(area: area, kind: kind);
 
-/// The whole error log as text, oldest first (empty when nothing was logged).
+/// Recent diagnostic codes and suggested checks, empty when nothing was logged.
 String errorLogText() => RustLib.instance.api.crateApiDiagnosticsErrorLogText();
 
 /// How many entries the error log holds, and how many are errors.

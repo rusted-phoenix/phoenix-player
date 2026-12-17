@@ -535,6 +535,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     });
     _logSub = _player.stream.log.listen((log) {
       if (_isVideoOutputFailure(log) && !_videoOutputFailed && !_disposed && mounted) {
+        logError('player.video', log.text.toLowerCase().contains('could not initialize video chain')
+            ? DiagnosticFailure.videoChain : DiagnosticFailure.videoOutput);
         setState(() => _videoOutputFailed = true);
       }
     });
@@ -621,6 +623,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (req.imdbId != null && req.imdbId!.isNotEmpty) {
       unawaited(_fetchOnlineSubtitles(req));
     }
+    var operation = 'player.stream';
     try {
       final info = await acquireStream<StreamInfo>(
         previous: previous,
@@ -640,6 +643,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       unawaited(_resolveNextEpisode(req));
       // Ensure NativeVideoController finished attaching vo=libmpv & texture
       // callbacks BEFORE opening the media stream so video never starts audio-only.
+      operation = 'player.video';
       await _video.platform.future;
       if (_disposed || _closing || req != _active) return;
       await _tuneForStreaming();
@@ -647,6 +651,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _attachPerfStats();
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
+      operation = req.initialCastDevice == null ? 'player.open' : 'cast.start';
       if (req.initialCastDevice != null) {
         await _startCastingTo(req.initialCastDevice!, info);
       } else {
@@ -661,7 +666,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _noSpace = short != null;
           // Short text, no Rust error chain or backtrace (e.g. the VPN kill
           // switch refusal); only a code goes to the error log.
-          _error = reportError('player', e, notify: false);
+          _error = reportError(operation, e, notify: false);
           // Couldn't open this torrent at all: offer another one right away.
           if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
         });
@@ -930,7 +935,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (e) {
       if (!_disposed && req == _active && mounted) {
         setState(() {
-          _onlineSubsError = reportError('subtitles', e, describe: currentL10n.couldNotLoadSubtitles, notify: false);
+          _onlineSubsError = reportError('subtitles.search', e, describe: currentL10n.couldNotLoadSubtitles, notify: false);
           _loadingOnlineSubs = false;
         });
       }
@@ -974,6 +979,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return true;
     } catch (e) {
       if (mounted && userInitiated && _subPicks.isLatest(ticket)) {
+        logError('subtitles.load', e);
         _showOsd(currentL10n.osdSubtitleDownloadFailed);
       }
       return false;
@@ -1198,7 +1204,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       );
     } catch (e) {
       if (current()) {
-        _showOsd(currentL10n.osdCastFailed(friendlyCastError(e)));
+        _showOsd(currentL10n.osdCastFailed(friendlyCastError(e, operation: 'cast.start')));
         if (!_mediaOpened) {
           await _openLocal(info);
         } else if (wasPlaying) {
@@ -1272,7 +1278,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       );
     } catch (e) {
       _castSubtitleKey = null;
-      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e)));
+      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e, operation: 'cast.control')));
     }
   }
 
@@ -1299,7 +1305,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         });
       }
     } catch (e) {
-      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e)));
+      _showOsd(currentL10n.osdRemoteError(friendlyCastError(e, operation: 'cast.control')));
     }
   }
 
@@ -1312,7 +1318,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _castClock.start(next);
       _showOsd(currentL10n.osdCastSeek(formatTimestamp(next.round())));
     } catch (e) {
-      _showOsd(currentL10n.osdSeekError(friendlyCastError(e)));
+      _showOsd(currentL10n.osdSeekError(friendlyCastError(e, operation: 'cast.seek')));
     }
   }
 

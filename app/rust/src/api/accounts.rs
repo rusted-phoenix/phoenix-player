@@ -160,8 +160,8 @@ pub(crate) fn build_initial_trakt(secrets: Arc<dyn SecretStore>) -> Option<Arc<T
     let cfg = TraktConfig::from_client_id(&id)?;
     match TraktAccount::new(cfg, secrets) {
         Ok(acct) => Some(Arc::new(acct)),
-        Err(e) => {
-            tracing::warn!(error = %e, "trakt unavailable");
+        Err(_) => {
+            tracing::warn!(target: "phoenix_diag::accounts::unavailable", "account service unavailable");
             None
         }
     }
@@ -1162,7 +1162,7 @@ pub(crate) fn push_toggle_in_background(item: StoredMedia, list: TraktList, adde
             .await;
         match result {
             Ok(()) => note_changes([change_key(list.key(), &item.imdb_id, None)]),
-            Err(e) => tracing::warn!(error = %e, imdb = %item.imdb_id, "trakt push failed"),
+            Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
         }
     });
 }
@@ -1206,7 +1206,7 @@ pub(crate) fn push_episodes_in_background(
             .await;
         match result {
             Ok(()) => note_changes(items.iter().map(episode_change_key)),
-            Err(e) => tracing::warn!(error = %e, imdb = %show_imdb_id, "trakt episode push failed"),
+            Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
         }
     });
 }
@@ -1276,8 +1276,8 @@ pub(crate) async fn relogin_opensubtitles() -> bool {
             }
             true
         }
-        Err(e) => {
-            tracing::warn!(error = %e, "OpenSubtitles.com re-login failed");
+        Err(_) => {
+            tracing::warn!(target: "phoenix_diag::accounts.sign_in::failed", "session renewal failed");
             false
         }
     }

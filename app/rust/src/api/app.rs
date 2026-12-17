@@ -137,8 +137,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let (torrent_cache_dir, engine) = match custom_dir {
         Some(dir) => match runtime.block_on(RqbitEngine::start(make_cfg(dir.clone()))) {
             Ok(eng) => (dir, eng),
-            Err(e) => {
-                tracing::warn!(error = %e, dir = %dir.display(), "custom cache dir failed; falling back to default");
+            Err(_) => {
+                tracing::warn!(target: "phoenix_diag::startup.cache::failed", "using default cache");
                 let eng =
                     runtime.block_on(RqbitEngine::start(make_cfg(default_torrent_dir.clone())))?;
                 (default_torrent_dir, eng)
@@ -157,8 +157,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
             Some(catalog_cache_dir.clone()),
         ) {
             Ok(c) => c,
-            Err(e) => {
-                tracing::warn!(error = %e, "saved custom catalog settings invalid; falling back to clean defaults");
+            Err(_) => {
+                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "using default catalog");
                 CatalogClient::with_options(None, Some(catalog_cache_dir))?
             }
         },
@@ -224,8 +224,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         // Pick the encoder and open the conversion server now, not on the first cast.
         if let Some(tc) = transcoder {
             s.runtime.spawn(async move {
-                if let Err(e) = tc.warm_up().await {
-                    tracing::warn!(error = %e, "cast conversion unavailable");
+                if tc.warm_up().await.is_err() {
+                    tracing::warn!(target: "phoenix_diag::cast.convert::unavailable", "conversion unavailable");
                 }
             });
         }
@@ -247,8 +247,8 @@ pub(crate) fn build_custom_subtitle_providers(
             };
             match res {
                 Ok(p) => Some(Arc::new(p)),
-                Err(e) => {
-                    tracing::warn!(url = %u, error = %e, "ignoring invalid subtitle addon URL");
+                Err(_) => {
+                    tracing::warn!(target: "phoenix_diag::sources.validate::invalid_url", "invalid subtitle address");
                     None
                 }
             }
@@ -279,7 +279,9 @@ pub(crate) fn apply_sources_settings(
         {
             Ok(true) => st.recommender.clear_cache(),
             Ok(false) => {}
-            Err(e) => tracing::warn!(error = %e, "failed to apply catalog settings"),
+            Err(_) => {
+                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "catalog configuration failed")
+            }
         }
     }
     if !same_addons(&previous.stream_addons, &settings.stream_addons) {
@@ -449,8 +451,8 @@ fn migrate_state_file(from: &Path, to: &Path) {
                 std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from))
             })
         });
-    if let Err(e) = moved {
-        tracing::warn!(error = %e, from = %from.display(), to = %to.display(), "state file migration failed");
+    if moved.is_err() {
+        tracing::warn!(target: "phoenix_diag::startup.migrate::storage_io", "migration failed");
     }
 }
 
@@ -495,8 +497,8 @@ fn open_secret_store(data_root: &Path) -> Arc<dyn SecretStore> {
 fn open_secrets_file(path: &Path) -> Option<phoenix_secrets::FileSecretStore> {
     match phoenix_secrets::FileSecretStore::open(path) {
         Ok(store) => Some(store),
-        Err(e) => {
-            tracing::warn!(error = %e, "secrets file unreadable; moving it aside");
+        Err(_) => {
+            tracing::warn!(target: "phoenix_diag::storage.credentials::input_unreadable", "credential storage unreadable");
             let _ = std::fs::rename(path, path.with_extension("json.corrupt"));
             phoenix_secrets::FileSecretStore::open(path).ok()
         }
@@ -513,8 +515,8 @@ fn take_over_macos_keychain(store: &phoenix_secrets::FileSecretStore) {
     if moved > 0 {
         tracing::info!(moved, "account secrets moved from the keychain");
     }
-    if let Err(e) = store.save() {
-        tracing::warn!(error = %e, "couldn't create the secrets file");
+    if store.save().is_err() {
+        tracing::warn!(target: "phoenix_diag::storage.credentials::storage_io", "credential storage unavailable");
     }
 }
 

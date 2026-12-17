@@ -11,9 +11,9 @@ final _noAnswer = RegExp(r'no answer from the cast device|timed out|\(os error (
 /// answering, else the device's own words, without the Rust backtrace,
 /// cause chain or the wrapper prefixes the cast layers add. A failure category
 /// goes to the on-device error log.
-String friendlyCastError(Object e) {
+String friendlyCastError(Object e, {String operation = 'cast'}) {
   final text = _castErrorText(e);
-  logError('cast', e);
+  logError(operation, e);
   return text;
 }
 

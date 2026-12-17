@@ -2930,11 +2930,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Este dispositivo solo guarda la gravedad, la sección de la app y el tipo de problema. No guarda datos personales ni detalles de los addons. Puedes copiar los códigos en un informe de error.';
+      'Este dispositivo solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos. La copia incluye la versión de la aplicación, los códigos recientes, las repeticiones y las comprobaciones sugeridas.';
 
   @override
   String get errorLogSubtitleTv =>
-      'Este dispositivo solo guarda la gravedad, la sección de la app y el tipo de problema. No guarda datos personales ni detalles de los addons.';
+      'Este dispositivo solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos.';
 
   @override
   String get errorLogCopy => 'Copiar registro';

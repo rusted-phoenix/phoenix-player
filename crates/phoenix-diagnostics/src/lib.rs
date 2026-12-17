@@ -19,46 +19,8 @@ use tracing_subscriber::registry::LookupSpan;
 pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024;
 const TRACING_REPEAT_WINDOW: Duration = Duration::from_secs(600);
 
-// The only vocabulary permitted on either side of the disk boundary.
-// Always return a static label, never a slice of the input.
-const AREAS: &[&str] = &[
-    "app",
-    "accounts",
-    "browse",
-    "cast",
-    "catalog",
-    "downloads",
-    "home",
-    "library",
-    "load",
-    "player",
-    "settings",
-    "show",
-    "sources",
-    "startup",
-    "subtitles",
-    "update",
-    "ui",
-    "storage",
-    "stream",
-];
-const KINDS: &[&str] = &[
-    "failed",
-    "timeout",
-    "network",
-    "permission",
-    "storage_full",
-    "invalid_input",
-    "not_found",
-    "unavailable",
-    "cancelled",
-    "decode",
-    "unexpected",
-];
-
-fn label(input: &str, allowed: &'static [&'static str]) -> Option<&'static str> {
-    allowed.iter().copied().find(|&v| v == input)
-}
+mod report;
+use report::{AREAS, KINDS, label};
 
 /// Errors from reading or writing the log file.
 #[derive(Debug, thiserror::Error)]
@@ -77,7 +39,7 @@ pub enum Severity {
     Warning,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Entry {
     severity: Severity,
     area: &'static str,
@@ -300,6 +262,16 @@ impl<S: Subscriber> Layer<S> for ErrorLogLayer {
             Severity::Warning
         };
         // Never visit event fields or format messages, even for an unknown target.
+        // Explicit diagnostic targets contain two static codes. Both still
+        // pass through record's allowlist, even for third-party callsites.
+        if let Some((area, kind)) = meta
+            .target()
+            .strip_prefix("phoenix_diag::")
+            .and_then(|codes| codes.split_once("::"))
+        {
+            let _ = self.log.record(severity, area, kind);
+            return;
+        }
         let area = match meta.target().split("::").next() {
             Some("phoenix_sources") => "sources",
             Some("phoenix_catalog") => "catalog",

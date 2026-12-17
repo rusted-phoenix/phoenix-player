@@ -11,6 +11,11 @@ import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
 /// Reading the torrent fails the way Rust reports it: message, then a backtrace.
 class _BadTorrentApi implements RustLibApi {
+  final entries = <(String, String)>[];
+
+  @override
+  void crateApiDiagnosticsLogError({required String area, required String kind}) => entries.add((area, kind));
+
   @override
   Future<TorrentListingItem> crateApiStreamListTorrentFiles({required String magnetOrPath}) async {
     throw AnyhowException(
@@ -28,7 +33,9 @@ class _BadTorrentApi implements RustLibApi {
 }
 
 void main() {
-  setUpAll(() => RustLib.initMock(api: _BadTorrentApi()));
+  final api = _BadTorrentApi();
+  setUpAll(() => RustLib.initMock(api: api));
+  setUp(api.entries.clear);
 
   testWidgets('a torrent that fails to open shows the message without the backtrace', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -54,6 +61,7 @@ void main() {
       find.text("couldn't add torrent: error decoding torrent: missing field `info`"),
       findsOneWidget,
     );
+    expect(api.entries, [('downloads.inspect', 'torrent_metadata_invalid')]);
     expect(find.textContaining('Stack backtrace'), findsNothing);
     expect(find.textContaining('AnyhowException'), findsNothing);
   });
@@ -79,6 +87,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Could not open folder: failed to open Explorer'), findsOneWidget);
+    expect(api.entries, [('downloads.folder', 'not_found')]);
     await tester.pump(errorNoticeDuration);
   });
 }

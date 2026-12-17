@@ -105,7 +105,8 @@ body:
       label: Error log
       description: |
         Settings → About → Error log → Copy, then paste it here.
-        The log contains only severity, app area and failure codes. Please review your report before posting.
+        The copy includes the app version, recent diagnostic codes, repeat counts and suggested checks.
+        Please review your report before posting.
       render: text
     validations:
       required: false

@@ -251,7 +251,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       }
       return true;
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.couldNotSaveClientId(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.couldNotSaveClientId(friendlyAccountError(e, operation: 'accounts.save')));
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -280,7 +280,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.couldNotClearClientId(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.couldNotClearClientId(friendlyAccountError(e, operation: 'accounts.clear')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -305,7 +305,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       final report = await runTraktSync(ref);
       if (mounted) setState(() => _notice = describeTraktSync(report));
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.syncFailed(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.syncFailed(friendlyAccountError(e, operation: 'accounts.sync')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -317,7 +317,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       await accounts.traktDisconnect();
       if (mounted) setState(() => _notice = context.l10n.traktDisconnected);
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.disconnectFailed(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.disconnectFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
       ref.invalidate(traktStatusProvider);
       if (mounted) setState(() => _busy = false);
@@ -580,7 +580,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
       if (mounted) {
         setState(() {
           _finishing = false;
-          _error = friendlyAccountError(e);
+          _error = friendlyAccountError(e, operation: 'accounts.sign_in');
         });
       }
     }
@@ -629,11 +629,11 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         return;
       }
       final shown = e.message ?? context.l10n.traktSignInFailed;
-      logError('accounts', e);
+      logError('accounts.sign_in', e);
       setState(() => _error = shown);
     } catch (e) {
       if (!mounted) return;
-      final msg = friendlyAccountError(e);
+      final msg = friendlyAccountError(e, operation: 'accounts.sign_in');
       if (msg.contains('was cancelled')) {
         Navigator.of(context).pop(false);
         return;
@@ -772,7 +772,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
         setState(() => _notice = context.l10n.osApiKeySaved);
       }
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.couldNotSaveApiKey(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.couldNotSaveApiKey(friendlyAccountError(e, operation: 'accounts.save')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -807,7 +807,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
       _apiKey.clear();
       ref.invalidate(openSubtitlesStatusProvider);
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.signInFailed(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.signInFailed(friendlyAccountError(e, operation: 'accounts.sign_in')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -818,7 +818,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     try {
       await accounts.opensubtitlesLogout();
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.signOutFailed(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.signOutFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
       ref.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
@@ -834,7 +834,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
       await accounts.opensubtitlesClearApiKey();
       if (mounted) setState(() => _notice = context.l10n.osApiKeyRemoved);
     } catch (e) {
-      if (mounted) setState(() => _notice = context.l10n.couldNotClearKey(friendlyAccountError(e)));
+      if (mounted) setState(() => _notice = context.l10n.couldNotClearKey(friendlyAccountError(e, operation: 'accounts.clear')));
     } finally {
       ref.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);

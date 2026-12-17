@@ -2935,11 +2935,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Cet appareil enregistre uniquement la gravité, la partie de l’application concernée et le type de problème. Le journal ne contient aucune donnée personnelle ni information sur les extensions. Vous pouvez copier ces codes dans un rapport de bug.';
+      'Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur cet appareil. Aucune donnée personnelle ni information sur les extensions n’est enregistrée. La copie inclut la version de l’application, les codes récents, le nombre de répétitions et les vérifications suggérées.';
 
   @override
   String get errorLogSubtitleTv =>
-      'Cet appareil enregistre uniquement la gravité, la partie de l’application concernée et le type de problème. Le journal ne contient aucune donnée personnelle ni information sur les extensions.';
+      'Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur cet appareil. Aucune donnée personnelle ni information sur les extensions n’est enregistrée.';
 
   @override
   String get errorLogCopy => 'Copier le journal';

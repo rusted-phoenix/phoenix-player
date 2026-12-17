@@ -110,8 +110,8 @@ fn copy_rejects_even_late_tampering_and_partial_writes() {
 fn every_label_round_trips_and_stays_bounded() {
     let log = temp_log("roundtrip");
     let mut expected = String::new();
-    for area in AREAS {
-        for kind in KINDS {
+    for (area, _) in AREAS {
+        for (kind, _) in KINDS {
             log.record(Severity::Error, area, kind).unwrap();
             expected.push_str(&format!("ERROR {area} {kind}\n"));
         }
@@ -167,4 +167,108 @@ fn parallel_rotation_copy_and_clear_never_tear_records() {
     assert!(log.counts().unwrap().entries > 0);
     assert_eq!(log.counts().unwrap().errors, 0);
     log.clear().unwrap();
+}
+
+#[test]
+fn report_groups_across_rotation_and_adds_only_relevant_checks() {
+    let log = temp_log("guidance");
+    assert_eq!(log.report().unwrap(), "");
+    fs::write(
+        &log.old_path,
+        "WARN sources.lookup http_429\nERROR sources.manifest http_404\n",
+    )
+    .unwrap();
+    log.record(Severity::Error, "sources.manifest", "http_404")
+        .unwrap();
+    log.record(
+        Severity::Error,
+        "downloads.inspect",
+        "torrent_metadata_invalid",
+    )
+    .unwrap();
+    log.record(Severity::Error, "sources.manifest", "http_404")
+        .unwrap();
+    let report = log.report().unwrap();
+    assert!(report.contains("WARN sources.lookup http_429\nERROR sources.manifest http_404 x2\nERROR downloads.inspect torrent_metadata_invalid\nERROR sources.manifest http_404\n"));
+    assert_eq!(report.matches("sources.manifest - ").count(), 1);
+    assert!(report.contains("inspect_stremio_addon"));
+    assert!(report.contains("list_torrent_files"));
+    assert!(report.contains("Retry-After"));
+    assert!(!report.contains("accounts"));
+    assert_eq!(
+        log.counts().unwrap(),
+        LogCounts {
+            entries: 5,
+            errors: 4
+        }
+    );
+    log.clear().unwrap();
+    assert!(log.report().unwrap().is_empty());
+}
+
+#[test]
+fn reports_remain_bounded_and_revalidate_both_generations() {
+    let log = temp_log("truncated");
+    log.record(Severity::Error, "accounts", "network").unwrap();
+    for i in 0..report::MAX_GROUPS {
+        log.record(
+            Severity::Error,
+            "player.stream",
+            if i % 2 == 0 {
+                "no_video"
+            } else {
+                "metadata_timeout"
+            },
+        )
+        .unwrap();
+    }
+    let report = log.report().unwrap();
+    assert!(report.contains("[earlier events omitted]"));
+    assert!(!report.contains("accounts"));
+    assert_eq!(report.matches("ERROR ").count(), report::MAX_GROUPS);
+    for value in PRIVATE {
+        fs::write(&log.old_path, format!("ERROR app failed\n{value}\n")).unwrap();
+        fs::write(
+            log.path(),
+            format!("WARN sources.lookup http_429 {value}\n"),
+        )
+        .unwrap();
+        assert!(log.report().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn explicit_targets_are_checked_and_throttled_per_callsite() {
+    let log = Arc::new(temp_log("static-targets"));
+    let sub = tracing_subscriber::registry().with(tracing_layer(log.clone()));
+    tracing::subscriber::with_default(sub, || {
+        for value in PRIVATE {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::http_429", "{}", value);
+            tracing::warn!(target: "phoenix_diag::sources.lookup::invalid_json", "{}", value);
+            tracing::error!(target: "phoenix_diag::privateValue42::privateValue42", "{}", value);
+        }
+    });
+    assert_eq!(
+        log.text().unwrap(),
+        "WARN sources.lookup http_429\nWARN sources.lookup invalid_json\nERROR app failed\n"
+    );
+    let report = log.report().unwrap();
+    assert!(!report.contains("privateValue42"));
+    for value in PRIVATE {
+        assert!(!report.contains(value));
+    }
+    log.clear().unwrap();
+}
+
+#[test]
+fn no_ambiguous_labels_or_multiline_guidance() {
+    let mut seen = std::collections::HashSet::new();
+    for (code, note) in AREAS.iter().chain(KINDS) {
+        assert!(seen.insert(code));
+        assert!(
+            code.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+        );
+        assert!(!note.is_empty() && !note.contains(['\r', '\n']));
+    }
 }

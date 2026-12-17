@@ -12,6 +12,24 @@ const KEYS: [(&str, &str); 2] = [
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    // Copy only the public numeric version. Never include a build suffix,
+    // environment metadata or unchecked lines from the package manifest.
+    let pubspec = manifest.join("..").join("pubspec.yaml");
+    println!("cargo:rerun-if-changed={}", pubspec.display());
+    let package = std::fs::read_to_string(pubspec).unwrap_or_default();
+    let version = package
+        .lines()
+        .find_map(|line| line.strip_prefix("version: "))
+        .and_then(|version| version.split('+').next())
+        .filter(|version| {
+            version.split('.').count() == 3
+                && version.split('.').all(|part| {
+                    !part.is_empty() && part.len() <= 5 && part.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+        .unwrap_or("unknown");
+    println!("cargo:rustc-env=PHOENIX_APP_VERSION={version}");
+
     let secrets_path = manifest.join("..").join("..").join("secrets.json");
     println!("cargo:rerun-if-changed={}", secrets_path.display());
     let file: serde_json::Value = std::fs::read_to_string(&secrets_path)

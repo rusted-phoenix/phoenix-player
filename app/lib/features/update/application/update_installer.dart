@@ -208,7 +208,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
           await platform.startDownload(await ref.read(appVersionProvider.future));
         } catch (e) {
           debugPrint('Update download did not start');
-          logError('update', e);
+          logError('update.download', e);
           state = const UpdateInstallState(
             phase: update_api.UpdateDownloadPhase.failed,
             error: UpdateInstallError.network,
@@ -238,6 +238,14 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
         update_api.UpdateFailure.notAvailable => UpdateInstallError.notAvailable,
       },
     );
+    if (s.failure case final failure?) {
+      logError('update.download', switch (failure) {
+        update_api.UpdateFailure.network => DiagnosticFailure.network,
+        update_api.UpdateFailure.verification => DiagnosticFailure.verification,
+        update_api.UpdateFailure.storage => DiagnosticFailure.storage,
+        update_api.UpdateFailure.notAvailable => DiagnosticFailure.unavailable,
+      });
+    }
     if (!next.busy) _poll?.cancel();
     state = next;
   }
@@ -259,7 +267,7 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
       await ref.read(updatePlatformProvider).install(method, path);
     } catch (e) {
       debugPrint('Update install failed');
-      logError('update', e);
+      logError('update.install', e);
       if (!ref.mounted) return;
       state = UpdateInstallState(
         phase: update_api.UpdateDownloadPhase.ready,

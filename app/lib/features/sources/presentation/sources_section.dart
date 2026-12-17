@@ -114,7 +114,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           _setNotice(l.addedSubtitleAddon);
       }
     } catch (e) {
-      _setNotice(reportError('sources', e, describe: addonErrorText, notify: false), error: true);
+      _setNotice(reportError(_kind == _SourceKind.stremio ? 'sources.manifest' : 'sources.validate', e, describe: addonErrorText, notify: false), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -127,7 +127,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       await Clipboard.setData(ClipboardData(text: json));
       _setNotice(l.copiedSourcesJson);
     } catch (e) {
-      _setNotice(reportError('sources', e, describe: addonErrorText, notify: false), error: true);
+      _setNotice(reportError('sources.export', e, describe: addonErrorText, notify: false), error: true);
     }
   }
 
@@ -180,7 +180,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       if (!mounted) return;
       setState(() {
         _catalogNotice = reportError(
-          'catalog',
+          'sources.manifest',
           e,
           describe: (reason) => context.l10n.catalogVerifyFailed(addonErrorText(reason)),
           notify: false,
@@ -540,7 +540,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       if (!mounted) return;
       setState(() {
         _importing = false;
-        _error = reportError('sources', e, describe: addonErrorText, notify: false);
+        _error = reportError('sources.import', e, describe: addonErrorText, notify: false);
       });
     }
   }

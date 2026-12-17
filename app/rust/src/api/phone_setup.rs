@@ -281,7 +281,7 @@ impl SetupHandler for AppAccounts {
                     user_code: auth.user_code,
                 },
                 Err(e) => {
-                    tracing::warn!(error = %e, "trakt device code for the phone page");
+                    tracing::warn!(target: "phoenix_diag::accounts.pair::failed", "pairing failed");
                     TraktSetup::Failed {
                         message: self.errors.trakt_start(&e),
                     }

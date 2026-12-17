@@ -27,17 +27,16 @@ fn merge_subtitle_results(
             if let Some(res) = oscom_res {
                 match res {
                     Ok(extra) => ranked.extend(rank_and_limit(extra, preferred_lang, 3)),
-                    Err(e) => tracing::warn!(error = %e, "OpenSubtitles.com search failed"),
+                    Err(_) => {
+                        tracing::warn!(target: "phoenix_diag::subtitles.search::failed", "subtitle search failed")
+                    }
                 }
             }
             Ok(ranked)
         }
         Err(keyless_err) => {
             if let Some(Ok(extra)) = oscom_res {
-                tracing::warn!(
-                    error = %keyless_err,
-                    "keyless subtitle search failed; falling back to OpenSubtitles.com"
-                );
+                tracing::warn!(target: "phoenix_diag::subtitles.search::failed", "using subtitle fallback");
                 return Ok(rank_and_limit(extra, preferred_lang, 5));
             }
             Err(keyless_err.into())
@@ -109,7 +108,7 @@ fn combine_in_provider_order(
                 combined.extend(tracks);
             }
             Err(e) => {
-                tracing::warn!(error = %e, "stremio subtitle provider failed");
+                tracing::warn!(target: "phoenix_diag::subtitles.search::failed", "subtitle search failed");
                 last_err = Some(e);
             }
         }

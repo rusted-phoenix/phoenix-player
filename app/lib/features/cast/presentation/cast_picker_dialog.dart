@@ -59,7 +59,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = friendlyCastError(e);
+          _error = friendlyCastError(e, operation: 'cast.discovery');
           _scanning = false;
         });
       }

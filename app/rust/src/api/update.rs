@@ -190,7 +190,7 @@ pub fn start_update_download(current_version: String, dir: String) -> Result<()>
                 s.path = Some(path.to_string_lossy().into_owned());
             }),
             Err(error) => {
-                tracing::warn!(%error, "update download failed");
+                tracing::warn!(target: "phoenix_diag::update.download::failed", "update download failed");
                 set_status(|s| {
                     s.phase = UpdateDownloadPhase::Failed;
                     s.failure = Some(failure_of(&error));

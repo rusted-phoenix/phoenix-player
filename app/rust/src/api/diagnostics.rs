@@ -33,10 +33,17 @@ pub fn log_error(area: String, kind: String) -> Result<()> {
     Ok(())
 }
 
-/// The whole error log as text, oldest first (empty when nothing was logged).
+/// Recent diagnostic codes and suggested checks, empty when nothing was logged.
 #[flutter_rust_bridge::frb(sync)]
 pub fn error_log_text() -> Result<String> {
-    Ok(error_log()?.text()?)
+    let report = error_log()?.report()?;
+    if report.is_empty() {
+        return Ok(report);
+    }
+    let version = env!("PHOENIX_APP_VERSION");
+    Ok(format!(
+        "Diagnostics v2 | exported by Phoenix Player {version}\n{report}"
+    ))
 }
 
 /// How many entries the error log holds, and how many are errors.

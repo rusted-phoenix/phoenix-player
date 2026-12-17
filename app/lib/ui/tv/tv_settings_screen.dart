@@ -156,7 +156,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
         setState(() => _clearNotice = freed > 0 ? l.cacheCleared(formatBytes(freed.toDouble())) : l.cacheAlreadyEmpty);
       }
     } catch (e) {
-      if (mounted) setState(() => _clearNotice = reportError('settings', e, describe: l.clearCacheFailed, notify: false));
+      if (mounted) setState(() => _clearNotice = reportError('settings.clear_cache', e, describe: l.clearCacheFailed, notify: false));
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -188,7 +188,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       ref.invalidate(recommendedShowsProvider);
       if (mounted) setState(() => _resetNotice = l.recommendationsResetDone);
     } catch (e) {
-      if (mounted) setState(() => _resetNotice = reportError('settings', e, describe: l.resetRecommendationsFailed, notify: false));
+      if (mounted) setState(() => _resetNotice = reportError('settings.reset', e, describe: l.resetRecommendationsFailed, notify: false));
     } finally {
       if (mounted) setState(() => _resetting = false);
     }
@@ -570,7 +570,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     try {
       notice = describeTraktSync(await runTraktSync(ref));
     } catch (e) {
-      notice = l.syncFailed(friendlyAccountError(e));
+      notice = l.syncFailed(friendlyAccountError(e, operation: 'accounts.sync'));
     }
     if (!mounted) return;
     setState(() {

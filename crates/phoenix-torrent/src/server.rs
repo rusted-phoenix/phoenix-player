@@ -247,8 +247,8 @@ async fn stream_file(
     };
     match tokio::time::timeout(INIT_WAIT, handle.wait_until_initialized()).await {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            tracing::warn!(torrent, file, error = %e, "torrent initialization failed during stream");
+        Ok(Err(_)) => {
+            tracing::warn!(target: "phoenix_diag::stream.init::failed", "torrent initialization failed during stream");
             return plain(StatusCode::INTERNAL_SERVER_ERROR, "stream unavailable");
         }
         Err(_) => {
@@ -316,16 +316,14 @@ async fn stream_file(
 
     let mut stream = match handle.clone().stream(file).await {
         Ok(s) => s,
-        Err(e) => {
-            tracing::warn!(torrent, file, error = %e, "failed to open torrent stream");
+        Err(_) => {
+            tracing::warn!(target: "phoenix_diag::stream.open::failed", "failed to open torrent stream");
             return plain(StatusCode::INTERNAL_SERVER_ERROR, "stream unavailable");
         }
     };
-    if start > 0 {
-        if let Err(e) = stream.seek(std::io::SeekFrom::Start(start)).await {
-            tracing::warn!(torrent, file, start, error = %e, "stream seek failed");
-            return plain(StatusCode::INTERNAL_SERVER_ERROR, "seek failed");
-        }
+    if start > 0 && stream.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        tracing::warn!(target: "phoenix_diag::stream.seek::storage_io", "stream seek failed");
+        return plain(StatusCode::INTERNAL_SERVER_ERROR, "seek failed");
     }
     let piece_len = handle
         .with_metadata(|m| u64::from(m.lengths().default_piece_length()))

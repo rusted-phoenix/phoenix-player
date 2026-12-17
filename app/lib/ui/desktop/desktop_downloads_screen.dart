@@ -92,7 +92,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     } catch (e) {
       if (mounted) {
         setState(
-          () => _inspectError = reportError('downloads', e, describe: context.l10n.couldNotOpenFileDialog, notify: false),
+          () => _inspectError = reportError('downloads.pick', e, describe: context.l10n.couldNotOpenFileDialog, notify: false),
         );
       }
     }
@@ -178,7 +178,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _inspectError = reportError('downloads', e, notify: false);
+          _inspectError = reportError('downloads.inspect', e, notify: false);
           _inspecting = false;
         });
       }
@@ -228,7 +228,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       if (mounted) {
         // Not enough space already says what failed; anything else gets "Download failed:".
         final describe = parseNotEnoughSpace(e) == null ? context.l10n.downloadFailed : null;
-        setState(() => _inspectError = reportError('downloads', e, describe: describe, notify: false));
+        setState(() => _inspectError = reportError('downloads.queue', e, describe: describe, notify: false));
       }
     }
   }
@@ -237,7 +237,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     try {
       rust_app.openCacheDir();
     } catch (e) {
-      reportError('downloads', e, describe: context.l10n.couldNotOpenFolder);
+      reportError('downloads.folder', e, describe: context.l10n.couldNotOpenFolder);
     }
   }
 
@@ -250,7 +250,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       }
       unawaited(_refresh());
     } catch (e) {
-      reportError('downloads', e);
+      reportError(t.state == 'paused' ? 'downloads.resume' : 'downloads.pause', e);
     }
   }
 
@@ -263,7 +263,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         ref.invalidate(cacheStatsProvider);
       }
     } catch (e) {
-      reportError('downloads', e);
+      reportError('downloads.remove', e);
     }
   }
 

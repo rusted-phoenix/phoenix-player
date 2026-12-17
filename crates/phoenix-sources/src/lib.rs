@@ -520,8 +520,8 @@ impl SourceAggregator {
                             batch.sources = answer.sources;
                         }
                         Ok(Err(SourcesError::CoolingDown)) => batch.cooling_down_hosts.push(label),
-                        Ok(Err(_)) => tracing::warn!("source query failed"),
-                        Err(_) => tracing::debug!("source query timed out"),
+                        Ok(Err(error)) => warn_lookup_failure(&error),
+                        Err(_) => tracing::warn!(target: "phoenix_diag::sources.lookup::timeout", "source query timed out"),
                     }
                     batch
                 });
@@ -841,6 +841,52 @@ struct StremioBehaviorHints {
     video_size: Option<u64>,
 }
 
+// Distinct static callsites let the diagnostic layer throttle each cause
+// separately. Never put a request, provider label or response in an event.
+fn warn_lookup_status(status: u16) {
+    match status {
+        400 => tracing::warn!(target: "phoenix_diag::sources.lookup::http_400", "bad request"),
+        401 => tracing::warn!(target: "phoenix_diag::sources.lookup::http_401", "unauthorized"),
+        403 => tracing::warn!(target: "phoenix_diag::sources.lookup::http_403", "forbidden"),
+        404 => tracing::warn!(target: "phoenix_diag::sources.lookup::http_404", "route missing"),
+        429 => tracing::warn!(target: "phoenix_diag::sources.lookup::http_429", "rate limited"),
+        503 => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::http_503", "service unavailable")
+        }
+        _ if status < 500 => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::http_4xx", "request rejected")
+        }
+        _ => tracing::warn!(target: "phoenix_diag::sources.lookup::http_5xx", "server error"),
+    }
+}
+
+fn warn_lookup_failure(error: &SourcesError) {
+    match error {
+        SourcesError::Http(e) if e.is_timeout() => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::timeout", "request timed out")
+        }
+        SourcesError::Http(e) if e.is_connect() => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::connect_failed", "connection failed")
+        }
+        SourcesError::Http(e) => match e.status() {
+            Some(status) => warn_lookup_status(status.as_u16()),
+            None => {
+                tracing::warn!(target: "phoenix_diag::sources.lookup::network", "network error")
+            }
+        },
+        SourcesError::Parse(_) => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::invalid_json", "invalid stream response")
+        }
+        SourcesError::InvalidQuery(reason) if reason == "addon response exceeds size limit" => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::response_too_large", "response too large")
+        }
+        SourcesError::InvalidQuery(_) => {
+            tracing::warn!(target: "phoenix_diag::sources.lookup::invalid_input", "invalid request")
+        }
+        SourcesError::CoolingDown => {} // Already reported when the cooldown started.
+    }
+}
+
 async fn send_with_cooldown(
     http: &reqwest::Client,
     cooldown: &HostCooldown,
@@ -863,7 +909,7 @@ async fn send_with_cooldown(
             .record_http_status(h, status, retry_after)
             .is_some()
         {
-            tracing::warn!("source temporarily unavailable");
+            warn_lookup_status(status.as_u16());
             return Err(SourcesError::CoolingDown);
         }
     }

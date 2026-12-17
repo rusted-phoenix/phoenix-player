@@ -137,7 +137,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
       setState(() => _info = info);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = friendlyAccountError(e));
+      setState(() => _error = friendlyAccountError(e, operation: 'accounts.pair'));
     }
     _poll?.cancel();
     _poll = Timer.periodic(widget.pollEvery, (_) => _check());

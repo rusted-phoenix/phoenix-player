@@ -63,7 +63,7 @@ class _ErrorLogPanelState extends State<ErrorLogPanel> {
       await Clipboard.setData(ClipboardData(text: diagnostics.errorLogText()));
       _say(l.errorLogCopied);
     } catch (e) {
-      _say(reportError('settings', e, notify: false), error: true);
+      _say(reportError('settings.log_copy', e, notify: false), error: true);
     }
   }
 
@@ -71,7 +71,7 @@ class _ErrorLogPanelState extends State<ErrorLogPanel> {
     try {
       diagnostics.openErrorLogFolder();
     } catch (e) {
-      _say(reportError('settings', e, describe: context.l10n.couldNotOpenFolder, notify: false), error: true);
+      _say(reportError('settings.log_folder', e, describe: context.l10n.couldNotOpenFolder, notify: false), error: true);
     }
   }
 
@@ -82,7 +82,7 @@ class _ErrorLogPanelState extends State<ErrorLogPanel> {
       _recount();
       _say(l.errorLogCleared);
     } catch (e) {
-      _say(reportError('settings', e, notify: false), error: true);
+      _say(reportError('settings.log_clear', e, notify: false), error: true);
     }
   }
 

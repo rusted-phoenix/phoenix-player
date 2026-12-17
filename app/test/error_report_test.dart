@@ -113,6 +113,53 @@ void main() {
     expect(api.entries, [(area: 'app', kind: 'failed'), (area: 'accounts', kind: 'failed')]);
   });
 
+  test('operation and cause survive while status lookalikes in private details are ignored', () {
+    const cases = [
+      ('sources.manifest', 'sources network error: HTTP status client error (404 Not Found) for url (https://addon.example.test/private/429)', 'http_404'),
+      ('sources.manifest', 'sources parse error: missing field privateValue42', 'invalid_json'),
+      ('sources.manifest', 'invalid source query: invalid addon URL: timeout 404 Not Found', 'invalid_url'),
+      ('sources.import', 'Invalid sources JSON: privateValue42', 'invalid_json'),
+      ('sources.manifest', 'invalid source query: addon response exceeds size limit', 'response_too_large'),
+      ('sources.import', 'invalid source query: bundle response is not valid UTF-8', 'invalid_encoding'),
+      ('sources.manifest', 'sources network error: HTTP status server error (502 Bad Gateway)', 'http_5xx'),
+      ('sources.manifest', 'sources network error: HTTP status client error (429 Too Many Requests)', 'http_429'),
+      ('sources.manifest', 'sources network error: error sending request for url (https://addon.example.test/timeout)', 'network'),
+      ('accounts.sync', 'Trakt returned HTTP 401: privateValue42 HTTP 404', 'http_401'),
+      ('accounts.sign_in', 'Trakt sign-in was denied: privateValue42', 'authentication_rejected'),
+      ('accounts.sign_in', 'OpenSubtitles.com HTTP 403: privateValue42', 'http_403'),
+      ('downloads.inspect', 'torrent file exceeds 16 MiB limit', 'input_too_large'),
+      ('downloads.inspect', 'not a valid magnet/URL or readable file: privateValue42', 'input_unreadable'),
+      ('player.stream', "couldn't add torrent: invalid magnet link: privateValue42", 'invalid_input'),
+      ('player.stream', "couldn't add torrent: invalid torrent URL: privateValue42", 'invalid_url'),
+      ('downloads.folder', 'failed to open Finder\n\nCaused by:\n    Permission denied', 'permission'),
+      ('sources.manifest', 'privateValue42\n\nCaused by:\n    Permission denied', 'failed'),
+      ('downloads.queue', 'not enough space: needed 239 bytes, available 1 bytes', 'storage_full'),
+      ('player.stream', 'timed out waiting for torrent metadata (no peers?)', 'metadata_timeout'),
+      ('player.stream', 'torrent has no video file', 'no_video'),
+      ('player.open', 'unknown stream privateValue42', 'stream_missing'),
+      ('player.stream', 'Big Buck Bunny.mkv\nERROR sources.manifest http_404', 'failed'),
+      ('sources.manifest.privateValue42', 'https://addon.example.test/permission denied', 'failed'),
+    ];
+    for (final (operation, message, kind) in cases) {
+      logError(operation, AnyhowException(message));
+      expect(api.entries.last, (area: operation.endsWith('privateValue42') ? 'app' : operation, kind: kind));
+    }
+    expect(api.entries, hasLength(cases.length));
+  });
+
+  test('typed video and verification failures need no message and count distinct occurrences', () {
+    logError('player.video', DiagnosticFailure.videoOutput);
+    logError('player.video', DiagnosticFailure.videoOutput);
+    logError('player.video', DiagnosticFailure.videoChain);
+    logError('update.download', DiagnosticFailure.verification);
+    expect(api.entries, [
+      (area: 'player.video', kind: 'video_output_failed'),
+      (area: 'player.video', kind: 'video_output_failed'),
+      (area: 'player.video', kind: 'video_chain_failed'),
+      (area: 'update.download', kind: 'verification_failed'),
+    ]);
+  });
+
   testWidgets('Copy contains only validated codes, without device headers or exception text', (tester) async {
     String? copied;
     final messenger = tester.binding.defaultBinaryMessenger;

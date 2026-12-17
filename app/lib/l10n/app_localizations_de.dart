@@ -2919,11 +2919,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get errorLogSubtitle =>
-      'Dieses Gerät speichert nur den Schweregrad, den Bereich der App und die Art des Problems. Persönliche Daten und Angaben zu Addons bleiben außen vor. Du kannst die Codes in einen Fehlerbericht kopieren.';
+      'Dieses Gerät speichert nur Codes für Schweregrad, Vorgang und Fehlerart. Persönliche Daten und Angaben zu Addons bleiben außen vor. Die Kopie enthält die App-Version, aktuelle Codes, Wiederholungszahlen und Prüftipps.';
 
   @override
   String get errorLogSubtitleTv =>
-      'Dieses Gerät speichert nur den Schweregrad, den Bereich der App und die Art des Problems. Persönliche Daten und Angaben zu Addons bleiben außen vor.';
+      'Dieses Gerät speichert nur Codes für Schweregrad, Vorgang und Fehlerart. Persönliche Daten und Angaben zu Addons bleiben außen vor.';
 
   @override
   String get errorLogCopy => 'Protokoll kopieren';

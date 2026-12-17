@@ -4853,13 +4853,13 @@ abstract class AppLocalizations {
   /// Settings → About: what the error log is (desktop and phones).
   ///
   /// In en, this message translates to:
-  /// **'This device saves only the severity, app area and type of problem. No personal or addon details are recorded. Copy these codes into a bug report.'**
+  /// **'Only severity, operation and failure codes are saved on this device. No personal or addon details are recorded. Copy includes the app version, recent codes, repeat counts and suggested checks.'**
   String get errorLogSubtitle;
 
   /// Settings → About on Android TV: what the error log is (no copy button there).
   ///
   /// In en, this message translates to:
-  /// **'This device saves only the severity, app area and type of problem. No personal or addon details are recorded.'**
+  /// **'Only severity, operation and failure codes are saved on this device. No personal or addon details are recorded.'**
   String get errorLogSubtitleTv;
 
   /// Button: copy the error log to the clipboard.

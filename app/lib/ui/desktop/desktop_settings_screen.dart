@@ -141,7 +141,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _cacheDirNotice = reportError('settings', e, describe: l.couldNotOpenFolderPicker, notify: false);
+          _cacheDirNotice = reportError('settings.folder', e, describe: l.couldNotOpenFolderPicker, notify: false);
           _cacheDirNoticeIsError = true;
         });
       }
@@ -212,7 +212,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _clearNotice = reportError('settings', e, describe: l.clearCacheFailed, notify: false);
+          _clearNotice = reportError('settings.clear_cache', e, describe: l.clearCacheFailed, notify: false);
           _clearNoticeIsError = true;
         });
       }
@@ -290,7 +290,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _resetRecsNotice = reportError('settings', e, describe: l.resetRecommendationsFailed, notify: false);
+          _resetRecsNotice = reportError('settings.reset', e, describe: l.resetRecommendationsFailed, notify: false);
           _resetRecsNoticeIsError = true;
         });
       }
@@ -741,7 +741,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                               } catch (e) {
                                 if (mounted) {
                                   setState(() {
-                                    _clearNotice = reportError('settings', e, describe: l.couldNotOpenFolder, notify: false);
+                                    _clearNotice = reportError('downloads.folder', e, describe: l.couldNotOpenFolder, notify: false);
                                     _clearNoticeIsError = true;
                                   });
                                 }

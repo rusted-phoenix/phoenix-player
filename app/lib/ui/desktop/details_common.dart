@@ -97,7 +97,7 @@ Future<void> queueTorrentDownload(
     if (context.mounted) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     // Not enough space already says what failed.
     reportError(
-      'downloads',
+      'downloads.queue',
       e,
       describe: parseNotEnoughSpace(e) == null ? l.couldNotStartDownload : null,
     );
