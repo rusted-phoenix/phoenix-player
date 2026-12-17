@@ -1,8 +1,7 @@
 name: Release
 
-# Runs on a v* tag (builds everything and creates a draft GitHub Release), by hand from
-# the Actions tab, or on a schedule on main (both: builds everything, uploads the files to
-# the run, no release).
+# Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand from
+# the Actions tab (builds everything, uploads the files to the run, no release).
 #
 # Order: the checks run first: the changelog here, and everything ci.yml checks (Rust on
 # Linux and Windows, cargo-deny, Flutter), called from there so both workflows check the
@@ -10,9 +9,10 @@ name: Release
 # spends macOS time; the release waits for all.
 #
 # Caches: a cache saved by a tag run can only be restored by that same tag, so tag runs
-# never save the big ones (save-if below), and an exact hit saves nothing anyway. The
-# scheduled runs on main keep the caches filled and fresh for the next tag (GitHub drops a
-# cache after 7 days without use), and catch runner or toolchain breakage before a release.
+# never save the big ones (save-if below), and an exact hit saves nothing anyway. They
+# restore what a run on main saved. To refresh those caches (after dependency, Gradle or
+# FFmpeg changes, or when tag builds get slow), start Release by hand on main. A tag run's
+# restore counts as use; GitHub drops a cache after 7 days without use.
 #
 # Third-party and GitHub actions are pinned to a commit (the comment names its version);
 # Dependabot (.github/dependabot.yml) proposes updates.
@@ -21,8 +21,6 @@ on:
   push:
     tags:
       - 'v*'
-  schedule:
-    - cron: '17 3 * * 1,4' # Monday and Thursday, 03:17 UTC
   workflow_dispatch:
 
 concurrency:

@@ -156,5 +156,5 @@ jobs:
           done < "$RUNNER_TEMP/caches.txt"
 
   # Platform builds (Windows installer, Android APKs, macOS .dmg, iOS IPA) run only in
-  # release.yml: on a v* tag, twice a week on main, or started by hand from the Actions tab.
+  # release.yml: on a v* tag or started by hand from the Actions tab.
   # It calls this workflow first and builds only when every job above passes.
