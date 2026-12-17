@@ -2330,5 +2330,75 @@
   "errorLogCleared": "Error log cleared.",
   "@errorLogCleared": {
     "description": "Shown after the error log was cleared."
+  },
+  "shortcutPlaybackStats": "Show / hide playback stats",
+  "@shortcutPlaybackStats": {
+    "description": "Shortcuts reference: the I key in the desktop player."
+  },
+  "playbackStatsTitle": "Playback stats",
+  "@playbackStatsTitle": {
+    "description": "Heading of the desktop player's stats panel (key I)."
+  },
+  "playbackStatsResolution": "Resolution",
+  "playbackStatsFrameRate": "Frame rate",
+  "playbackStatsFps": "{fps} fps",
+  "@playbackStatsFps": {
+    "placeholders": {
+      "fps": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 2
+        }
+      }
+    }
+  },
+  "playbackStatsVideo": "Video",
+  "playbackStatsDecoder": "Decoder",
+  "playbackStatsSoftwareDecoder": "Software",
+  "@playbackStatsSoftwareDecoder": {
+    "description": "Stats panel: video decoded by the CPU, no hardware decoder."
+  },
+  "playbackStatsDropped": "Dropped frames",
+  "@playbackStatsDropped": {
+    "description": "Stats panel: frames shown too late and dropped."
+  },
+  "playbackStatsDecoderDropped": "Skipped by decoder",
+  "@playbackStatsDecoderDropped": {
+    "description": "Stats panel: frames the decoder skipped to catch up."
+  },
+  "playbackStatsBuffered": "Buffered ahead",
+  "@playbackStatsBuffered": {
+    "description": "Stats panel: seconds of video read ahead of the playing position."
+  },
+  "playbackStatsSeconds": "{seconds} s",
+  "@playbackStatsSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 1
+        }
+      }
+    }
+  },
+  "playbackStatsWaiting": "waiting for data",
+  "@playbackStatsWaiting": {
+    "description": "Stats panel: playback paused until more torrent data arrives (follows the seconds, lower case)."
+  },
+  "playbackStatsDownload": "Download",
+  "playbackStatsPeers": "Peers",
+  "playbackStatsOnDisk": "On disk",
+  "@playbackStatsOnDisk": {
+    "description": "Stats panel: share of the playing file already downloaded."
+  },
+  "playbackStatsPercent": "{percent}%",
+  "@playbackStatsPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
   }
 }

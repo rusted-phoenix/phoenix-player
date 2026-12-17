@@ -2942,4 +2942,76 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get errorLogCleared => 'Registro errori svuotato.';
+
+  @override
+  String get shortcutPlaybackStats =>
+      'Mostra / nascondi statistiche di riproduzione';
+
+  @override
+  String get playbackStatsTitle => 'Statistiche di riproduzione';
+
+  @override
+  String get playbackStatsResolution => 'Risoluzione';
+
+  @override
+  String get playbackStatsFrameRate => 'Frequenza fotogrammi';
+
+  @override
+  String playbackStatsFps(double fps) {
+    final intl.NumberFormat fpsNumberFormat =
+        intl.NumberFormat.decimalPatternDigits(
+          locale: localeName,
+          decimalDigits: 2,
+        );
+    final String fpsString = fpsNumberFormat.format(fps);
+
+    return '$fpsString fps';
+  }
+
+  @override
+  String get playbackStatsVideo => 'Video';
+
+  @override
+  String get playbackStatsDecoder => 'Decoder';
+
+  @override
+  String get playbackStatsSoftwareDecoder => 'Software';
+
+  @override
+  String get playbackStatsDropped => 'Fotogrammi persi';
+
+  @override
+  String get playbackStatsDecoderDropped => 'Saltati dal decoder';
+
+  @override
+  String get playbackStatsBuffered => 'Nel buffer';
+
+  @override
+  String playbackStatsSeconds(double seconds) {
+    final intl.NumberFormat secondsNumberFormat =
+        intl.NumberFormat.decimalPatternDigits(
+          locale: localeName,
+          decimalDigits: 1,
+        );
+    final String secondsString = secondsNumberFormat.format(seconds);
+
+    return '$secondsString s';
+  }
+
+  @override
+  String get playbackStatsWaiting => 'in attesa di dati';
+
+  @override
+  String get playbackStatsDownload => 'Download';
+
+  @override
+  String get playbackStatsPeers => 'Peer';
+
+  @override
+  String get playbackStatsOnDisk => 'Su disco';
+
+  @override
+  String playbackStatsPercent(int percent) {
+    return '$percent%';
+  }
 }

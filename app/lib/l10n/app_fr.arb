@@ -796,5 +796,22 @@
   "errorLogCopy": "Copier le journal",
   "errorLogCopied": "Journal des erreurs copié dans le presse-papiers.",
   "errorLogClear": "Vider le journal",
-  "errorLogCleared": "Journal des erreurs vidé."
+  "errorLogCleared": "Journal des erreurs vidé.",
+  "shortcutPlaybackStats": "Afficher / masquer les statistiques de lecture",
+  "playbackStatsTitle": "Statistiques de lecture",
+  "playbackStatsResolution": "Résolution",
+  "playbackStatsFrameRate": "Fréquence d’images",
+  "playbackStatsFps": "{fps} i/s",
+  "playbackStatsVideo": "Vidéo",
+  "playbackStatsDecoder": "Décodeur",
+  "playbackStatsSoftwareDecoder": "Logiciel",
+  "playbackStatsDropped": "Images perdues",
+  "playbackStatsDecoderDropped": "Ignorées par le décodeur",
+  "playbackStatsBuffered": "En mémoire tampon",
+  "playbackStatsSeconds": "{seconds} s",
+  "playbackStatsWaiting": "en attente de données",
+  "playbackStatsDownload": "Téléchargement",
+  "playbackStatsPeers": "Pairs",
+  "playbackStatsOnDisk": "Sur le disque",
+  "playbackStatsPercent": "{percent} %"
 }

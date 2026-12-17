@@ -61,6 +61,8 @@ import '../application/subtitle_layout.dart';
 import '../application/subtitle_selection.dart';
 import 'episode_file_picker.dart';
 import '../application/track_labels.dart';
+import '../application/playback_stats.dart';
+import 'playback_stats_panel.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
@@ -218,6 +220,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Updated every 1s by the stream-progress poll without triggering a full
   /// [PlayerScreen] rebuild (only `_ProgressBadge` / `CastRemoteOverlay` listen).
   final ValueNotifier<StreamProgress?> _progressNotifier = ValueNotifier<StreamProgress?>(null);
+
+  /// Desktop stats panel (key I): shown, and its once-a-second readings while it is.
+  bool _statsVisible = false;
+  Timer? _statsTimer;
+  final ValueNotifier<PlaybackStats?> _statsNotifier = ValueNotifier<PlaybackStats?>(null);
   String? _error;
 
   /// The stream couldn't start: its file doesn't fit on the device.
@@ -1772,6 +1779,41 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }));
   }
 
+  /// Shows or hides the desktop stats panel; it reads mpv and the torrent only while shown.
+  void _toggleStats() {
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    final show = !_statsVisible;
+    setState(() => _statsVisible = show);
+    if (!show) {
+      _statsNotifier.value = null;
+      return;
+    }
+    unawaited(_sampleStats());
+    _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_sampleStats()));
+  }
+
+  bool _statsSampling = false;
+
+  Future<void> _sampleStats() async {
+    final platform = _player.platform;
+    if (_statsSampling || _disposed || !_statsVisible || _castSession != null) return;
+    if (platform is! NativePlayer) return;
+    _statsSampling = true;
+    try {
+      final reading = await PlaybackStatsSampler(
+        readProperty: (p) => platform.getProperty(p, waitForInitialization: false),
+        readProgress: () {
+          final id = _info?.id;
+          return id == null ? null : stream.streamProgress(id: id);
+        },
+      ).sample();
+      if (!_disposed && _statsVisible) _statsNotifier.value = reading;
+    } finally {
+      _statsSampling = false;
+    }
+  }
+
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
@@ -2452,6 +2494,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       unawaited(_setSubDelay(_subDelaySecs + 0.5));
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.keyI && isDesktopHost && !isTvUi) {
+      _toggleStats();
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.escape) {
       if (_mini.showing) {
         _toggleMini();
@@ -2505,6 +2551,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       PerfProbe.mediaStats = null;
     }
     _poll?.cancel();
+    _statsTimer?.cancel();
     _openingTimer?.cancel();
     _castSubtitleSync?.cancel();
     _tvSeekTimer?.cancel();
@@ -2551,6 +2598,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _focusNode.dispose();
     _progressNotifier.dispose();
+    _statsNotifier.dispose();
     super.dispose();
   }
 
@@ -2794,6 +2842,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           onTap: () => unawaited(_closePlayer()),
                         ),
                       ],
+                    ),
+                  ),
+                ),
+              // Desktop stats panel (key I), under the top bar; never takes the mouse.
+              if (_statsVisible && !isTvUi && !_mini.showing && _castSession == null)
+                Positioned(
+                  top: PhoenixMetrics.shellBarExtent + 8,
+                  left: 16,
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<PlaybackStats?>(
+                      valueListenable: _statsNotifier,
+                      builder: (_, stats, _) => PlaybackStatsPanel(stats: stats),
                     ),
                   ),
                 ),

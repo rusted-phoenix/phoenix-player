@@ -38,6 +38,7 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
         (['F'], l.shortcutFullscreen),
         (['C'], l.shortcutCrop),
         (['J', '/', 'K', '/', 'L'], l.shortcutSpeed),
+        (['I'], l.shortcutPlaybackStats),
       ];
 
   static List<(List<String>, String)> _subtitles(AppLocalizations l) => [

@@ -796,5 +796,22 @@
   "errorLogCopy": "Protokoll kopieren",
   "errorLogCopied": "Fehlerprotokoll in die Zwischenablage kopiert.",
   "errorLogClear": "Protokoll leeren",
-  "errorLogCleared": "Fehlerprotokoll geleert."
+  "errorLogCleared": "Fehlerprotokoll geleert.",
+  "shortcutPlaybackStats": "Wiedergabestatistik ein- / ausblenden",
+  "playbackStatsTitle": "Wiedergabestatistik",
+  "playbackStatsResolution": "Auflösung",
+  "playbackStatsFrameRate": "Bildrate",
+  "playbackStatsFps": "{fps} fps",
+  "playbackStatsVideo": "Video",
+  "playbackStatsDecoder": "Decoder",
+  "playbackStatsSoftwareDecoder": "Software",
+  "playbackStatsDropped": "Verworfene Bilder",
+  "playbackStatsDecoderDropped": "Vom Decoder übersprungen",
+  "playbackStatsBuffered": "Vorausgepuffert",
+  "playbackStatsSeconds": "{seconds} s",
+  "playbackStatsWaiting": "wartet auf Daten",
+  "playbackStatsDownload": "Download",
+  "playbackStatsPeers": "Peers",
+  "playbackStatsOnDisk": "Auf dem Datenträger",
+  "playbackStatsPercent": "{percent} %"
 }

@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.6.0] - Unreleased
+
+### Added
+
+- Press I in the player on Windows and macOS for playback stats: resolution, codec, hardware decoding, dropped frames, how much video is buffered ahead, download speed, peers and how much of the file is downloaded.
+
 ## [1.5.0] - 2026-12-17
 
 ### Added

@@ -2917,4 +2917,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorLogCleared => 'Error log cleared.';
+
+  @override
+  String get shortcutPlaybackStats => 'Show / hide playback stats';
+
+  @override
+  String get playbackStatsTitle => 'Playback stats';
+
+  @override
+  String get playbackStatsResolution => 'Resolution';
+
+  @override
+  String get playbackStatsFrameRate => 'Frame rate';
+
+  @override
+  String playbackStatsFps(double fps) {
+    final intl.NumberFormat fpsNumberFormat =
+        intl.NumberFormat.decimalPatternDigits(
+          locale: localeName,
+          decimalDigits: 2,
+        );
+    final String fpsString = fpsNumberFormat.format(fps);
+
+    return '$fpsString fps';
+  }
+
+  @override
+  String get playbackStatsVideo => 'Video';
+
+  @override
+  String get playbackStatsDecoder => 'Decoder';
+
+  @override
+  String get playbackStatsSoftwareDecoder => 'Software';
+
+  @override
+  String get playbackStatsDropped => 'Dropped frames';
+
+  @override
+  String get playbackStatsDecoderDropped => 'Skipped by decoder';
+
+  @override
+  String get playbackStatsBuffered => 'Buffered ahead';
+
+  @override
+  String playbackStatsSeconds(double seconds) {
+    final intl.NumberFormat secondsNumberFormat =
+        intl.NumberFormat.decimalPatternDigits(
+          locale: localeName,
+          decimalDigits: 1,
+        );
+    final String secondsString = secondsNumberFormat.format(seconds);
+
+    return '$secondsString s';
+  }
+
+  @override
+  String get playbackStatsWaiting => 'waiting for data';
+
+  @override
+  String get playbackStatsDownload => 'Download';
+
+  @override
+  String get playbackStatsPeers => 'Peers';
+
+  @override
+  String get playbackStatsOnDisk => 'On disk';
+
+  @override
+  String playbackStatsPercent(int percent) {
+    return '$percent%';
+  }
 }

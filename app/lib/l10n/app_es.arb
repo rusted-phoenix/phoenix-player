@@ -796,5 +796,22 @@
   "errorLogCopy": "Copiar registro",
   "errorLogCopied": "Registro de errores copiado al portapapeles.",
   "errorLogClear": "Borrar registro",
-  "errorLogCleared": "Registro de errores borrado."
+  "errorLogCleared": "Registro de errores borrado.",
+  "shortcutPlaybackStats": "Mostrar / ocultar estadísticas de reproducción",
+  "playbackStatsTitle": "Estadísticas de reproducción",
+  "playbackStatsResolution": "Resolución",
+  "playbackStatsFrameRate": "Velocidad de fotogramas",
+  "playbackStatsFps": "{fps} fps",
+  "playbackStatsVideo": "Vídeo",
+  "playbackStatsDecoder": "Decodificador",
+  "playbackStatsSoftwareDecoder": "Software",
+  "playbackStatsDropped": "Fotogramas perdidos",
+  "playbackStatsDecoderDropped": "Omitidos por el decodificador",
+  "playbackStatsBuffered": "En búfer",
+  "playbackStatsSeconds": "{seconds} s",
+  "playbackStatsWaiting": "esperando datos",
+  "playbackStatsDownload": "Descarga",
+  "playbackStatsPeers": "Pares",
+  "playbackStatsOnDisk": "En disco",
+  "playbackStatsPercent": "{percent} %"
 }

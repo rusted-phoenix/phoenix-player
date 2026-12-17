@@ -4885,6 +4885,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Error log cleared.'**
   String get errorLogCleared;
+
+  /// Shortcuts reference: the I key in the desktop player.
+  ///
+  /// In en, this message translates to:
+  /// **'Show / hide playback stats'**
+  String get shortcutPlaybackStats;
+
+  /// Heading of the desktop player's stats panel (key I).
+  ///
+  /// In en, this message translates to:
+  /// **'Playback stats'**
+  String get playbackStatsTitle;
+
+  /// No description provided for @playbackStatsResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get playbackStatsResolution;
+
+  /// No description provided for @playbackStatsFrameRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get playbackStatsFrameRate;
+
+  /// No description provided for @playbackStatsFps.
+  ///
+  /// In en, this message translates to:
+  /// **'{fps} fps'**
+  String playbackStatsFps(double fps);
+
+  /// No description provided for @playbackStatsVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get playbackStatsVideo;
+
+  /// No description provided for @playbackStatsDecoder.
+  ///
+  /// In en, this message translates to:
+  /// **'Decoder'**
+  String get playbackStatsDecoder;
+
+  /// Stats panel: video decoded by the CPU, no hardware decoder.
+  ///
+  /// In en, this message translates to:
+  /// **'Software'**
+  String get playbackStatsSoftwareDecoder;
+
+  /// Stats panel: frames shown too late and dropped.
+  ///
+  /// In en, this message translates to:
+  /// **'Dropped frames'**
+  String get playbackStatsDropped;
+
+  /// Stats panel: frames the decoder skipped to catch up.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped by decoder'**
+  String get playbackStatsDecoderDropped;
+
+  /// Stats panel: seconds of video read ahead of the playing position.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffered ahead'**
+  String get playbackStatsBuffered;
+
+  /// No description provided for @playbackStatsSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s'**
+  String playbackStatsSeconds(double seconds);
+
+  /// Stats panel: playback paused until more torrent data arrives (follows the seconds, lower case).
+  ///
+  /// In en, this message translates to:
+  /// **'waiting for data'**
+  String get playbackStatsWaiting;
+
+  /// No description provided for @playbackStatsDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get playbackStatsDownload;
+
+  /// No description provided for @playbackStatsPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'Peers'**
+  String get playbackStatsPeers;
+
+  /// Stats panel: share of the playing file already downloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'On disk'**
+  String get playbackStatsOnDisk;
+
+  /// No description provided for @playbackStatsPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String playbackStatsPercent(int percent);
 }
 
 class _AppLocalizationsDelegate
