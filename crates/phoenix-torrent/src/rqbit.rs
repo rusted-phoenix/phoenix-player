@@ -6,6 +6,7 @@ use crate::engine::{
 };
 use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_network_interfaces};
 use crate::persist;
+use crate::pieces::{FileLayout, bit_msb0, coverage_slices};
 use crate::readahead::DurationMap;
 use crate::server::{self, ServerState};
 use crate::share::{self, Sharing};
@@ -1209,6 +1210,35 @@ impl TorrentEngine for RqbitEngine {
             peers_seen: seen,
             error: stats.error,
         })
+    }
+
+    fn file_pieces(&self, id: &str, slices: usize) -> Result<Option<Vec<u8>>, TorrentError> {
+        let (handle, chosen) = self.handle(id)?;
+        let layout = handle
+            .with_metadata(|m| {
+                let lengths = m.lengths();
+                m.file_infos.get(chosen).map(|f| FileLayout {
+                    piece_len: u64::from(lengths.default_piece_length()),
+                    total_len: lengths.total_length(),
+                    file_offset: f.offset_in_torrent,
+                    file_len: f.len,
+                })
+            })
+            .ok()
+            .flatten();
+        let Some(layout) = layout else {
+            return Ok(None);
+        };
+        // The only public way to the piece bitfield; it fails while the torrent is
+        // still opening, which the seek bar shows as "not known yet".
+        let api = librqbit::Api::new(self.session.clone(), None);
+        let Ok((haves, _)) = api.api_dump_haves(TorrentIdOrHash::Id(handle.id())) else {
+            return Ok(None);
+        };
+        let bytes = haves.as_raw_slice();
+        Ok(Some(coverage_slices(layout, slices, |p| {
+            bit_msb0(bytes, p)
+        })))
     }
 
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError> {

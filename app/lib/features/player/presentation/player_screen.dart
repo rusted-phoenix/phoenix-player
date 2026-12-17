@@ -3,7 +3,7 @@ import 'dart:convert' show jsonDecode;
 import 'dart:io' show Platform;
 
 import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
-import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +63,7 @@ import 'episode_file_picker.dart';
 import '../application/track_labels.dart';
 import '../application/playback_stats.dart';
 import 'playback_stats_panel.dart';
+import 'downloaded_parts.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
@@ -225,6 +226,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _statsVisible = false;
   Timer? _statsTimer;
   final ValueNotifier<PlaybackStats?> _statsNotifier = ValueNotifier<PlaybackStats?>(null);
+
+  /// The playing file's downloaded parts for the seek bar ([kSeekBarSlices] values,
+  /// 0 to 255), read while the controls show; `null` until known.
+  final ValueNotifier<Uint8List?> _piecesNotifier = ValueNotifier<Uint8List?>(null);
   String? _error;
 
   /// The stream couldn't start: its file doesn't fit on the device.
@@ -739,6 +744,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (paused != null) _scrobble(paused);
     _poll?.cancel();
     _progressNotifier.value = null;
+    _piecesNotifier.value = null;
     setState(() {
       _active = next;
       _info = null;
@@ -1381,6 +1387,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _showControls() {
     if (!_controlsVisible && mounted) {
+      _refreshPieces();
       setState(() => _controlsVisible = true);
     }
     _scheduleHideControls();
@@ -1656,6 +1663,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         (previous != null && preloaded != null && sharesTorrentWith(previous.id, [preloaded.id]));
     _poll?.cancel();
     _progressNotifier.value = null;
+    _piecesNotifier.value = null;
     setState(() {
       _active = next;
       _info = null;
@@ -1814,6 +1822,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  /// Reads which parts of the playing file are downloaded (seek bar). Built-in playback only.
+  void _refreshPieces() {
+    final id = _info?.id;
+    if (id == null || _castSession != null || _disposed) return;
+    Uint8List? next;
+    try {
+      next = stream.streamPieces(id: id, slices: kSeekBarSlices);
+    } catch (_) {
+      return;
+    }
+    if (next != null && !listEquals(next, _piecesNotifier.value)) _piecesNotifier.value = next;
+  }
+
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
@@ -1866,6 +1887,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _progressNotifier.value = progress;
     }
     _refreshKillSwitch();
+    if (_controlsVisible || _drawerOpen) _refreshPieces();
     if (progress != null && _castSession == null) {
       final state = _player.state;
       final reason = _stall.tick(
@@ -2599,6 +2621,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _focusNode.dispose();
     _progressNotifier.dispose();
     _statsNotifier.dispose();
+    _piecesNotifier.dispose();
     super.dispose();
   }
 
@@ -2957,6 +2980,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       position: _player.state.position,
                       duration: _player.state.duration,
                       buffer: _player.state.buffer,
+                      pieces: _piecesNotifier.value,
                       playing: _player.state.playing,
                     ),
                     ticks: _tvTicks,
@@ -3003,6 +3027,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ignoring: !showChrome,
                       child: _BottomTransportBar(
                         player: _player,
+                        pieces: _piecesNotifier,
                         liveUpdates: showChrome,
                         isFullScreen: _isFullScreen,
                         drawerOpen: _drawerOpen,
@@ -3138,6 +3163,7 @@ class PlayerStage extends StatelessWidget {
 class _BottomTransportBar extends StatelessWidget {
   const _BottomTransportBar({
     required this.player,
+    required this.pieces,
     required this.liveUpdates,
     required this.isFullScreen,
     required this.drawerOpen,
@@ -3157,6 +3183,9 @@ class _BottomTransportBar extends StatelessWidget {
   });
 
   final Player player;
+
+  /// Downloaded parts of the playing file, for the scrub bar.
+  final ValueListenable<Uint8List?> pieces;
   final bool liveUpdates;
   final bool isFullScreen;
   final bool drawerOpen;
@@ -3386,7 +3415,12 @@ class _BottomTransportBar extends StatelessWidget {
                       const SizedBox(width: 14),
                       // Scrub bar (detaches live position/buffer streams while hidden)
                       Expanded(
-                        child: _CinemaScrubBar(player: player, liveUpdates: liveUpdates, onInteract: onInteract),
+                        child: _CinemaScrubBar(
+                          player: player,
+                          pieces: pieces,
+                          liveUpdates: liveUpdates,
+                          onInteract: onInteract,
+                        ),
                       ),
                       const SizedBox(width: 14),
                       // Keep wall time moving even while paused or waiting for pieces.
@@ -3430,11 +3464,15 @@ class _BottomTransportBar extends StatelessWidget {
 class _CinemaScrubBar extends StatefulWidget {
   const _CinemaScrubBar({
     required this.player,
+    required this.pieces,
     required this.liveUpdates,
     required this.onInteract,
   });
 
   final Player player;
+
+  /// Downloaded parts of the file; mpv's read-ahead buffer is shown until known.
+  final ValueListenable<Uint8List?> pieces;
   final bool liveUpdates;
   final VoidCallback onInteract;
 
@@ -3541,15 +3579,20 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                           ),
                         ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            width: w * buffered,
-                            decoration: BoxDecoration(
-                              color: const Color(0x4DFFFFFF),
-                              borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                            ),
-                          ),
+                        ValueListenableBuilder<Uint8List?>(
+                          valueListenable: widget.pieces,
+                          builder: (_, pieces, _) => pieces != null
+                              ? DownloadedPartsRail(slices: pieces, color: const Color(0x4DFFFFFF))
+                              : Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Container(
+                                    width: w * buffered,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x4DFFFFFF),
+                                      borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                                    ),
+                                  ),
+                                ),
                         ),
                         Align(
                           alignment: Alignment.centerLeft,

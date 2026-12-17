@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/player/application/dialogue_boost.dart';
 import 'package:phoenix/features/player/application/player_keys.dart';
+import 'package:phoenix/features/player/presentation/downloaded_parts.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
@@ -80,6 +81,7 @@ void main() {
       bool next = true,
       bool other = false,
       FocusNode? tracks,
+      Uint8List? pieces,
     }) => TvPlayerChrome(
       visible: visible,
       title: 'Sintel',
@@ -87,6 +89,7 @@ void main() {
         position: const Duration(minutes: 3),
         duration: const Duration(minutes: 15),
         buffer: const Duration(minutes: 4),
+        pieces: pieces,
         playing: playing,
       ),
       ticks: ticks.stream,
@@ -168,6 +171,17 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowRight);
       await _press(tester, LogicalKeyboardKey.select);
       expect(calls.sublist(3), ['seek -10', 'tracks', 'next']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the seek bar shows the downloaded parts once known, before that the read-ahead', (tester) async {
+      await _pumpTv(tester, chrome());
+      expect(find.byType(DownloadedPartsRail), findsNothing);
+      await _pumpTv(tester, chrome(pieces: Uint8List.fromList([255, 0, 0, 128])));
+      ticks.add(null);
+      await tester.pump();
+      expect(find.byType(DownloadedPartsRail), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
 

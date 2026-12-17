@@ -11,6 +11,7 @@
 mod engine;
 mod netguard;
 mod persist;
+mod pieces;
 mod range;
 mod readahead;
 mod rqbit;

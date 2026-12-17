@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/player/application/dialogue_boost.dart';
 import '../../features/player/application/player_timing.dart';
+import '../../features/player/presentation/downloaded_parts.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
@@ -44,12 +45,16 @@ class TvPlaybackClock {
     required this.position,
     required this.duration,
     this.buffer = Duration.zero,
+    this.pieces,
     required this.playing,
   });
 
   final Duration position;
   final Duration duration;
   final Duration buffer;
+
+  /// Downloaded parts of the file (see [DownloadedPartsRail]); `buffer` is shown until known.
+  final Uint8List? pieces;
   final bool playing;
 }
 
@@ -489,15 +494,23 @@ class _TvSeekBarState extends State<TvSeekBar> {
                       borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                     ),
                   ),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    height: h,
-                    width: buffered * w,
-                    decoration: BoxDecoration(
-                      color: const Color(0x55FFFFFF),
-                      borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                  if (c.pieces case final pieces?)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      height: h,
+                      width: w,
+                      child: DownloadedPartsRail(slices: pieces, color: const Color(0x55FFFFFF)),
+                    )
+                  else
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      height: h,
+                      width: buffered * w,
+                      decoration: BoxDecoration(
+                        color: const Color(0x55FFFFFF),
+                        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                      ),
                     ),
-                  ),
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 120),
                     height: h,

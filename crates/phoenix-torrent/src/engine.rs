@@ -232,6 +232,11 @@ pub trait TorrentEngine: Send + Sync {
     /// Current progress of a stream.
     fn stats(&self, id: &str) -> Result<StreamStats, TorrentError>;
 
+    /// Which parts of the stream's file are downloaded, for the seek bar: the file cut
+    /// into `slices` equal parts, each from 0 (nothing) to 255 (all of it). `None` while
+    /// the torrent has no piece map yet (still opening or checking files).
+    fn file_pieces(&self, id: &str, slices: usize) -> Result<Option<Vec<u8>>, TorrentError>;
+
     /// Stops a stream. `delete_files` also removes the downloaded data.
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError>;
 

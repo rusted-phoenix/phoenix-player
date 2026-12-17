@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 889397406;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1093069731;
 
 // Section: executor
 
@@ -3009,6 +3009,39 @@ fn wire__crate__api__stream__storage_space_impl(
         },
     )
 }
+fn wire__crate__api__stream__stream_pieces_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "stream_pieces",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_slices = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok = crate::api::stream::stream_pieces(api_id, api_slices)?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
 fn wire__crate__api__stream__stream_progress_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4427,6 +4460,17 @@ impl SseDecode for Option<crate::api::update::UpdateFailure> {
     }
 }
 
+impl SseDecode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<u8>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::phone_setup::PhoneSetupInfoItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5270,52 +5314,52 @@ fn pde_ffi_dispatcher_primary_impl(
             wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
         }
         82 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        86 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        93 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        94 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => {
+        96 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        96 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        97 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        98 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        99 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        100 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        103 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => {
+        104 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5372,15 +5416,16 @@ fn pde_ffi_dispatcher_sync_impl(
         75 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
         76 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
         83 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        86 => {
+        84 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        87 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        87 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6990,6 +7035,16 @@ impl SseEncode for Option<crate::api::update::UpdateFailure> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::update::UpdateFailure>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<u8>>::sse_encode(value, serializer);
         }
     }
 }

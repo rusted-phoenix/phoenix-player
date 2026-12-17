@@ -152,6 +152,15 @@ pub fn stream_progress(id: String) -> Result<StreamProgress> {
     })
 }
 
+/// Which parts of a stream's file are downloaded, for the seek bar: the file cut into
+/// `slices` equal parts (at most 1024), each 0 (nothing) to 255 (all). `None` while the
+/// torrent is still opening. Cheap enough to poll once a second.
+#[flutter_rust_bridge::frb(sync)]
+pub fn stream_pieces(id: String, slices: u32) -> Result<Option<Vec<u8>>> {
+    let slices = usize::try_from(slices.min(1024)).unwrap_or(1024);
+    Ok(state()?.engine.file_pieces(&id, slices)?)
+}
+
 /// Reports the playing video's duration so read-ahead is sized by its bitrate.
 #[flutter_rust_bridge::frb(sync)]
 pub fn set_stream_duration(id: String, duration_secs: f64) -> Result<()> {

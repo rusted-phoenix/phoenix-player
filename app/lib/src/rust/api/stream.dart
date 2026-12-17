@@ -64,6 +64,12 @@ Future<String> queueDownload({
 StreamProgress streamProgress({required String id}) =>
     RustLib.instance.api.crateApiStreamStreamProgress(id: id);
 
+/// Which parts of a stream's file are downloaded, for the seek bar: the file cut into
+/// `slices` equal parts (at most 1024), each 0 (nothing) to 255 (all). `None` while the
+/// torrent is still opening. Cheap enough to poll once a second.
+Uint8List? streamPieces({required String id, required int slices}) =>
+    RustLib.instance.api.crateApiStreamStreamPieces(id: id, slices: slices);
+
 /// Reports the playing video's duration so read-ahead is sized by its bitrate.
 void setStreamDuration({required String id, required double durationSecs}) =>
     RustLib.instance.api.crateApiStreamSetStreamDuration(
