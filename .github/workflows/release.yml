@@ -44,8 +44,10 @@ jobs:
   checks:
     name: Checks
     uses: ./.github/workflows/ci.yml
+    # actions: write only for ci.yml's prune-rust-caches job (runs on main only).
     permissions:
       contents: read
+      actions: write
 
   # The version's CHANGELOG.md section becomes the release notes. Fails a tag run in
   # seconds when it's missing; other runs only warn.
@@ -219,7 +221,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
+      # Gradle's own action saves the Gradle cache only on main; tag runs restore it.
+      # setup-java's `cache: gradle` saved a 1.8 GB copy under every tag that no later run
+      # could use. `basic` is its MIT-licensed cache; the default ("enhanced") is proprietary.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
       - name: Rust toolchain (rust-toolchain.toml)
         run: |
           rustup toolchain install
