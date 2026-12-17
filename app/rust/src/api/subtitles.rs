@@ -296,6 +296,8 @@ pub async fn sync_subtitle(req: SubtitleSyncRequest) -> Result<SubtitleSyncResul
 const MAX_SUBTITLE_FILE: u64 = 8 * 1024 * 1024;
 /// Downloaded-part resolution for picking the audio window.
 const SYNC_SLICES: usize = 1000;
+/// Stretches of the video tried before giving up.
+const SYNC_WINDOWS: usize = 3;
 
 async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncResult> {
     use phoenix_subtitles::sync::{self, SyncOutcome, Timing};
@@ -333,44 +335,57 @@ async fn sync_subtitle_inner(req: SubtitleSyncRequest) -> Result<SubtitleSyncRes
         .iter()
         .map(|&p| p == 255)
         .collect();
-    let window = sync::pick_audio_window(&full, req.duration_secs, req.position_secs);
-    let (Some(video), Some((start, secs))) = (video, window) else {
+    let windows =
+        sync::pick_audio_windows(&full, req.duration_secs, req.position_secs, SYNC_WINDOWS);
+    let Some(video) = video.filter(|_| !windows.is_empty()) else {
         return Ok(done(SubtitleSyncStatus::NeedsDownload, current));
     };
 
-    let request = |centre| SpeechRequest {
-        path: &video,
-        stream: req.audio_ff_index,
-        start_secs: start,
-        secs,
-        centre,
-    };
-    let enough = |pcm: &Vec<i16>| pcm.len() as f64 >= secs * f64::from(SPEECH_RATE) * 0.5;
-    let mut pcm = decode_speech(&tools, &request(req.audio_channels >= 5)).await;
-    // A layout without a centre channel after all: the whole mix.
-    if req.audio_channels >= 5 && !pcm.as_ref().is_ok_and(enough) {
-        pcm = decode_speech(&tools, &request(false)).await;
-    }
-    let pcm = match pcm {
-        Ok(pcm) if enough(&pcm) => pcm,
-        Ok(_) => return Ok(done(SubtitleSyncStatus::NeedsDownload, current)),
-        Err(e) => {
-            tracing::debug!(error = %e, "subtitle sync: audio decode failed");
-            tracing::warn!(target: "phoenix_diag::subtitles.sync::decode", "audio decode failed");
-            return Ok(done(SubtitleSyncStatus::Unavailable, current));
+    // Around the playhead first; a scene too loud to judge sends it to another part.
+    let mut status = SubtitleSyncStatus::NeedsDownload;
+    for (start, secs) in windows {
+        let request = |centre| SpeechRequest {
+            path: &video,
+            stream: req.audio_ff_index,
+            start_secs: start,
+            secs,
+            centre,
+        };
+        let enough = |pcm: &Vec<i16>| pcm.len() as f64 >= secs * f64::from(SPEECH_RATE) * 0.5;
+        let mut pcm = decode_speech(&tools, &request(req.audio_channels >= 5)).await;
+        // A layout without a centre channel after all: the whole mix.
+        if req.audio_channels >= 5 && !pcm.as_ref().is_ok_and(enough) {
+            pcm = decode_speech(&tools, &request(false)).await;
         }
-    };
-
-    let outcome = tokio::task::spawn_blocking(move || {
-        let speech = sync::speech_frames(&pcm, SPEECH_RATE);
-        sync::fit_timing(&speech, start, &cues, current)
-    })
-    .await?;
-    tracing::info!(start, secs, ?outcome, "subtitle sync");
-    Ok(match outcome {
-        SyncOutcome::Improved { timing, .. } => done(SubtitleSyncStatus::Improved, timing),
-        SyncOutcome::AlreadyInSync => done(SubtitleSyncStatus::AlreadyInSync, current),
-        SyncOutcome::NoBetterFit => done(SubtitleSyncStatus::NoBetterFit, current),
-        SyncOutcome::NotEnoughData => done(SubtitleSyncStatus::NotEnoughSpeech, current),
-    })
+        let pcm = match pcm {
+            Ok(pcm) if enough(&pcm) => pcm,
+            Ok(_) => continue,
+            Err(e) => {
+                tracing::debug!(error = %e, "subtitle sync: audio decode failed");
+                tracing::warn!(target: "phoenix_diag::subtitles.sync::decode", "audio decode failed");
+                return Ok(done(SubtitleSyncStatus::Unavailable, current));
+            }
+        };
+        let cues = cues.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            let speech = sync::speech_frames(&pcm, SPEECH_RATE);
+            sync::fit_timing(&speech, start, &cues, current)
+        })
+        .await?;
+        tracing::info!(start, secs, ?outcome, "subtitle sync");
+        match outcome {
+            SyncOutcome::Improved { timing, .. } => {
+                return Ok(done(SubtitleSyncStatus::Improved, timing));
+            }
+            SyncOutcome::AlreadyInSync => {
+                return Ok(done(SubtitleSyncStatus::AlreadyInSync, current));
+            }
+            SyncOutcome::NoBetterFit => status = SubtitleSyncStatus::NoBetterFit,
+            SyncOutcome::NotEnoughData if status != SubtitleSyncStatus::NoBetterFit => {
+                status = SubtitleSyncStatus::NotEnoughSpeech;
+            }
+            SyncOutcome::NotEnoughData => {}
+        }
+    }
+    Ok(done(status, current))
 }

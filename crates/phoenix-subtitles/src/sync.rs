@@ -36,6 +36,11 @@ impl Timing {
     fn at(self, cue_time: f64) -> f64 {
         cue_time * self.speed + self.delay
     }
+
+    /// The cue time shown at `video_time`.
+    fn cue_at(self, video_time: f64) -> f64 {
+        (video_time - self.delay) / self.speed
+    }
 }
 
 /// What the fit found.
@@ -71,24 +76,23 @@ const SPEEDS: [f64; 7] = [
 /// How far from the file's own timing a delay is searched. A frame-rate mix-up is right at
 /// the film's start and drifts from there, so every speed is searched around delay 0.
 const SEARCH_SECS: f64 = 60.0;
-/// Coarse search step; the best range is searched again in [`FRAME_SECS`] steps.
+/// Coarse search step; the best delay is searched again in [`FRAME_SECS`] steps.
 const COARSE_SECS: f64 = 0.1;
 /// Least audio and least cue time (inside the audio) worth judging.
 const MIN_AUDIO_SECS: f64 = 120.0;
 const MIN_CUE_SECS: f64 = 30.0;
-/// The new timing must beat the current one by this share of cue time…
-const MIN_GAIN: f64 = 0.08;
-/// …be this far above what random placement scores (the share of audio that is speech)…
-const MIN_OVER_CHANCE: f64 = 0.12;
-/// …and stand this far above any timing more than [`PEAK_SECS`] away from it.
-const MIN_PEAK: f64 = 0.04;
+/// A fit is trusted when its cue starts meet speech starts this well ([`Scorer::onset`])…
+const MIN_ONSET: f64 = 0.15;
+/// …this much better than any timing that shows the cues more than [`PEAK_SECS`] off,
+/// and this much better than the current timing.
+const MIN_ONSET_LEAD: f64 = 0.08;
 const PEAK_SECS: f64 = 2.0;
+/// Timings that put this share of cue time on speech, less than the best, still compete.
+const SCORE_SLACK: f64 = 0.03;
+/// How long before the words a subtitle appears.
+const LEAD_SECS: f64 = 0.1;
 /// A found delay this close to the current one (same speed) counts as "already in sync".
-const SAME_SECS: f64 = 0.2;
-/// Scores this close count as equal for one speed…
-const PLATEAU: f64 = 0.005;
-/// …and between speeds, where the cue starts decide.
-const NEAR: f64 = 0.01;
+const SAME_SECS: f64 = 0.25;
 /// How long after a cue appears its words are expected to start, in frames.
 const ONSET_FRAMES: usize = 30;
 
@@ -139,6 +143,35 @@ pub fn pick_audio_window(full: &[bool], duration: f64, position: f64) -> Option<
         }
     }
     best.map(|(_, start, secs)| (start, secs))
+}
+
+/// Stretches to listen to, best first: around `position` ([`pick_audio_window`]), then
+/// around a quarter, half and three quarters of the video, leaving out any that mostly
+/// overlap an earlier one; at most `max`. A loud scene can drown the dialogue, and one
+/// timing holds for the whole file, so another part of the film can decide instead.
+pub fn pick_audio_windows(
+    full: &[bool],
+    duration: f64,
+    position: f64,
+    max: usize,
+) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for target in [position, duration * 0.25, duration * 0.5, duration * 0.75] {
+        if out.len() >= max {
+            break;
+        }
+        let Some((start, secs)) = pick_audio_window(full, duration, target) else {
+            continue;
+        };
+        let overlaps = out.iter().any(|&(s, l)| {
+            let shared = (start + secs).min(s + l) - start.max(s);
+            shared > 0.5 * secs.min(l)
+        });
+        if !overlaps {
+            out.push((start, secs));
+        }
+    }
+    out
 }
 
 /// Reads cue times from SubRip, WebVTT or ASS/SSA text. Cues with no spoken words
@@ -309,59 +342,51 @@ pub fn fit_timing(
     let Some(before) = scorer.score(current) else {
         return SyncOutcome::NotEnoughData;
     };
-    let middle = window_start + frames as f64 * FRAME_SECS / 2.0;
-
     let mut candidates: Vec<Candidate> = Vec::new();
     for speed in SPEEDS {
         let steps = (SEARCH_SECS / COARSE_SECS) as i32;
-        let coarse: Vec<(f64, f64)> = (-steps..=steps)
+        // (delay, share of cue time on speech, cue-start fit) every 0.1 s.
+        let coarse: Vec<(f64, f64, f64)> = (-steps..=steps)
             .filter_map(|k| {
-                let delay = f64::from(k) * COARSE_SECS;
-                scorer.score(Timing { delay, speed }).map(|s| (delay, s))
+                let timing = Timing {
+                    delay: f64::from(k) * COARSE_SECS,
+                    speed,
+                };
+                scorer
+                    .score(timing)
+                    .map(|s| (timing.delay, s, scorer.onset(timing)))
             })
             .collect();
-        let Some(peak) = coarse
-            .iter()
-            .position(|c| coarse.iter().all(|o| o.1 <= c.1))
-        else {
+        let top = coarse.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
+        // Cues outlast their words and a soundtrack is loud throughout, so many delays
+        // put about as much cue time on "speech": of those, the one where cues start as
+        // speech starts (subtitles appear with the words, then linger).
+        let best_of = |options: &mut dyn Iterator<Item = (f64, f64, f64)>| {
+            options
+                .filter(|c| c.1 >= top - SCORE_SLACK)
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+        };
+        let Some((rough, _, _)) = best_of(&mut coarse.iter().copied()) else {
             continue;
         };
-        // Cues outlast the speech in them, so a range of delays scores about the same.
-        // Search all of it finely and take the delay where cues start as speech starts
-        // (subtitles appear with the words, then linger).
-        let level = coarse[peak].1 - PLATEAU;
-        let lo = (0..=peak)
-            .rev()
-            .take_while(|&i| coarse[i].1 >= level)
-            .last()
-            .unwrap_or(peak);
-        let hi = (peak..coarse.len())
-            .take_while(|&i| coarse[i].1 >= level)
-            .last()
-            .unwrap_or(peak);
-        let from = coarse[lo].0 - 2.0 * COARSE_SECS;
-        let to = coarse[hi].0 + 2.0 * COARSE_SECS;
-        let fine_steps = ((to - from) / FRAME_SECS).round() as i32;
-        let fine: Vec<(f64, f64)> = (0..=fine_steps)
-            .filter_map(|k| {
-                let delay = from + f64::from(k) * FRAME_SECS;
-                scorer.score(Timing { delay, speed }).map(|s| (delay, s))
-            })
-            .collect();
-        let score = fine.iter().map(|f| f.1).fold(f64::NEG_INFINITY, f64::max);
-        let Some((delay, onset)) = fine
-            .iter()
-            .filter(|f| f.1 >= score - PLATEAU)
-            .map(|&(d, _)| (d, scorer.onset(Timing { delay: d, speed })))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-        else {
+        let mut fine = (-20..=20).filter_map(|k| {
+            let timing = Timing {
+                delay: rough + f64::from(k) * FRAME_SECS,
+                speed,
+            };
+            scorer
+                .score(timing)
+                .map(|s| (timing.delay, s, scorer.onset(timing)))
+        });
+        let Some((delay, score, onset)) = best_of(&mut fine) else {
             continue;
         };
+        // The best cue-start fit of this speed with a clearly different delay.
         let away = coarse
             .iter()
-            .filter(|(d, _)| (d - delay).abs() > PEAK_SECS)
-            .map(|&(_, s)| s)
-            .fold(0.0, f64::max);
+            .filter(|c| (c.0 - delay).abs() > PEAK_SECS)
+            .map(|c| c.2)
+            .fold(f64::NEG_INFINITY, f64::max);
         candidates.push(Candidate {
             timing: Timing { delay, speed },
             score,
@@ -369,36 +394,53 @@ pub fn fit_timing(
             away,
         });
     }
-    // Close speeds (25/24 against 25/23.976 is 0.1 %) score about alike over a few
-    // minutes; how well cue starts meet speech starts tells them apart.
+    // In a film, music and effects are loud too: the share of cue time on "speech" is
+    // much the same for every timing. Where cues start as speech starts is what stands
+    // out, and also tells close speeds (25/24 against 25/23.976) apart.
     let top = candidates
         .iter()
         .map(|c| c.score)
         .fold(f64::NEG_INFINITY, f64::max);
-    let Some(&Candidate {
-        timing,
-        score,
-        away,
-        ..
-    }) = candidates
+    let Some(best) = candidates
         .iter()
-        .filter(|c| c.score >= top - NEAR)
+        .filter(|c| c.score >= top - SCORE_SLACK)
         .max_by(|a, b| a.onset.total_cmp(&b.onset))
     else {
         return SyncOutcome::NotEnoughData;
     };
+    let window_end = window_start + frames as f64 * FRAME_SECS;
+    // Another speed that puts the window's cues somewhere else is a rival; a close speed
+    // that shows them at about the same times is the same answer.
+    let rival = candidates
+        .iter()
+        .filter(|c| c.timing.speed != best.timing.speed)
+        .filter(|c| {
+            [window_start, window_end]
+                .iter()
+                .any(|&v| (c.timing.cue_at(v) - best.timing.cue_at(v)).abs() > PEAK_SECS)
+        })
+        .map(|c| c.onset)
+        .fold(best.away, f64::max);
+    if best.onset < MIN_ONSET || best.onset - rival < MIN_ONSET_LEAD {
+        return SyncOutcome::NoBetterFit;
+    }
+    // Subtitles appear a moment before the words.
+    let timing = Timing {
+        delay: best.timing.delay - LEAD_SECS,
+        speed: best.timing.speed,
+    };
+    let middle = window_start + frames as f64 * FRAME_SECS / 2.0;
     let same_speed = (timing.speed - current.speed).abs() < 1e-6;
     if same_speed && (timing.at(middle) - current.at(middle)).abs() < SAME_SECS {
         return SyncOutcome::AlreadyInSync;
     }
-    if score - before >= MIN_GAIN && score - chance >= MIN_OVER_CHANCE && score - away >= MIN_PEAK {
-        SyncOutcome::Improved {
-            timing,
-            score,
-            before,
-        }
-    } else {
-        SyncOutcome::NoBetterFit
+    if best.onset - scorer.onset(current) < MIN_ONSET_LEAD {
+        return SyncOutcome::NoBetterFit;
+    }
+    SyncOutcome::Improved {
+        timing,
+        score: best.score,
+        before,
     }
 }
 
@@ -409,7 +451,7 @@ struct Candidate {
     score: f64,
     /// How well cue starts meet speech starts ([`Scorer::onset`]).
     onset: f64,
-    /// The best score of a delay more than [`PEAK_SECS`] away.
+    /// The best onset of this speed with a delay more than [`PEAK_SECS`] away.
     away: f64,
 }
 
@@ -563,6 +605,28 @@ mod tests {
             pick_audio_window(&[true; 10], 300.0, 100.0),
             Some((0.0, 300.0))
         );
+    }
+
+    #[test]
+    fn other_parts_of_the_film_are_tried_after_the_playhead() {
+        let full = vec![true; 100];
+        // 100 minutes, at minute 70: then minutes 25 and 50; 75 overlaps the first.
+        assert_eq!(
+            pick_audio_windows(&full, 6000.0, 4200.0, 3),
+            vec![(3900.0, 600.0), (1200.0, 600.0), (2700.0, 600.0)]
+        );
+        assert_eq!(
+            pick_audio_windows(&full, 6000.0, 4200.0, 1),
+            vec![(3900.0, 600.0)]
+        );
+        // Only the first 20 minutes downloaded: all of them lie there, so one window.
+        let mut start_only = vec![false; 100];
+        start_only[..20].fill(true);
+        assert_eq!(
+            pick_audio_windows(&start_only, 6000.0, 600.0, 3),
+            vec![(300.0, 600.0)]
+        );
+        assert!(pick_audio_windows(&[false; 100], 6000.0, 600.0, 3).is_empty());
     }
 
     #[test]
@@ -730,6 +794,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A film's soundtrack: music and effects in stretches of 0.5–4 s until about
+    /// `share` of the audio sounds like speech to the detector.
+    fn add_soundtrack(speech: &mut [bool], share: f64, seed: u64) {
+        let mut r = Lcg(seed);
+        let n = speech.len();
+        while (speech.iter().filter(|&&s| s).count() as f64) < share * n as f64 {
+            let at = (r.next() * n as f64) as usize;
+            let len = 50 + (r.next() * 350.0) as usize;
+            speech[at..(at + len).min(n)].fill(true);
+        }
+    }
+
+    #[test]
+    fn a_loud_soundtrack_does_not_hide_a_frame_rate_mix_up() {
+        // Found with a real film: 70 % of its audio passed for speech, so every timing put
+        // about as much cue time on "speech" and a 25 fps subtitle was left as it was.
+        for film in 0..4u64 {
+            let cues = dialogue(300 + film, 0.0, 6000.0);
+            let truth = Timing {
+                delay: 2.5,
+                speed: 25.0 / 23.976,
+            };
+            let start = 900.0 + 1000.0 * film as f64;
+            let mut speech = speech_for(&cues, truth, start, 600.0, 400 + film);
+            add_soundtrack(&mut speech, 0.7, 500 + film);
+            assert_found(fit_timing(&speech, start, &cues, Timing::AS_IS), truth);
+        }
+        // With the right timing in place, the same audio says so.
+        let cues = dialogue(310, 0.0, 6000.0);
+        let truth = Timing {
+            delay: -1.0,
+            speed: 1.0,
+        };
+        let mut speech = speech_for(&cues, truth, 1200.0, 600.0, 410);
+        add_soundtrack(&mut speech, 0.7, 510);
+        assert_eq!(
+            fit_timing(&speech, 1200.0, &cues, truth),
+            SyncOutcome::AlreadyInSync
+        );
+        // Soundtrack only: no answer.
+        let mut noise = vec![false; 60_000];
+        add_soundtrack(&mut noise, 0.7, 520);
+        assert_eq!(
+            fit_timing(&noise, 1200.0, &cues, Timing::AS_IS),
+            SyncOutcome::NoBetterFit
+        );
     }
 
     #[test]
