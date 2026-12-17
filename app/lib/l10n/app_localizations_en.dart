@@ -2904,7 +2904,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorLogSubtitleTv =>
-      'Only severity, operation and failure codes are saved on this device. No personal or addon details are recorded.';
+      'Only severity, operation and failure codes are saved on this TV. No personal or addon details are recorded.';
 
   @override
   String get errorLogCopy => 'Copy log';

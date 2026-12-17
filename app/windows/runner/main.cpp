@@ -2,6 +2,7 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -10,6 +11,30 @@
 #include "utils.h"
 
 namespace {
+
+// The media plugins write directly to the C runtime, including renderer
+// details and texture addresses. Keep those streams off the parent console.
+// Rust diagnostics use the Win32 standard error handle, independently of
+// the CRT. Preserve that handle only for an explicitly enabled code level.
+void ConfigureDiagnosticOutput() {
+  wchar_t level[8] = {};
+  const DWORD count = ::GetEnvironmentVariableW(L"RUST_LOG", level, 8);
+  HANDLE sink = nullptr;
+  if (count > 0 && count < 8 &&
+      (!_wcsicmp(level, L"error") || !_wcsicmp(level, L"warn") ||
+       !_wcsicmp(level, L"info") || !_wcsicmp(level, L"debug") ||
+       !_wcsicmp(level, L"trace"))) {
+    HANDLE self = ::GetCurrentProcess();
+    HANDLE original = ::GetStdHandle(STD_ERROR_HANDLE);
+    if (original && original != INVALID_HANDLE_VALUE) {
+      ::DuplicateHandle(self, original, self, &sink, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    }
+  }
+  FILE* unused = nullptr;
+  freopen_s(&unused, "NUL", "w", stdout);
+  freopen_s(&unused, "NUL", "w", stderr);
+  if (sink) ::SetStdHandle(STD_ERROR_HANDLE, sink);
+}
 
 // Set by the Dart render watchdog when it restarts the app after the GPU
 // context was lost: the new instance waits for the old one to be gone (it
@@ -43,6 +68,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+
+  ConfigureDiagnosticOutput();
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.

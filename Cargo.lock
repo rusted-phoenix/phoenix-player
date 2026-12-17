@@ -2358,6 +2358,7 @@ dependencies = [
  "clap",
  "phoenix-catalog",
  "phoenix-core",
+ "phoenix-diagnostics",
  "phoenix-torrent",
  "tokio",
  "tracing-subscriber",

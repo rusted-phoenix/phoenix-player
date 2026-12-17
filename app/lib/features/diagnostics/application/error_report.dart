@@ -54,7 +54,8 @@ String friendlyError(Object err) {
 }
 
 // Reject unknown operations before the bridge. Rust checks both codes again.
-const _operations = {
+@visibleForTesting
+const diagnosticOperations = {
   'app',
   'accounts',
   'browse',
@@ -119,14 +120,45 @@ const _operations = {
   'update.install',
 };
 
-/// Failures already identified by an API or a player event.
+/// Closed set of causes shared with the error log and diagnostic console.
 enum DiagnosticFailure {
+  failed('failed'),
+  timeout('timeout'),
+  network('network'),
+  permission('permission'),
+  storageFull('storage_full'),
+  invalidInput('invalid_input'),
+  inputUnreadable('input_unreadable'),
+  inputTooLarge('input_too_large'),
+  notFound('not_found'),
+  unavailable('unavailable'),
+  cancelled('cancelled'),
+  decode('decode'),
+  unexpected('unexpected'),
+  http400('http_400'),
+  http401('http_401'),
+  http403('http_403'),
+  http404('http_404'),
+  http429('http_429'),
+  http503('http_503'),
+  http5xx('http_5xx'),
+  http4xx('http_4xx'),
+  connectFailed('connect_failed'),
+  invalidJson('invalid_json'),
+  responseTooLarge('response_too_large'),
+  invalidUrl('invalid_url'),
+  invalidEncoding('invalid_encoding'),
+  torrentMetadataInvalid('torrent_metadata_invalid'),
+  metadataTimeout('metadata_timeout'),
+  noVideo('no_video'),
+  selectionRequired('selection_required'),
+  streamMissing('stream_missing'),
   videoOutput('video_output_failed'),
   videoChain('video_chain_failed'),
+  authenticationRejected('authentication_rejected'),
+  sessionExpired('session_expired'),
   verification('verification_failed'),
-  network('network'),
-  storage('storage_io'),
-  unavailable('unavailable');
+  storage('storage_io');
 
   const DiagnosticFailure(this.code);
   final String code;
@@ -149,12 +181,12 @@ final _folderCause = RegExp(
 
 /// Only fixed codes may cross the diagnostic bridge. Never include captures,
 /// exception text, runtime type names, stacks or translated UI messages.
-String _failureKind(Object error) {
-  if (error is DiagnosticFailure) return error.code;
-  if (error is TimeoutException) return 'timeout';
-  if (error is SocketException) return 'network';
-  if (error is FormatException || error is ArgumentError) return 'invalid_input';
-  if (error is Error) return 'unexpected';
+DiagnosticFailure _failureKind(Object error) {
+  if (error is DiagnosticFailure) return error;
+  if (error is TimeoutException) return DiagnosticFailure.timeout;
+  if (error is SocketException) return DiagnosticFailure.network;
+  if (error is FormatException || error is ArgumentError) return DiagnosticFailure.invalidInput;
+  if (error is Error) return DiagnosticFailure.unexpected;
   final raw = error is AnyhowException
       ? error.message
       : error is String
@@ -164,69 +196,75 @@ String _failureKind(Object error) {
   final status = _httpStatus.firstMatch(text)?.group(1);
   if (status != null) {
     return switch (status) {
-      '400' => 'http_400',
-      '401' => 'http_401',
-      '403' => 'http_403',
-      '404' => 'http_404',
-      '429' => 'http_429',
-      '503' => 'http_503',
-      _ => status.startsWith('5') ? 'http_5xx' : 'http_4xx',
+      '400' => DiagnosticFailure.http400,
+      '401' => DiagnosticFailure.http401,
+      '403' => DiagnosticFailure.http403,
+      '404' => DiagnosticFailure.http404,
+      '429' => DiagnosticFailure.http429,
+      '503' => DiagnosticFailure.http503,
+      _ => status.startsWith('5') ? DiagnosticFailure.http5xx : DiagnosticFailure.http4xx,
     };
   }
   if (text.startsWith('sources parse error:') ||
       text.startsWith('invalid sources json:') ||
       text.startsWith('trakt response parse error:')) {
-    return 'invalid_json';
+    return DiagnosticFailure.invalidJson;
   }
-  if (text.startsWith('invalid source query: addon response exceeds size limit')) return 'response_too_large';
-  if (text.startsWith('invalid source query: bundle response is not valid utf-8')) return 'invalid_encoding';
+  if (text.startsWith('invalid source query: addon response exceeds size limit')) {
+    return DiagnosticFailure.responseTooLarge;
+  }
+  if (text.startsWith('invalid source query: bundle response is not valid utf-8')) {
+    return DiagnosticFailure.invalidEncoding;
+  }
   if (text.startsWith('invalid source query: invalid addon url') ||
       text.startsWith('invalid source query: addon url must') ||
       text.startsWith('invalid source query: invalid bundle url') ||
       text.startsWith('invalid source query: bundle url must') ||
       text.startsWith('invalid catalog url')) {
-    return 'invalid_url';
+    return DiagnosticFailure.invalidUrl;
   }
   if (text.startsWith("couldn't add torrent: error decoding torrent") ||
       text.startsWith("couldn't add torrent: empty .torrent payload")) {
-    return 'torrent_metadata_invalid';
+    return DiagnosticFailure.torrentMetadataInvalid;
   }
   if (text.startsWith("couldn't add torrent: invalid magnet link") ||
       text.startsWith("couldn't add torrent: unsupported torrent input") ||
       text.startsWith('empty torrent or magnet input') ||
       text.startsWith('torrent path is not a regular file')) {
-    return 'invalid_input';
+    return DiagnosticFailure.invalidInput;
   }
   if (text.startsWith("couldn't add torrent: invalid torrent url") ||
       text.startsWith("couldn't add torrent: torrent url") ||
       text.startsWith("couldn't add torrent: refusing ")) {
-    return 'invalid_url';
+    return DiagnosticFailure.invalidUrl;
   }
-  if (text.startsWith('not a valid magnet/url or readable file:')) return 'input_unreadable';
+  if (text.startsWith('not a valid magnet/url or readable file:')) return DiagnosticFailure.inputUnreadable;
   if (text.startsWith('torrent file exceeds ') || text.startsWith("couldn't add torrent: .torrent payload exceeds ")) {
-    return 'input_too_large';
+    return DiagnosticFailure.inputTooLarge;
   }
-  if (text.startsWith('failed to read ') || text.startsWith("can't access folder ")) return 'storage_io';
-  if (text.startsWith('timed out waiting for torrent metadata')) return 'metadata_timeout';
-  if (text.startsWith('torrent has no video file')) return 'no_video';
-  if (text.startsWith('episode_file_required')) return 'selection_required';
-  if (text.startsWith('unknown stream ')) return 'stream_missing';
-  if (text.startsWith('trakt sign-in was denied')) return 'authentication_rejected';
-  if (text.startsWith('trakt sign-in expired')) return 'session_expired';
-  if (text.startsWith('not enough space') || text.startsWith('disk full')) return 'storage_full';
+  if (text.startsWith('failed to read ') || text.startsWith("can't access folder ")) return DiagnosticFailure.storage;
+  if (text.startsWith('timed out waiting for torrent metadata')) return DiagnosticFailure.metadataTimeout;
+  if (text.startsWith('torrent has no video file')) return DiagnosticFailure.noVideo;
+  if (text.startsWith('episode_file_required')) return DiagnosticFailure.selectionRequired;
+  if (text.startsWith('unknown stream ')) return DiagnosticFailure.streamMissing;
+  if (text.startsWith('trakt sign-in was denied')) return DiagnosticFailure.authenticationRejected;
+  if (text.startsWith('trakt sign-in expired')) return DiagnosticFailure.sessionExpired;
+  if (text.startsWith('not enough space') || text.startsWith('disk full')) return DiagnosticFailure.storageFull;
   if (text.startsWith('timed out') ||
       text.startsWith('timeout') ||
       text.startsWith('no answer from the cast device') ||
       text.startsWith('trakt sign-in timed out')) {
-    return 'timeout';
+    return DiagnosticFailure.timeout;
   }
   final cause = text.replaceFirst(_folderCause, '');
-  if (cause.startsWith('access denied') || cause.startsWith('permission denied') || cause.startsWith('access is denied')) {
-    return 'permission';
+  if (cause.startsWith('access denied') ||
+      cause.startsWith('permission denied') ||
+      cause.startsWith('access is denied')) {
+    return DiagnosticFailure.permission;
   }
-  if (cause.startsWith('404 not found') || cause.startsWith('not found')) return 'not_found';
+  if (cause.startsWith('404 not found') || cause.startsWith('not found')) return DiagnosticFailure.notFound;
   if (text.startsWith('invalid ') || text.startsWith('parse error') || text.startsWith('subtitle parse error:')) {
-    return 'invalid_input';
+    return DiagnosticFailure.invalidInput;
   }
   if (text.startsWith('network error') ||
       text.startsWith('connection refused') ||
@@ -234,12 +272,12 @@ String _failureKind(Object error) {
       text.startsWith('subtitle network error:') ||
       text.startsWith('trakt network error:') ||
       text.startsWith('catalog request failed:')) {
-    return 'network';
+    return DiagnosticFailure.network;
   }
-  if (text.startsWith('unavailable')) return 'unavailable';
-  if (text.startsWith('decoding')) return 'decode';
-  if (text.startsWith('cancelled')) return 'cancelled';
-  return 'failed';
+  if (text.startsWith('unavailable')) return DiagnosticFailure.unavailable;
+  if (text.startsWith('decoding')) return DiagnosticFailure.decode;
+  if (text.startsWith('cancelled')) return DiagnosticFailure.cancelled;
+  return DiagnosticFailure.failed;
 }
 
 /// Goes up with every entry written, so the Settings panel can recount.
@@ -276,9 +314,9 @@ void _record(String source, Object error) {
   try {
     final area = switch (source) {
       'flutter' || 'dart' => 'ui',
-      _ => _operations.lookup(source) ?? 'app',
+      _ => diagnosticOperations.lookup(source) ?? 'app',
     };
-    diagnostics.logError(area: area, kind: _failureKind(error));
+    diagnostics.logError(area: area, kind: _failureKind(error).code);
     _bumpRevision();
   } catch (_) {
     // The log is a help, never a reason to fail.

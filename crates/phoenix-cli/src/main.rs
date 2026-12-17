@@ -168,6 +168,8 @@ async fn stream(
         Some(
             tokio::process::Command::new("mpv")
                 .arg(&handle.url)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .spawn()
                 .context("couldn't start mpv (is it on PATH?)")?,
         )
@@ -194,7 +196,11 @@ async fn stream(
                 human(s.upload_bps),
                 s.peers_live,
                 s.peers_seen,
-                s.error.map(|e| format!("  error: {e}")).unwrap_or_default()
+                if s.error.is_some() {
+                    "  ERROR stream failed"
+                } else {
+                    ""
+                }
             );
         }
         if let Some(p) = player.as_mut() {
@@ -213,14 +219,30 @@ async fn stream(
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,phoenix_cli=info,phoenix_torrent=info".into()),
-        )
+async fn main() -> std::process::ExitCode {
+    use tracing_subscriber::prelude::*;
+    phoenix_diagnostics::install_panic_hook();
+    tracing_subscriber::registry()
+        .with(phoenix_diagnostics::console_layer())
         .init();
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if !e.use_stderr() => e.exit(),
+        Err(_) => {
+            eprintln!("ERROR app invalid_input");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    match run(cli).await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(_) => {
+            eprintln!("ERROR app failed");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<()> {
     let catalog = CatalogClient::new()?;
 
     match cli.command {

@@ -16,6 +16,10 @@ import 'types.dart';
 void logError({required String area, required String kind}) =>
     RustLib.instance.api.crateApiDiagnosticsLogError(area: area, kind: kind);
 
+/// A fixed console milestone. No playback information is accepted or saved.
+void videoInitialized() =>
+    RustLib.instance.api.crateApiDiagnosticsVideoInitialized();
+
 /// Recent diagnostic codes and suggested checks, empty when nothing was logged.
 String errorLogText() => RustLib.instance.api.crateApiDiagnosticsErrorLogText();
 

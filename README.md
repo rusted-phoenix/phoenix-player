@@ -128,6 +128,10 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
   100 groups of events in order, consecutive repeat counts and suggested checks.
   Counts reflect logged events. Repeated warnings may be suppressed.
   Phoenix never uploads them. Older free-text error logs are discarded on startup.
+- The diagnostic console is off by default. For live troubleshooting, set
+  `RUST_LOG=info` before starting the app. Use `warn` or `error` for less
+  output. The console uses fixed codes and adds startup and playback milestones.
+  These milestones stay out of the saved error log.
 
 ## How playback works
 

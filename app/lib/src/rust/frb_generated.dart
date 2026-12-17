@@ -81,7 +81,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 476610708;
+  int get rustContentHash => 889397406;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -425,6 +425,8 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiAccountsTraktWaitDesktopAuth();
 
   Future<UpdateDownloadStatus> crateApiUpdateUpdateDownloadStatus();
+
+  void crateApiDiagnosticsVideoInitialized();
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -3415,6 +3417,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiUpdateUpdateDownloadStatusConstMeta =>
       const TaskConstMeta(debugName: "update_download_status", argNames: []);
+
+  @override
+  void crateApiDiagnosticsVideoInitialized() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 104,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiDiagnosticsVideoInitializedConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDiagnosticsVideoInitializedConstMeta =>
+      const TaskConstMeta(debugName: "video_initialized", argNames: []);
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {

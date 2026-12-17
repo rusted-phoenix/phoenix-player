@@ -225,6 +225,8 @@ pub fn launch_player(device: &CastDevice, media: &CastMedia) -> Result<LaunchedP
     let (args, control) = build_player_args(device, media, port, &token)?;
     let child = Command::new(&device.address)
         .args(&args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| CastError::Launch(format!("{}: {e}", device.name)))?;
     Ok(LaunchedPlayer { child, control })

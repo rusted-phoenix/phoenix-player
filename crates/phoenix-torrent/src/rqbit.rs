@@ -501,7 +501,7 @@ impl RqbitEngine {
             }
         });
         let server_url = format!("http://127.0.0.1:{port}");
-        tracing::info!(%server_url, dir = %config.download_dir.display(), "torrent engine started");
+        tracing::info!(target: "phoenix_progress::engine_initialized", "engine initialized");
         let engine = Self {
             session,
             download_dir: config.download_dir,
@@ -955,6 +955,7 @@ impl RqbitEngine {
             .await
             .map_err(|_| TorrentError::Engine("torrent took too long to initialize".into()))??;
 
+        tracing::info!(target: "phoenix_progress::metadata_received", "metadata received");
         let mut only: HashSet<usize> = handle
             .only_files()
             .unwrap_or_default()
@@ -972,6 +973,7 @@ impl RqbitEngine {
             .cloned()
             .ok_or(TorrentError::NoVideoFile)?;
 
+        tracing::info!(target: "phoenix_progress::stream_ready", "stream ready");
         Ok(StreamHandle {
             id: format!("{id}/{chosen}"),
             info_hash: handle.info_hash().as_string(),

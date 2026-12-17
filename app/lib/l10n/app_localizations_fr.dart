@@ -2939,7 +2939,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get errorLogSubtitleTv =>
-      'Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur cet appareil. Aucune donnée personnelle ni information sur les extensions n’est enregistrée.';
+      'Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur ce téléviseur. Aucune donnée personnelle ni information sur les extensions n’est enregistrée.';
 
   @override
   String get errorLogCopy => 'Copier le journal';

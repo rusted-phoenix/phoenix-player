@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 phoenix-core.workspace = true
+phoenix-diagnostics.workspace = true
 phoenix-catalog.workspace = true
 phoenix-torrent.workspace = true
 anyhow.workspace = true

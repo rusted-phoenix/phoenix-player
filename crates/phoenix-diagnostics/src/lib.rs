@@ -19,7 +19,9 @@ use tracing_subscriber::registry::LookupSpan;
 pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024;
 const TRACING_REPEAT_WINDOW: Duration = Duration::from_secs(600);
 
+mod console;
 mod report;
+pub use console::{console_error, console_layer, install_panic_hook};
 use report::{AREAS, KINDS, label};
 
 /// Errors from reading or writing the log file.
@@ -47,6 +49,44 @@ struct Entry {
 }
 
 impl Entry {
+    fn checked(severity: Severity, area: &str, kind: &str) -> Self {
+        Self {
+            severity,
+            area: label(area, AREAS).unwrap_or("app"),
+            kind: label(kind, KINDS).unwrap_or("failed"),
+        }
+    }
+
+    fn from_metadata(meta: &tracing::Metadata<'_>) -> Self {
+        let severity = if *meta.level() == Level::ERROR {
+            Severity::Error
+        } else {
+            Severity::Warning
+        };
+        // Never visit event fields or format messages, even for an unknown target.
+        // Explicit diagnostic targets contain two static codes. Both still
+        // pass through the allowlist, even for third-party callsites.
+        if let Some((area, kind)) = meta
+            .target()
+            .strip_prefix("phoenix_diag::")
+            .and_then(|codes| codes.split_once("::"))
+        {
+            return Self::checked(severity, area, kind);
+        }
+        let area = match meta.target().split("::").next() {
+            Some("phoenix_sources") => "sources",
+            Some("phoenix_catalog") => "catalog",
+            Some("phoenix_torrent") => "stream",
+            Some("phoenix_cast" | "phoenix_transcode") => "cast",
+            Some("phoenix_store" | "phoenix_secrets") => "storage",
+            Some("phoenix_trakt") => "accounts",
+            Some("phoenix_subtitles") => "subtitles",
+            Some("phoenix_update") => "update",
+            _ => "app",
+        };
+        Self::checked(severity, area, "failed")
+    }
+
     fn line(self) -> String {
         let level = match self.severity {
             Severity::Error => "ERROR",
@@ -115,12 +155,11 @@ impl ErrorLog {
     /// Append a diagnostic code. Even a malformed bridge caller can only
     /// select from the fixed vocabulary. Unknown inputs become generic codes.
     pub fn record(&self, severity: Severity, area: &str, kind: &str) -> Result<(), ErrorLogError> {
-        let line = Entry {
-            severity,
-            area: label(area, AREAS).unwrap_or("app"),
-            kind: label(kind, KINDS).unwrap_or("failed"),
-        }
-        .line();
+        self.append(Entry::checked(severity, area, kind))
+    }
+
+    fn append(&self, entry: Entry) -> Result<(), ErrorLogError> {
+        let line = entry.line();
         let len = line.len() as u64;
         if len > self.max_bytes {
             return Ok(());
@@ -256,34 +295,8 @@ impl<S: Subscriber> Layer<S> for ErrorLogLayer {
         if !self.should_write(meta.callsite()) {
             return;
         }
-        let severity = if *meta.level() == Level::ERROR {
-            Severity::Error
-        } else {
-            Severity::Warning
-        };
-        // Never visit event fields or format messages, even for an unknown target.
-        // Explicit diagnostic targets contain two static codes. Both still
-        // pass through record's allowlist, even for third-party callsites.
-        if let Some((area, kind)) = meta
-            .target()
-            .strip_prefix("phoenix_diag::")
-            .and_then(|codes| codes.split_once("::"))
-        {
-            let _ = self.log.record(severity, area, kind);
-            return;
-        }
-        let area = match meta.target().split("::").next() {
-            Some("phoenix_sources") => "sources",
-            Some("phoenix_catalog") => "catalog",
-            Some("phoenix_torrent") => "stream",
-            Some("phoenix_cast" | "phoenix_transcode") => "cast",
-            Some("phoenix_store" | "phoenix_secrets") => "storage",
-            Some("phoenix_trakt") => "accounts",
-            Some("phoenix_subtitles") => "subtitles",
-            Some("phoenix_update") => "update",
-            _ => "app",
-        };
-        let _ = self.log.record(severity, area, "failed");
+        let entry = Entry::from_metadata(meta);
+        let _ = self.log.append(entry);
     }
 }
 

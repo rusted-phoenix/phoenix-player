@@ -27,10 +27,17 @@ fn error_log() -> Result<&'static Arc<ErrorLog>> {
 /// replaced in Rust. No error text or stack is accepted.
 #[flutter_rust_bridge::frb(sync)]
 pub fn log_error(area: String, kind: String) -> Result<()> {
+    phoenix_diagnostics::console_error(&area, &kind);
     if let Some(log) = ERROR_LOG.get() {
         log.record(Severity::Error, &area, &kind)?;
     }
     Ok(())
+}
+
+/// A fixed console milestone. No playback information is accepted or saved.
+#[flutter_rust_bridge::frb(sync)]
+pub fn video_initialized() {
+    tracing::info!(target: "phoenix_progress::video_initialized", "video initialized");
 }
 
 /// Recent diagnostic codes and suggested checks, empty when nothing was logged.

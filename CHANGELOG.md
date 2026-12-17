@@ -14,7 +14,7 @@ also its release notes on GitHub.
 - The player shows when the video will end, taking playback speed into account. On Android TV it was already there.
 - Mini player on Windows and macOS: keep watching in a small window that stays on top of other apps, then go back to the full window where you left it.
 - Drag a magnet link from your browser onto the window on Windows and macOS to open it in Downloads, the same as a .torrent file.
-- The error log in Settings → About saves only severity, operation and failure codes on your device. Copy log adds the app version, groups repeated errors and suggests checks for each problem. Personal data and addon details stay out. Older text logs are removed on startup.
+- Copy a troubleshooting report from Settings → About to help us investigate problems. Personal information and addon details stay out of the report and the optional diagnostic console. The app removes older text logs when it starts.
 
 ### Fixed
 

@@ -2929,7 +2929,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get errorLogSubtitleTv =>
-      'Su questo dispositivo si salvano solo i codici di gravità, operazione e tipo di errore. Non si registrano dati personali o dettagli sui componenti aggiuntivi.';
+      'Su questa TV si salvano solo i codici di gravità, operazione e tipo di errore. Non si registrano dati personali o dettagli sui componenti aggiuntivi.';
 
   @override
   String get errorLogCopy => 'Copia registro';

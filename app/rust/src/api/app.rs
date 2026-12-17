@@ -102,6 +102,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         // A formatting layer would echo raw provider URLs and exception text.
         let _ = tracing_subscriber::registry()
             .with(phoenix_diagnostics::tracing_layer(error_log))
+            .with(phoenix_diagnostics::console_layer())
             .try_init();
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -305,6 +306,8 @@ pub fn open_external_url(url: String) -> Result<()> {
     let (program, args) = browser_command(trimmed);
     std::process::Command::new(program)
         .args(&args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .context("failed to launch browser")?;
     Ok(())
@@ -382,6 +385,8 @@ pub(crate) fn reveal_dir(dir: &Path) -> Result<()> {
     {
         std::process::Command::new("explorer.exe")
             .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .context("failed to open Explorer")?;
     }
@@ -390,6 +395,8 @@ pub(crate) fn reveal_dir(dir: &Path) -> Result<()> {
         std::process::Command::new("open")
             .arg("--")
             .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .context("failed to open Finder")?;
     }
@@ -397,6 +404,8 @@ pub(crate) fn reveal_dir(dir: &Path) -> Result<()> {
     {
         std::process::Command::new("xdg-open")
             .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .context("failed to open file manager")?;
     }
@@ -408,10 +417,7 @@ pub fn init_bridge() {
     // The default bridge initializer installs a raw trace logger on Android
     // and Apple platforms. Keep panic payloads out of stderr as well. Avoid
     // taking the diagnostic mutex here: a panic can occur while it is held.
-    std::panic::set_hook(Box::new(|_| {
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr(), "ERROR app unexpected");
-    }));
+    phoenix_diagnostics::install_panic_hook();
 }
 
 /// File name of the local state (settings, library, progress).

@@ -792,7 +792,7 @@
   "errorLogTitle": "Journal des erreurs",
   "errorLogCount": "{count, plural, =0{Aucune erreur enregistrée} =1{1 erreur enregistrée} other{{count} erreurs enregistrées}}",
   "errorLogSubtitle": "Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur cet appareil. Aucune donnée personnelle ni information sur les extensions n’est enregistrée. La copie inclut la version de l’application, les codes récents, le nombre de répétitions et les vérifications suggérées.",
-  "errorLogSubtitleTv": "Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur cet appareil. Aucune donnée personnelle ni information sur les extensions n’est enregistrée.",
+  "errorLogSubtitleTv": "Seuls les codes de gravité, d’opération et d’erreur sont enregistrés sur ce téléviseur. Aucune donnée personnelle ni information sur les extensions n’est enregistrée.",
   "errorLogCopy": "Copier le journal",
   "errorLogCopied": "Journal des erreurs copié dans le presse-papiers.",
   "errorLogClear": "Vider le journal",

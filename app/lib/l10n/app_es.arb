@@ -792,7 +792,7 @@
   "errorLogTitle": "Registro de errores",
   "errorLogCount": "{count, plural, =0{Ningún error registrado} =1{1 error registrado} other{{count} errores registrados}}",
   "errorLogSubtitle": "Este dispositivo solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos. La copia incluye la versión de la aplicación, los códigos recientes, las repeticiones y las comprobaciones sugeridas.",
-  "errorLogSubtitleTv": "Este dispositivo solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos.",
+  "errorLogSubtitleTv": "Este televisor solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos.",
   "errorLogCopy": "Copiar registro",
   "errorLogCopied": "Registro de errores copiado al portapapeles.",
   "errorLogClear": "Borrar registro",

@@ -2934,7 +2934,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get errorLogSubtitleTv =>
-      'Este dispositivo solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos.';
+      'Este televisor solo guarda códigos de gravedad, operación y tipo de fallo. No se registran datos personales ni detalles de complementos.';
 
   @override
   String get errorLogCopy => 'Copiar registro';

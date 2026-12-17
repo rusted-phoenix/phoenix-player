@@ -21,8 +21,27 @@ import 'ui/mobile/mobile_platform.dart' show applyMobileSystemChrome, detectDevi
 import 'ui/theme/phoenix_focus.dart';
 import 'ui/theme/phoenix_theme.dart';
 
-Future<void> main(List<String> args) async {
+void main(List<String> args) {
+  // Keep framework initialization and runApp in the same zone. Plugins can
+  // print exceptions or media URLs even before the first frame.
+  runZonedGuarded(
+    () => _start(args),
+    (error, _) => logError('dart', error),
+    zoneSpecification: const ZoneSpecification(print: _discardPrint),
+  );
+}
+
+void _discardPrint(Zone self, ZoneDelegate parent, Zone zone, String line) {}
+
+Future<void> _start(List<String> args) async {
+  debugPrint = (String? message, {int? wrapWidth}) {};
   WidgetsFlutterBinding.ensureInitialized();
+  // The default handlers dump exception text, which can contain credentials.
+  FlutterError.onError = (details) => logError('flutter', details.exception);
+  PlatformDispatcher.instance.onError = (error, _) {
+    logError('dart', error);
+    return true;
+  };
   // Give Flutter's decoded image cache room for rich desktop poster rails without thrashing.
   if (isDesktopHost) {
     PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
@@ -44,13 +63,6 @@ Future<void> main(List<String> args) async {
   launchMovieImdbId = parseLaunchMovieId(args);
   launchShowImdbId = parseLaunchMovieId(args, flag: '--open-show');
   launchTorrentPath = parseLaunchTorrentPath(args);
-
-  // The default handlers dump exception text, which can contain credentials.
-  FlutterError.onError = (details) => logError('flutter', details.exception);
-  PlatformDispatcher.instance.onError = (error, _) {
-    logError('dart', error);
-    return true;
-  };
 
   // Never show Flutter's default grey/white box in release builds on widget errors.
   ErrorWidget.builder = (details) => Material(

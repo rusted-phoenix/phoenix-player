@@ -18,6 +18,7 @@ import '../../../app/smooth_wheel.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
+import '../../../src/rust/api/diagnostics.dart' as diagnostics;
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
@@ -646,6 +647,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       operation = 'player.video';
       await _video.platform.future;
       if (_disposed || _closing || req != _active) return;
+      try {
+        diagnostics.videoInitialized();
+      } catch (_) {
+        // A missing diagnostic hook must never block playback.
+      }
       await _tuneForStreaming();
       if (!current()) return;
       _attachPerfStats();

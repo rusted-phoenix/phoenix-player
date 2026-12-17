@@ -2923,7 +2923,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get errorLogSubtitleTv =>
-      'Dieses Gerät speichert nur Codes für Schweregrad, Vorgang und Fehlerart. Persönliche Daten und Angaben zu Addons bleiben außen vor.';
+      'Dieser Fernseher speichert nur Codes für Schweregrad, Vorgang und Fehlerart. Persönliche Daten und Angaben zu Addons bleiben außen vor.';
 
   @override
   String get errorLogCopy => 'Protokoll kopieren';
