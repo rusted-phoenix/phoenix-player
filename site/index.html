@@ -4,27 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phoenix Player</title>
-  <meta name="description" content="A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv. Downloads for Windows, macOS, Android, Android TV and iOS.">
-  <meta name="theme-color" content="#09090b">
+  <meta name="description" content="A desktop and mobile video player for BitTorrent, built with Rust, Flutter and mpv. Start watching before the download finishes. Downloads for Windows, macOS, Android, Android TV and iOS.">
+  <meta name="theme-color" content="#07060a">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Phoenix Player">
-  <meta property="og:description" content="Start watching before the download finishes. A video player for BitTorrent, built with Rust, Flutter and mpv.">
+  <meta property="og:description" content="Press play. The download can catch up. A video player for BitTorrent, built with Rust, Flutter and mpv.">
   <meta property="og:url" content="https://rusted-phoenix.github.io/phoenix-player/">
   <meta property="og:image" content="https://rusted-phoenix.github.io/phoenix-player/img/home.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="img/icon.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mock.css">
   <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
   <header class="nav">
     <div class="nav-inner">
       <a class="brand" href="#top">
-        <img src="img/icon.png" alt="" width="28" height="28">
+        <img src="img/icon.png" alt="" width="30" height="30">
         <span>Phoenix Player</span>
       </a>
       <nav aria-label="Main">
-        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#try">Preview</a>
+        <a class="nav-link" href="#how">Playback</a>
+        <a class="nav-link" href="#discover">Discovery</a>
+        <a class="nav-link" href="#private">Privacy</a>
         <a class="nav-link" href="#changelog">Changelog</a>
         <a class="nav-icon" href="https://github.com/rusted-phoenix/phoenix-player" aria-label="Source on GitHub" title="Source on GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
@@ -36,102 +40,111 @@
 
   <main id="top">
     <section class="hero wrap">
-      <p class="hero-kicker">Phoenix Player · free and open source</p>
-      <h1>Start watching before the download finishes.</h1>
-      <p class="lede">Phoenix Player streams a torrent while it downloads, plays almost any file through mpv, and keeps your library and recommendations on your own device.</p>
+      <h1>Press play<span>.</span><em>The download can catch up.</em></h1>
+      <p class="lede">Stream torrents as they download. Jump to any scene, adjust the sound and discover films picked for you on your device.</p>
       <div class="hero-actions">
-        <a id="primary-download" class="btn btn-primary" href="https://github.com/rusted-phoenix/phoenix-player/releases/latest">
-          <span id="primary-label">Download</span>
-        </a>
-        <a class="btn btn-secondary" href="#download">All platforms</a>
+        <a id="primary-download" class="btn btn-primary" href="https://github.com/rusted-phoenix/phoenix-player/releases/latest"><span id="primary-label">Download</span></a>
+        <a class="btn btn-secondary" href="#try" data-try>Try the player <span aria-hidden="true">↗</span></a>
       </div>
-      <p class="hero-meta" id="hero-meta">Loading the latest release…</p>
+      <p class="hero-meta" id="hero-meta">Free and open source · No account required</p>
     </section>
 
-    <figure class="hero-shot wrap">
-      <a class="zoomable" href="img/home.jpg" data-caption="Home: the spotlight, Continue Watching and your lists">
-        <img src="img/home.jpg" alt="Phoenix Player home screen" width="1600" height="770" loading="eager">
-        <span class="zoom-hint" aria-hidden="true">Click to enlarge</span>
-      </a>
-    </figure>
-
-    <section class="facts wrap" aria-label="At a glance">
-      <div><strong>5 platforms</strong><span>Windows, macOS, Android, Android TV and iOS</span></div>
-      <div><strong>No account</strong><span>Nothing to sign up for, no server behind it</span></div>
-      <div><strong>No tracking</strong><span>No telemetry; picks are worked out on your device</span></div>
-      <div><strong>GPL-3.0</strong><span>Free software, source on GitHub</span></div>
-    </section>
-
-    <section id="features" class="showcase wrap">
-      <article class="row reveal">
-        <div class="row-text">
-          <p class="eyebrow">Playback</p>
-          <h2>Plays while it downloads.</h2>
-          <p>Skip ahead and Phoenix fetches that part of the file first, so you never sit through a progress bar.</p>
-          <ul class="specs">
-            <li><b>mpv inside</b> HEVC, 10-bit and HDR, MKV, ASS and PGS subtitles</li>
-            <li><b>Passthrough</b> AC3, DTS and TrueHD to your receiver</li>
-            <li><b>Clear sound</b> Dialogue boost and volume up to 200%</li>
-          </ul>
+    <section class="wrap preview" id="try" aria-label="Interactive Phoenix preview">
+      <div class="preview-bar">
+        <div class="switch" role="group" aria-label="Preview layout">
+          <button data-layout="desktop">Desktop</button><button data-layout="phone">Phone</button><button data-layout="tv">TV</button>
         </div>
-        <a class="row-shot zoomable" href="img/player.jpg" data-caption="The player, showing Sintel (Blender Foundation, CC BY)">
-          <img src="img/player.jpg" alt="Playing Sintel" width="1600" height="863" loading="lazy">
-        </a>
-      </article>
-
-      <article class="row flip reveal">
-        <div class="row-text">
-          <p class="eyebrow">Library</p>
-          <h2>Keeps your place.</h2>
-          <p>Episode lists with watched marks and resume points. Mark a whole series watched at once, and pick up where you stopped on any device.</p>
-          <ul class="specs">
-            <li><b>Trakt</b> Optional two-way sync for history and your watchlist</li>
-            <li><b>Downloads</b> Save for later, keep sharing what finished</li>
-            <li><b>Subtitles</b> From the file, addons, OpenSubtitles or your own .srt</li>
-          </ul>
-        </div>
-        <a class="row-shot zoomable" href="img/show.jpg" data-caption="A show’s page with watched episodes (Pioneer One, CC BY-NC-SA)">
-          <img src="img/show.jpg" alt="Show page with watched episodes" width="1600" height="671" loading="lazy">
-        </a>
-      </article>
-
-      <article class="row reveal">
-        <div class="row-text">
-          <p class="eyebrow">Discover</p>
-          <h2>Picks that stay private.</h2>
-          <p>Top Picks learns from what you watch and like, and says why it chose each title. More Like This looks at stories and themes, not only genres.</p>
-          <ul class="specs">
-            <li><b>On device</b> Nothing about your viewing is sent anywhere</li>
-            <li><b>Your call</b> “Not interested” hides a title from your picks</li>
-          </ul>
-        </div>
-        <a class="row-shot zoomable" href="img/for-you.jpg" data-caption="Personal picks, each with the reason it was chosen">
-          <img src="img/for-you.jpg" alt="Personal picks" width="1600" height="863" loading="lazy">
-        </a>
-      </article>
-    </section>
-
-    <section class="more wrap reveal" aria-labelledby="more-title">
-      <div class="section-head">
-        <h2 id="more-title">Everything else, built in.</h2>
+        <span class="cue" data-cue aria-live="polite">Open a title</span>
+        <button data-replay hidden>↺ &nbsp;Restart</button>
+        <button class="expand" data-expand>Expand preview</button>
       </div>
-      <dl class="more-grid">
-        <div><dt>Cast to your TV</dt><dd>Chromecast and DLNA. Files a TV can’t play are converted on the fly.</dd></div>
-        <div><dt>Android TV</dt><dd>Screens made for the remote. Sign in to accounts by scanning a QR code with your phone.</dd></div>
-        <div><dt>External players</dt><dd>Hand off to VLC or mpv and keep your resume point.</dd></div>
-        <div><dt>Your own sources</dt><dd>Speaks the Stremio addon protocol for catalogs, subtitles and streams. Ships with none.</dd></div>
-        <div><dt>VPN kill switch</dt><dd>Pick your VPN’s adapter and torrents pause whenever it drops.</dd></div>
-        <div><dt>Keyboard first</dt><dd>Shortcuts for everything on a computer. Press ? to see them.</dd></div>
-        <div><dt>Safe updates</dt><dd>Checks that an update really comes from Phoenix Player before installing it.</dd></div>
-        <div><dt>Five languages</dt><dd>English, German, Spanish, French and Italian.</dd></div>
+      <div class="mock-scaler">
+        <img class="mock-fallback" src="img/home.jpg" alt="Phoenix Player Home" width="1600" height="770">
+        <div class="m-app" data-mock></div>
+      </div>
+      <p class="caption">Play Sintel for a 24-second clip. Other titles use stills. Sources and peer counts are simulated.</p>
+    </section>
+
+    <section class="wrap block" id="how">
+      <div class="intro">
+        <div><p class="eyebrow">Streaming</p><h2>Skip ahead.</h2></div>
+        <p>Drag the playhead into a missing section. Phoenix requests those pieces first, then reads ahead as you watch.</p>
+      </div>
+      <div class="preview guided" id="player" aria-label="Streaming and player demonstration">
+        <div class="preview-bar">
+          <div class="connection"><label for="connection">Simulated connection</label>
+            <select id="connection"><option value="2">2 Mbps</option><option value="8" selected>8 Mbps</option><option value="24">24 Mbps</option></select>
+          </div>
+          <button data-restart>↺ &nbsp;Restart</button>
+          <button class="expand" data-expand>Expand preview</button>
+        </div>
+        <div class="mock-scaler"><div class="m-app" data-mock></div></div>
+        <div class="engine">
+          <div class="meter-title"><b>Inside the torrent</b><span data-status></span></div>
+          <div class="pieces" data-pieces role="slider" tabindex="0" aria-label="Seek in the simulated download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="window"></i><i class="needle"></i></div>
+          <div class="legend"><span>Downloaded</span><span>Fetching</span><span>Read-ahead</span><span>Playhead</span></div>
+        </div>
+        <div class="features" role="group" aria-label="Explore player controls">
+          <button data-feature="boost">Dialogue boost</button><button data-feature="subs">Subtitles</button><button data-feature="sync">Audio sync</button><button data-feature="speed">Speed</button><button data-feature="mini">Mini player</button><button data-feature="keys">Shortcuts</button>
+        </div>
+        <p class="explain" aria-live="polite">Try a control above. The player uses a local clip and simulated peers. Actual startup time depends on the file and connection.</p>
+      </div>
+      <p class="caption">Audio delay, finish time and per-series track memory are available from <a href="#changelog">version 1.5.0</a>. The mini player is available on Windows and macOS.</p>
+      <p class="formats">HEVC &nbsp; / &nbsp; 10-bit HDR &nbsp; / &nbsp; MKV &nbsp; / &nbsp; ASS &amp; PGS subtitles &nbsp; / &nbsp; AC3, DTS &amp; TrueHD passthrough</p>
+    </section>
+
+    <section id="discover" class="block wrap">
+      <div class="intro">
+        <div><p class="eyebrow">Discovery</p><h2>Your next film.</h2></div>
+        <p>Like a film or choose “Not interested” to change the suggestions. This small example matches genres in this tab. Phoenix also learns from your watch history and shared storylines.</p>
+      </div>
+      <div class="taste m-kit">
+        <div class="choices" data-choices></div>
+        <div class="meter-title"><h3>Top picks for you</h3><button data-reset>Reset picks</button></div>
+        <div class="picks" data-picks aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="block wrap privacy" id="private">
+      <div><p class="eyebrow">Privacy</p><h2>On your device.</h2><p>Free software under GPL-3.0. No Phoenix account or telemetry.</p></div>
+      <dl>
+        <dt>Library and recommendations</dt><dd>Phoenix stores your history and favorites locally and ranks suggestions on your device. Optional Trakt sync shares activity with Trakt when you enable it.</dd>
+        <dt>Online services</dt><dd>Your device contacts catalogs, addons and subtitle providers directly. Related titles can use Wikidata lookups by title ID. Update checks go to GitHub.</dd>
+        <dt>BitTorrent</dt><dd>Other peers can see your IP address when you stream or download a torrent.</dd>
       </dl>
     </section>
 
-    <section id="download" class="section wrap">
-      <div class="section-head">
+    <section class="block wrap" id="devices">
+      <div class="intro">
+        <div><p class="eyebrow">Platforms</p><h2>Choose your screen.</h2></div>
+        <p>Use keyboard shortcuts on Windows and macOS, browse by touch on Android and iOS, or navigate with the arrow keys on Android TV. Cast to Chromecast or DLNA receivers from the app.</p>
+      </div>
+      <div class="preview devices">
+        <div class="preview-bar">
+          <div class="switch" role="group" aria-label="Device layout">
+            <button data-layout="desktop">Desktop</button><button data-layout="phone">Phone</button><button data-layout="tv">TV</button>
+          </div>
+          <span class="cue" data-cue aria-live="polite"></span>
+          <button class="expand" data-expand>Expand preview</button>
+        </div>
+        <div class="mock-scaler"><div class="m-app" data-mock></div></div>
+      </div>
+      <details class="screens"><summary>Original desktop screenshots</summary><div>
+        <a class="zoomable" href="img/home.jpg" data-caption="Home"><img src="img/home.jpg" alt="Home" loading="lazy">Home</a>
+        <a class="zoomable" href="img/player.jpg" data-caption="Player"><img src="img/player.jpg" alt="Player" loading="lazy">Player</a>
+        <a class="zoomable" href="img/show.jpg" data-caption="Episodes"><img src="img/show.jpg" alt="Episodes" loading="lazy">Episodes</a>
+        <a class="zoomable" href="img/for-you.jpg" data-caption="Recommendations"><img src="img/for-you.jpg" alt="Recommendations" loading="lazy">Recommendations</a>
+      </div></details>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section id="download" class="download wrap">
+      <div class="dl-head">
+        <p class="eyebrow">Free and open source</p>
         <h2>Download</h2>
         <p id="download-version" class="muted"></p>
       </div>
+      <p class="sources">Bring a magnet link, open a .torrent file or add a compatible Stremio addon in Settings. Phoenix includes a metadata catalog and ships without streaming sources.</p>
       <div id="platforms" class="platforms">
         <div class="platform glass skeleton"></div>
         <div class="platform glass skeleton"></div>
@@ -145,7 +158,8 @@
       </details>
     </section>
 
-    <section id="changelog" class="section wrap">
+    <!-- CHANGELOG -->
+    <section id="changelog" class="changelog wrap">
       <div class="section-head">
         <h2>Changelog</h2>
         <p class="muted">What changed in each release, newest first.</p>
@@ -154,6 +168,7 @@
         <div class="release glass skeleton tall"></div>
       </div>
     </section>
+
   </main>
 
   <footer class="footer">
@@ -163,11 +178,11 @@
           <img src="img/icon.png" alt="" width="24" height="24">
           <span>Phoenix Player</span>
         </a>
-        <p>Free software under the GPL-3.0 licence. It ships with no content and no content sources.</p>
-        <p>Screenshots show free-to-share films: Blender Foundation open movies (CC BY), Pioneer One (CC BY-NC-SA) and US public-domain titles.</p>
+        <p>Free software under the GPL-3.0 licence. It ships with no content and no content sources. Only stream what you have the right to watch.</p>
+        <p><a href="https://durian.blender.org/download/">Sintel</a> trailer excerpt, trimmed and re-encoded for the preview. © copyright Blender Foundation | durian.blender.org · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Artwork includes Blender open films, Pioneer One (CC BY-NC-SA) and US public-domain titles. <a href="material-icons-license.txt">Material Icons</a> by Google, subset for the preview (CC BY 4.0).</p>
       </div>
       <nav class="footer-links" aria-label="Footer">
-        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
         <a href="#download">Download</a>
         <a href="#changelog">Changelog</a>
         <a href="https://github.com/rusted-phoenix/phoenix-player">Source on GitHub</a>
@@ -177,6 +192,8 @@
   </footer>
 
   <script src="viewer.js" defer></script>
+  <script src="fx.js" defer></script>
+  <script src="mock.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

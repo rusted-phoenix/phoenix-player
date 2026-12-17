@@ -5,6 +5,10 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- Try Phoenix on the download page. Browse the desktop, phone and TV layouts, play a short clip and see how seeking changes which pieces download first.
+
 ## [1.6.0] - Unreleased
 
 ### Added

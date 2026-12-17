@@ -50,3 +50,16 @@ test('never substitutes new checksums for an old installer', async () => {
   assert.match(page.checksums.innerHTML, /No checksum file for 1\.9/);
   assert.doesNotMatch(page.checksums.innerHTML, /2\.0\/SHA256SUMS/);
 });
+
+test('release notes start collapsed and still identify the latest release', async () => {
+  const page = await render([release('2.0', 'windows-setup.exe')]);
+  assert.match(page.releases.innerHTML, /<details class="release glass">/);
+  assert.match(page.releases.innerHTML, /tag-latest/);
+});
+
+test('missing release data preserves a clearly labeled GitHub download path', async () => {
+  const page = await render([]);
+  assert.equal(page['primary-label'].textContent, 'Download on GitHub');
+  assert.match(page.platforms.innerHTML, /github\.com\/rusted-phoenix\/phoenix-player\/releases/);
+  assert.match(page.releases.innerHTML, /View downloads/);
+});

@@ -215,7 +215,7 @@
   function renderChangelog(releases, latest) {
     $('releases').innerHTML = releases.map((r) => {
       const body = (r.body || '').trim() ? markdown(r.body) : '<p class="muted">No notes for this release.</p>';
-      return `<details class="release glass"${r === latest ? ' open' : ''}>
+      return `<details class="release glass">
           <summary>
             <h3>${esc(version(r))}</h3>
             ${r === latest ? '<span class="tag-latest">Latest</span>' : ''}
@@ -230,9 +230,9 @@
     }).join('');
   }
 
-  function renderError(err) {
-    const msg = `Couldn’t load the releases (${esc(err.message || err)}). They are all on <a href="${RELEASES_PAGE}">GitHub</a>.`;
-    $('hero-meta').innerHTML = msg;
+  function renderError() {
+    const msg = `Release details are unavailable. <a href="${RELEASES_PAGE}">View downloads on GitHub ↗</a>`;
+    $('primary-label').textContent = 'Download on GitHub';
     $('platforms').innerHTML = `<div class="glass error">${msg}</div>`;
     $('releases').innerHTML = `<div class="glass error">${msg}</div>`;
   }
@@ -247,8 +247,8 @@
       renderHero(stable.length ? stable : releases, latest, current);
       renderPlatforms(stable.length ? stable : releases, latest, current);
       renderChangelog(releases, latest);
-    } catch (err) {
-      renderError(err);
+    } catch {
+      renderError();
     }
   }
 
