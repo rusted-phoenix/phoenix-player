@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   Steps, fastest first (names for -Skip):
-    gates    tools\check.ps1: cargo fmt / clippy / test / deny, flutter analyze / test (ci.yml, release.yml)
+    gates    tools\check.ps1: cargo fmt / clippy / test / deny, flutter analyze / test (ci.yml, called by release.yml)
     changelog  CHANGELOG.md has a section for app/pubspec.yaml's version          (release.yml changelog)
     windows  fetch-ffmpeg.ps1 + flutter build windows --release                   (release.yml build-windows)
     android  flutter build apk --release --split-per-abi (arm, arm64)             (release.yml build-android)

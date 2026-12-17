@@ -4,8 +4,10 @@ name: Release
 # the Actions tab, or on a schedule on main (both: builds everything, uploads the files to
 # the run, no release).
 #
-# Order: the checks (changelog, Rust, Flutter) run first; the platform builds start only
-# when all of them pass, so a red check never spends macOS time; the release waits for all.
+# Order: the checks run first: the changelog here, and everything ci.yml checks (Rust on
+# Linux and Windows, cargo-deny, Flutter), called from there so both workflows check the
+# same things. The platform builds start only when all of them pass, so a red check never
+# spends macOS time; the release waits for all.
 #
 # Caches: a cache saved by a tag run can only be restored by that same tag, so tag runs
 # never save the big ones (save-if below), and an exact hit saves nothing anyway. The
@@ -33,48 +35,17 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
-  # Same as ci.yml. Upgrade both together, in a commit of its own. Rust is pinned in
-  # rust-toolchain.toml.
+  # Same as ci.yml (env isn't passed to a called workflow). Upgrade both together, in a
+  # commit of its own. Rust is pinned in rust-toolchain.toml.
   FLUTTER_VERSION: 3.50.3
 
 jobs:
-  rust:
-    name: Rust (fmt, clippy, test)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup toolchain install && rustc --version
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-
-  flutter-test:
-    name: Flutter (analyze, test)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Linux desktop headers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev
-      # Only the pub packages are cached: the SDK downloads as fast as a cache restores,
-      # and SDK caches (~2 GB each) would crowd the 10 GB cache limit.
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: true
-      - working-directory: app
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+  # Rust (Linux + Windows), cargo-deny and Flutter, exactly as on every push.
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
 
   # The version's CHANGELOG.md section becomes the release notes. Fails a tag run in
   # seconds when it's missing; other runs only warn.
@@ -110,7 +81,7 @@ jobs:
   # Flutter stable only knows CMake generators up to "Visual Studio 18 2026".
   build-windows:
     name: Build Windows (x64)
-    needs: [changelog, rust, flutter-test]
+    needs: [changelog, checks]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -169,7 +140,7 @@ jobs:
   # Apple Silicon only (M1 and later): one Rust target instead of two.
   build-macos:
     name: Build macOS (Apple Silicon)
-    needs: [changelog, rust, flutter-test]
+    needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -229,7 +200,7 @@ jobs:
   # arm64-v8a (almost every phone) and armeabi-v7a (old phones); no x86_64.
   build-android:
     name: Build Android (split APKs)
-    needs: [changelog, rust, flutter-test]
+    needs: [changelog, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -351,7 +322,7 @@ jobs:
 
   build-ios:
     name: Build iOS (unsigned IPA)
-    needs: [changelog, rust, flutter-test]
+    needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
     # Fixed intermediates folder, so cargokit's Rust build can be cached.
@@ -423,7 +394,7 @@ jobs:
 
   publish:
     name: Publish Draft Release
-    needs: [changelog, rust, flutter-test, build-windows, build-macos, build-android, build-ios]
+    needs: [changelog, checks, build-windows, build-macos, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15

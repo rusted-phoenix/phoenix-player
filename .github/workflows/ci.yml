@@ -12,9 +12,13 @@ on:
       - 'site/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
+  # release.yml runs these same checks before its platform builds, so they're defined once.
+  workflow_call:
 
+# Called from release.yml, github.workflow is the caller's name ("Release"). The "-checks-"
+# part keeps this group apart from the caller's own group, which would otherwise cancel it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-checks-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -107,3 +111,4 @@ jobs:
 
   # Platform builds (Windows installer, Android APKs, macOS .dmg, iOS IPA) run only in
   # release.yml: on a v* tag, twice a week on main, or started by hand from the Actions tab.
+  # It calls this workflow first and builds only when every job above passes.
