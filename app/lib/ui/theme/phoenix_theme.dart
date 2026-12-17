@@ -51,6 +51,15 @@ abstract final class PhoenixColors {
 
   static const favorite = Color(0xFFE54865);
   static const healthyGreen = Color(0xFF34C759);
+
+  /// Seek bar: parts of the file on disk (the Cached badge's green).
+  static const seekDownloaded = Color(0xD934C759);
+
+  /// Seek bar: what the player has read ahead and can play at once.
+  static const seekBuffered = Color(0xE6FFFFFF);
+
+  /// Seek bar: shade under the track, so bright video doesn't wash its colours out.
+  static const seekTrackShade = Color(0x59000000);
   static const mediumYellow = Color(0xFFE8B959);
   static const badRed = Color(0xFFE5484D);
 

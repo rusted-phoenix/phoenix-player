@@ -174,7 +174,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('the seek bar shows the downloaded parts once known, before that the read-ahead', (tester) async {
+    testWidgets('the seek bar shows the downloaded parts once known, under the read-ahead', (tester) async {
       await _pumpTv(tester, chrome());
       expect(find.byType(DownloadedPartsRail), findsNothing);
       await _pumpTv(tester, chrome(pieces: Uint8List.fromList([255, 0, 0, 128])));

@@ -3471,7 +3471,7 @@ class _CinemaScrubBar extends StatefulWidget {
 
   final Player player;
 
-  /// Downloaded parts of the file; mpv's read-ahead buffer is shown until known.
+  /// Downloaded parts of the file, drawn under mpv's read-ahead buffer.
   final ValueListenable<Uint8List?> pieces;
   final bool liveUpdates;
   final VoidCallback onInteract;
@@ -3575,24 +3575,32 @@ class _CinemaScrubBarState extends State<_CinemaScrubBar> {
                       children: [
                         DecoratedBox(
                           decoration: BoxDecoration(
+                            color: PhoenixColors.seekTrackShade,
+                            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
                             color: const Color(0x33FFFFFF),
                             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                           ),
                         ),
+                        // On disk (green), under what the player has read ahead (white).
                         ValueListenableBuilder<Uint8List?>(
                           valueListenable: widget.pieces,
-                          builder: (_, pieces, _) => pieces != null
-                              ? DownloadedPartsRail(slices: pieces, color: const Color(0x4DFFFFFF))
-                              : Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Container(
-                                    width: w * buffered,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0x4DFFFFFF),
-                                      borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                                    ),
-                                  ),
-                                ),
+                          builder: (_, pieces, _) => pieces == null
+                              ? const SizedBox.shrink()
+                              : DownloadedPartsRail(slices: pieces, color: PhoenixColors.seekDownloaded),
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            width: w * buffered,
+                            decoration: BoxDecoration(
+                              color: PhoenixColors.seekBuffered,
+                              borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                            ),
+                          ),
                         ),
                         Align(
                           alignment: Alignment.centerLeft,

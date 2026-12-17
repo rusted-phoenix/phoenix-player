@@ -9,7 +9,7 @@ also its release notes on GitHub.
 
 ### Added
 
-- The seek bar shows which parts of the video are already downloaded, including parts further ahead after you skip forward, so you can see where playback will start at once. Partly downloaded stretches look fainter.
+- The seek bar shows in green which parts of the video are already downloaded, including parts further ahead after you skip forward. Partly downloaded stretches look fainter, and what the player has already loaded stays white.
 - Press I in the player on Windows and macOS for playback stats: resolution, codec, hardware decoding, dropped frames, how much video is buffered ahead, download speed, peers and how much of the file is downloaded.
 
 ## [1.5.0] - 2026-12-17

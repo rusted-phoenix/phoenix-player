@@ -53,7 +53,7 @@ class TvPlaybackClock {
   final Duration duration;
   final Duration buffer;
 
-  /// Downloaded parts of the file (see [DownloadedPartsRail]); `buffer` is shown until known.
+  /// Downloaded parts of the file (see [DownloadedPartsRail]), drawn under [buffer].
   final Uint8List? pieces;
   final bool playing;
 }
@@ -490,27 +490,35 @@ class _TvSeekBarState extends State<TvSeekBar> {
                     duration: const Duration(milliseconds: 120),
                     height: h,
                     decoration: BoxDecoration(
+                      color: PhoenixColors.seekTrackShade,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                    ),
+                  ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    height: h,
+                    decoration: BoxDecoration(
                       color: const Color(0x33FFFFFF),
                       borderRadius: BorderRadius.circular(PhoenixRadius.pill),
                     ),
                   ),
+                  // On disk (green), under what the player has read ahead (white).
                   if (c.pieces case final pieces?)
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
                       height: h,
                       width: w,
-                      child: DownloadedPartsRail(slices: pieces, color: const Color(0x55FFFFFF)),
-                    )
-                  else
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
-                      height: h,
-                      width: buffered * w,
-                      decoration: BoxDecoration(
-                        color: const Color(0x55FFFFFF),
-                        borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                      ),
+                      child: DownloadedPartsRail(slices: pieces, color: PhoenixColors.seekDownloaded),
                     ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    height: h,
+                    width: buffered * w,
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.seekBuffered,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                    ),
+                  ),
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 120),
                     height: h,
