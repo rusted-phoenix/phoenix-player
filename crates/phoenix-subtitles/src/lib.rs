@@ -5,6 +5,7 @@
 //! can be composed without coupling the UI to any network protocol.
 
 pub mod opensubtitles_com;
+pub mod sync;
 
 pub use opensubtitles_com::{OpenSubtitlesComProvider, OsComAccount, OsComQuota, OsComUserInfo};
 
