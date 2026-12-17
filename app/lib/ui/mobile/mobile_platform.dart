@@ -38,11 +38,17 @@ bool useAndroidDirectVideo({required bool compatibilityMode}) =>
     Platform.isAndroid &&
     androidDirectVideo(emulator: isAndroidEmulator, compatibilityMode: compatibilityMode);
 
-/// Zoom of the picture in the direct output. The decoder's padding bleeds in as
-/// a 2-4 px green line at the picture's edge (real TV, 4K HEVC); 1% (0.5% per
-/// side, ~10 px on a 1080p screen) hides it. Only edges that touch the screen
-/// are cut, so a 4:3 picture with side bars could still show it.
+/// Zoom of the picture in the direct output. Flutter's video texture on
+/// Android 10+ ignores the decoder's crop, so its padding rows bleed in as a
+/// green line at the picture's bottom or right edge; 1% (0.5% per side, ~10 px
+/// on a 1080p screen) hides most of it. Only edges that touch the screen are
+/// cut, so a 4:3 picture with side bars could still show it.
 const double kDirectVideoEdgeTrim = 1.01;
+
+/// The zoom the direct output needs: none on a TV, whose video texture applies
+/// the decoder's crop (`MainActivity` picks it; the 1% zoom still left a green
+/// line at the bottom there, real TV 2026-12-17), [kDirectVideoEdgeTrim] on phones.
+double directVideoEdgeTrim({required bool tv}) => tv ? 1 : kDirectVideoEdgeTrim;
 
 /// Whether an Android device plays through the direct MediaCodec output
 /// (`vo=mediacodec_embed`) instead of mpv's OpenGL renderer (`vo=gpu`): in the

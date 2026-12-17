@@ -20,6 +20,8 @@ also its release notes on GitHub.
 ### Fixed
 
 - On TV, the subtitle delay moves in the 0.25 second steps it shows and can be lowered again after raising it. Before, it jumped in half seconds and stuck at +0.5 s.
+- On Android TV, a thin green line no longer shows along the bottom or right edge of the picture, and the picture is no longer slightly zoomed to hide it.
+- On Android TV, the Audio delay and Dialogue boost rows in Audio & subtitles no longer run into each other.
 
 ## [1.5.0] - 2026-12-17
 

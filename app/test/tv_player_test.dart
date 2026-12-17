@@ -10,6 +10,7 @@ import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/tv/tv_player_chrome.dart';
+import 'package:phoenix/ui/tv/tv_widgets.dart';
 
 Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
@@ -431,6 +432,43 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.arrowDown);
       expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvTracksPanel>(), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('every row keeps a gap to the next', (tester) async {
+      // Real TV: the Audio delay and Dialogue boost cards ran into one.
+      TvTrackOption track(String id, {bool selected = false}) =>
+          TvTrackOption(title: id, selected: selected, onSelect: () {});
+      await _pumpTv(
+        tester,
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: 400,
+            child: TvTracksPanel(
+              subtitles: [track('Off'), track('Track 1', selected: true)],
+              audio: [track('Audio 1'), track('Audio 2')],
+              dialogueBoost: DialogueBoost.off,
+              onChangeDialogueBoost: (_) {},
+              onChangeAudioDelay: (_) {},
+              subScale: 1.0,
+              subDelaySecs: 0,
+              onChangeSubScale: (_) {},
+              onChangeSubDelay: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final rows = tester.widgetList<TvPanelRow>(find.byType(TvPanelRow, skipOffstage: false)).toList();
+      expect(rows.length, greaterThanOrEqualTo(8));
+      final rects = [
+        for (final row in rows) tester.getRect(find.byWidget(row, skipOffstage: false)),
+      ]..sort((a, b) => a.top.compareTo(b.top));
+      for (var i = 1; i < rects.length; i++) {
+        expect(rects[i].top - rects[i - 1].bottom, greaterThanOrEqualTo(6),
+            reason: 'row $i touches the row above');
+      }
       await tester.pumpWidget(const SizedBox());
     });
 

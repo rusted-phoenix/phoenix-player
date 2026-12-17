@@ -26,7 +26,7 @@ import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safeP
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/desktop/mini_player_window.dart';
 import '../../../ui/mobile/mobile_platform.dart'
-    show enterMobilePlayerMode, exitMobilePlayerMode, kDirectVideoEdgeTrim, useAndroidDirectVideo;
+    show directVideoEdgeTrim, enterMobilePlayerMode, exitMobilePlayerMode, isAndroidTv, useAndroidDirectVideo;
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_controls.dart';
@@ -2807,12 +2807,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           : null,
                       onVerticalDragEnd: touchVolume ? (_) => _swipeStartVolume = null : null,
                       child: RepaintBoundary(
-                        // Direct decoder output: a thin green line of the decoder's
-                        // padding shows at the picture's edge (real TV, 4K), so
-                        // the picture is zoomed just past it.
+                        // Direct decoder output on phones: a thin green line of the
+                        // decoder's padding shows at the picture's edge, so the
+                        // picture is zoomed just past it. TVs crop it exactly.
                         child: ClipRect(
                           child: Transform.scale(
-                            scale: _directVideo ? kDirectVideoEdgeTrim : 1,
+                            scale: _directVideo ? directVideoEdgeTrim(tv: isAndroidTv) : 1,
                             child: Video(
                               key: _videoKey,
                               controller: _video,

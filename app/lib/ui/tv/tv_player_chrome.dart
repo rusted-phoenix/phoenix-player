@@ -693,6 +693,9 @@ class TvTracksPanel extends StatelessWidget {
                             onStep: (d) => change(snapAudioDelay(audioDelayMs + d * audioDelayStepMs)),
                             onReset: () => change(0),
                           ),
+                        // Every row keeps the same gap to the next: without it the
+                        // Audio delay and Dialogue boost cards ran into one (real TV).
+                        if (onChangeAudioDelay != null) const SizedBox(height: 6),
                         if (dialogueBoost case final level?) ...[
                           if (onChangeDialogueBoost case final change?)
                             TvStepRow(

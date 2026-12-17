@@ -41,6 +41,12 @@ void main() {
       expect(kDirectVideoEdgeTrim, greaterThan(1));
       expect(kDirectVideoEdgeTrim, lessThanOrEqualTo(1.02));
     });
+
+    test('TVs show the whole picture: their video texture crops the padding itself', () {
+      // The 1% zoom still left a green line at the bottom on a real TV.
+      expect(directVideoEdgeTrim(tv: true), 1);
+      expect(directVideoEdgeTrim(tv: false), kDirectVideoEdgeTrim);
+    });
   });
 }
 

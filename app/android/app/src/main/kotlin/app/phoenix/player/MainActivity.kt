@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -80,6 +81,12 @@ class MainActivity : FlutterActivity() {
         val relaunched = savedInstanceState != null ||
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         captureTraktCallback(intent) || captureResume(intent, open = !relaunched)
+        // Video on a TV goes through a SurfaceTexture, which applies the decoder's
+        // crop. Flutter's default on Android 10+ (ImageReader) ignores it and
+        // stretches the whole decoder buffer, so its padding rows showed as a green
+        // line at the bottom or right of the picture (real TV, direct video output).
+        // SurfaceTexture needs OpenGL, which TVs draw with (see getFlutterEngineFlags).
+        if (drawsWithSkia()) FlutterRenderer.debugForceSurfaceProducerGlTextures = true
         super.onCreate(savedInstanceState)
     }
 
@@ -102,9 +109,13 @@ class MainActivity : FlutterActivity() {
      */
     override fun getFlutterEngineFlags(): List<String> {
         val flags = super.getFlutterEngineFlags()
-        if (!isTv() || flags.any { it.startsWith(ENABLE_IMPELLER_FLAG) }) return flags
+        if (!drawsWithSkia()) return flags
         return flags + "${ENABLE_IMPELLER_FLAG}false"
     }
+
+    /** A TV, unless Impeller was asked for explicitly (a launch flag while testing). */
+    private fun drawsWithSkia(): Boolean =
+        isTv() && super.getFlutterEngineFlags().none { it.startsWith(ENABLE_IMPELLER_FLAG) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
