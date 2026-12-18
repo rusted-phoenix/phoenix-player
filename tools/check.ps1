@@ -36,6 +36,15 @@ function Invoke-Step([string]$Name, [scriptblock]$Action) {
 
 Push-Location $repoRoot
 try {
+    # Rust keeps every old incremental cache; drop those unused for a week so
+    # target\ does not grow without bound. Cargo rebuilds them when needed.
+    $cutoff = (Get-Date).AddDays(-7)
+    foreach ($inc in @('target\debug\incremental', 'target\release\incremental')) {
+        Get-ChildItem -LiteralPath $inc -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt $cutoff } |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     if (-not $SkipRust) {
         Invoke-Step 'cargo fmt --check' { cargo fmt --all -- --check }
         Invoke-Step 'cargo clippy' { cargo clippy --workspace --all-targets -- -D warnings }

@@ -6,6 +6,25 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = (Resolve-Path -LiteralPath (Join-Path $root 'app\build\windows\x64\runner\Release\phoenix.exe')).Path
 $tests = Join-Path $root 'target\phoenix-ui'
+# Drop profiles of finished test runs (a played stream leaves gigabytes behind).
+# A profile stays while its recorded process is alive; one without a record
+# stays for 10 minutes, so a run that is just starting keeps its folder.
+$live = @{}
+foreach ($file in Get-ChildItem -LiteralPath $tests -Filter '*.json' -ErrorAction SilentlyContinue) {
+    $old = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+    $running = Get-Process -Id $old.Id -ErrorAction SilentlyContinue
+    if ($running -and $running.StartTime.ToUniversalTime().Ticks.ToString() -eq $old.Started) {
+        $live[(Split-Path -Leaf $old.Profile)] = $true
+    } else {
+        Remove-Item -LiteralPath $file.FullName -Force
+    }
+}
+foreach ($dir in Get-ChildItem -LiteralPath $tests -Directory -ErrorAction SilentlyContinue) {
+    if ($dir.Name -match '^[a-f0-9]{32}$' -and !$live[$dir.Name] -and
+        $dir.CreationTimeUtc -lt [DateTime]::UtcNow.AddMinutes(-10)) {
+        Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+    }
+}
 $profileDir = Join-Path $tests ([Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $profileDir)
 # Disable update prompts and use local-only fixtures, including during startup.
