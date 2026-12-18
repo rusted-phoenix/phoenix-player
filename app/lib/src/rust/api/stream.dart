@@ -89,6 +89,25 @@ KillSwitchStatusItem killSwitchStatus() =>
 StorageSpaceItem storageSpace() =>
     RustLib.instance.api.crateApiStreamStorageSpace();
 
+/// Fetches and reads what a player needs first from stream `id`: the start and end of
+/// its file and the stretch at `position_fraction` (0..=1) of it. `true` once all of it
+/// arrived within `timeout_secs`, `false` otherwise. A backup source is switched to
+/// only when this succeeds (ADR 0052).
+Future<bool> warmStream({
+  required String id,
+  required double positionFraction,
+  required int timeoutSecs,
+}) => RustLib.instance.api.crateApiStreamWarmStream(
+  id: id,
+  positionFraction: positionFraction,
+  timeoutSecs: timeoutSecs,
+);
+
+/// Marks stream `id`'s torrent as a backup source not yet switched to (`backup` true),
+/// or clears the mark. A marked torrent is deleted at the next start (ADR 0052).
+Future<void> markBackup({required String id, required bool backup}) =>
+    RustLib.instance.api.crateApiStreamMarkBackup(id: id, backup: backup);
+
 /// Stops a stream. `delete_files` removes its downloaded data.
 Future<void> stopStream({required String id, required bool deleteFiles}) =>
     RustLib.instance.api.crateApiStreamStopStream(

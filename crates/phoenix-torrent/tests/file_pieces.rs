@@ -114,3 +114,46 @@ async fn a_damaged_middle_shows_as_a_gap_and_the_rest_as_downloaded() {
     drop(engine);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A backup source counts as ready only when the parts a player reads first are really
+/// there (ADR 0052): here the damaged middle can't be fetched (no peers), the rest is on disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn warming_reads_what_is_there_and_gives_up_on_missing_pieces() {
+    let dir = temp_dir("warm");
+    let tenth = FILE_SIZE as u64 / 10;
+    let torrent = damaged_file(&dir, 4 * tenth as usize..6 * tenth as usize).await;
+
+    let engine = RqbitEngine::start(config(&dir)).await.unwrap();
+    let h = engine
+        .start_stream_input(
+            &TorrentInput::TorrentBytes(torrent),
+            &FileHint::default(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    pieces_after_check(&engine, &h.id, 10).await;
+
+    let wait = Duration::from_secs(5);
+    let size = FILE_SIZE as u64;
+    let edges = [0..tenth, size - tenth..size];
+    assert!(engine.warm_stream(&h.id, &edges, wait).await.unwrap());
+    let middle = [0..tenth, 5 * tenth..5 * tenth + 1000];
+    let started = std::time::Instant::now();
+    assert!(
+        !engine
+            .warm_stream(&h.id, &middle, Duration::from_secs(1))
+            .await
+            .unwrap()
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "gives up at the timeout"
+    );
+    assert!(engine.warm_stream("9999/0", &edges, wait).await.is_err());
+
+    engine.shutdown().await;
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&dir);
+}

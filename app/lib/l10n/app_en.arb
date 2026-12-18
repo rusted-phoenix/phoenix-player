@@ -1790,6 +1790,23 @@
       }
     }
   },
+  "backupPreparing": "Getting a backup ready: {source}",
+  "@backupPreparing": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "backupReady": "Backup ready: {source}",
+  "@backupReady": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "switchingWhenReady": "Switching when ready…",
   "switchSource": "Switch source",
   "keepWaiting": "Keep waiting",
   "upNextDownloaded": "Downloaded · plays instantly",

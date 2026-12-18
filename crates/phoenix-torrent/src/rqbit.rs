@@ -293,6 +293,9 @@ pub struct RqbitEngine {
     /// Session folder when [`EngineConfig::persist_session`] is on (the downloads
     /// list is saved there).
     session_dir: Option<PathBuf>,
+    /// Info-hashes of torrents opened only as a backup source the player hasn't taken
+    /// ([`TorrentEngine::mark_backup`]); saved so the next start deletes them.
+    backups: Mutex<HashSet<String>>,
     /// Video durations reported by the player (read-ahead sizing).
     durations: DurationMap,
     /// VPN kill switch.
@@ -419,10 +422,11 @@ impl RqbitEngine {
             .then(|| persist::session_dir(&config.download_dir));
         // Everything saved comes back paused (no network before the kill switch is
         // set up); downloads that were running are resumed below.
-        let (was_running, saved_downloads) = match &session_dir {
+        let (was_running, saved_downloads, saved_backups) = match &session_dir {
             Some(dir) => (
                 persist::pause_saved_torrents(dir),
                 persist::load_downloads(dir),
+                persist::load_backups(dir),
             ),
             None => Default::default(),
         };
@@ -511,6 +515,7 @@ impl RqbitEngine {
             subtitles,
             queued_downloads: Mutex::new(HashSet::new()),
             session_dir,
+            backups: Mutex::new(HashSet::new()),
             durations,
             kill_switch,
             sharing,
@@ -523,21 +528,29 @@ impl RqbitEngine {
             .adopt_restored(
                 saved_downloads.as_ref(),
                 &was_running,
+                &saved_backups,
                 config.keep_restored_streams,
             )
             .await;
+        if !saved_backups.is_empty()
+            && let Err(e) = engine.save_backups()
+        {
+            tracing::warn!(error = %e, "could not clear the backups list");
+        }
         Ok(engine)
     }
 
     /// Sorts the torrents restored from the last run: saved downloads are marked as
     /// downloads again and resume if they were running (now, or once the kill switch
     /// interface is back); other restored torrents are earlier streams, deleted with
-    /// their files unless the user keeps downloaded files. Finished torrents that
+    /// their files unless the user keeps downloaded files. Backup sources the player
+    /// never took (`backups`) are always deleted. Finished torrents that
     /// were running start again only when sharing is on ([`share::resume_restored`]).
     async fn adopt_restored(
         &self,
         saved_downloads: Option<&HashSet<String>>,
         was_running: &HashSet<String>,
+        backups: &HashSet<String>,
         keep_streams: bool,
     ) {
         let restored: Vec<(usize, Arc<ManagedTorrent>)> = self
@@ -565,7 +578,7 @@ impl RqbitEngine {
                 if running && saved_downloads.is_some() {
                     resume.push((id, handle, true));
                 }
-            } else if !keep_streams {
+            } else if !keep_streams || backups.contains(&hash) {
                 tracing::info!(torrent_id = id, "deleting a stream kept from the last run");
                 if let Err(e) = self.session.delete(TorrentIdOrHash::Id(id), true).await {
                     tracing::warn!(torrent_id = id, error = %e, "couldn't delete a restored stream");
@@ -623,6 +636,45 @@ impl RqbitEngine {
                 }
             }
         });
+    }
+
+    /// Saves the info-hashes of unclaimed backup sources, when the session is kept.
+    fn save_backups(&self) -> Result<(), TorrentError> {
+        let Some(dir) = &self.session_dir else {
+            return Ok(());
+        };
+        // Held through the rename so snapshots are written in order.
+        let hashes = self
+            .backups
+            .lock()
+            .map_err(|_| TorrentError::Engine("backups list unavailable".into()))?;
+        persist::save_backups(dir, &hashes)
+            .map_err(|e| TorrentError::Engine(format!("could not save backups: {e}")))
+    }
+
+    /// Adds torrent `torrent` to the backups list or takes it off. Taking off a torrent
+    /// that is gone (or was never listed) is not an error.
+    fn set_backup(&self, torrent: usize, backup: bool) -> Result<(), TorrentError> {
+        let Some(handle) = self.session.get(TorrentIdOrHash::Id(torrent)) else {
+            return if backup {
+                Err(TorrentError::UnknownStream(torrent.to_string()))
+            } else {
+                Ok(())
+            };
+        };
+        let hash = handle.info_hash().as_string().to_ascii_lowercase();
+        let changed = {
+            let mut set = self
+                .backups
+                .lock()
+                .map_err(|_| TorrentError::Engine("backups list unavailable".into()))?;
+            if backup {
+                set.insert(hash)
+            } else {
+                set.remove(&hash)
+            }
+        };
+        if changed { self.save_backups() } else { Ok(()) }
     }
 
     /// Saves the info-hashes of background downloads, when the session is kept.
@@ -1257,8 +1309,31 @@ impl TorrentEngine for RqbitEngine {
             .map(|r| handle.output_folder().join(r)))
     }
 
+    async fn warm_stream(
+        &self,
+        id: &str,
+        ranges: &[std::ops::Range<u64>],
+        timeout: Duration,
+    ) -> Result<bool, TorrentError> {
+        let (handle, file) = self.handle(id)?;
+        let open = || {
+            let handle = Arc::clone(&handle);
+            async move { handle.stream(file).await }
+        };
+        Ok(crate::warm::read_ranges(open, ranges, timeout).await)
+    }
+
+    fn mark_backup(&self, id: &str, backup: bool) -> Result<(), TorrentError> {
+        let (torrent, _) = Self::parse_id(id)?;
+        self.set_backup(torrent, backup)
+    }
+
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError> {
         let (torrent, _) = Self::parse_id(id)?;
+        // Whatever happens to it now, it is no longer a backup waiting to be taken.
+        if let Err(e) = self.set_backup(torrent, false) {
+            tracing::warn!(error = %e, "could not clear a backup mark");
+        }
         if self.sharing.closed(torrent) > 0 {
             // Another player stream (the next episode of a pack) still reads it.
             return Ok(());

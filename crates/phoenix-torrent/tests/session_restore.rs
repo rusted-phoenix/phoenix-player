@@ -253,3 +253,57 @@ async fn streams_go_at_restart_when_files_are_not_kept_but_downloads_stay() {
     drop(engine);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_left_open_is_deleted_at_restart_even_when_files_are_kept() {
+    let dir = temp_dir("backup");
+    let (torrent, _) = seeded_file(&dir).await;
+    let engine = RqbitEngine::start(config(&dir, true)).await.unwrap();
+    let b = engine
+        .start_stream_input(
+            &TorrentInput::TorrentBytes(torrent.clone()),
+            &FileHint::default(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    wait_until("the backup is checked", || {
+        engine.stats(&b.id).unwrap().file_downloaded == FILE_SIZE as u64
+    })
+    .await;
+    engine.mark_backup(&b.id, true).unwrap();
+    // The app closes while the backup is still waiting to be used.
+    engine.shutdown().await;
+    drop(engine);
+
+    let engine = RqbitEngine::start(config(&dir, true)).await.unwrap();
+    assert!(engine.list_managed().is_empty(), "the backup is gone");
+    assert!(!dir.join(FILE_NAME).exists(), "with its file");
+    engine.shutdown().await;
+    drop(engine);
+
+    // A backup the player took (mark cleared) is an ordinary kept stream.
+    let (torrent, _) = seeded_file(&dir).await;
+    let engine = RqbitEngine::start(config(&dir, true)).await.unwrap();
+    let b = engine
+        .start_stream_input(
+            &TorrentInput::TorrentBytes(torrent),
+            &FileHint::default(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    engine.mark_backup(&b.id, true).unwrap();
+    engine.mark_backup(&b.id, false).unwrap();
+    engine.shutdown().await;
+    drop(engine);
+
+    let engine = RqbitEngine::start(config(&dir, true)).await.unwrap();
+    assert_eq!(engine.list_managed().len(), 1, "a taken backup is kept");
+    assert!(dir.join(FILE_NAME).exists());
+    engine.shutdown().await;
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&dir);
+}

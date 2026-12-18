@@ -2254,6 +2254,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String backupPreparing(String source) {
+    return 'Getting a backup ready: $source';
+  }
+
+  @override
+  String backupReady(String source) {
+    return 'Backup ready: $source';
+  }
+
+  @override
+  String get switchingWhenReady => 'Switching when ready…';
+
+  @override
   String get switchSource => 'Switch source';
 
   @override

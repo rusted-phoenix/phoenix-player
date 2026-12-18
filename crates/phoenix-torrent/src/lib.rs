@@ -17,6 +17,7 @@ mod readahead;
 mod rqbit;
 mod server;
 mod share;
+mod warm;
 
 pub use engine::{
     ManagedTorrentSummary, STORAGE_RESERVE_BYTES, StorageSpace, StreamHandle, StreamState,
@@ -26,3 +27,4 @@ pub use netguard::{KillSwitchStatus, NetInterface, list_network_interfaces};
 pub use persist::SESSION_DIR_NAME;
 pub use range::{ByteRange, parse_range};
 pub use rqbit::{EngineConfig, RqbitEngine, local_lan_ipv4, rewrite_url_for_lan};
+pub use warm::{WARM_AT_BYTES, WARM_EDGE_BYTES, warm_ranges};

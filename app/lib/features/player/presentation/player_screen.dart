@@ -39,6 +39,7 @@ import '../../cast/presentation/cast_picker_dialog.dart';
 import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../cast/application/cast_error.dart';
+import '../application/backup_source.dart';
 import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
 import '../application/trakt_scrobble.dart';
@@ -342,6 +343,29 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final StallMonitor _stall = StallMonitor();
   StallReason? _stallReason;
   final Set<String> _triedSources = {};
+  /// The next-best torrent, warmed up in the background while this one stalls (ADR 0052).
+  late final BackupSource _backup = BackupSource(
+    open: (s) => stream.startStream(
+      magnet: s.magnet,
+      fileHint: s.fileHint,
+      season: _active.season,
+      episode: _active.episode,
+      fileIndex: s.fileIndex,
+      // Never delete anything for a backup: the stalled stream is still playing.
+      freeSpace: false,
+    ),
+    warm: (id, fraction, secs) => stream.warmStream(id: id, positionFraction: fraction, timeoutSecs: secs),
+    stop: (id, delete) => stream.stopStream(id: id, deleteFiles: delete),
+    mark: (id, backup) => stream.markBackup(id: id, backup: backup),
+    knownTorrents: () async => {
+      for (final t in await stream.listActiveTorrents()) t.infoHash.toLowerCase(),
+    },
+    onChanged: _onBackupChanged,
+    onFailed: (s) => _triedSources.add(sourceKey(s)),
+  );
+  /// Switch source was pressed before the backup was ready: swap as soon as it is.
+  bool _switchWhenReady = false;
+  final RecoveryCounter _recovery = RecoveryCounter();
   Timer? _openingTimer;
   bool _killSwitchTripped = false;
   String? _killSwitchInterface;
@@ -605,6 +629,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _didResumeSeek = false;
     _stall.reset();
     _stallReason = null;
+    _recovery.reset();
+    _switchWhenReady = false;
+    // A backup warmed for the last stream (another episode now) is no use.
+    unawaited(_backup.drop());
     _openingTimer?.cancel();
     _openingTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tickOpening(req));
     _streamFinalized = false;
@@ -705,6 +733,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           // Couldn't open this torrent at all: offer another one right away.
           if (!_killSwitchTripped) _stallReason = StallReason.noPeers;
         });
+        // Warm that one now: no timer ticks once opening has failed.
+        _tendBackup(playing: false);
       }
     }
   }
@@ -721,6 +751,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if ((reason != _stallReason || reason != null) && mounted) {
       setState(() => _stallReason = reason);
     }
+    _tendBackup(playing: false);
   }
 
   void _refreshKillSwitch() {
@@ -745,8 +776,74 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     );
   }
 
+  /// Switch source: swaps to the warmed backup at once, or as soon as it is ready
+  /// (ADR 0052). Without a backup on its way, opens [alt] directly as before.
+  void _requestSwitch(SourceItem alt) {
+    if (_disposed || _closing) return;
+    final backup = _backup.source;
+    if (backup != null && sourceKey(backup) == sourceKey(alt)) {
+      if (_backup.state == BackupState.ready) {
+        unawaited(_useBackup());
+      } else {
+        setState(() => _switchWhenReady = true);
+      }
+      return;
+    }
+    unawaited(_backup.drop());
+    unawaited(_switchSource(alt));
+  }
+
+  /// Plays the ready backup in place of the stalled stream.
+  Future<void> _useBackup() async {
+    final taken = _backup.take();
+    if (taken == null) return;
+    _switchWhenReady = false;
+    await _switchSource(taken.$1, warmed: taken.$2);
+  }
+
+  void _onBackupChanged() {
+    if (_disposed || _closing || !mounted) return;
+    setState(() {});
+    if (_switchWhenReady && _backup.state == BackupState.ready) unawaited(_useBackup());
+  }
+
+  /// Where playback continues, as a share of the file (0..1) for warming a backup.
+  double get _playbackFraction {
+    final state = _player.state;
+    var dur = state.duration.inSeconds;
+    if (dur <= 0) dur = _active.fallbackDurationSecs ?? 0;
+    var pos = state.position.inSeconds;
+    if (pos < kMinResumeSecs) pos = _active.resumePositionSecs ?? 0;
+    return dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
+  }
+
+  /// Once a second: warm a backup while the stall card shows, swap to it when asked,
+  /// and drop it once the stalled stream has played smoothly again for a while.
+  void _tendBackup({required bool playing}) {
+    if (_disposed || _closing) return;
+    final recovered = _recovery.tick(playing: playing);
+    if (_killSwitchTripped || _castSession != null) {
+      unawaited(_backup.drop());
+      return;
+    }
+    if (_stallReason != null) {
+      if (!_backup.active) {
+        final alt = _fallbackSource;
+        if (alt != null) {
+          unawaited(_backup.prepare(alt, _playbackFraction));
+        } else if (_switchWhenReady) {
+          // Every other source failed: back to the card's "no other source".
+          setState(() => _switchWhenReady = false);
+        }
+      }
+      return;
+    }
+    if (recovered && _backup.active && !_switchWhenReady) unawaited(_backup.drop());
+  }
+
   /// Replaces the stalled torrent with [alt], resuming at the current position.
-  Future<void> _switchSource(SourceItem alt) async {
+  /// [warmed] is [alt]'s stream when a backup already opened it.
+  Future<void> _switchSource(SourceItem alt, {StreamInfo? warmed}) async {
     if (_disposed || _closing) return;
     final cur = _active;
     _triedSources.add(sourceKey(cur.source));
@@ -774,7 +871,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (!_disposed && !_closing) {
       _showOsd(currentL10n.osdTryingSource(alt.quality, currentL10n.seedCount(alt.seeds)));
     }
-    await _start(next, previous: previous,
+    await _start(next, previous: previous, preload: warmed,
         sharedPack: cur.infoHash != null && cur.infoHash == next.infoHash);
   }
 
@@ -2025,6 +2122,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if ((reason != _stallReason || reason != null) && mounted) {
         setState(() => _stallReason = reason);
       }
+      _tendBackup(playing: state.playing && !state.buffering && state.duration > Duration.zero);
     }
     final next = _nextRequest;
     // Download the next episode as soon as this one is fully on disk: from then on it
@@ -2152,6 +2250,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (preloadedId != null) {
       await _finalizeStream(preloadedId);
     }
+    await _backup.drop();
     if (mounted) {
       ref.invalidate(cachedTorrentHashesProvider);
       ref.invalidate(cacheStatsProvider);
@@ -2742,6 +2841,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         unawaited(_finalizeStream(preloadedId));
       }
     }
+    unawaited(_backup.drop());
     _focusNode.dispose();
     _progressNotifier.dispose();
     _statsNotifier.dispose();
@@ -2881,12 +2981,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     failed: _error != null,
                     noSpace: _noSpace,
                     noDataSecs: _info == null ? _stall.openingSecs : _stall.noDataSecs,
-                    fallback: _fallbackSource,
-                    onSwitch: (alt) => unawaited(_switchSource(alt)),
-                    onDismiss: () => setState(() {
-                      _stall.dismiss();
-                      _stallReason = null;
-                    }),
+                    fallback: _backup.source ?? _fallbackSource,
+                    backup: _backup.state,
+                    switching: _switchWhenReady,
+                    onSwitch: _requestSwitch,
+                    onDismiss: () {
+                      // Keep waiting for this stream: the backup's data goes.
+                      unawaited(_backup.drop());
+                      setState(() {
+                        _switchWhenReady = false;
+                        _stall.dismiss();
+                        _stallReason = null;
+                      });
+                    },
                   ),
                 ),
 
@@ -3132,8 +3239,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     },
                     onInteract: _showControls,
                     onNextEpisode: hasNext ? () => unawaited(_playNextEpisode()) : null,
-                    onOtherSource: _stallReason != null && _fallbackSource != null
-                        ? () => unawaited(_switchSource(_fallbackSource!))
+                    onOtherSource: _stallReason != null && (_backup.source ?? _fallbackSource) != null
+                        ? () => _requestSwitch((_backup.source ?? _fallbackSource)!)
                         : null,
                   ),
                 ),
@@ -4687,6 +4794,8 @@ class _StallCard extends StatelessWidget {
     this.noSpace = false,
     required this.noDataSecs,
     required this.fallback,
+    this.backup = BackupState.idle,
+    this.switching = false,
     required this.onSwitch,
     required this.onDismiss,
   });
@@ -4699,6 +4808,12 @@ class _StallCard extends StatelessWidget {
   final bool noSpace;
   final int noDataSecs;
   final SourceItem? fallback;
+
+  /// How far [fallback] is warmed up in the background.
+  final BackupState backup;
+
+  /// Switch was pressed: it happens once [fallback] is ready.
+  final bool switching;
   final ValueChanged<SourceItem> onSwitch;
   final VoidCallback onDismiss;
 
@@ -4753,7 +4868,13 @@ class _StallCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            alt == null ? altLabel : l.tryAnotherSource(altLabel),
+            alt == null
+                ? altLabel
+                : switch (backup) {
+                    BackupState.ready => l.backupReady(altLabel),
+                    BackupState.opening || BackupState.warming => l.backupPreparing(altLabel),
+                    BackupState.idle => l.tryAnotherSource(altLabel),
+                  },
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.35),
@@ -4763,9 +4884,14 @@ class _StallCard extends StatelessWidget {
             children: [
               if (alt != null) ...[
                 FilledButton.icon(
-                  onPressed: () => onSwitch(alt),
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                  label: Text(l.switchSource),
+                  onPressed: switching ? null : () => onSwitch(alt),
+                  icon: switching
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.swap_horiz_rounded, size: 17),
+                  label: Text(switching ? l.switchingWhenReady : l.switchSource),
                   style: phoenixAccentButtonStyle(height: 34),
                 ),
                 const SizedBox(width: 8),

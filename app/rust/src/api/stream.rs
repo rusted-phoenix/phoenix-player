@@ -203,6 +203,27 @@ pub fn storage_space() -> Result<StorageSpaceItem> {
     })
 }
 
+/// Fetches and reads what a player needs first from stream `id`: the start and end of
+/// its file and the stretch at `position_fraction` (0..=1) of it. `true` once all of it
+/// arrived within `timeout_secs`, `false` otherwise. A backup source is switched to
+/// only when this succeeds (ADR 0052).
+pub async fn warm_stream(id: String, position_fraction: f64, timeout_secs: u32) -> Result<bool> {
+    let engine = state()?.engine.clone();
+    run(async move {
+        let size = engine.stats(&id)?.file_size;
+        let ranges = phoenix_torrent::warm_ranges(size, position_fraction);
+        let timeout = std::time::Duration::from_secs(u64::from(timeout_secs));
+        Ok(engine.warm_stream(&id, &ranges, timeout).await?)
+    })
+    .await
+}
+
+/// Marks stream `id`'s torrent as a backup source not yet switched to (`backup` true),
+/// or clears the mark. A marked torrent is deleted at the next start (ADR 0052).
+pub fn mark_backup(id: String, backup: bool) -> Result<()> {
+    Ok(state()?.engine.mark_backup(&id, backup)?)
+}
+
 /// Stops a stream. `delete_files` removes its downloaded data.
 pub async fn stop_stream(id: String, delete_files: bool) -> Result<()> {
     let engine = state()?.engine.clone();

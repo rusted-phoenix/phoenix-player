@@ -3764,6 +3764,24 @@ abstract class AppLocalizations {
   /// **'Try another source: {source}'**
   String tryAnotherSource(String source);
 
+  /// No description provided for @backupPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting a backup ready: {source}'**
+  String backupPreparing(String source);
+
+  /// No description provided for @backupReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup ready: {source}'**
+  String backupReady(String source);
+
+  /// No description provided for @switchingWhenReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Switching when ready…'**
+  String get switchingWhenReady;
+
   /// No description provided for @switchSource.
   ///
   /// In en, this message translates to:

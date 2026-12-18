@@ -241,6 +241,24 @@ pub trait TorrentEngine: Send + Sync {
     /// [`Self::file_pieces`] before reading a part). `None` while the torrent is opening.
     fn file_path(&self, id: &str) -> Result<Option<std::path::PathBuf>, TorrentError>;
 
+    /// Fetches and reads the byte `ranges` of stream `id`'s file (see
+    /// [`warm_ranges`](crate::warm_ranges)), all at once. `Ok(true)` when every range
+    /// was read within `timeout`; `Ok(false)` when time ran out or a read failed.
+    /// Used to check that a backup source can play before switching to it (ADR 0052).
+    async fn warm_stream(
+        &self,
+        id: &str,
+        ranges: &[std::ops::Range<u64>],
+        timeout: std::time::Duration,
+    ) -> Result<bool, TorrentError>;
+
+    /// Marks stream `id`'s torrent as a backup source the player hasn't taken yet
+    /// (`backup` true) or clears the mark. A marked torrent is deleted with its files
+    /// when the next run starts, even when the user keeps downloaded files, so a backup
+    /// left open when the app closes doesn't stay behind (ADR 0052). Stopping a stream
+    /// clears its mark.
+    fn mark_backup(&self, id: &str, backup: bool) -> Result<(), TorrentError>;
+
     /// Stops a stream. `delete_files` also removes the downloaded data.
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError>;
 

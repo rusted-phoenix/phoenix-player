@@ -20,6 +20,10 @@ const SESSION_FILE: &str = "session.json";
 /// Our list of background downloads inside [`SESSION_DIR_NAME`].
 const DOWNLOADS_FILE: &str = "downloads.json";
 
+/// Torrents opened only as a backup source (ADR 0052) inside [`SESSION_DIR_NAME`]:
+/// deleted at the next start, since the player never took them.
+const BACKUPS_FILE: &str = "backups.json";
+
 /// The session folder for `download_dir`.
 pub(crate) fn session_dir(download_dir: &Path) -> PathBuf {
     download_dir.join(SESSION_DIR_NAME)
@@ -104,7 +108,22 @@ pub(crate) fn initialize_downloads(dir: &Path) -> std::io::Result<()> {
 
 /// Info-hashes (lowercase hex) of saved background downloads.
 pub(crate) fn load_downloads(dir: &Path) -> Option<HashSet<String>> {
-    let raw = std::fs::read(dir.join(DOWNLOADS_FILE)).ok()?;
+    load_hashes(&dir.join(DOWNLOADS_FILE))
+}
+
+/// Info-hashes of backup torrents left open when the app last closed. Empty when the
+/// list is missing or unreadable: then nothing is deleted.
+pub(crate) fn load_backups(dir: &Path) -> HashSet<String> {
+    load_hashes(&dir.join(BACKUPS_FILE)).unwrap_or_default()
+}
+
+/// Saves the backup torrents' info-hashes.
+pub(crate) fn save_backups(dir: &Path, hashes: &HashSet<String>) -> std::io::Result<()> {
+    save_hashes(&dir.join(BACKUPS_FILE), hashes)
+}
+
+fn load_hashes(path: &Path) -> Option<HashSet<String>> {
+    let raw = std::fs::read(path).ok()?;
     let hashes: Vec<String> = serde_json::from_slice(&raw).ok()?;
     hashes
         .into_iter()
@@ -117,10 +136,16 @@ pub(crate) fn load_downloads(dir: &Path) -> Option<HashSet<String>> {
 
 /// Saves a sorted snapshot. The caller serializes snapshots through the rename.
 pub(crate) fn save_downloads(dir: &Path, hashes: &HashSet<String>) -> std::io::Result<()> {
+    save_hashes(&dir.join(DOWNLOADS_FILE), hashes)
+}
+
+fn save_hashes(path: &Path, hashes: &HashSet<String>) -> std::io::Result<()> {
     let mut list: Vec<&String> = hashes.iter().collect();
     list.sort();
-    std::fs::create_dir_all(dir)?;
-    write_atomic(&dir.join(DOWNLOADS_FILE), &serde_json::to_vec(&list)?)
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    write_atomic(path, &serde_json::to_vec(&list)?)
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

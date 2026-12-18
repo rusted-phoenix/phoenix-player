@@ -2278,6 +2278,19 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String backupPreparing(String source) {
+    return 'Preparando una fuente de reserva: $source';
+  }
+
+  @override
+  String backupReady(String source) {
+    return 'Fuente de reserva lista: $source';
+  }
+
+  @override
+  String get switchingWhenReady => 'Cambiando cuando esté lista…';
+
+  @override
   String get switchSource => 'Cambiar de fuente';
 
   @override
