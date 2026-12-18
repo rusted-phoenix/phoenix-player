@@ -12,6 +12,7 @@ mod engine;
 mod netguard;
 mod persist;
 mod pieces;
+mod priority;
 mod range;
 mod readahead;
 mod rqbit;
@@ -25,6 +26,7 @@ pub use engine::{
 };
 pub use netguard::{KillSwitchStatus, NetInterface, list_network_interfaces};
 pub use persist::SESSION_DIR_NAME;
+pub use priority::{PRIORITY_HOLD, YIELD_DOWNLOAD_BPS, YIELD_UPLOAD_BPS};
 pub use range::{ByteRange, parse_range};
 pub use rqbit::{EngineConfig, RqbitEngine, local_lan_ipv4, rewrite_url_for_lan};
 pub use warm::{WARM_AT_BYTES, WARM_EDGE_BYTES, warm_ranges};

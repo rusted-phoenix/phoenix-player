@@ -103,6 +103,22 @@ Future<bool> warmStream({
   timeoutSecs: timeoutSecs,
 );
 
+/// Keeps the streams `stream_ids` and the torrents of `magnets` (one still being added)
+/// at full speed for the next few seconds and slows every other running torrent down
+/// (ADR 0053). Call it once a second while the player buffers. `false` when nothing was
+/// held (nothing to keep, or an id or magnet it couldn't read).
+bool holdStreamPriority({
+  required List<String> streamIds,
+  required List<String> magnets,
+}) => RustLib.instance.api.crateApiStreamHoldStreamPriority(
+  streamIds: streamIds,
+  magnets: magnets,
+);
+
+/// Gives every torrent slowed down by [`hold_stream_priority`] its speed back now.
+void releaseStreamPriority() =>
+    RustLib.instance.api.crateApiStreamReleaseStreamPriority();
+
 /// Marks stream `id`'s torrent as a backup source not yet switched to (`backup` true),
 /// or clears the mark. A marked torrent is deleted at the next start (ADR 0052).
 Future<void> markBackup({required String id, required bool backup}) =>

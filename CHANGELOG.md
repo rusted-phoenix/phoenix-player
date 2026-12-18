@@ -11,6 +11,7 @@ also its release notes on GitHub.
 
 - Home has a Rediscover row: movies and series you added to your favorites a while ago and haven't started yet, the ones saved longest ago first.
 - When a stream stalls, the next-best source gets ready in the background, and the stall card says when the backup is ready. Switch source then plays at once instead of starting over. If you press it earlier, the switch happens as soon as the backup is ready. If the stalled stream picks up again, or you choose Keep waiting, the backup is closed and what it downloaded is deleted.
+- While a stream buffers or is still opening, your other downloads and sharing slow down so it gets the bandwidth. They speed up again once playback has run smoothly for 10 seconds.
 
 ### Fixed
 

@@ -7,6 +7,7 @@ use crate::engine::{
 use crate::netguard::{KillSwitch, KillSwitchStatus, interface_online, list_network_interfaces};
 use crate::persist;
 use crate::pieces::{FileLayout, bit_msb0, coverage_slices};
+use crate::priority::{Keep, Priority, YIELD_DOWNLOAD_BPS, YIELD_UPLOAD_BPS};
 use crate::readahead::DurationMap;
 use crate::server::{self, ServerState};
 use crate::share::{self, Sharing};
@@ -296,6 +297,8 @@ pub struct RqbitEngine {
     /// Info-hashes of torrents opened only as a backup source the player hasn't taken
     /// ([`TorrentEngine::mark_backup`]); saved so the next start deletes them.
     backups: Mutex<HashSet<String>>,
+    /// Bandwidth priority while the player buffers (ADR 0053).
+    priority: Arc<Priority>,
     /// Video durations reported by the player (read-ahead sizing).
     durations: DurationMap,
     /// VPN kill switch.
@@ -485,6 +488,12 @@ impl RqbitEngine {
             cancel.clone(),
         ));
         let sharing = Arc::new(Sharing::new(config.share_finished));
+        let priority = Arc::new(Priority::default());
+        tokio::spawn(watch_priority(
+            session.clone(),
+            Arc::clone(&priority),
+            cancel.clone(),
+        ));
         tokio::spawn(pause_idle_finished(
             session.clone(),
             Arc::clone(&kill_switch),
@@ -516,6 +525,7 @@ impl RqbitEngine {
             queued_downloads: Mutex::new(HashSet::new()),
             session_dir,
             backups: Mutex::new(HashSet::new()),
+            priority,
             durations,
             kill_switch,
             sharing,
@@ -636,6 +646,18 @@ impl RqbitEngine {
                 }
             }
         });
+    }
+
+    /// A running torrent's own (download, upload) limits in bytes/s, `None` where it has
+    /// none; `None` overall when stream `id` isn't running. For tests and diagnostics.
+    pub fn torrent_speed_limits(&self, id: &str) -> Option<(Option<u32>, Option<u32>)> {
+        let (handle, _) = self.handle(id).ok()?;
+        let live = handle.live()?;
+        let limits = live.ratelimits();
+        Some((
+            limits.get_download_bps().map(NonZeroU32::get),
+            limits.get_upload_bps().map(NonZeroU32::get),
+        ))
     }
 
     /// Saves the info-hashes of unclaimed backup sources, when the session is kept.
@@ -1103,6 +1125,61 @@ async fn watch_kill_switch(session: Arc<Session>, ks: Arc<KillSwitch>, cancel: C
 
 /// With sharing off, pauses finished torrents that no player has open (a background
 /// download that just finished, mostly), so they stop uploading.
+/// Keeps bandwidth priority in force every second: a torrent that resumed (user, kill
+/// switch, sharing) has a fresh live state without a limit, and a hold that wasn't
+/// renewed ends here.
+async fn watch_priority(session: Arc<Session>, priority: Arc<Priority>, cancel: CancellationToken) {
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        if priority.busy() {
+            apply_priority(&session, &priority);
+        }
+    }
+}
+
+/// Slows down or restores running torrents as [`Priority::plan`] says.
+fn apply_priority(session: &Session, priority: &Priority) {
+    let live: Vec<_> = session.with_torrents(|iter| {
+        iter.filter_map(|(id, h)| h.live().map(|l| (id, h.info_hash(), l)))
+            .collect()
+    });
+    let running: Vec<(usize, Id20)> = live.iter().map(|(id, hash, _)| (*id, *hash)).collect();
+    let plan = priority.plan(&running, std::time::Instant::now());
+    for (id, _, l) in &live {
+        let limits = if plan.throttle.contains(id) {
+            (
+                NonZeroU32::new(YIELD_DOWNLOAD_BPS),
+                NonZeroU32::new(YIELD_UPLOAD_BPS),
+            )
+        } else if plan.restore.contains(id) {
+            (None, None)
+        } else {
+            continue;
+        };
+        set_torrent_limits(l.ratelimits(), limits.0, limits.1);
+    }
+}
+
+/// Sets a torrent's own limits, only where they change: setting one starts a full new
+/// token bucket, which would let a second's worth through again.
+fn set_torrent_limits(
+    limits: &librqbit::limits::Limits,
+    down: Option<NonZeroU32>,
+    up: Option<NonZeroU32>,
+) {
+    if limits.get_download_bps() != down {
+        limits.set_download_bps(down);
+    }
+    if limits.get_upload_bps() != up {
+        limits.set_upload_bps(up);
+    }
+}
+
 async fn pause_idle_finished(
     session: Arc<Session>,
     ks: Arc<KillSwitch>,
@@ -1326,6 +1403,39 @@ impl TorrentEngine for RqbitEngine {
     fn mark_backup(&self, id: &str, backup: bool) -> Result<(), TorrentError> {
         let (torrent, _) = Self::parse_id(id)?;
         self.set_backup(torrent, backup)
+    }
+
+    fn hold_priority(&self, streams: &[String], magnets: &[String]) -> Result<bool, TorrentError> {
+        let mut keep = Keep::default();
+        let mut readable = true;
+        for id in streams {
+            match Self::parse_id(id) {
+                Ok((torrent, _)) => {
+                    keep.torrents.insert(torrent);
+                }
+                Err(_) => readable = false,
+            }
+        }
+        for magnet in magnets {
+            match Magnet::parse(magnet.trim()).ok().and_then(|m| m.as_id20()) {
+                Some(hash) => {
+                    keep.hashes.insert(hash);
+                }
+                None => readable = false,
+            }
+        }
+        if !readable || keep.is_empty() {
+            self.release_priority();
+            return Ok(false);
+        }
+        self.priority.hold(keep, std::time::Instant::now());
+        apply_priority(&self.session, &self.priority);
+        Ok(true)
+    }
+
+    fn release_priority(&self) {
+        self.priority.release();
+        apply_priority(&self.session, &self.priority);
     }
 
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError> {

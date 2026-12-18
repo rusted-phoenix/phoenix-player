@@ -682,6 +682,12 @@ impl TorrentStateLive {
         &self.shared
     }
 
+    /// PHOENIX PATCH: this torrent's own speed limits (checked next to the session's),
+    /// so the app can slow down other torrents while a stream buffers.
+    pub fn ratelimits(&self) -> &Limits {
+        &self.ratelimits
+    }
+
     pub fn info(&self) -> &ValidatedTorrentMetaV1Info<ByteBufOwned> {
         &self.metadata.info
     }

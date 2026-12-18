@@ -30,6 +30,16 @@ the first handshake; without it every HTTPS tracker request panics in its task.
 Change: on Android only, the session's HTTP client trusts Mozilla's root list
 (`webpki-root-certs`, `ClientBuilder::tls_certs_only`) in `src/session.rs`.
 
+## Per-torrent speed limits reachable
+
+Problem: each running torrent has its own `Limits` (checked on every block next to the
+session's), but the field is private, so the app can't slow down one torrent while
+another one plays.
+
+Change: `TorrentStateLive::ratelimits()` returns it, in `src/torrent_state/live/mod.rs`.
+A torrent that is paused and resumed gets a new live state with the limits from its
+options again.
+
 ## Left out of the copy
 
 `webui/` (only for the `webui` feature, which we don't enable), `Cargo.lock`,

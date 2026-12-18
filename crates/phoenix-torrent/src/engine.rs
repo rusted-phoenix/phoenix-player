@@ -259,6 +259,18 @@ pub trait TorrentEngine: Send + Sync {
     /// clears its mark.
     fn mark_backup(&self, id: &str, backup: bool) -> Result<(), TorrentError>;
 
+    /// Keeps `streams` (stream ids) and the torrents of `magnets` (also ones still being
+    /// added) at full speed for the next [`PRIORITY_HOLD`](crate::PRIORITY_HOLD) and
+    /// slows every other running torrent down to
+    /// [`YIELD_DOWNLOAD_BPS`](crate::YIELD_DOWNLOAD_BPS) /
+    /// [`YIELD_UPLOAD_BPS`](crate::YIELD_UPLOAD_BPS) (ADR 0053). Call it again before the
+    /// hold runs out to keep it. `Ok(false)` (and any hold ends) when there is nothing
+    /// to keep or a stream id or magnet can't be read: never slow down what may be playing.
+    fn hold_priority(&self, streams: &[String], magnets: &[String]) -> Result<bool, TorrentError>;
+
+    /// Ends [`Self::hold_priority`] now: slowed-down torrents get their speed back.
+    fn release_priority(&self);
+
     /// Stops a stream. `delete_files` also removes the downloaded data.
     async fn stop_stream(&self, id: &str, delete_files: bool) -> Result<(), TorrentError>;
 

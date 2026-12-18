@@ -218,6 +218,22 @@ pub async fn warm_stream(id: String, position_fraction: f64, timeout_secs: u32) 
     .await
 }
 
+/// Keeps the streams `stream_ids` and the torrents of `magnets` (one still being added)
+/// at full speed for the next few seconds and slows every other running torrent down
+/// (ADR 0053). Call it once a second while the player buffers. `false` when nothing was
+/// held (nothing to keep, or an id or magnet it couldn't read).
+#[flutter_rust_bridge::frb(sync)]
+pub fn hold_stream_priority(stream_ids: Vec<String>, magnets: Vec<String>) -> Result<bool> {
+    Ok(state()?.engine.hold_priority(&stream_ids, &magnets)?)
+}
+
+/// Gives every torrent slowed down by [`hold_stream_priority`] its speed back now.
+#[flutter_rust_bridge::frb(sync)]
+pub fn release_stream_priority() -> Result<()> {
+    state()?.engine.release_priority();
+    Ok(())
+}
+
 /// Marks stream `id`'s torrent as a backup source not yet switched to (`backup` true),
 /// or clears the mark. A marked torrent is deleted at the next start (ADR 0052).
 pub fn mark_backup(id: String, backup: bool) -> Result<()> {

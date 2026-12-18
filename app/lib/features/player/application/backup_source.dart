@@ -74,6 +74,9 @@ class BackupSource {
   /// The source being warmed or ready, `null` when idle.
   SourceItem? get source => _source;
 
+  /// The backup's stream id once its torrent is open, `null` before that.
+  String? get streamId => _info?.id;
+
   /// Whether a backup is open or on its way.
   bool get active => _state != BackupState.idle;
 

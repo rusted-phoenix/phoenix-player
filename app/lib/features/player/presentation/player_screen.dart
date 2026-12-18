@@ -40,6 +40,7 @@ import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../downloads/application/drop_providers.dart';
 import '../../cast/application/cast_error.dart';
 import '../application/backup_source.dart';
+import '../application/bandwidth_priority.dart';
 import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
 import '../application/trakt_scrobble.dart';
@@ -366,6 +367,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Switch source was pressed before the backup was ready: swap as soon as it is.
   bool _switchWhenReady = false;
   final RecoveryCounter _recovery = RecoveryCounter();
+
+  /// Slows other torrents down while this one buffers (ADR 0053).
+  final PriorityHold _priority = PriorityHold();
   Timer? _openingTimer;
   bool _killSwitchTripped = false;
   String? _killSwitchInterface;
@@ -752,6 +756,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       setState(() => _stallReason = reason);
     }
     _tendBackup(playing: false);
+    _tendPriority(waiting: true);
   }
 
   void _refreshKillSwitch() {
@@ -839,6 +844,35 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return;
     }
     if (recovered && _backup.active && !_switchWhenReady) unawaited(_backup.drop());
+  }
+
+  /// Once a second: keep what plays (and a warming backup) at full speed while the
+  /// player buffers or opens, by slowing other torrents down (ADR 0053).
+  void _tendPriority({required bool waiting, bool allowed = true}) {
+    switch (_priority.tick(waiting: waiting, allowed: allowed)) {
+      case PriorityAction.hold:
+        final backup = _backup.source;
+        try {
+          stream.holdStreamPriority(
+            streamIds: [?_info?.id, ?_backup.streamId],
+            // Torrents still being added are known only by their info-hash.
+            magnets: [
+              for (final s in [_active.source, ?backup])
+                if (extractInfoHash(s.magnet) != null) s.magnet,
+            ],
+          );
+        } catch (_) {}
+      case PriorityAction.release:
+        _releasePriority();
+      case PriorityAction.none:
+        break;
+    }
+  }
+
+  void _releasePriority() {
+    try {
+      stream.releaseStreamPriority();
+    } catch (_) {}
   }
 
   /// Replaces the stalled torrent with [alt], resuming at the current position.
@@ -2124,6 +2158,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
       _tendBackup(playing: state.playing && !state.buffering && state.duration > Duration.zero);
     }
+    _tendPriority(
+      waiting: _player.state.buffering || _player.state.duration == Duration.zero,
+      allowed: _castSession == null,
+    );
     final next = _nextRequest;
     // Download the next episode as soon as this one is fully on disk: from then on it
     // needs no bandwidth, so the next one downloads for free while this one plays.
@@ -2251,6 +2289,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       await _finalizeStream(preloadedId);
     }
     await _backup.drop();
+    if (_priority.reset() == PriorityAction.release) _releasePriority();
     if (mounted) {
       ref.invalidate(cachedTorrentHashesProvider);
       ref.invalidate(cacheStatsProvider);
@@ -2842,6 +2881,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
     unawaited(_backup.drop());
+    if (_priority.reset() == PriorityAction.release) _releasePriority();
     _focusNode.dispose();
     _progressNotifier.dispose();
     _statsNotifier.dispose();
