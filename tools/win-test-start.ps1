@@ -1,9 +1,10 @@
 # Launch only the local release build, with a new profile and in-memory secrets.
 # Pass the returned Id to win-click.ps1 and win-capture.ps1 as -TestProcessId.
 # -StateFile <file> starts the profile from that phoenix_state.json instead (synthetic
-# library data; keep check_for_updates off in it).
+# library data; keep check_for_updates off in it). -AppArgs passes launch arguments
+# such as '--open-movie','tt0000001'.
 [CmdletBinding()]
-param([string]$StateFile)
+param([string]$StateFile, [string[]]$AppArgs = @())
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = (Resolve-Path -LiteralPath (Join-Path $root 'app\build\windows\x64\runner\Release\phoenix.exe')).Path
@@ -34,6 +35,8 @@ $state = '{"settings":{"check_for_updates":false,"custom_catalog_addon":"http://
 if ($StateFile) { $state = Get-Content -LiteralPath $StateFile -Raw }
 Set-Content -LiteralPath (Join-Path $profileDir 'phoenix_state.json') -Value $state -Encoding ASCII
 $start = [Diagnostics.ProcessStartInfo]::new($exe)
+# Windows PowerShell 5.1 has no ArgumentList: quote each argument.
+$start.Arguments = ($AppArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
 $start.UseShellExecute = $false
 $start.WorkingDirectory = Split-Path -Parent $exe
 $start.EnvironmentVariables['PHOENIX_DATA_DIR'] = $profileDir
