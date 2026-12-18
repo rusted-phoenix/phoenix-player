@@ -36,6 +36,7 @@ class BackupSource {
     required this.knownTorrents,
     required this.onChanged,
     required this.onFailed,
+    this.nextSource,
     this.warmSecs = kBackupWarmSecs,
   });
 
@@ -61,12 +62,18 @@ class BackupSource {
   /// [source] couldn't be opened or warmed in time and was dropped: don't offer it again.
   final void Function(SourceItem source) onFailed;
 
+  /// The source to try next once a backup failed (asked after [onFailed]), `null`
+  /// when none is left. The backup moves on to it at once: the player has no timer
+  /// running when the stalled stream couldn't even open.
+  final SourceItem? Function()? nextSource;
+
   final int warmSecs;
 
   BackupState _state = BackupState.idle;
   SourceItem? _source;
   StreamInfo? _info;
   bool _hadTorrent = false;
+  double _fraction = 0;
   int _generation = 0;
 
   BackupState get state => _state;
@@ -85,13 +92,20 @@ class BackupSource {
   Future<void> prepare(SourceItem alt, double positionFraction) async {
     if (active && _source != null && sourceKey(_source!) == sourceKey(alt)) return;
     await drop();
+    await _begin(alt, positionFraction);
+  }
+
+  /// Opens and warms [alt]; the state goes to opening right away (no idle step).
+  Future<void> _begin(SourceItem alt, double positionFraction) async {
     final generation = ++_generation;
     _source = alt;
+    _fraction = positionFraction;
     _set(BackupState.opening);
     final bool hadTorrent;
     final StreamInfo info;
     try {
       final known = await knownTorrents();
+      if (generation != _generation) return;
       hadTorrent = known.contains(sourceKey(alt));
       info = await open(alt);
     } catch (_) {
@@ -165,11 +179,18 @@ class BackupSource {
     } catch (_) {}
   }
 
+  /// [alt] failed: reports it and moves on to the next source, or goes idle when
+  /// none is left (only then do listeners see the backup end).
   void _fail(SourceItem alt) {
     _source = null;
     _info = null;
-    _set(BackupState.idle);
     onFailed(alt);
+    final next = nextSource?.call();
+    if (next != null && sourceKey(next) != sourceKey(alt)) {
+      unawaited(_begin(next, _fraction));
+      return;
+    }
+    _set(BackupState.idle);
   }
 
   void _set(BackupState next) {

@@ -1123,8 +1123,6 @@ async fn watch_kill_switch(session: Arc<Session>, ks: Arc<KillSwitch>, cancel: C
     }
 }
 
-/// With sharing off, pauses finished torrents that no player has open (a background
-/// download that just finished, mostly), so they stop uploading.
 /// Keeps bandwidth priority in force every second: a torrent that resumed (user, kill
 /// switch, sharing) has a fresh live state without a limit, and a hold that wasn't
 /// renewed ends here.
@@ -1180,6 +1178,8 @@ fn set_torrent_limits(
     }
 }
 
+/// With sharing off, pauses finished torrents that no player has open (a background
+/// download that just finished, mostly), so they stop uploading.
 async fn pause_idle_finished(
     session: Arc<Session>,
     ks: Arc<KillSwitch>,

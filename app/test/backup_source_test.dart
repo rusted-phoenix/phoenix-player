@@ -17,7 +17,11 @@ SourceItem _source(String hash, String quality) => SourceItem(
 
 /// Fake bridge: each opened stream gets its own warm-up the test finishes by hand.
 class _Bridge {
-  _Bridge({this.known = const {}});
+  _Bridge({this.known = const {}, this.next = const []});
+
+  /// Sources handed out, in order, when a backup failed and asks for the next one.
+  final List<SourceItem> next;
+  final states = <BackupState>[];
 
   final Set<String> known;
   final opened = <String>[];
@@ -30,7 +34,7 @@ class _Bridge {
   int changes = 0;
   final failed = <SourceItem>[];
 
-  late final backup = BackupSource(
+  late final BackupSource backup = BackupSource(
     open: (s) async {
       if (failOpen) throw Exception('no peers');
       final id = '${_next++}/0';
@@ -49,8 +53,12 @@ class _Bridge {
     },
     mark: (id, backup) async => marks.add((id, backup)),
     knownTorrents: () async => known,
-    onChanged: () => changes++,
+    onChanged: () {
+      changes++;
+      states.add(backup.state);
+    },
     onFailed: failed.add,
+    nextSource: () => failed.length <= next.length ? next[failed.length - 1] : null,
   );
 }
 
@@ -108,6 +116,30 @@ void main() {
     b.failOpen = true;
     await b.backup.prepare(hd, 0);
     expect(b.failed, [sd, hd]);
+  });
+
+  test('a failed backup moves straight on to the next source without going idle', () async {
+    // When the stalled stream couldn't even open, the player has no timer running:
+    // the backup itself must try the next source, or a pressed Switch waits forever.
+    final b = _Bridge(next: [hd]);
+    final prepared = b.backup.prepare(sd, 0.3);
+    await pumpEventQueue();
+    b.warms['0/0']!.complete(false);
+    await prepared;
+    await pumpEventQueue();
+    expect(b.failed, [sd]);
+    expect(b.backup.source, hd);
+    expect(b.backup.state, BackupState.warming);
+    expect(b.opened, ['0/0', '1/0']);
+    expect(b.fractions, [0.3, 0.3], reason: 'the next one warms at the same position');
+    expect(b.states, isNot(contains(BackupState.idle)), reason: 'no idle step in between');
+
+    // That one fails too and nothing is left: now the backup ends.
+    b.warms['1/0']!.complete(false);
+    await pumpEventQueue();
+    expect(b.failed, [sd, hd]);
+    expect(b.backup.state, BackupState.idle);
+    expect(b.states.last, BackupState.idle);
   });
 
   test('preparing the same source again keeps it; another one replaces it', () async {

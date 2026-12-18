@@ -363,6 +363,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     },
     onChanged: _onBackupChanged,
     onFailed: (s) => _triedSources.add(sourceKey(s)),
+    // Straight on to the next one: no timer ticks once the stalled stream failed to open.
+    nextSource: () =>
+        _disposed || _closing || _killSwitchTripped || _castSession != null ? null : _fallbackSource,
   );
   /// Switch source was pressed before the backup was ready: swap as soon as it is.
   bool _switchWhenReady = false;
@@ -808,7 +811,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onBackupChanged() {
     if (_disposed || _closing || !mounted) return;
-    setState(() {});
+    setState(() {
+      // The backup ended with nothing left to try: Switch source works as a plain
+      // button again instead of waiting forever.
+      if (!_backup.active) _switchWhenReady = false;
+    });
     if (_switchWhenReady && _backup.state == BackupState.ready) unawaited(_useBackup());
   }
 
@@ -878,7 +885,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Replaces the stalled torrent with [alt], resuming at the current position.
   /// [warmed] is [alt]'s stream when a backup already opened it.
   Future<void> _switchSource(SourceItem alt, {StreamInfo? warmed}) async {
-    if (_disposed || _closing) return;
+    if (_disposed || _closing) {
+      // The player owns a taken backup: close it rather than leave it running.
+      if (warmed != null) await _finalizeStream(warmed.id);
+      return;
+    }
     final cur = _active;
     _triedSources.add(sourceKey(cur.source));
     final pos = _player.state.position.inSeconds;

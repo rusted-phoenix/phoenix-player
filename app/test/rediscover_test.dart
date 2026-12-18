@@ -62,4 +62,20 @@ void main() {
     expect(picks, hasLength(kRediscoverLimit));
     expect(picks.first.id, 'tt${(kRediscoverLimit + 5).toString().padLeft(7, '0')}');
   });
+
+  test('titles saved at the same moment stay in A-Z order', () {
+    // Favorites imported together share one add date.
+    final library = LibraryState(
+      favorites: _byId([
+        _entry('tt0000003', savedDaysAgo: 100),
+        _entry('tt0000001', savedDaysAgo: 100),
+        _entry('tt0000002', savedDaysAgo: 100),
+        _entry('tt0000009', savedDaysAgo: 300),
+      ]),
+    );
+    expect(
+      _ids(rediscoverEntries(library, const {}, nowSecs: _now)),
+      ['tt0000009', 'tt0000001', 'tt0000002', 'tt0000003'],
+    );
+  });
 }

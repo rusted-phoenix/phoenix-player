@@ -913,7 +913,11 @@ List<LibraryEntry> rediscoverEntries(
           !startedIds.contains(e.id) &&
           !showsWithEpisodes.contains(e.id))
         e,
-  ]..sort((a, b) => -compareRecentlyAdded(a, b));
+  ]..sort((a, b) {
+      // Oldest first; titles saved at the same moment stay in A-Z order.
+      final byDate = a.stored.addedAt.compareTo(b.stored.addedAt);
+      return byDate != 0 ? byDate : compareRecentlyAdded(a, b);
+    });
   return picks.take(limit).toList();
 }
 
