@@ -1,7 +1,9 @@
 # Launch only the local release build, with a new profile and in-memory secrets.
 # Pass the returned Id to win-click.ps1 and win-capture.ps1 as -TestProcessId.
+# -StateFile <file> starts the profile from that phoenix_state.json instead (synthetic
+# library data; keep check_for_updates off in it).
 [CmdletBinding()]
-param()
+param([string]$StateFile)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = (Resolve-Path -LiteralPath (Join-Path $root 'app\build\windows\x64\runner\Release\phoenix.exe')).Path
@@ -29,6 +31,7 @@ $profileDir = Join-Path $tests ([Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $profileDir)
 # Disable update prompts and use local-only fixtures, including during startup.
 $state = '{"settings":{"check_for_updates":false,"custom_catalog_addon":"http://127.0.0.1:1","stream_addons":[],"subtitle_addons":[],"ui_language":"en"}}'
+if ($StateFile) { $state = Get-Content -LiteralPath $StateFile -Raw }
 Set-Content -LiteralPath (Join-Path $profileDir 'phoenix_state.json') -Value $state -Encoding ASCII
 $start = [Diagnostics.ProcessStartInfo]::new($exe)
 $start.UseShellExecute = $false
