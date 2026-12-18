@@ -17,6 +17,8 @@ mod runner;
 mod server;
 pub mod speech;
 pub mod tools;
+#[cfg(test)]
+mod trimmed_build;
 pub mod vtt;
 
 pub use plan::{DeviceProfile, Level, Output, Plan, Target};

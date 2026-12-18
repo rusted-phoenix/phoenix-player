@@ -1097,6 +1097,30 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_ffmpeg_builds_have_everything_a_cast_conversion_uses() {
+        // HDR HEVC + AC3: video and audio converted, tone-mapped, every output.
+        let mut file = info(MKV, ("hevc", "yuv420p10le", 2160), &["ac3"]);
+        file.duration_secs = Some(30.0);
+        if let Some(v) = file.video.as_mut() {
+            v.color_transfer = Some("smpte2084".into());
+        }
+        let cc = DeviceProfile::chromecast(Some("Chromecast"));
+        let p = plan(Level::Full, Some(&file), &cc).unwrap();
+        assert_eq!(p.audio, AudioAction::Encode);
+        for output in [
+            Output::HlsSegments { first: 0 },
+            Output::Hls,
+            Output::Pipe { seek_ms: 4000 },
+        ] {
+            for encoder in [VideoEncoder::VideoToolbox, VideoEncoder::MediaCodec] {
+                let args = ffmpeg_args(&p, "x.mkv", 0, encoder, &output);
+                let missing = crate::trimmed_build::missing(&args);
+                assert!(missing.is_empty(), "{output:?} {encoder:?}: {missing:?}");
+            }
+        }
+    }
+
+    #[test]
     fn whole_film_runs_drop_the_aac_encoder_s_start_up_frame() {
         // AC3 -> AAC for an H.264-only Chromecast: the film in runs that a device plays
         // on from one into the next.

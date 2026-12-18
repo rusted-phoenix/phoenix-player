@@ -51,13 +51,16 @@ DECODERS=(h264 hevc mpeg4 mpeg1video mpeg2video msmpeg4v3 vc1 wmv3 vp8 vp9 av1
   pcm_s16le pcm_s24le pcm_s32le pcm_f32le pcm_s16be pcm_bluray pcm_dvd
   wrapped_avframe rawvideo)
 ENCODERS=(aac wrapped_avframe pcm_s16le)
-MUXERS=(mpegts hls mp4 mov null)
+# pcm_s16le: `-f s16le`, raw PCM for subtitle sync (crates/phoenix-transcode/src/speech.rs).
+MUXERS=(mpegts hls mp4 mov null pcm_s16le)
 PARSERS=(h264 hevc mpeg4video mpegvideo vc1 vp8 vp9 av1 aac aac_latm ac3 dca mlp flac
   mpegaudio opus vorbis)
 BSFS=(h264_mp4toannexb hevc_mp4toannexb aac_adtstoasc extract_extradata h264_metadata
-  hevc_metadata vp9_superframe_split dump_extradata)
+  hevc_metadata vp9_superframe_split dump_extradata noise)
+# The second line: speech for subtitle sync. A test checks that every filter, format
+# and bitstream filter the app's commands use is listed here (trimmed_build.rs).
 FILTERS=(scale format zscale tonemap null anull aresample aformat copy setpts fps
-  testsrc2 sine trim atrim)
+  testsrc2 sine trim atrim asetnsamples asplit pan amerge highpass lowpass)
 PROTOCOLS=(file pipe http tcp)
 
 # configure arguments for the component lists above (plus extra decoders/encoders).

@@ -276,6 +276,23 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_ffmpeg_builds_have_every_filter_and_format_sync_uses() {
+        // Their trimmed FFmpeg had none of the speech filters nor raw PCM output: every
+        // sync on a phone failed to decode.
+        for centre in [true, false] {
+            let args = speech_args(&SpeechRequest {
+                path: Path::new("a.mkv"),
+                stream: Some(1),
+                start_secs: 0.0,
+                secs: 60.0,
+                centre,
+            });
+            let missing = crate::trimmed_build::missing(&args);
+            assert!(missing.is_empty(), "centre {centre}: {missing:?}");
+        }
+    }
+
+    #[test]
     fn long_stretches_are_read_in_parts_short_ones_whole() {
         let ten_minutes = speech_parts(600.0);
         assert!((1..=MAX_PARTS).contains(&ten_minutes));

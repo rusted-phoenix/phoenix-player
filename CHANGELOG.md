@@ -11,6 +11,11 @@ also its release notes on GitHub.
 
 - Home has a Rediscover row: movies and series you added to your favorites a while ago and haven't started yet, the ones saved longest ago first.
 
+### Fixed
+
+- Sync automatically now works on iPhone and Android. Before, it couldn't read the audio there and every attempt gave up.
+- Casting from an iPhone or Android phone to a Chromecast no longer fails when the sound has to be converted.
+
 ## [1.6.0] - 2026-12-17
 
 ### Added
