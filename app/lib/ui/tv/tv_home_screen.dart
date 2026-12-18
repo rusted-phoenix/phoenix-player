@@ -9,6 +9,7 @@ import '../../features/browse/presentation/visible_pick.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
+import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_poster_marks.dart';
@@ -283,6 +284,9 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
           _showItem(l, r.show_, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
+    add('rediscover', l.homeRediscover, _CardShape.poster, [
+      for (final e in ref.watch(rediscoverProvider)) _entryItem(l, e),
+    ]);
     add('topRated', l.homeTopRated, _CardShape.poster, [
       for (final m in ref.watch(topRatedMoviesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerAllTimeGreats),
@@ -323,6 +327,21 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     backdrop: s.fanart,
     onOpen: (context, _) => context.push('/show', extra: s),
     entry: LibraryEntry.show(s),
+  );
+
+  _TvItem _entryItem(AppLocalizations l, LibraryEntry e) => _TvItem(
+    id: 'f:${e.id}',
+    title: e.title,
+    kicker: rediscoverSavedLabel(l, e.stored.addedAt),
+    meta: [
+      if (e.year != null) '${e.year}',
+      if (!e.isMovie && e.numSeasons > 0) l.seasonCount(e.numSeasons),
+    ],
+    rating: e.rating,
+    poster: e.poster,
+    backdrop: e.fanart,
+    onOpen: (context, _) => openLibraryEntry(context, e),
+    entry: e,
   );
 
   _TvItem _progressItem(AppLocalizations l, WatchProgressItem p) {

@@ -885,6 +885,56 @@ List<WatchProgressItem> continueWatchingCards(List<WatchProgressItem> items) {
   return [for (final p in items) if (seen.add(progressScopeKey(p))) p];
 }
 
+/// How long a favorite waits before Rediscover offers it again.
+const Duration kRediscoverAfter = Duration(days: 30);
+
+/// Most titles in the Rediscover row.
+const int kRediscoverLimit = 20;
+
+/// Home "Rediscover": favorites saved at least [kRediscoverAfter] before
+/// [nowSecs] (Unix seconds) and never started: not watched, no watched episode,
+/// nothing in Continue Watching ([startedIds], IMDb ids). Saved longest ago
+/// first. Favorites without an add date are left out.
+List<LibraryEntry> rediscoverEntries(
+  LibraryState library,
+  Set<String> startedIds, {
+  required int nowSecs,
+  int limit = kRediscoverLimit,
+}) {
+  final cutoff = nowSecs - kRediscoverAfter.inSeconds;
+  final showsWithEpisodes = {
+    for (final key in library.watchedEpisodes) key.split(':').first,
+  };
+  final picks = [
+    for (final e in library.favorites.values)
+      if (e.stored.addedAt > 0 &&
+          e.stored.addedAt <= cutoff &&
+          !library.isWatched(e.id) &&
+          !startedIds.contains(e.id) &&
+          !showsWithEpisodes.contains(e.id))
+        e,
+  ]..sort((a, b) => -compareRecentlyAdded(a, b));
+  return picks.take(limit).toList();
+}
+
+/// IMDb ids in Continue Watching, as one sorted string so a playback tick
+/// (a new position, same titles) doesn't rebuild Rediscover.
+final _startedIdsProvider = Provider<String>((ref) {
+  final ids = {for (final p in ref.watch(continueWatchingProvider)) p.media.imdbId}.toList()..sort();
+  return ids.join('\n');
+});
+
+/// The Home "Rediscover" row ([rediscoverEntries]); empty hides it.
+final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
+  ref.watch(_discoveryDayProvider);
+  final started = ref.watch(_startedIdsProvider);
+  return rediscoverEntries(
+    ref.watch(libraryProvider),
+    started.isEmpty ? const {} : started.split('\n').toSet(),
+    nowSecs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+  );
+});
+
 /// Lowercase info-hashes of torrents currently cached/retained in Downloads.
 ///
 /// Torrents kept from the last run are checked once at startup ("initializing",

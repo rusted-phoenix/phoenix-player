@@ -549,6 +549,17 @@
   "homeSeriesForYou": "Series picked for you",
   "homeKickerAllTimeGreats": "All-time greats",
   "homeTopRated": "Top rated on IMDb",
+  "homeKickerRediscover": "From your favorites",
+  "homeRediscover": "Rediscover",
+  "homeRediscoverSaved": "Saved {date}",
+  "@homeRediscoverSaved": {
+    "description": "Under a Rediscover card: when the title was added to favorites (month and year).",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "homeNumberOneTrending": "#1 trending",
   "homeKickerCharts": "Charts",
   "homeTopTen": "Top 10 right now",

@@ -78,6 +78,7 @@ class MobileHomeScreen extends ConsumerWidget {
                 ),
               const SliverToBoxAdapter(child: _MobileNewReleasesSection()),
               const SliverToBoxAdapter(child: _MobileForYouShowsSection()),
+              const SliverToBoxAdapter(child: _MobileRediscoverSection()),
               const SliverToBoxAdapter(child: _MobileTopRatedSection()),
               if (data.trendingShows.isNotEmpty)
                 SliverToBoxAdapter(
@@ -345,6 +346,51 @@ class _MobileForYouShowsSection extends ConsumerWidget {
           for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
         onTap: (s) => context.push('/show', extra: s),
+      ),
+    );
+  }
+}
+
+/// "Rediscover": old favorites never started, each saying when it was saved.
+class _MobileRediscoverSection extends ConsumerWidget {
+  const _MobileRediscoverSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(rediscoverProvider);
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            child: MobileSectionTitle(context.l10n.homeRediscover),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 224,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final e = entries[i];
+                return MobilePosterTile(
+                  width: 126,
+                  title: e.title,
+                  subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+                  poster: e.poster,
+                  rating: e.rating,
+                  imdbId: e.id,
+                  onTap: () => openLibraryEntry(context, e),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

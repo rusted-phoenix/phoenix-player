@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [1.7.0] - Unreleased
+
+### Added
+
+- Home has a Rediscover row: movies and series you added to your favorites a while ago and haven't started yet, the ones saved longest ago first.
+
 ## [1.6.0] - 2026-12-17
 
 ### Added

@@ -172,6 +172,43 @@ void main() {
     await _finish(tester);
   });
 
+  for (final mode in UiMode.values) {
+    testWidgets('${mode.name} Home shows Rediscover with the month each title was saved', (tester) async {
+      // 2025-03-15: old favorites, one movie and one series.
+      LibraryEntry saved(StoredMediaItem item) => LibraryEntry.fromStored(item);
+      final entries = [
+        saved(const StoredMediaItem(imdbId: 'tt9000011', isMovie: true, title: 'Cosmos Laundromat', year: 2015, numSeasons: 0, addedAt: 1742040000)),
+        saved(const StoredMediaItem(imdbId: 'tt9000012', isMovie: false, title: 'Open Series', year: 2019, numSeasons: 2, addedAt: 1742040000)),
+      ];
+      if (mode == UiMode.tv) debugTvUiOverride = true;
+      await _pumpApp(tester, mode, extra: [rediscoverProvider.overrideWithValue(entries)]);
+      await tester.pump(const Duration(milliseconds: 300));
+      final title = find.text('Rediscover');
+      if (mode == UiMode.tv) {
+        // Move down until a Rediscover card has the focus: the hero then shows
+        // its kicker, in capitals.
+        for (var i = 0; i < 8 && find.text('SAVED MAR 2025').evaluate().isEmpty; i++) {
+          await _press(tester, LogicalKeyboardKey.arrowDown);
+        }
+      } else {
+        await tester.dragUntilVisible(
+          title,
+          find.byType(mode == UiMode.desktop ? DesktopHomeScreen : MobileHomeScreen),
+          const Offset(0, -300),
+        );
+      }
+      expect(title, findsOneWidget);
+      expect(find.text('Cosmos Laundromat'), findsWidgets);
+      if (mode == UiMode.tv) {
+        expect(find.text('SAVED MAR 2025'), findsOneWidget);
+      } else {
+        expect(find.text('Open Series'), findsOneWidget);
+        expect(find.text('Saved Mar 2025'), findsNWidgets(2));
+      }
+      await _finish(tester);
+    });
+  }
+
   testWidgets('TV Home: the remote moves along a row, the hero follows, Left opens the rail', (tester) async {
     debugTvUiOverride = true;
     await _pumpApp(tester, UiMode.tv);

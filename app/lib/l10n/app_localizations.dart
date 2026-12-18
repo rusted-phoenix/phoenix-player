@@ -1352,6 +1352,24 @@ abstract class AppLocalizations {
   /// **'Top rated on IMDb'**
   String get homeTopRated;
 
+  /// No description provided for @homeKickerRediscover.
+  ///
+  /// In en, this message translates to:
+  /// **'From your favorites'**
+  String get homeKickerRediscover;
+
+  /// No description provided for @homeRediscover.
+  ///
+  /// In en, this message translates to:
+  /// **'Rediscover'**
+  String get homeRediscover;
+
+  /// Under a Rediscover card: when the title was added to favorites (month and year).
+  ///
+  /// In en, this message translates to:
+  /// **'Saved {date}'**
+  String homeRediscoverSaved(String date);
+
   /// No description provided for @homeNumberOneTrending.
   ///
   /// In en, this message translates to:

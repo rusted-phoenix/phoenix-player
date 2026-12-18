@@ -126,6 +126,7 @@ class DesktopHomeScreen extends ConsumerWidget {
           ],
           const _HomeNewReleasesSection(),
           const _HomeForYouShowsSection(),
+          const _HomeRediscoverSection(),
           const _HomeTopRatedSection(),
           if (data.trendingShows.isNotEmpty)
             Consumer(
@@ -341,6 +342,26 @@ class _HomeForYouShowsSection extends ConsumerWidget {
             ),
         ],
         library: library,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+class _HomeRediscoverSection extends ConsumerWidget {
+  const _HomeRediscoverSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(rediscoverProvider);
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _LibraryEntryRow(
+        kicker: context.l10n.homeKickerRediscover,
+        title: context.l10n.homeRediscover,
+        entries: entries,
+        library: ref.watch(libraryProvider),
         ref: ref,
       ),
     );
@@ -946,6 +967,97 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                 ),
               );
               return custom != null ? VisiblePick(id: m.imdbId, child: card) : card;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A row of saved titles (movies and series mixed), each card saying when it
+/// was saved; used by Rediscover.
+class _LibraryEntryRow extends StatefulWidget {
+  const _LibraryEntryRow({
+    required this.kicker,
+    required this.title,
+    required this.entries,
+    required this.library,
+    required this.ref,
+  });
+
+  final String kicker;
+  final String title;
+  final List<LibraryEntry> entries;
+  final LibraryState library;
+  final WidgetRef ref;
+
+  @override
+  State<_LibraryEntryRow> createState() => _LibraryEntryRowState();
+}
+
+class _LibraryEntryRowState extends State<_LibraryEntryRow> {
+  final _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_ctrl.hasClients) return;
+    final target = (_ctrl.offset + delta).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
+    _ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _EditorialSectionHeader(
+          kicker: widget.kicker,
+          title: widget.title,
+          trailing: _RowArrows(
+            onPrev: () => _scrollBy(-620),
+            onNext: () => _scrollBy(620),
+          ),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 292,
+          child: ListView.separated(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+            clipBehavior: Clip.none,
+            itemCount: widget.entries.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, i) {
+              final e = widget.entries[i];
+              final notifier = widget.ref.read(libraryProvider.notifier);
+              return SizedBox(
+                width: 166,
+                child: DesktopMediaCard(
+                  title: e.title,
+                  subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+                  poster: e.poster,
+                  rating: e.rating,
+                  isFavorite: widget.library.isFavorite(e.id),
+                  isWatched: widget.library.isWatched(e.id),
+                  onTap: () => openLibraryEntry(context, e),
+                  onToggleFavorite: () => notifier.toggleFavorite(e),
+                  onToggleWatched: () => notifier.toggleWatched(e),
+                ),
+              );
             },
           ),
         ),

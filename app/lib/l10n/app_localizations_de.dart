@@ -728,6 +728,17 @@ class AppLocalizationsDe extends AppLocalizations {
   String get homeTopRated => 'Bestbewertet auf IMDb';
 
   @override
+  String get homeKickerRediscover => 'Aus deinen Favoriten';
+
+  @override
+  String get homeRediscover => 'Wiederentdecken';
+
+  @override
+  String homeRediscoverSaved(String date) {
+    return 'Gemerkt: $date';
+  }
+
+  @override
   String get homeNumberOneTrending => 'Platz 1 im Trend';
 
   @override

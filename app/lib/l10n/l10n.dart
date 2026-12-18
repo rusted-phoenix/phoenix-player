@@ -4,6 +4,7 @@
 /// `flutter pub get` regenerates `app_localizations*.dart` (see `l10n.yaml`).
 library;
 
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../features/player/application/dialogue_boost.dart';
@@ -164,6 +165,13 @@ String pickReasonLabel(
       values.map((g) => genreLabel(l, g)).join(' · '),
     _ => fallback,
   };
+}
+
+/// Rediscover card line: when the title was saved to favorites, as month and
+/// year ("Saved Mar 2025"); [addedAtSecs] is Unix seconds.
+String rediscoverSavedLabel(AppLocalizations l, int addedAtSecs) {
+  final at = DateTime.fromMillisecondsSinceEpoch(addedAtSecs * 1000);
+  return l.homeRediscoverSaved(DateFormat.yMMM(l.localeName).format(at));
 }
 
 /// Short "why this pick" line for narrow cards: "Like Dune" instead of
