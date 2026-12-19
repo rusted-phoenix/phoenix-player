@@ -74,7 +74,11 @@ class DesktopSettingsScreen extends ConsumerStatefulWidget {
     super.key,
     this.clearCacheAction,
     this.resetRecommendationsAction,
+    this.openSources = false,
   });
+
+  /// Open on Sources & addons (where the metadata source is chosen).
+  final bool openSources;
 
   /// Optional override for clearing torrent cache (used in widget tests).
   final Future<int> Function()? clearCacheAction;
@@ -91,6 +95,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
   /// Desktop: the one section shown on the right (the list on the left picks it).
   int _activeSection = 0;
+  bool _openedSources = false;
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
@@ -835,6 +840,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
     ];
 
+    if (widget.openSources && !_openedSources) {
+      _openedSources = true;
+      final i = sections.indexWhere((s) => s.title == l.settingsSourcesAddons);
+      if (i >= 0) _activeSection = i;
+    }
     final active = _activeSection.clamp(0, sections.length - 1);
     final section = sections[active];
     // One line under each section heading, in the order of `sections`.

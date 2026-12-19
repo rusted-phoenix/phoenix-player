@@ -124,7 +124,12 @@ class HomeFeed {
   final List<ShowItem> trendingShows;
 }
 
-final homeFeedProvider = FutureProvider<HomeFeed>((ref) async {
+/// Home's feed is retried once, after a second: the catalog already falls
+/// back between sources, and Riverpod's default (ten tries over about 40 s)
+/// kept a spinner up for a minute before Home said the source was down.
+Duration? homeFeedRetry(int retryCount, Object error) => retryCount < 1 ? const Duration(seconds: 1) : null;
+
+final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) async {
   final results = await Future.wait([
     catalog.listMovies(page: 1, sort: SortBy.popular),
     catalog.listShows(page: 1, sort: SortBy.popular),

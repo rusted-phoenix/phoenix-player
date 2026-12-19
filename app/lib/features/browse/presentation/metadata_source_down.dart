@@ -29,7 +29,8 @@ class MetadataSourceDownView extends ConsumerWidget {
     final canUseTmdb = legacy && ref.watch(tmdbBuiltInProvider);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
+        // Wide enough for the three buttons in one row; the text stays narrower.
+        constraints: const BoxConstraints(maxWidth: 640),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
@@ -47,10 +48,13 @@ class MetadataSourceDownView extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
-                legacy ? l.metadataSourceDownCinemeta : l.metadataSourceDownTmdb,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Text(
+                  legacy ? l.metadataSourceDownCinemeta : l.metadataSourceDownTmdb,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+                ),
               ),
               const SizedBox(height: 20),
               Wrap(
@@ -72,7 +76,7 @@ class MetadataSourceDownView extends ConsumerWidget {
                   PhoenixGlassButton(
                     label: l.metadataSourceDownSettings,
                     icon: Icons.tune_rounded,
-                    onTap: () => unawaited(context.push('/settings')),
+                    onTap: () => unawaited(context.push('/settings?section=sources')),
                   ),
                 ],
               ),

@@ -389,6 +389,23 @@ void main() {
       await _finish(tester);
     });
 
+    for (final mode in [UiMode.tv, UiMode.desktop]) {
+      testWidgets('/settings?section=sources opens on Sources & addons ($mode)', (tester) async {
+        debugTvUiOverride = mode == UiMode.tv;
+        final router = await _pumpApp(tester, mode, extra: settingsOverrides());
+        unawaited(router.push('/settings?section=sources'));
+        await tester.pumpAndSettle();
+        // Listed on the left and shown as the open section's heading.
+        expect(find.text('Sources & addons'), findsNWidgets(2));
+        expect(find.text('Playback'), findsOneWidget);
+        if (mode == UiMode.tv) {
+          // The open section has focus, so moving on starts from there.
+          expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-3');
+        }
+        await _finish(tester);
+      });
+    }
+
     testWidgets('moving down the sections shows each; OK on a switch flips it', (tester) async {
       await openSettings(tester);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');

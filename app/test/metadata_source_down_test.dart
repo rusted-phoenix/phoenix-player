@@ -46,6 +46,38 @@ Future<void> _pump(WidgetTester tester, _Settings settings, {required bool built
 }
 
 void main() {
+  testWidgets('a failed Home feed is retried once, then the screen shows', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    var loads = 0;
+    // No test-wide retry override: the provider's own retry policy applies.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeFeedProvider.overrideWith((ref) async {
+            loads++;
+            throw Exception('catalog down');
+          }),
+          settingsProvider.overrideWith(() => _Settings(MetadataSourceChoice.cinemeta)),
+          tmdbBuiltInProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: DesktopHomeScreen()),
+        ),
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(loads, 2, reason: 'one retry, not ten over a minute');
+    expect(find.text('Metadata source is not responding'), findsOneWidget);
+  });
+
+
   testWidgets('Legacy mode: Cinemeta down offers Retry, TMDB and Settings', (tester) async {
     final settings = _Settings(MetadataSourceChoice.cinemeta);
     await _pump(tester, settings, builtIn: true);

@@ -208,11 +208,14 @@ GoRouter createPhoenixRouter(UiMode mode) {
       ),
       GoRoute(
         path: '/settings',
-        pageBuilder: (_, state) =>
-            _cinemaTransition(
-              state.pageKey,
-              isTv ? const TvSettingsScreen() : const DesktopSettingsScreen(),
-            ),
+        pageBuilder: (_, state) {
+          // `/settings?section=sources` opens on Sources & addons.
+          final sources = state.uri.queryParameters['section'] == 'sources';
+          return _cinemaTransition(
+            state.pageKey,
+            isTv ? TvSettingsScreen(openSources: sources) : DesktopSettingsScreen(openSources: sources),
+          );
+        },
       ),
       GoRoute(
         path: '/player',

@@ -36,7 +36,15 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Sources & addons, Accounts, the update status and About reuse the desktop
 /// widgets inside the right pane.
 class TvSettingsScreen extends ConsumerStatefulWidget {
-  const TvSettingsScreen({super.key, this.clearCacheAction, this.resetRecommendationsAction});
+  const TvSettingsScreen({
+    super.key,
+    this.clearCacheAction,
+    this.resetRecommendationsAction,
+    this.openSources = false,
+  });
+
+  /// Open on Sources & addons (where the metadata source is chosen).
+  final bool openSources;
 
   /// Optional override for clearing the torrent cache (widget tests).
   final Future<int> Function()? clearCacheAction;
@@ -52,6 +60,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   static const _sectionCount = 9;
 
   int _active = 0;
+
+  /// The section that takes focus first (focusing a section shows it).
+  int? _firstFocus;
   bool _inPane = false;
   final _navNodes = List.generate(_sectionCount, (i) => FocusNode(debugLabel: 'tv-settings-section-$i'));
   final _pane = FocusNode(debugLabel: 'tv-settings-pane', canRequestFocus: false, skipTraversal: true);
@@ -426,6 +437,11 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       (title: l.settingsAbout, description: l.settingsDescAbout, children: const [SettingsAboutPane()]),
     ];
     assert(sections.length == _sectionCount);
+    if (_firstFocus == null) {
+      final sources = sections.indexWhere((s) => s.title == l.settingsSourcesAddons);
+      _firstFocus = widget.openSources && sources >= 0 ? sources : 0;
+      _active = _firstFocus!;
+    }
     final active = _active.clamp(0, sections.length - 1);
     final section = sections[active];
 
@@ -472,7 +488,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                               if (i > 0) const SizedBox(height: 4),
                               _NavItem(
                                 focusNode: _navNodes[i],
-                                autofocus: i == 0,
+                                autofocus: i == _firstFocus,
                                 icon: settingsSectionIcons[i % settingsSectionIcons.length],
                                 label: sections[i].title,
                                 active: i == active,
