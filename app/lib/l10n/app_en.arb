@@ -209,21 +209,37 @@
     "description": "Catalog genre name"
   },
   "genreMusic": "Music",
-  "@genreMusic": { "description": "Genre name (TMDB genre)." },
+  "@genreMusic": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreTvMovie": "TV Movie",
-  "@genreTvMovie": { "description": "Genre name (TMDB genre)." },
+  "@genreTvMovie": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreKids": "Kids",
-  "@genreKids": { "description": "Genre name (TMDB genre)." },
+  "@genreKids": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreNews": "News",
-  "@genreNews": { "description": "Genre name (TMDB genre)." },
+  "@genreNews": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genrePolitics": "Politics",
-  "@genrePolitics": { "description": "Genre name (TMDB genre)." },
+  "@genrePolitics": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreReality": "Reality",
-  "@genreReality": { "description": "Genre name (TMDB genre)." },
+  "@genreReality": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreSoap": "Soap",
-  "@genreSoap": { "description": "Genre name (TMDB genre)." },
+  "@genreSoap": {
+    "description": "Genre name (TMDB genre)."
+  },
   "genreTalk": "Talk",
-  "@genreTalk": { "description": "Genre name (TMDB genre)." },
+  "@genreTalk": {
+    "description": "Genre name (TMDB genre)."
+  },
   "couldNotLoadTitle": "Could not load {title}: {error}",
   "@couldNotLoadTitle": {
     "placeholders": {
@@ -566,7 +582,9 @@
   "homeKickerAllTimeGreats": "All-time greats",
   "homeTopRated": "Top rated on IMDb",
   "homeTopRatedTmdb": "Top rated",
-  "@homeTopRatedTmdb": { "description": "Home row of well-voted titles when ratings come from TMDB (no source named)." },
+  "@homeTopRatedTmdb": {
+    "description": "Home row of well-voted titles when ratings come from TMDB (no source named)."
+  },
   "homeKickerRediscover": "From your favorites",
   "homeRediscover": "Rediscover",
   "homeRediscoverSaved": "Saved {date}",
@@ -865,24 +883,6 @@
   "importSourcesHint": "Paste either a raw JSON configuration or an https:// URL pointing to a data-only sources JSON bundle.",
   "cancel": "Cancel",
   "import": "Import",
-  "catalogReset": "Reset to default Cinemeta catalog.",
-  "notACatalogAddon": "Not a Stremio catalog addon (no catalog resource in /manifest.json).",
-  "catalogSwitched": "Catalog switched to \"{name}\".",
-  "@catalogSwitched": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "catalogVerifyFailed": "Could not verify Stremio catalog manifest ({error}).",
-  "@catalogVerifyFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "badgeStremioStream": "Stremio stream",
   "streamAddonsActive": "{count, plural, =1{1 stream addon active} other{{count} stream addons active}}",
   "@streamAddonsActive": {
@@ -898,16 +898,22 @@
   "add": "Add",
   "importJsonUrl": "Import JSON / URL",
   "exportConfig": "Export config",
-  "catalogAddonTitle": "Metadata catalog addon (optional)",
-  "catalogAddonHint": "Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.",
-  "catalogAddonPlaceholder": "Default: {url}",
-  "@catalogAddonPlaceholder": {
-    "placeholders": {
-      "url": {
-        "type": "String"
-      }
-    }
-  },
+  "metadataSourceTitle": "Metadata source",
+  "metadataSourceHint": "Where titles, posters, ratings and recommendations come from. If TMDB refuses a token, Cinemeta is used instead.",
+  "metadataSourceTmdb": "TMDB",
+  "metadataSourceTmdbOwn": "TMDB with your token",
+  "metadataSourceCinemeta": "Cinemeta",
+  "metadataSourceTmdbMissing": "This build has no TMDB token, so Cinemeta is used.",
+  "metadataSourceRejected": "TMDB refused the token, so Cinemeta is used for now.",
+  "tmdbOwnTokenHint": "Your TMDB API Read Access Token (themoviedb.org → Settings → API). It is kept in your system's secure storage.",
+  "tmdbOwnTokenPlaceholder": "API Read Access Token",
+  "tmdbOwnTokenSaved": "A token is saved.",
+  "tmdbOwnTokenMissing": "No token saved yet, so Cinemeta is used.",
+  "tmdbOwnTokenAccepted": "TMDB accepted the token.",
+  "tmdbOwnTokenRejected": "TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.",
+  "tmdbOwnTokenUnchecked": "Saved. TMDB could not be reached to check it.",
+  "tmdbOwnTokenRemove": "Remove token",
+  "catalogAddonNotUsed": "This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.",
   "save": "Save",
   "reset": "Reset",
   "removeSource": "Remove source",
@@ -2067,7 +2073,9 @@
   "aboutCreditSync": "Watch history sync",
   "aboutCreditMetadata": "Titles, posters and ratings",
   "aboutTmdbNotice": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-  "@aboutTmdbNotice": { "description": "TMDB's required attribution notice. Keep it in English in every language." },
+  "@aboutTmdbNotice": {
+    "description": "TMDB's required attribution notice. Keep it in English in every language."
+  },
   "aboutLicense": "Free and open source under the GNU General Public License v3.",
   "aboutCopyright": "© {year} Phoenix Player contributors",
   "@aboutCopyright": {

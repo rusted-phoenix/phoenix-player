@@ -82,7 +82,7 @@ where
 /// TMDB API Read Access Token built in at compile time (`build.rs`: the
 /// `PHOENIX_TMDB_TOKEN` env var or `secrets.json`); empty means Cinemeta.
 /// Only ever sent as an `Authorization` header.
-const TMDB_TOKEN: &str = env!("PHOENIX_TMDB_TOKEN");
+pub(crate) const TMDB_TOKEN: &str = env!("PHOENIX_TMDB_TOKEN");
 
 /// Starts the catalog client and torrent engine. Call once at startup.
 ///
@@ -158,20 +158,22 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
             (default_torrent_dir, eng)
         }
     };
-    let catalog_cache_dir = root.join("catalog_cache");
-    let catalog = Arc::new(
-        match CatalogClient::with_tmdb(
-            settings.custom_catalog_addon.as_deref(),
-            Some(catalog_cache_dir.clone()),
-            Some(TMDB_TOKEN),
-        ) {
-            Ok(c) => c,
-            Err(_) => {
-                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "using default catalog");
-                CatalogClient::with_tmdb(None, Some(catalog_cache_dir), Some(TMDB_TOKEN))?
-            }
-        },
+    // Account API keys come from the OS keychain (set in Settings → Accounts)
+    // with optional build-time defaults from secrets.json / CI env vars.
+    let secrets = playback_secret_store(
+        &data_root,
+        std::env::var_os("PHOENIX_DATA_DIR"),
+        open_secret_store,
     );
+    let catalog_cache_dir = root.join("catalog_cache");
+    // The metadata source chosen in Settings (a 1.x custom catalog addon is
+    // no longer used).
+    let tmdb_token = tmdb_token_for(settings.metadata_source, secrets.as_ref());
+    let catalog = Arc::new(CatalogClient::with_tmdb(
+        None,
+        Some(catalog_cache_dir),
+        tmdb_token.as_deref(),
+    )?);
     let sources_cfg = SourcesConfig {
         stremio_addons: settings.stream_addons.clone(),
     };
@@ -201,13 +203,6 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     }
     cast.set_converter(transcoder.clone());
     let ffmpeg = transcoder.as_ref().map(|t| t.tools().clone());
-    // Account API keys come from the OS keychain (set in Settings → Accounts)
-    // with optional build-time defaults from secrets.json / CI env vars.
-    let secrets = playback_secret_store(
-        &data_root,
-        std::env::var_os("PHOENIX_DATA_DIR"),
-        open_secret_store,
-    );
     let trakt = super::accounts::build_initial_trakt(secrets.clone());
     let oscom = super::accounts::build_initial_oscom(secrets.as_ref());
     let recommender = Arc::new(phoenix_recommend::Recommender::new(catalog.clone()));
@@ -283,23 +278,45 @@ fn same_addons(before: &[String], after: &[String]) -> bool {
         .eq(after.iter().map(|url| normalized(url)))
 }
 
+/// The TMDB token for `source`: the one built into the app, the user's own
+/// from the keychain, or none (the Stremio catalog). An empty result also
+/// means the Stremio catalog.
+pub(crate) fn tmdb_token_for(
+    source: phoenix_store::MetadataSource,
+    secrets: &dyn SecretStore,
+) -> Option<String> {
+    use phoenix_store::MetadataSource;
+    let token = match source {
+        MetadataSource::Tmdb => Some(TMDB_TOKEN.to_owned()),
+        MetadataSource::TmdbOwnToken => secrets.get(TMDB_OWN_TOKEN_KEY).ok().flatten(),
+        MetadataSource::Cinemeta => None,
+    };
+    token.filter(|t| !t.trim().is_empty())
+}
+
+/// Keychain entry of the user's own TMDB API Read Access Token.
+pub(crate) const TMDB_OWN_TOKEN_KEY: &str = "tmdb.own_token";
+
+/// Switches the catalog to `source` now and checks the new token in the
+/// background (a rejected one falls back to the Stremio catalog).
+pub(crate) fn apply_metadata_source(st: &AppState, source: phoenix_store::MetadataSource) {
+    let token = tmdb_token_for(source, st.secrets.as_ref());
+    st.catalog.set_tmdb_token(token.as_deref());
+    st.recommender.clear_cache();
+    let catalog = Arc::clone(&st.catalog);
+    st.runtime.spawn(async move {
+        catalog.verify_tmdb().await;
+    });
+}
+
 /// Reconfigure only affected providers. Keep unrelated cached results and cooldowns.
 pub(crate) fn apply_sources_settings(
     st: &AppState,
     previous: &StoredSettings,
     settings: &StoredSettings,
 ) {
-    if previous.custom_catalog_addon != settings.custom_catalog_addon {
-        match st
-            .catalog
-            .configure(settings.custom_catalog_addon.as_deref())
-        {
-            Ok(true) => st.recommender.clear_cache(),
-            Ok(false) => {}
-            Err(_) => {
-                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "catalog configuration failed")
-            }
-        }
+    if previous.metadata_source != settings.metadata_source {
+        apply_metadata_source(st, settings.metadata_source);
     }
     if !same_addons(&previous.stream_addons, &settings.stream_addons) {
         st.sources.configure(SourcesConfig {

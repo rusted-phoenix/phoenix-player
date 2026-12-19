@@ -304,7 +304,7 @@ impl SetupHandler for AppAccounts {
                 SourcesSetup {
                     stream: s.stream_addons,
                     subtitles: s.subtitle_addons,
-                    catalog: s.custom_catalog_addon,
+                    catalog: None,
                 }
             })
             .unwrap_or_default();

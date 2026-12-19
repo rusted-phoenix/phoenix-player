@@ -205,6 +205,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MetadataSource dco_decode_metadata_source(dynamic raw);
 
   @protected
+  MetadataSourceChoice dco_decode_metadata_source_choice(dynamic raw);
+
+  @protected
   MovieItem dco_decode_movie_item(dynamic raw);
 
   @protected
@@ -335,6 +338,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SubtitleSyncStatus dco_decode_subtitle_sync_status(dynamic raw);
+
+  @protected
+  TmdbTokenCheck dco_decode_tmdb_token_check(dynamic raw);
 
   @protected
   TorrentFileItem dco_decode_torrent_file_item(dynamic raw);
@@ -600,6 +606,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MetadataSource sse_decode_metadata_source(SseDeserializer deserializer);
 
   @protected
+  MetadataSourceChoice sse_decode_metadata_source_choice(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MovieItem sse_decode_movie_item(SseDeserializer deserializer);
 
   @protected
@@ -762,6 +773,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SubtitleSyncStatus sse_decode_subtitle_sync_status(
     SseDeserializer deserializer,
   );
+
+  @protected
+  TmdbTokenCheck sse_decode_tmdb_token_check(SseDeserializer deserializer);
 
   @protected
   TorrentFileItem sse_decode_torrent_file_item(SseDeserializer deserializer);
@@ -1108,6 +1122,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_metadata_source_choice(
+    MetadataSourceChoice self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_movie_item(MovieItem self, SseSerializer serializer);
 
   @protected
@@ -1312,6 +1332,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_subtitle_sync_status(
     SubtitleSyncStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tmdb_token_check(
+    TmdbTokenCheck self,
     SseSerializer serializer,
   );
 

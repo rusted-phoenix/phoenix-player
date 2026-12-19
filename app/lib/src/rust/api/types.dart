@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -294,6 +294,18 @@ class ManagedTorrentItem {
           peersSeen == other.peersSeen &&
           error == other.error &&
           files == other.files;
+}
+
+/// Where titles, posters and ratings come from (Settings → Sources & addons).
+enum MetadataSourceChoice {
+  /// TMDB with the token built into the app.
+  tmdb,
+
+  /// TMDB with the user's own token.
+  tmdbOwnToken,
+
+  /// The Stremio catalog (Cinemeta).
+  cinemeta,
 }
 
 /// A movie.
@@ -803,8 +815,8 @@ class StoredSettingsItem {
   /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
   final List<String> subtitleAddons;
 
-  /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
-  final String? customCatalogAddon;
+  /// Where titles, posters and ratings come from.
+  final MetadataSourceChoice metadataSource;
 
   /// VPN kill switch interface name (`None` = off).
   final String? killSwitchInterface;
@@ -840,7 +852,7 @@ class StoredSettingsItem {
     required this.windowMaximized,
     required this.streamAddons,
     required this.subtitleAddons,
-    this.customCatalogAddon,
+    required this.metadataSource,
     this.killSwitchInterface,
     this.uiLanguage,
     required this.checkForUpdates,
@@ -872,7 +884,7 @@ class StoredSettingsItem {
       windowMaximized.hashCode ^
       streamAddons.hashCode ^
       subtitleAddons.hashCode ^
-      customCatalogAddon.hashCode ^
+      metadataSource.hashCode ^
       killSwitchInterface.hashCode ^
       uiLanguage.hashCode ^
       checkForUpdates.hashCode;
@@ -906,7 +918,7 @@ class StoredSettingsItem {
           windowMaximized == other.windowMaximized &&
           streamAddons == other.streamAddons &&
           subtitleAddons == other.subtitleAddons &&
-          customCatalogAddon == other.customCatalogAddon &&
+          metadataSource == other.metadataSource &&
           killSwitchInterface == other.killSwitchInterface &&
           uiLanguage == other.uiLanguage &&
           checkForUpdates == other.checkForUpdates;

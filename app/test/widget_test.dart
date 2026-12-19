@@ -454,7 +454,7 @@ void main() {
         windowMaximized: true,
         streamAddons: const ['https://stream.example.test'],
         subtitleAddons: const ['https://subs.example.test'],
-        customCatalogAddon: () => 'https://catalog.example.test',
+        metadataSource: MetadataSourceChoice.cinemeta,
       );
       final back = AppSettings.fromStored(on.toStored());
       expect(back.softwareVideoRendering, isTrue);
@@ -467,7 +467,8 @@ void main() {
       expect(back.windowMaximized, isTrue);
       expect(back.streamAddons, const ['https://stream.example.test']);
       expect(back.subtitleAddons, const ['https://subs.example.test']);
-      expect(back.customCatalogAddon, 'https://catalog.example.test');
+      expect(back.metadataSource, MetadataSourceChoice.cinemeta);
+      expect(const AppSettings().metadataSource, MetadataSourceChoice.tmdb);
       expect(back.hasConfiguredStreamSources, isTrue);
       expect(const AppSettings().hasConfiguredStreamSources, isFalse);
       expect(const AppSettings().subtitleAddons, const [kDefaultSubtitleAddon]);
@@ -2731,7 +2732,7 @@ void main() {
       expect(find.text('1 stream addon active'), findsOneWidget);
     });
 
-    test('Resetting custom catalog invalidates Movies & Series browse providers', () async {
+    test('Switching the metadata source invalidates Movies & Series browse providers', () async {
       var builds = 0;
       const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null);
       final container = ProviderContainer(
@@ -2763,7 +2764,7 @@ void main() {
       expect((before.items.first as MovieItem).title, 'Stale Custom Movie');
       expect(builds, 1);
 
-      container.read(settingsProvider.notifier).setCustomCatalogAddon(null);
+      container.read(settingsProvider.notifier).setMetadataSource(MetadataSourceChoice.cinemeta);
       final after = await container.read(browseProvider(q).future);
       expect((after.items.first as MovieItem).title, 'Fresh Default Movie');
       expect(builds, 2);

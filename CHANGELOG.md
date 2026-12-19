@@ -7,9 +7,17 @@ also its release notes on GitHub.
 
 ## [2.0.0] - Unreleased
 
+### Added
+
+- Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
+
 ### Changed
 
-- Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". If you set your own catalog addon, Phoenix keeps using it.
+- Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". Series keep the episode numbering your addons and watch history use.
+
+### Removed
+
+- The custom catalog addon address in Settings. Choose the Metadata source instead; a catalog addon set in an earlier version is no longer used.
 
 ## [1.7.0] - 2026-12-19
 

@@ -302,8 +302,8 @@ pub struct StoredSettingsItem {
     pub stream_addons: Vec<String>,
     /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
     pub subtitle_addons: Vec<String>,
-    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
-    pub custom_catalog_addon: Option<String>,
+    /// Where titles, posters and ratings come from.
+    pub metadata_source: MetadataSourceChoice,
     /// VPN kill switch interface name (`None` = off).
     pub kill_switch_interface: Option<String>,
     /// App interface language code (`None` = follow the OS locale).
@@ -389,6 +389,37 @@ impl From<phoenix_sources::SourceResults> for SourceResultsItem {
     }
 }
 
+/// Where titles, posters and ratings come from (Settings → Sources & addons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataSourceChoice {
+    /// TMDB with the token built into the app.
+    Tmdb,
+    /// TMDB with the user's own token.
+    TmdbOwnToken,
+    /// The Stremio catalog (Cinemeta).
+    Cinemeta,
+}
+
+impl From<phoenix_store::MetadataSource> for MetadataSourceChoice {
+    fn from(s: phoenix_store::MetadataSource) -> Self {
+        match s {
+            phoenix_store::MetadataSource::Tmdb => Self::Tmdb,
+            phoenix_store::MetadataSource::TmdbOwnToken => Self::TmdbOwnToken,
+            phoenix_store::MetadataSource::Cinemeta => Self::Cinemeta,
+        }
+    }
+}
+
+impl From<MetadataSourceChoice> for phoenix_store::MetadataSource {
+    fn from(s: MetadataSourceChoice) -> Self {
+        match s {
+            MetadataSourceChoice::Tmdb => Self::Tmdb,
+            MetadataSourceChoice::TmdbOwnToken => Self::TmdbOwnToken,
+            MetadataSourceChoice::Cinemeta => Self::Cinemeta,
+        }
+    }
+}
+
 impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
     fn from(s: phoenix_store::StoredSettings) -> Self {
         Self {
@@ -416,7 +447,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             window_maximized: s.window_maximized,
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
-            custom_catalog_addon: s.custom_catalog_addon,
+            metadata_source: s.metadata_source.into(),
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
             check_for_updates: s.check_for_updates,
@@ -451,7 +482,9 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             window_maximized: s.window_maximized,
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
-            custom_catalog_addon: s.custom_catalog_addon,
+            // 1.x custom catalog addons are no longer used.
+            custom_catalog_addon: None,
+            metadata_source: s.metadata_source.into(),
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
             check_for_updates: s.check_for_updates,

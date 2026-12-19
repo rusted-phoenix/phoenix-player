@@ -1012,7 +1012,7 @@ class AppSettings {
     this.windowMaximized = false,
     this.streamAddons = const [],
     this.subtitleAddons = const [kDefaultSubtitleAddon],
-    this.customCatalogAddon,
+    this.metadataSource = MetadataSourceChoice.tmdb,
     this.killSwitchInterface,
     this.uiLanguage,
     this.checkForUpdates = true,
@@ -1065,8 +1065,8 @@ class AppSettings {
   /// Active Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
   final List<String> subtitleAddons;
 
-  /// Optional custom Stremio catalog addon URL (`null` = Cinemeta default).
-  final String? customCatalogAddon;
+  /// Where titles, posters and ratings come from (Settings → Sources).
+  final MetadataSourceChoice metadataSource;
 
   /// VPN kill switch: network interface to watch (`null` = off).
   final String? killSwitchInterface;
@@ -1105,7 +1105,7 @@ class AppSettings {
     bool? windowMaximized,
     List<String>? streamAddons,
     List<String>? subtitleAddons,
-    String? Function()? customCatalogAddon,
+    MetadataSourceChoice? metadataSource,
     String? Function()? killSwitchInterface,
     String? Function()? uiLanguage,
     bool? checkForUpdates,
@@ -1137,8 +1137,7 @@ class AppSettings {
       windowMaximized: windowMaximized ?? this.windowMaximized,
       streamAddons: streamAddons ?? this.streamAddons,
       subtitleAddons: subtitleAddons ?? this.subtitleAddons,
-      customCatalogAddon:
-          customCatalogAddon != null ? customCatalogAddon() : this.customCatalogAddon,
+      metadataSource: metadataSource ?? this.metadataSource,
       killSwitchInterface:
           killSwitchInterface != null ? killSwitchInterface() : this.killSwitchInterface,
       uiLanguage: uiLanguage != null ? uiLanguage() : this.uiLanguage,
@@ -1171,7 +1170,7 @@ class AppSettings {
         windowMaximized: windowMaximized,
         streamAddons: streamAddons,
         subtitleAddons: subtitleAddons,
-        customCatalogAddon: customCatalogAddon,
+        metadataSource: metadataSource,
         killSwitchInterface: killSwitchInterface,
         uiLanguage: uiLanguage,
         checkForUpdates: checkForUpdates,
@@ -1203,7 +1202,7 @@ class AppSettings {
         windowMaximized: s.windowMaximized,
         streamAddons: List<String>.unmodifiable(s.streamAddons),
         subtitleAddons: List<String>.unmodifiable(s.subtitleAddons),
-        customCatalogAddon: s.customCatalogAddon,
+        metadataSource: s.metadataSource,
         killSwitchInterface: s.killSwitchInterface,
         uiLanguage: s.uiLanguage,
         checkForUpdates: s.checkForUpdates,
@@ -1279,11 +1278,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
     ));
   }
 
-  void setCustomCatalogAddon(String? url) {
-    final cleaned = url?.trim();
-    final nextVal = cleaned == null || cleaned.isEmpty ? null : cleaned;
-    _update(state.copyWith(customCatalogAddon: () => nextVal));
-    _invalidateSourceQueries(includeCatalog: true);
+  /// Switches where titles, posters and ratings come from; every catalog
+  /// list reloads.
+  void setMetadataSource(MetadataSourceChoice source) {
+    if (source == state.metadataSource) return;
+    _update(state.copyWith(metadataSource: source));
+    invalidateCatalogQueries(ref);
+  }
+
+  /// The user's own TMDB token was saved or removed: reload the lists when
+  /// it is the one in use.
+  void ownTmdbTokenChanged() {
+    if (state.metadataSource == MetadataSourceChoice.tmdbOwnToken) {
+      invalidateCatalogQueries(ref);
+    }
   }
 
   void addStreamAddon(String url) {

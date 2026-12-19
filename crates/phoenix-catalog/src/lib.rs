@@ -139,6 +139,20 @@ pub enum CatalogError {
     Unauthorized,
 }
 
+/// A TMDB provider for `token`, or `None` for an empty token.
+fn make_tmdb(
+    http: &reqwest::Client,
+    disk_cache_dir: Option<PathBuf>,
+    base: Option<&str>,
+    token: &str,
+) -> Option<Arc<tmdb::TmdbProvider>> {
+    let token = phoenix_tmdb::TmdbToken::new(token)?;
+    Some(Arc::new(match base {
+        Some(base) => tmdb::TmdbProvider::with_base(token, http.clone(), disk_cache_dir, base),
+        None => tmdb::TmdbProvider::new(token, http.clone(), disk_cache_dir),
+    }))
+}
+
 /// Where titles, posters and ratings come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataProvider {
@@ -249,7 +263,11 @@ pub struct CatalogClient {
     /// Built "More Like This" pools (shows).
     show_pools: cinemeta::PoolCache<ShowSummary>,
     /// TMDB, when a token was given.
-    tmdb: Option<Arc<tmdb::TmdbProvider>>,
+    tmdb: RwLock<Option<Arc<tmdb::TmdbProvider>>>,
+    /// What new TMDB providers are built with ([`Self::set_tmdb_token`]).
+    disk_cache_dir: Option<PathBuf>,
+    /// TMDB API base for tests (`None` = the real API).
+    tmdb_base: Option<String>,
     /// A custom catalog addon is set (it wins over TMDB).
     custom: AtomicBool,
     /// Bumped whenever the provider changes (screens reload their lists).
@@ -306,33 +324,23 @@ impl CatalogClient {
             .gzip(true)
             .build()?;
         let facets = Arc::new(wikidata::FacetStore::new(disk_cache_dir.as_deref()));
-        let tmdb = tmdb_token
-            .and_then(phoenix_tmdb::TmdbToken::new)
-            .map(|token| {
-                let provider = match tmdb_base {
-                    Some(base) => tmdb::TmdbProvider::with_base(
-                        token,
-                        http.clone(),
-                        disk_cache_dir.clone(),
-                        base,
-                    ),
-                    None => tmdb::TmdbProvider::new(token, http.clone(), disk_cache_dir.clone()),
-                };
-                Arc::new(provider)
-            });
+        let tmdb =
+            tmdb_token.and_then(|token| make_tmdb(&http, disk_cache_dir.clone(), tmdb_base, token));
         Ok(Self {
             http,
             cache: Arc::new(ResponseCache::with_disk_dir(
                 CACHE_TTL,
                 CACHE_MAX_ENTRIES,
-                disk_cache_dir,
+                disk_cache_dir.clone(),
             )),
             cooldown: Arc::new(HostCooldown::default()),
             stremio_base: RwLock::new(stremio_base),
             facets,
             movie_pools: cinemeta::PoolCache::default(),
             show_pools: cinemeta::PoolCache::default(),
-            tmdb,
+            tmdb: RwLock::new(tmdb),
+            disk_cache_dir,
+            tmdb_base: tmdb_base.map(str::to_owned),
             custom: AtomicBool::new(custom),
             generation: AtomicU64::new(0),
             fell_back: AtomicBool::new(false),
@@ -357,7 +365,43 @@ impl CatalogClient {
 
     /// Whether TMDB rejected the built-in token in this run.
     pub fn tmdb_rejected(&self) -> bool {
-        self.tmdb.as_ref().is_some_and(|t| t.is_rejected())
+        self.current_tmdb().is_some_and(|t| t.is_rejected())
+    }
+
+    /// Uses TMDB with `token` (a TMDB API Read Access Token) from now on, or
+    /// the Stremio catalog with `None`. Lists reload ([`Self::generation`]
+    /// changes) and a token rejected earlier gets a fresh start.
+    pub fn set_tmdb_token(&self, token: Option<&str>) {
+        let next = token.and_then(|token| {
+            make_tmdb(
+                &self.http,
+                self.disk_cache_dir.clone(),
+                self.tmdb_base.as_deref(),
+                token,
+            )
+        });
+        if let Ok(mut slot) = self.tmdb.write() {
+            *slot = next;
+        }
+        self.fell_back.store(false, Ordering::Release);
+        self.cache.clear_memory();
+        self.movie_pools.clear();
+        self.show_pools.clear();
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Asks TMDB whether `token` is accepted, without using it. `Ok(false)`:
+    /// rejected; `Err`: TMDB could not be asked (network).
+    pub async fn check_tmdb_token(&self, token: &str) -> Result<bool, CatalogError> {
+        match make_tmdb(&self.http, None, self.tmdb_base.as_deref(), token) {
+            Some(t) => t.verify().await,
+            None => Ok(false),
+        }
+    }
+
+    /// The TMDB provider set up, rejected or not.
+    fn current_tmdb(&self) -> Option<Arc<tmdb::TmdbProvider>> {
+        self.tmdb.read().ok().and_then(|t| t.clone())
     }
 
     /// Checks the TMDB token (when TMDB is in use) and switches to the
@@ -377,11 +421,11 @@ impl CatalogClient {
     }
 
     /// TMDB, when it is the active provider.
-    fn active_tmdb(&self) -> Option<&Arc<tmdb::TmdbProvider>> {
+    fn active_tmdb(&self) -> Option<Arc<tmdb::TmdbProvider>> {
         if self.custom.load(Ordering::Acquire) {
             return None;
         }
-        self.tmdb.as_ref().filter(|t| !t.is_rejected())
+        self.current_tmdb().filter(|t| !t.is_rejected())
     }
 
     /// TMDB rejected the token: use the Stremio catalog from now on (once).
@@ -390,7 +434,7 @@ impl CatalogClient {
             self.cache.clear_memory();
             self.movie_pools.clear();
             self.show_pools.clear();
-            if let Some(t) = &self.tmdb {
+            if let Some(t) = self.current_tmdb() {
                 t.clear_memory();
             }
             self.generation.fetch_add(1, Ordering::AcqRel);
@@ -453,7 +497,7 @@ impl CatalogClient {
     pub async fn movies(&self, query: &ListQuery) -> Result<Page<Movie>, CatalogError> {
         if let Some(t) = self.active_tmdb() {
             let r = t.list::<Movie>(phoenix_tmdb::Kind::Movie, query).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -469,7 +513,7 @@ impl CatalogClient {
         }
         if let Some(t) = self.active_tmdb() {
             let r = t.movie(imdb_id).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -481,7 +525,7 @@ impl CatalogClient {
     pub async fn shows(&self, query: &ListQuery) -> Result<Page<ShowSummary>, CatalogError> {
         if let Some(t) = self.active_tmdb() {
             let r = t.list::<ShowSummary>(phoenix_tmdb::Kind::Tv, query).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -504,7 +548,7 @@ impl CatalogClient {
                 t.show_with(imdb_id, false),
                 cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id)
             );
-            if let Some(details) = self.tmdb_answer(t, details) {
+            if let Some(details) = self.tmdb_answer(&t, details) {
                 return match (details, listed) {
                     (Ok(show), Ok(listed)) if !listed.episodes.is_empty() => Ok(Show {
                         episodes: listed.episodes,
@@ -516,7 +560,7 @@ impl CatalogClient {
                             "episode list unavailable; using TMDB's numbering"
                         );
                         let r = t.show(imdb_id).await;
-                        self.tmdb_answer(t, r)
+                        self.tmdb_answer(&t, r)
                             .unwrap_or(Err(CatalogError::Unauthorized))
                     }
                     // TMDB doesn't know the show: the Stremio catalog's answer.
@@ -658,7 +702,7 @@ impl CatalogClient {
                 ContentKind::Show
             };
             let r = <Self as PoolsFor<T>>::tmdb_similar(
-                t,
+                &t,
                 content,
                 imdb_id,
                 exclude,
@@ -666,7 +710,7 @@ impl CatalogClient {
                 preferences,
             )
             .await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -785,7 +829,7 @@ impl CatalogClient {
     pub async fn discover(&self, kind: ContentKind, source: &DiscoverSource) -> Vec<ProfiledTitle> {
         if let Some(t) = self.active_tmdb() {
             let r = t.discover(kind, source).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -805,7 +849,7 @@ impl CatalogClient {
         }
         if let Some(t) = self.active_tmdb() {
             let r = t.profiled_title(kind, imdb_id).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -837,7 +881,7 @@ impl CatalogClient {
     ) -> Vec<ProfiledTitle> {
         if let Some(t) = self.active_tmdb() {
             let r = t.profiled_titles(kind, ids, deadline).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -859,7 +903,7 @@ impl CatalogClient {
     pub async fn new_releases(&self, kind: ContentKind, now_unix: i64, limit: usize) -> Vec<Title> {
         if let Some(t) = self.active_tmdb() {
             let r = t.new_releases(kind, now_unix, limit).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -915,7 +959,7 @@ impl CatalogClient {
     pub async fn top_rated_movies(&self, now_unix: i64, limit: usize) -> Vec<Movie> {
         if let Some(t) = self.active_tmdb() {
             let r = t.top_rated_movies(now_unix, limit).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
+            if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
@@ -1180,6 +1224,51 @@ mod provider_tests {
         let titles: Vec<&str> = show.episodes.iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["Merged Pilot"]);
         assert_eq!(c.provider(), MetadataProvider::Tmdb, "no switch");
+    }
+
+    #[tokio::test]
+    async fn switching_tokens_changes_provider_and_reloads() {
+        let ok = r#"{"success":true,"status_code":1}"#.to_owned();
+        let c = tmdb_and_catalog(vec![("/3/authentication", 200, ok)]).await;
+        assert_eq!(c.provider(), MetadataProvider::Tmdb);
+        c.set_tmdb_token(None);
+        assert_eq!(c.provider(), MetadataProvider::Cinemeta);
+        assert_eq!(c.generation(), 1);
+        c.set_tmdb_token(Some("eyJown"));
+        assert_eq!(c.provider(), MetadataProvider::Tmdb);
+        assert_eq!(c.generation(), 2);
+        c.set_tmdb_token(Some("   "));
+        assert_eq!(
+            c.provider(),
+            MetadataProvider::Cinemeta,
+            "an empty token is no token"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_token_gets_a_fresh_start_after_a_rejection() {
+        let rejected = r#"{"status_code":7,"success":false}"#.to_owned();
+        let c = tmdb_and_catalog(vec![("/3/authentication", 401, rejected)]).await;
+        assert_eq!(c.verify_tmdb().await, MetadataProvider::Cinemeta);
+        assert!(c.tmdb_rejected());
+        c.set_tmdb_token(Some("eyJother"));
+        assert!(!c.tmdb_rejected());
+        assert_eq!(c.provider(), MetadataProvider::Tmdb);
+    }
+
+    #[tokio::test]
+    async fn checking_a_token_leaves_the_provider_alone() {
+        let rejected = r#"{"status_code":7,"success":false}"#.to_owned();
+        let c = tmdb_and_catalog(vec![("/3/authentication", 401, rejected)]).await;
+        assert!(!c.check_tmdb_token("eyJbad").await.unwrap());
+        assert!(!c.check_tmdb_token("").await.unwrap());
+        assert_eq!(
+            c.provider(),
+            MetadataProvider::Tmdb,
+            "the active token is untouched"
+        );
+        assert!(!c.tmdb_rejected());
+        assert_eq!(c.generation(), 0);
     }
 
     #[tokio::test]

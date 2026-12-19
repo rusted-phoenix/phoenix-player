@@ -64,6 +64,71 @@ pub async fn wait_metadata_provider_change(known_generation: u64) -> Result<Meta
     .await
 }
 
+/// What TMDB said about a token the user entered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TmdbTokenCheck {
+    /// Accepted and saved.
+    Accepted,
+    /// Rejected; nothing saved.
+    Rejected,
+    /// TMDB could not be reached; saved anyway, checked again when used.
+    Unchecked,
+}
+
+/// Whether this build has a TMDB token built in (the default source).
+#[flutter_rust_bridge::frb(sync)]
+pub fn tmdb_built_in() -> bool {
+    !super::app::TMDB_TOKEN.trim().is_empty()
+}
+
+/// Whether the user saved their own TMDB token.
+#[flutter_rust_bridge::frb(sync)]
+pub fn has_tmdb_own_token() -> Result<bool> {
+    let st = state()?;
+    Ok(st
+        .secrets
+        .get(super::app::TMDB_OWN_TOKEN_KEY)?
+        .is_some_and(|t| !t.trim().is_empty()))
+}
+
+/// Checks the user's own TMDB API Read Access Token with TMDB and saves it in
+/// the OS keychain unless TMDB rejects it. Used at once when "TMDB with your
+/// token" is the chosen source. The token never leaves the keychain except as
+/// the `Authorization` header of TMDB requests.
+pub async fn save_tmdb_own_token(token: String) -> Result<TmdbTokenCheck> {
+    let st = state()?;
+    let token = token.trim().to_owned();
+    if token.is_empty() || token.chars().any(char::is_whitespace) {
+        return Ok(TmdbTokenCheck::Rejected);
+    }
+    let catalog = st.catalog.clone();
+    let probe = token.clone();
+    let check = run(async move { Ok(catalog.check_tmdb_token(&probe).await) }).await?;
+    let result = match check {
+        Ok(true) => TmdbTokenCheck::Accepted,
+        Ok(false) => return Ok(TmdbTokenCheck::Rejected),
+        Err(_) => TmdbTokenCheck::Unchecked,
+    };
+    st.secrets.set(super::app::TMDB_OWN_TOKEN_KEY, &token)?;
+    let source = st.store.load_settings().metadata_source;
+    if source == phoenix_store::MetadataSource::TmdbOwnToken {
+        super::app::apply_metadata_source(st, source);
+    }
+    Ok(result)
+}
+
+/// Deletes the user's own TMDB token. While "TMDB with your token" stays
+/// chosen, metadata then comes from the Stremio catalog.
+pub fn clear_tmdb_own_token() -> Result<()> {
+    let st = state()?;
+    st.secrets.delete(super::app::TMDB_OWN_TOKEN_KEY)?;
+    let source = st.store.load_settings().metadata_source;
+    if source == phoenix_store::MetadataSource::TmdbOwnToken {
+        super::app::apply_metadata_source(st, source);
+    }
+    Ok(())
+}
+
 fn query(page: u32, sort: SortBy, keywords: Option<String>, genre: Option<String>) -> ListQuery {
     ListQuery {
         page,

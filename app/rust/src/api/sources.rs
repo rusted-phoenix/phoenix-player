@@ -50,8 +50,6 @@ struct SourcesBundleWire {
     #[serde(alias = "stremio_subtitles", alias = "subtitles")]
     subtitle_addons: Vec<String>,
     enable_stremio_subtitles: Option<bool>,
-    #[serde(alias = "catalog", alias = "catalog_addon")]
-    custom_catalog_addon: Option<String>,
 }
 
 /// Canonical exported JSON shape produced by [`export_sources_json`].
@@ -60,8 +58,6 @@ struct SourcesBundleWire {
 struct ExportedSourcesBundle {
     stream_addons: Vec<String>,
     subtitle_addons: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    custom_catalog_addon: Option<String>,
 }
 
 fn push_unique(target: &mut Vec<String>, value: String) -> bool {
@@ -119,21 +115,9 @@ fn merge_bundle_into_settings(
         }
     }
 
-    let mut catalog_updated = false;
-    if let Some(raw_cat) = bundle.custom_catalog_addon {
-        let trimmed = raw_cat.trim();
-        if trimmed.is_empty() {
-            if settings.custom_catalog_addon.take().is_some() {
-                catalog_updated = true;
-            }
-        } else {
-            let norm = phoenix_catalog::normalize_stremio_base_url(trimmed)?;
-            if settings.custom_catalog_addon.as_deref() != Some(norm.as_str()) {
-                settings.custom_catalog_addon = Some(norm);
-                catalog_updated = true;
-            }
-        }
-    }
+    // A catalog addon in older bundles is ignored: the metadata source is
+    // chosen in Settings instead.
+    let catalog_updated = false;
 
     let total_added = stream_added + sub_added;
     let label = bundle
@@ -191,8 +175,9 @@ pub async fn import_sources_json(input: String) -> Result<SourcesImportSummary> 
 }
 
 /// Which lists an addon goes into, from its manifest (as Settings → Sources
-/// does): streams and/or subtitles; a catalog-only addon replaces the catalog;
-/// one that declares none of these is added as a stream addon.
+/// does): streams and/or subtitles; one that declares none of these is added
+/// as a stream addon. A catalog-only addon is not added (the metadata source
+/// is chosen in Settings): `false` then.
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) fn add_inspected_addon(
     settings: &mut StoredSettings,
@@ -200,7 +185,7 @@ pub(crate) fn add_inspected_addon(
     has_stream: bool,
     has_subtitles: bool,
     has_catalog: bool,
-) {
+) -> bool {
     let add = |list: &mut Vec<String>| {
         if !list.iter().any(|u| u == base_url) {
             list.push(base_url.to_owned());
@@ -213,11 +198,12 @@ pub(crate) fn add_inspected_addon(
         add(&mut settings.subtitle_addons);
     }
     if has_catalog && !has_stream && !has_subtitles {
-        settings.custom_catalog_addon = Some(base_url.to_owned());
+        return false;
     }
-    if !has_stream && !has_subtitles && !has_catalog {
+    if !has_stream && !has_subtitles {
         add(&mut settings.stream_addons);
     }
+    true
 }
 
 /// Adds the addon at `url` after reading its manifest (phone setup page).
@@ -228,13 +214,15 @@ pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
     let info = run(async move { Ok(sources.inspect_stremio_addon(&url).await?) }).await?;
     let previous = st.store.load_settings();
     let mut settings = previous.clone();
-    add_inspected_addon(
+    if !add_inspected_addon(
         &mut settings,
         &info.base_url,
         info.has_stream,
         info.has_subtitles,
         info.has_catalog,
-    );
+    ) {
+        anyhow::bail!("catalog-only addon: metadata comes from the source chosen in Settings");
+    }
     st.store.save_settings(settings.clone())?;
     apply_sources_settings(st, &previous, &settings);
     Ok(())
@@ -251,11 +239,8 @@ pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) ->
     match kind {
         SourceKind::Stream => settings.stream_addons.retain(|u| u != url),
         SourceKind::Subtitles => settings.subtitle_addons.retain(|u| u != url),
-        SourceKind::Catalog => {
-            if settings.custom_catalog_addon.as_deref() == Some(url) {
-                settings.custom_catalog_addon = None;
-            }
-        }
+        // No catalog addon is listed any more; a stale page's request is a no-op.
+        SourceKind::Catalog => {}
     }
     st.store.save_settings(settings.clone())?;
     apply_sources_settings(st, &previous, &settings);
@@ -274,7 +259,6 @@ fn serialize_sources_json(settings: &StoredSettings) -> Result<String> {
     let bundle = ExportedSourcesBundle {
         stream_addons: settings.stream_addons.clone(),
         subtitle_addons: settings.subtitle_addons.clone(),
-        custom_catalog_addon: settings.custom_catalog_addon.clone(),
     };
     Ok(serde_json::to_string_pretty(&bundle)?)
 }
@@ -287,18 +271,33 @@ mod tests {
     fn an_addon_goes_where_its_manifest_says() {
         let mut s = StoredSettings::default();
         s.subtitle_addons.clear();
-        add_inspected_addon(&mut s, "https://a.example.test", true, true, true);
+        assert!(add_inspected_addon(
+            &mut s,
+            "https://a.example.test",
+            true,
+            true,
+            true
+        ));
         assert_eq!(s.stream_addons, ["https://a.example.test"]);
         assert_eq!(s.subtitle_addons, ["https://a.example.test"]);
-        assert_eq!(s.custom_catalog_addon, None, "not catalog-only");
         add_inspected_addon(&mut s, "https://a.example.test", true, false, false);
         assert_eq!(s.stream_addons.len(), 1, "no duplicates");
-        add_inspected_addon(&mut s, "https://c.example.test", false, false, true);
-        assert_eq!(
-            s.custom_catalog_addon.as_deref(),
-            Some("https://c.example.test")
-        );
-        add_inspected_addon(&mut s, "https://x.example.test", false, false, false);
+        let before = s.clone();
+        assert!(!add_inspected_addon(
+            &mut s,
+            "https://c.example.test",
+            false,
+            false,
+            true
+        ));
+        assert_eq!(s, before, "a catalog-only addon changes nothing");
+        assert!(add_inspected_addon(
+            &mut s,
+            "https://x.example.test",
+            false,
+            false,
+            false
+        ));
         assert_eq!(
             s.stream_addons.last().map(String::as_str),
             Some("https://x.example.test")
@@ -330,13 +329,13 @@ mod tests {
         let summary = merge_bundle_into_settings(raw, &mut settings).unwrap();
         assert_eq!(summary.stream_addons_added, 1);
         assert_eq!(summary.subtitle_addons_added, 1);
-        assert!(summary.catalog_updated);
+        assert!(
+            !summary.catalog_updated,
+            "catalog addons are no longer imported"
+        );
         assert_eq!(settings.stream_addons, vec!["https://stream.example.test"]);
         assert_eq!(settings.subtitle_addons, vec!["https://subs.example.test"]);
-        assert_eq!(
-            settings.custom_catalog_addon.as_deref(),
-            Some("https://catalog.example.test")
-        );
+        assert_eq!(settings.custom_catalog_addon, None);
         // Keys from removed source kinds are ignored, not imported.
         assert!(!serialize_sources_json(&settings)
             .unwrap()

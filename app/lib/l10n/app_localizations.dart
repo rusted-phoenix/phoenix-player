@@ -2042,30 +2042,6 @@ abstract class AppLocalizations {
   /// **'Import'**
   String get import;
 
-  /// No description provided for @catalogReset.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset to default Cinemeta catalog.'**
-  String get catalogReset;
-
-  /// No description provided for @notACatalogAddon.
-  ///
-  /// In en, this message translates to:
-  /// **'Not a Stremio catalog addon (no catalog resource in /manifest.json).'**
-  String get notACatalogAddon;
-
-  /// No description provided for @catalogSwitched.
-  ///
-  /// In en, this message translates to:
-  /// **'Catalog switched to \"{name}\".'**
-  String catalogSwitched(String name);
-
-  /// No description provided for @catalogVerifyFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not verify Stremio catalog manifest ({error}).'**
-  String catalogVerifyFailed(String error);
-
   /// No description provided for @badgeStremioStream.
   ///
   /// In en, this message translates to:
@@ -2114,23 +2090,101 @@ abstract class AppLocalizations {
   /// **'Export config'**
   String get exportConfig;
 
-  /// No description provided for @catalogAddonTitle.
+  /// No description provided for @metadataSourceTitle.
   ///
   /// In en, this message translates to:
-  /// **'Metadata catalog addon (optional)'**
-  String get catalogAddonTitle;
+  /// **'Metadata source'**
+  String get metadataSourceTitle;
 
-  /// No description provided for @catalogAddonHint.
+  /// No description provided for @metadataSourceHint.
   ///
   /// In en, this message translates to:
-  /// **'Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.'**
-  String get catalogAddonHint;
+  /// **'Where titles, posters, ratings and recommendations come from. If TMDB refuses a token, Cinemeta is used instead.'**
+  String get metadataSourceHint;
 
-  /// No description provided for @catalogAddonPlaceholder.
+  /// No description provided for @metadataSourceTmdb.
   ///
   /// In en, this message translates to:
-  /// **'Default: {url}'**
-  String catalogAddonPlaceholder(String url);
+  /// **'TMDB'**
+  String get metadataSourceTmdb;
+
+  /// No description provided for @metadataSourceTmdbOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB with your token'**
+  String get metadataSourceTmdbOwn;
+
+  /// No description provided for @metadataSourceCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinemeta'**
+  String get metadataSourceCinemeta;
+
+  /// No description provided for @metadataSourceTmdbMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no TMDB token, so Cinemeta is used.'**
+  String get metadataSourceTmdbMissing;
+
+  /// No description provided for @metadataSourceRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB refused the token, so Cinemeta is used for now.'**
+  String get metadataSourceRejected;
+
+  /// No description provided for @tmdbOwnTokenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TMDB API Read Access Token (themoviedb.org → Settings → API). It is kept in your system\'s secure storage.'**
+  String get tmdbOwnTokenHint;
+
+  /// No description provided for @tmdbOwnTokenPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'API Read Access Token'**
+  String get tmdbOwnTokenPlaceholder;
+
+  /// No description provided for @tmdbOwnTokenSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'A token is saved.'**
+  String get tmdbOwnTokenSaved;
+
+  /// No description provided for @tmdbOwnTokenMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No token saved yet, so Cinemeta is used.'**
+  String get tmdbOwnTokenMissing;
+
+  /// No description provided for @tmdbOwnTokenAccepted.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB accepted the token.'**
+  String get tmdbOwnTokenAccepted;
+
+  /// No description provided for @tmdbOwnTokenRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.'**
+  String get tmdbOwnTokenRejected;
+
+  /// No description provided for @tmdbOwnTokenUnchecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. TMDB could not be reached to check it.'**
+  String get tmdbOwnTokenUnchecked;
+
+  /// No description provided for @tmdbOwnTokenRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove token'**
+  String get tmdbOwnTokenRemove;
+
+  /// No description provided for @catalogAddonNotUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.'**
+  String get catalogAddonNotUsed;
 
   /// No description provided for @save.
   ///

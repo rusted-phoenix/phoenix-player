@@ -65,3 +65,47 @@ final usesTmdbProvider = Provider<bool>(
 /// Home's Top rated row title: names IMDb only when the ratings are IMDb's.
 String topRatedTitle(AppLocalizations l, {required bool tmdb}) =>
     tmdb ? l.homeTopRatedTmdb : l.homeTopRated;
+
+/// Whether this build carries a TMDB token (else "TMDB" means Cinemeta).
+final tmdbBuiltInProvider = Provider<bool>((ref) {
+  try {
+    return catalog.tmdbBuiltIn();
+  } catch (_) {
+    return false;
+  }
+});
+
+/// Whether the user saved their own TMDB token (it stays in the OS keychain;
+/// Dart never reads it back).
+class OwnTmdbTokenNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    try {
+      return catalog.hasTmdbOwnToken();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Checks `token` with TMDB and saves it unless TMDB rejects it.
+  Future<catalog.TmdbTokenCheck> save(String token) async {
+    final result = await catalog.saveTmdbOwnToken(token: token);
+    if (result != catalog.TmdbTokenCheck.rejected) {
+      state = true;
+      ref.read(settingsProvider.notifier).ownTmdbTokenChanged();
+    }
+    return result;
+  }
+
+  /// Deletes the saved token.
+  Future<void> clear() async {
+    await catalog.clearTmdbOwnToken();
+    state = false;
+    ref.read(settingsProvider.notifier).ownTmdbTokenChanged();
+  }
+}
+
+/// See [OwnTmdbTokenNotifier].
+final ownTmdbTokenProvider = NotifierProvider<OwnTmdbTokenNotifier, bool>(
+  OwnTmdbTokenNotifier.new,
+);

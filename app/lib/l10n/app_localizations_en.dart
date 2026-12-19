@@ -1134,23 +1134,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get import => 'Import';
 
   @override
-  String get catalogReset => 'Reset to default Cinemeta catalog.';
-
-  @override
-  String get notACatalogAddon =>
-      'Not a Stremio catalog addon (no catalog resource in /manifest.json).';
-
-  @override
-  String catalogSwitched(String name) {
-    return 'Catalog switched to \"$name\".';
-  }
-
-  @override
-  String catalogVerifyFailed(String error) {
-    return 'Could not verify Stremio catalog manifest ($error).';
-  }
-
-  @override
   String get badgeStremioStream => 'Stremio stream';
 
   @override
@@ -1185,16 +1168,59 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportConfig => 'Export config';
 
   @override
-  String get catalogAddonTitle => 'Metadata catalog addon (optional)';
+  String get metadataSourceTitle => 'Metadata source';
 
   @override
-  String get catalogAddonHint =>
-      'Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.';
+  String get metadataSourceHint =>
+      'Where titles, posters, ratings and recommendations come from. If TMDB refuses a token, Cinemeta is used instead.';
 
   @override
-  String catalogAddonPlaceholder(String url) {
-    return 'Default: $url';
-  }
+  String get metadataSourceTmdb => 'TMDB';
+
+  @override
+  String get metadataSourceTmdbOwn => 'TMDB with your token';
+
+  @override
+  String get metadataSourceCinemeta => 'Cinemeta';
+
+  @override
+  String get metadataSourceTmdbMissing =>
+      'This build has no TMDB token, so Cinemeta is used.';
+
+  @override
+  String get metadataSourceRejected =>
+      'TMDB refused the token, so Cinemeta is used for now.';
+
+  @override
+  String get tmdbOwnTokenHint =>
+      'Your TMDB API Read Access Token (themoviedb.org → Settings → API). It is kept in your system\'s secure storage.';
+
+  @override
+  String get tmdbOwnTokenPlaceholder => 'API Read Access Token';
+
+  @override
+  String get tmdbOwnTokenSaved => 'A token is saved.';
+
+  @override
+  String get tmdbOwnTokenMissing => 'No token saved yet, so Cinemeta is used.';
+
+  @override
+  String get tmdbOwnTokenAccepted => 'TMDB accepted the token.';
+
+  @override
+  String get tmdbOwnTokenRejected =>
+      'TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.';
+
+  @override
+  String get tmdbOwnTokenUnchecked =>
+      'Saved. TMDB could not be reached to check it.';
+
+  @override
+  String get tmdbOwnTokenRemove => 'Remove token';
+
+  @override
+  String get catalogAddonNotUsed =>
+      'This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.';
 
   @override
   String get save => 'Save';

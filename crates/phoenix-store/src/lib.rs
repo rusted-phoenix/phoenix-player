@@ -92,8 +92,12 @@ pub struct StoredSettings {
     /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
     #[serde(default = "default_subtitle_addons")]
     pub subtitle_addons: Vec<String>,
-    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
+    /// Custom Stremio catalog addon URL from 1.x. No longer used (2.0 picks
+    /// the metadata source in [`Self::metadata_source`]); kept so older state
+    /// files and source bundles still load.
     pub custom_catalog_addon: Option<String>,
+    /// Where titles, posters and ratings come from.
+    pub metadata_source: MetadataSource,
     /// VPN kill switch: network interface to watch (`None` = off). While it is down
     /// every torrent is paused.
     pub kill_switch_interface: Option<String>,
@@ -101,6 +105,32 @@ pub struct StoredSettings {
     pub ui_language: Option<String>,
     /// Ask GitHub Releases for a newer version when the app starts.
     pub check_for_updates: bool,
+}
+
+/// Where titles, posters and ratings come from ([`StoredSettings::metadata_source`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetadataSource {
+    /// TMDB with the token built into the app (falls back to Cinemeta when
+    /// the build has none). An unknown stored value reads as this.
+    #[default]
+    Tmdb,
+    /// TMDB with the user's own token (kept in the OS keychain).
+    TmdbOwnToken,
+    /// The Stremio catalog (Cinemeta) with Wikidata themes.
+    Cinemeta,
+}
+
+impl<'de> Deserialize<'de> for MetadataSource {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // A value from a newer version (or garbage) reads as the default
+        // instead of failing the whole settings file.
+        Ok(match String::deserialize(d)?.as_str() {
+            "tmdb_own_token" => Self::TmdbOwnToken,
+            "cinemeta" => Self::Cinemeta,
+            _ => Self::Tmdb,
+        })
+    }
 }
 
 impl Default for StoredSettings {
@@ -131,6 +161,7 @@ impl Default for StoredSettings {
             stream_addons: Vec::new(),
             subtitle_addons: default_subtitle_addons(),
             custom_catalog_addon: None,
+            metadata_source: MetadataSource::default(),
             kill_switch_interface: None,
             ui_language: None,
             check_for_updates: true,
@@ -1576,6 +1607,7 @@ mod tests {
                 stream_addons: vec!["https://stream.example.test".into()],
                 subtitle_addons: vec!["https://subs.example.test".into()],
                 custom_catalog_addon: Some("https://catalog.example.test".into()),
+                metadata_source: MetadataSource::Cinemeta,
                 kill_switch_interface: Some("wg0".into()),
                 ui_language: Some("de".into()),
                 check_for_updates: false,
@@ -1598,6 +1630,7 @@ mod tests {
             loaded.custom_catalog_addon.as_deref(),
             Some("https://catalog.example.test")
         );
+        assert_eq!(loaded.metadata_source, MetadataSource::Cinemeta);
         assert_eq!(loaded.kill_switch_interface.as_deref(), Some("wg0"));
         assert_eq!(loaded.ui_language.as_deref(), Some("de"));
         assert!(!loaded.check_for_updates);
@@ -2062,6 +2095,27 @@ mod tests {
     }
 
     #[test]
+    fn metadata_source_reads_old_new_and_unknown_values() {
+        let old: StoredSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            old.metadata_source,
+            MetadataSource::Tmdb,
+            "1.x files get TMDB"
+        );
+        let own: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"tmdb_own_token"}"#).unwrap();
+        assert_eq!(own.metadata_source, MetadataSource::TmdbOwnToken);
+        let cine: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"cinemeta"}"#).unwrap();
+        assert_eq!(cine.metadata_source, MetadataSource::Cinemeta);
+        let later: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"something_newer"}"#).unwrap();
+        assert_eq!(later.metadata_source, MetadataSource::Tmdb);
+        let json = serde_json::to_string(&own).unwrap();
+        assert!(json.contains(r#""metadata_source":"tmdb_own_token""#));
+    }
+
+    #[test]
     fn remove_dir_contents_except_keeps_named_entries() {
         let dir = std::env::temp_dir().join(format!("phoenix-keep-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2087,6 +2141,7 @@ mod tests {
         assert!(parsed.stream_addons.is_empty());
         assert_eq!(parsed.subtitle_addons, vec![DEFAULT_SUBTITLE_ADDON]);
         assert!(parsed.custom_catalog_addon.is_none());
+        assert_eq!(parsed.metadata_source, MetadataSource::Tmdb);
         assert!(parsed.kill_switch_interface.is_none());
         assert!(parsed.ui_language.is_none());
         assert!(

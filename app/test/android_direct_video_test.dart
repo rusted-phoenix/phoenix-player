@@ -76,7 +76,7 @@ extension on StoredSettingsItem {
         windowMaximized: windowMaximized,
         streamAddons: streamAddons,
         subtitleAddons: subtitleAddons,
-        customCatalogAddon: customCatalogAddon,
+        metadataSource: metadataSource,
         killSwitchInterface: killSwitchInterface,
         uiLanguage: uiLanguage,
         checkForUpdates: checkForUpdates,

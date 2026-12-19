@@ -1144,23 +1144,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get import => 'Importer';
 
   @override
-  String get catalogReset => 'Catalogue Cinemeta par défaut rétabli.';
-
-  @override
-  String get notACatalogAddon =>
-      'Ce n’est pas un addon de catalogue Stremio (aucune ressource catalogue dans /manifest.json).';
-
-  @override
-  String catalogSwitched(String name) {
-    return 'Catalogue remplacé par « $name ».';
-  }
-
-  @override
-  String catalogVerifyFailed(String error) {
-    return 'Impossible de vérifier le manifeste du catalogue Stremio ($error).';
-  }
-
-  @override
   String get badgeStremioStream => 'Flux Stremio';
 
   @override
@@ -1195,17 +1178,60 @@ class AppLocalizationsFr extends AppLocalizations {
   String get exportConfig => 'Exporter la configuration';
 
   @override
-  String get catalogAddonTitle =>
-      'Addon de catalogue de métadonnées (facultatif)';
+  String get metadataSourceTitle => 'Source des métadonnées';
 
   @override
-  String get catalogAddonHint =>
-      'D’où viennent les titres, affiches et descriptions. Laissez vide pour la valeur par défaut (Cinemeta) ou saisissez l’URL d’un autre addon de catalogue Stremio.';
+  String get metadataSourceHint =>
+      'D\'où viennent les titres, affiches, notes et recommandations. Si TMDB refuse un jeton, Cinemeta est utilisé à la place.';
 
   @override
-  String catalogAddonPlaceholder(String url) {
-    return 'Par défaut : $url';
-  }
+  String get metadataSourceTmdb => 'TMDB';
+
+  @override
+  String get metadataSourceTmdbOwn => 'TMDB avec votre jeton';
+
+  @override
+  String get metadataSourceCinemeta => 'Cinemeta';
+
+  @override
+  String get metadataSourceTmdbMissing =>
+      'Cette version n\'a pas de jeton TMDB, Cinemeta est donc utilisé.';
+
+  @override
+  String get metadataSourceRejected =>
+      'TMDB a refusé le jeton, Cinemeta est donc utilisé pour l\'instant.';
+
+  @override
+  String get tmdbOwnTokenHint =>
+      'Votre jeton d\'accès en lecture à l\'API TMDB (themoviedb.org → Paramètres → API). Il est conservé dans le stockage sécurisé de votre système.';
+
+  @override
+  String get tmdbOwnTokenPlaceholder => 'Jeton d\'accès en lecture à l\'API';
+
+  @override
+  String get tmdbOwnTokenSaved => 'Un jeton est enregistré.';
+
+  @override
+  String get tmdbOwnTokenMissing =>
+      'Aucun jeton enregistré pour l\'instant, Cinemeta est donc utilisé.';
+
+  @override
+  String get tmdbOwnTokenAccepted => 'TMDB a accepté le jeton.';
+
+  @override
+  String get tmdbOwnTokenRejected =>
+      'TMDB a refusé ce jeton. Copiez le jeton d\'accès en lecture à l\'API, pas la clé d\'API plus courte.';
+
+  @override
+  String get tmdbOwnTokenUnchecked =>
+      'Enregistré. TMDB n\'a pas pu être joint pour le vérifier.';
+
+  @override
+  String get tmdbOwnTokenRemove => 'Supprimer le jeton';
+
+  @override
+  String get catalogAddonNotUsed =>
+      'C\'est un addon de catalogue. Le catalogue se choisit désormais dans Source des métadonnées, il n\'a donc pas été ajouté.';
 
   @override
   String get save => 'Enregistrer';
