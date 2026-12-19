@@ -55,3 +55,5 @@ flutter:
   generate: true
   assets:
     - assets/images/icon.png
+    # TMDB's official logo (themoviedb.org Logos & Attribution, "Primary short"), as PNG.
+    - assets/images/tmdb_logo.png

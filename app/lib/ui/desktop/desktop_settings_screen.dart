@@ -1169,9 +1169,36 @@ class SettingsAboutPane extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
+        const _TmdbAttribution(),
+        const SizedBox(height: 14),
         Text(
-          '${l.aboutTmdbNotice}\n${l.aboutLicense}\n${l.aboutCopyright('2026')}',
+          '${l.aboutLicense}\n${l.aboutCopyright('2026')}',
           style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.6),
+        ),
+      ],
+    );
+  }
+}
+
+/// TMDB's required attribution: their logo and notice (Settings → About).
+class _TmdbAttribution extends StatelessWidget {
+  const _TmdbAttribution();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Image.asset(
+          'assets/images/tmdb_logo.png',
+          height: 26,
+          semanticLabel: 'TMDB',
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            context.l10n.aboutTmdbNotice,
+            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.45),
+          ),
         ),
       ],
     );
