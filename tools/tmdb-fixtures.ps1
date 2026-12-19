@@ -37,8 +37,9 @@ $sintel = (Save-Tmdb 'find_sintel.json' "/find/tt1727587?external_source=imdb_id
 Save-Tmdb 'find_unknown.json' "/find/tt0000001999?external_source=imdb_id&$lang" | Out-Null
 Save-Tmdb 'movie_sintel.json' "/movie/$sintel`?$lang&append_to_response=external_ids%2Ckeywords%2Ccredits%2Crelease_dates%2Cvideos" | Out-Null
 $bb = (Save-Tmdb 'find_breaking_bad.json' "/find/tt0903747?external_source=imdb_id&$lang").tv_results[0].id
-Save-Tmdb 'tv_breaking_bad.json' "/tv/$bb`?$lang&append_to_response=external_ids%2Ckeywords%2Caggregate_credits%2Ccontent_ratings%2Cvideos%2Cseason%2F0%2Cseason%2F1%2Cseason%2F2" | Out-Null
-Save-Tmdb 'trending_movie.json' "/trending/movie/day?$lang&page=1" | Out-Null
+Save-Tmdb 'tv_breaking_bad.json' "/tv/$bb`?$lang&append_to_response=external_ids%2Ckeywords%2Ccredits%2Ccontent_ratings%2Cvideos" | Out-Null
+Save-Tmdb 'tv_breaking_bad_seasons.json' "/tv/$bb`?$lang&append_to_response=season%2F0%2Cseason%2F1%2Cseason%2F2" | Out-Null
+Save-Tmdb 'trending_movie.json' "/trending/movie/week?$lang&page=1" | Out-Null
 Save-Tmdb 'discover_movie.json' "/discover/movie?include_adult=false&$lang&page=1&sort_by=vote_average.desc&vote_count.gte=5000" | Out-Null
 Save-Tmdb 'search_movie_sintel.json' "/search/movie?query=sintel&include_adult=false&$lang&page=1" | Out-Null
 $nolan = (Save-Tmdb 'search_person_nolan.json' "/search/person?query=Christopher+Nolan&include_adult=false&$lang").results[0].id
