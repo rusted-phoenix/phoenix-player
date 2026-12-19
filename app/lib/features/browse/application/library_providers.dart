@@ -18,6 +18,7 @@ import '../../details/presentation/source_picker.dart' show formatBytes;
 import '../../diagnostics/application/error_report.dart';
 import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
+import 'metadata_source.dart';
 import '../../../l10n/l10n.dart';
 
 /// Platform UI mode: widescreen desktop UX (also on Android TV) vs Liquid Glass mobile UX.
@@ -57,7 +58,6 @@ class BrowseFilterState {
     this.genre,
     this.year,
     this.studio,
-    this.studioName,
   });
 
   final String keywords;
@@ -70,12 +70,8 @@ class BrowseFilterState {
   /// with TMDB, the newest year for Legacy's Newest.
   final String? year;
 
-  /// Studio key from [studiosProvider], or a Home row's `company:`/`network:`
-  /// key (`null` = all studios). TMDB only.
+  /// Studio key from [studiosProvider] (`null` = all studios). TMDB only.
   final String? studio;
-
-  /// [studio]'s name when it isn't in the Studio menu (a Home row's studio).
-  final String? studioName;
 
   /// The sort this mode offers: Oldest is TMDB's.
   SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.oldest ? SortBy.popular : sort;
@@ -100,7 +96,6 @@ class BrowseFilterState {
     String? Function()? genre,
     String? Function()? year,
     String? Function()? studio,
-    String? Function()? studioName,
   }) {
     return BrowseFilterState(
       keywords: keywords ?? this.keywords,
@@ -108,7 +103,6 @@ class BrowseFilterState {
       genre: genre != null ? genre() : this.genre,
       year: year != null ? year() : this.year,
       studio: studio != null ? studio() : this.studio,
-      studioName: studioName != null ? studioName() : this.studioName,
     );
   }
 
@@ -122,12 +116,10 @@ class BrowseFilterState {
       );
 }
 
-/// The name a Studio menu shows for [key]: the menu's own, else the name a
-/// Home row gave, `null` for all studios.
-String? studioNameOf(String? key, List<StudioItem> studios, {String? fallback}) {
-  if (key == null) return null;
-  return studios.where((s) => s.key == key).firstOrNull?.name ?? fallback ?? key;
-}
+/// The name the Studio menu shows for [key], `null` for all studios (or a key
+/// the menu doesn't list).
+String? studioNameOf(String? key, List<StudioItem> studios) =>
+    key == null ? null : studios.where((s) => s.key == key).firstOrNull?.name;
 
 /// The sorts a browse page offers in this mode.
 List<SortBy> browseSorts({required bool tmdb}) => tmdb
@@ -146,10 +138,8 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   void setSort(SortBy v) => state = state.copyWith(sort: v);
   void setGenre(String? v) => state = state.copyWith(genre: () => v);
   void setYear(String? v) => state = state.copyWith(year: () => v);
-  void setStudio(String? v) => state = state.copyWith(studio: () => v, studioName: () => null);
+  void setStudio(String? v) => state = state.copyWith(studio: () => v);
 
-  /// A Home row's "See all": everything from one studio, most popular first.
-  void showStudio(String key, String name) => state = BrowseFilterState(studio: key, studioName: name);
   void clearSearch() => state = state.copyWith(keywords: '');
 }
 
@@ -220,8 +210,6 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(topRatedMoviesProvider);
   ref.invalidate(recommendedMoviesProvider);
   ref.invalidate(recommendedShowsProvider);
-  ref.invalidate(collectionMoviesProvider);
-  ref.invalidate(studioRowsProvider);
   ref.invalidate(hiddenGemsProvider);
   ref.invalidate(similarMoviesProvider);
   ref.invalidate(similarShowsProvider);
@@ -367,28 +355,6 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   }
 });
 
-/// TMDB Home "Complete the collection" (ADR 0055; empty in Legacy mode).
-final collectionMoviesProvider = FutureProvider<List<discover.CollectionMovie>>((ref) async {
-  ref.watch(tasteSignatureProvider);
-  ref.watch(recommendationFeedbackProvider);
-  try {
-    return await discover.collectionMovies();
-  } catch (_) {
-    return const [];
-  }
-});
-
-/// TMDB Home "From [studio]" / "On [network]" rows (empty in Legacy mode).
-final studioRowsProvider = FutureProvider<List<discover.StudioRow>>((ref) async {
-  ref.watch(tasteSignatureProvider);
-  ref.watch(recommendationFeedbackProvider);
-  try {
-    return await discover.studioRows();
-  } catch (_) {
-    return const [];
-  }
-});
-
 /// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode).
 final hiddenGemsProvider = FutureProvider<List<MovieItem>>((ref) async {
   ref.watch(tasteSignatureProvider);
@@ -425,6 +391,34 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     }
   },
 );
+
+/// TMDB: the collection a movie belongs to ("Dune" with its films in release
+/// order, the movie itself included). `null` in Legacy mode, for a movie
+/// without one, or on failure, so the row simply hides.
+final movieCollectionProvider = FutureProvider.autoDispose.family<MovieCollectionItem?, String>(
+  (ref, imdbId) async {
+    ref.cacheFor(const Duration(minutes: 5));
+    if (!ref.watch(usesTmdbProvider)) return null;
+    try {
+      return await catalog.movieCollection(imdbId: imdbId);
+    } catch (_) {
+      return null;
+    }
+  },
+);
+
+/// The other films of [imdbId]'s collection, in release order (empty without one).
+List<MovieItem> collectionOthers(MovieCollectionItem? c, String imdbId) => [
+  for (final m in c?.movies ?? const <MovieItem>[])
+    if (m.imdbId != imdbId) m,
+];
+
+/// More Like This without the films the collection row already shows.
+List<MovieItem> similarBesides(List<MovieItem> similar, List<MovieItem> collection) {
+  if (collection.isEmpty) return similar;
+  final shown = {for (final m in collection) m.imdbId};
+  return [for (final m in similar) if (!shown.contains(m.imdbId)) m];
+}
 
 /// "More Like This" shows for a show's IMDb id (same ranking; creators in place
 /// of directors). Empty on failure so the rail simply hides.

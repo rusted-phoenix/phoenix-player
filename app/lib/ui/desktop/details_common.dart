@@ -1504,11 +1504,17 @@ class SimilarTitlesRail extends StatefulWidget {
     required this.titles,
     required this.loading,
     required this.library,
+    this.eyebrow,
+    this.title,
   });
 
   final List<SimilarRailTitle> titles;
   final bool loading;
   final LibraryState library;
+
+  /// Header; More Like This's when `null` (the collection row sets its own).
+  final String? eyebrow;
+  final String? title;
 
   @override
   State<SimilarTitlesRail> createState() => _SimilarTitlesRailState();
@@ -1535,8 +1541,8 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DetailsSectionHeader(
-          eyebrow: context.l10n.similarTitles.toUpperCase(),
-          title: context.l10n.moreLikeThis,
+          eyebrow: (widget.eyebrow ?? context.l10n.similarTitles).toUpperCase(),
+          title: widget.title ?? context.l10n.moreLikeThis,
           trailing: widget.titles.isEmpty
               ? null
               : Row(

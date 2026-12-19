@@ -24,7 +24,6 @@ import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
-import '../../features/browse/presentation/studio_browse.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
@@ -79,10 +78,8 @@ class MobileHomeScreen extends ConsumerWidget {
                     onTap: (m) => context.push('/movie', extra: m),
                   ),
                 ),
-              const SliverToBoxAdapter(child: _MobileCollectionSection()),
               const SliverToBoxAdapter(child: _MobileNewReleasesSection()),
               const SliverToBoxAdapter(child: _MobileForYouShowsSection()),
-              const SliverToBoxAdapter(child: _MobileStudioSection(network: false)),
               const SliverToBoxAdapter(child: _MobileRediscoverSection()),
               const SliverToBoxAdapter(child: _MobileHiddenGemsSection()),
               const SliverToBoxAdapter(child: _MobileTopRatedSection()),
@@ -94,7 +91,6 @@ class MobileHomeScreen extends ConsumerWidget {
                     onTap: (s) => context.push('/show', extra: s),
                   ),
                 ),
-              const SliverToBoxAdapter(child: _MobileStudioSection(network: true)),
               SliverToBoxAdapter(child: SizedBox(height: mobileDockClearance(context))),
             ],
           );
@@ -360,52 +356,6 @@ class _MobileForYouShowsSection extends ConsumerWidget {
 
 // TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
 // they may well turn out empty, and nothing in Legacy mode.
-
-class _MobileCollectionSection extends ConsumerWidget {
-  const _MobileCollectionSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final d = ref.watch(collectionMoviesProvider).value;
-    if (d == null || d.isEmpty) return const SizedBox.shrink();
-    final l = context.l10n;
-    return _MobilePosterRail(
-      title: l.homeCompleteCollection,
-      items: [for (final c in d) c.movie],
-      subtitles: [for (final c in d) l.homeCollectionNext(c.collection)],
-      onTap: (m) => context.push('/movie', extra: m),
-    );
-  }
-}
-
-/// "From [studio]" (movies) or, with [network], "On [network]" (series).
-class _MobileStudioSection extends ConsumerWidget {
-  const _MobileStudioSection({required this.network});
-
-  final bool network;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final row = ref.watch(studioRowsProvider).value?.where((r) => r.network == network).firstOrNull;
-    if (row == null || (network ? row.shows : row.movies).isEmpty) return const SizedBox.shrink();
-    final l = context.l10n;
-    return network
-        ? _MobileShowRail(
-            title: l.homeOnNetwork(row.name),
-            items: row.shows,
-            onSeeAll: () => openStudioBrowse(context, ref, row),
-            onTap: (s) => context.push('/show', extra: s),
-          )
-        : _MobilePosterRail(
-            title: l.homeFromStudio(row.name),
-            items: row.movies,
-            onSeeAll: () => openStudioBrowse(context, ref, row),
-            onTap: (m) => context.push('/movie', extra: m),
-          );
-  }
-}
 
 class _MobileHiddenGemsSection extends ConsumerWidget {
   const _MobileHiddenGemsSection();
@@ -676,16 +626,12 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
-    this.onSeeAll,
   });
 
   final String title;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
-
-  /// "See all" beside the title (Home studio rows).
-  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -697,17 +643,7 @@ class _MobilePosterRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: Row(
-              children: [
-                Expanded(child: MobileSectionTitle(title)),
-                if (onSeeAll != null)
-                  TextButton(
-                    onPressed: onSeeAll,
-                    style: TextButton.styleFrom(foregroundColor: PhoenixColors.accent),
-                    child: Text(context.l10n.homeSeeAll),
-                  ),
-              ],
-            ),
+            child: MobileSectionTitle(title),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -748,16 +684,12 @@ class _MobileShowRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
-    this.onSeeAll,
   });
 
   final String title;
   final List<ShowItem> items;
   final ValueChanged<ShowItem> onTap;
   final List<String>? subtitles;
-
-  /// "See all" beside the title (Home studio rows).
-  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -769,17 +701,7 @@ class _MobileShowRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: Row(
-              children: [
-                Expanded(child: MobileSectionTitle(title)),
-                if (onSeeAll != null)
-                  TextButton(
-                    onPressed: onSeeAll,
-                    style: TextButton.styleFrom(foregroundColor: PhoenixColors.accent),
-                    child: Text(context.l10n.homeSeeAll),
-                  ),
-              ],
-            ),
+            child: MobileSectionTitle(title),
           ),
           const SizedBox(height: 12),
           SizedBox(

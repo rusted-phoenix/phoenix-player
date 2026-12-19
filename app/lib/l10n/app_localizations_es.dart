@@ -669,6 +669,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String get moreLikeThis => 'Más como este';
 
   @override
+  String get movieCollection => 'Colección';
+
+  @override
+  String movieCollectionTitle(String name) {
+    return 'Colección: $name';
+  }
+
+  @override
   String resumeEpisodeAt(String code, String time) {
     return 'Reanudar $code ($time)';
   }
@@ -798,36 +806,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get homeRediscover => 'Redescubre';
-
-  @override
-  String get homeCompleteCollection => 'Completa la saga';
-
-  @override
-  String get homeKickerYourSeries => 'Tus sagas';
-
-  @override
-  String homeCollectionNext(String collection) {
-    return 'Sigue con $collection';
-  }
-
-  @override
-  String homeFromStudio(String studio) {
-    return 'De $studio';
-  }
-
-  @override
-  String homeOnNetwork(String network) {
-    return 'En $network';
-  }
-
-  @override
-  String get homeSeeAll => 'Ver todo';
-
-  @override
-  String get homeKickerStudio => 'Un estudio que te gusta';
-
-  @override
-  String get homeKickerNetwork => 'Una cadena que te gusta';
 
   @override
   String get homeHiddenGems => 'Joyas ocultas';

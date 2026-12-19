@@ -22,7 +22,6 @@ import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
-import '../../features/browse/presentation/studio_browse.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
@@ -104,10 +103,8 @@ class DesktopHomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 40),
           ],
-          const _HomeCollectionSection(),
           const _HomeNewReleasesSection(),
           const _HomeForYouShowsSection(),
-          const _HomeStudioSection(network: false),
           const _HomeRediscoverSection(),
           const _HomeHiddenGemsSection(),
           const _HomeTopRatedSection(),
@@ -121,7 +118,6 @@ class DesktopHomeScreen extends ConsumerWidget {
                 ref: ref,
               ),
             ),
-          const _HomeStudioSection(network: true, top: true),
         ],
       ),
     );
@@ -334,72 +330,6 @@ class _HomeForYouShowsSection extends ConsumerWidget {
 
 // TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
 // they may well turn out empty, and nothing in Legacy mode.
-
-class _HomeCollectionSection extends ConsumerWidget {
-  const _HomeCollectionSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final d = ref.watch(collectionMoviesProvider).value;
-    if (d == null || d.isEmpty) return const SizedBox.shrink();
-    final l = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 40),
-      child: _HorizontalMovieRow(
-        kicker: l.homeKickerYourSeries,
-        title: l.homeCompleteCollection,
-        movies: [for (final c in d) c.movie],
-        subtitles: [for (final c in d) l.homeCollectionNext(c.collection)],
-        library: ref.watch(libraryProvider),
-        posterOnly: false,
-        ref: ref,
-      ),
-    );
-  }
-}
-
-/// "From [studio]" (movies) or, with [network], "On [network]" (series).
-class _HomeStudioSection extends ConsumerWidget {
-  const _HomeStudioSection({required this.network, this.top = false});
-
-  final bool network;
-
-  /// Space above instead of below (the last row on Home).
-  final bool top;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final rows = ref.watch(studioRowsProvider).value;
-    final row = rows?.where((r) => r.network == network).firstOrNull;
-    if (row == null || (network ? row.shows : row.movies).isEmpty) return const SizedBox.shrink();
-    final l = context.l10n;
-    final library = ref.watch(libraryProvider);
-    final child = network
-        ? _HorizontalShowRow(
-            kicker: l.homeKickerNetwork,
-            title: l.homeOnNetwork(row.name),
-            shows: row.shows,
-            onSeeAll: () => openStudioBrowse(context, ref, row),
-            library: library,
-            ref: ref,
-          )
-        : _HorizontalMovieRow(
-            kicker: l.homeKickerStudio,
-            title: l.homeFromStudio(row.name),
-            movies: row.movies,
-            onSeeAll: () => openStudioBrowse(context, ref, row),
-            library: library,
-            posterOnly: false,
-            ref: ref,
-          );
-    return Padding(
-      padding: top ? const EdgeInsets.only(top: 40) : const EdgeInsets.only(bottom: 40),
-      child: child,
-    );
-  }
-}
 
 class _HomeHiddenGemsSection extends ConsumerWidget {
   const _HomeHiddenGemsSection();
@@ -943,7 +873,6 @@ class _HorizontalMovieRow extends StatefulWidget {
   const _HorizontalMovieRow({
     required this.kicker,
     required this.title,
-    this.onSeeAll,
     required this.movies,
     required this.library,
     required this.posterOnly,
@@ -954,9 +883,6 @@ class _HorizontalMovieRow extends StatefulWidget {
 
   final String kicker;
   final String title;
-
-  /// "See all" in the header (Home studio rows).
-  final VoidCallback? onSeeAll;
   final List<MovieItem> movies;
   final LibraryState library;
   final bool posterOnly;
@@ -1006,7 +932,6 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
-            onSeeAll: widget.onSeeAll,
           ),
         ),
         const SizedBox(height: 14),
@@ -1423,7 +1348,6 @@ class _HorizontalShowRow extends StatefulWidget {
   const _HorizontalShowRow({
     required this.kicker,
     required this.title,
-    this.onSeeAll,
     required this.shows,
     required this.library,
     required this.ref,
@@ -1433,9 +1357,6 @@ class _HorizontalShowRow extends StatefulWidget {
 
   final String kicker;
   final String title;
-
-  /// "See all" in the header (Home studio rows).
-  final VoidCallback? onSeeAll;
   final List<ShowItem> shows;
   final LibraryState library;
   final WidgetRef ref;
@@ -1483,7 +1404,6 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
-            onSeeAll: widget.onSeeAll,
           ),
         ),
         const SizedBox(height: 14),
@@ -1820,11 +1740,10 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
 }
 
 class _RowArrows extends StatelessWidget {
-  const _RowArrows({required this.onPrev, required this.onNext, this.onSeeAll});
+  const _RowArrows({required this.onPrev, required this.onNext});
 
   final VoidCallback onPrev;
   final VoidCallback onNext;
-  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -1833,10 +1752,6 @@ class _RowArrows extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (onSeeAll != null) ...[
-          PhoenixGlassButton(label: context.l10n.homeSeeAll, onTap: onSeeAll!, height: 36),
-          const SizedBox(width: 10),
-        ],
         PhoenixGlassButton(
           icon: Icons.chevron_left_rounded,
           onTap: onPrev,

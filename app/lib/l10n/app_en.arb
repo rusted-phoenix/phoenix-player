@@ -479,6 +479,10 @@
   "copyMagnet": "Copy magnet link",
   "similarTitles": "Similar titles",
   "moreLikeThis": "More like this",
+  "movieCollection": "Collection",
+  "@movieCollection": {"description": "Movie page section with the other films of its series (TMDB), above its name."},
+  "movieCollectionTitle": "{name} collection",
+  "@movieCollectionTitle": {"description": "Phone/TV movie page row of the other films of its series, e.g. Dune collection.", "placeholders": {"name": {"type": "String"}}},
   "resumeEpisodeAt": "Resume {code} ({time})",
   "@resumeEpisodeAt": {
     "placeholders": {
@@ -606,42 +610,6 @@
   },
   "homeKickerRediscover": "From your favorites",
   "homeRediscover": "Rediscover",
-  "homeCompleteCollection": "Complete the collection",
-  "homeKickerYourSeries": "Your film series",
-  "homeCollectionNext": "Next in {collection}",
-  "@homeCollectionNext": {
-    "description": "Card subtitle in Complete the collection: the film series it belongs to.",
-    "placeholders": {
-      "collection": {
-        "type": "String",
-        "example": "Dune"
-      }
-    }
-  },
-  "homeFromStudio": "From {studio}",
-  "@homeFromStudio": {
-    "description": "Home row of a film studio's movies.",
-    "placeholders": {
-      "studio": {
-        "type": "String",
-        "example": "A24"
-      }
-    }
-  },
-  "homeOnNetwork": "On {network}",
-  "@homeOnNetwork": {
-    "description": "Home row of a TV network's series.",
-    "placeholders": {
-      "network": {
-        "type": "String",
-        "example": "HBO"
-      }
-    }
-  },
-  "homeSeeAll": "See all",
-  "@homeSeeAll": { "description": "Opens Movies or Series filtered to the studio or network of a Home row." },
-  "homeKickerStudio": "A studio you like",
-  "homeKickerNetwork": "A network you like",
   "homeHiddenGems": "Hidden gems",
   "homeKickerHiddenGems": "Well rated, little known",
   "homeRediscoverSaved": "Saved {date}",

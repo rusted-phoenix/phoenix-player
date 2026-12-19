@@ -2,8 +2,8 @@
 
 use super::app::{run, state};
 use super::types::{
-    GenreItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy, SourceItem,
-    SourceResultsItem, StudioItem,
+    GenreItem, MovieCollectionItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy,
+    SourceItem, SourceResultsItem, StudioItem,
 };
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
@@ -295,6 +295,18 @@ pub async fn list_years(movies: bool) -> Result<Vec<String>> {
         Section::Shows
     };
     run(async move { Ok(catalog.years(section).await?) }).await
+}
+
+/// The collection a movie belongs to ("Dune": its films in release order,
+/// the movie itself included), for its page. TMDB mode only: `None` in Legacy
+/// mode, for a movie without one, or when TMDB fails.
+pub async fn movie_collection(imdb_id: String) -> Result<Option<MovieCollectionItem>> {
+    let catalog = state()?.catalog.clone();
+    let found = run(async move { Ok(catalog.movie_collection(&imdb_id).await) }).await?;
+    Ok(found.map(|c| MovieCollectionItem {
+        name: c.name,
+        movies: c.movies.into_iter().map(MovieItem::from).collect(),
+    }))
 }
 
 /// The Studio menu for movies (`movies == true`) or shows, in menu order; pass

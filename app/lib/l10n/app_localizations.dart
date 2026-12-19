@@ -1268,6 +1268,18 @@ abstract class AppLocalizations {
   /// **'More like this'**
   String get moreLikeThis;
 
+  /// Movie page section with the other films of its series (TMDB), above its name.
+  ///
+  /// In en, this message translates to:
+  /// **'Collection'**
+  String get movieCollection;
+
+  /// Phone/TV movie page row of the other films of its series, e.g. Dune collection.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} collection'**
+  String movieCollectionTitle(String name);
+
   /// No description provided for @resumeEpisodeAt.
   ///
   /// In en, this message translates to:
@@ -1483,54 +1495,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rediscover'**
   String get homeRediscover;
-
-  /// No description provided for @homeCompleteCollection.
-  ///
-  /// In en, this message translates to:
-  /// **'Complete the collection'**
-  String get homeCompleteCollection;
-
-  /// No description provided for @homeKickerYourSeries.
-  ///
-  /// In en, this message translates to:
-  /// **'Your film series'**
-  String get homeKickerYourSeries;
-
-  /// Card subtitle in Complete the collection: the film series it belongs to.
-  ///
-  /// In en, this message translates to:
-  /// **'Next in {collection}'**
-  String homeCollectionNext(String collection);
-
-  /// Home row of a film studio's movies.
-  ///
-  /// In en, this message translates to:
-  /// **'From {studio}'**
-  String homeFromStudio(String studio);
-
-  /// Home row of a TV network's series.
-  ///
-  /// In en, this message translates to:
-  /// **'On {network}'**
-  String homeOnNetwork(String network);
-
-  /// Opens Movies or Series filtered to the studio or network of a Home row.
-  ///
-  /// In en, this message translates to:
-  /// **'See all'**
-  String get homeSeeAll;
-
-  /// No description provided for @homeKickerStudio.
-  ///
-  /// In en, this message translates to:
-  /// **'A studio you like'**
-  String get homeKickerStudio;
-
-  /// No description provided for @homeKickerNetwork.
-  ///
-  /// In en, this message translates to:
-  /// **'A network you like'**
-  String get homeKickerNetwork;
 
   /// No description provided for @homeHiddenGems.
   ///

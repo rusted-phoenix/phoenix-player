@@ -1049,16 +1049,7 @@ void main() {
         tester.view.physicalSize = const Size(1440, 5200);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
-        const part = MovieItem(imdbId: 'tt0000002', title: 'Part Two', synopsis: '', genres: [], directors: [], cast: [], sources: []);
         const gem = MovieItem(imdbId: 'tt0000003', title: 'Quiet Gem', synopsis: '', genres: [], directors: [], cast: [], sources: []);
-        final router = GoRouter(
-          routes: [
-            GoRoute(path: '/', builder: (_, _) => const Scaffold(body: DesktopHomeScreen())),
-            GoRoute(path: '/shows', builder: (_, _) => const Scaffold(body: Text('Series page'))),
-            GoRoute(path: '/movies', builder: (_, _) => const Scaffold(body: Text('Movies page'))),
-          ],
-        );
-        addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -1069,44 +1060,23 @@ void main() {
               newReleasesProvider.overrideWith((ref) async => const []),
               topRatedMoviesProvider.overrideWith((ref) async => const []),
               usesTmdbProvider.overrideWithValue(tmdb),
-              collectionMoviesProvider.overrideWith(
-                (ref) async => const [CollectionMovie(movie: part, collection: 'Dune')],
-              ),
-              studioRowsProvider.overrideWith(
-                (ref) async => const [
-                  StudioRow(name: 'A24', network: false, key: 'company:41077', movies: [_sampleMovie], shows: []),
-                  StudioRow(name: 'HBO', network: true, key: 'hbo', movies: [], shows: [_sampleShow]),
-                ],
-              ),
               hiddenGemsProvider.overrideWith((ref) async => const [gem]),
             ],
-            child: MaterialApp.router(
+            child: MaterialApp(
               localizationsDelegates: phoenixLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               theme: phoenixTheme(),
-              routerConfig: router,
+              home: const Scaffold(body: DesktopHomeScreen()),
             ),
           ),
         );
         await tester.pumpAndSettle();
         final shown = tmdb ? findsOneWidget : findsNothing;
-        expect(find.text('Complete the collection'), shown);
-        expect(find.text('Next in Dune'), shown);
-        expect(find.text('Part Two'), shown);
-        expect(find.text('From A24'), shown);
-        expect(find.text('On HBO'), shown);
         expect(find.text('Hidden gems'), shown);
         expect(find.text('Quiet Gem'), shown);
-        expect(find.text('See all'), tmdb ? findsNWidgets(2) : findsNothing);
-        if (tmdb) {
-          // "On HBO" (the last studio row) opens Series filtered to HBO.
-          final container = ProviderScope.containerOf(tester.element(find.byType(DesktopHomeScreen)));
-          await tester.tap(find.text('See all').last);
-          await tester.pumpAndSettle();
-          expect(find.text('Series page'), findsOneWidget);
-          final filter = container.read(browseFilterProvider(BrowseKind.shows));
-          expect((filter.studio, filter.studioName), ('hbo', 'HBO'));
-        }
+        // Collections live on the movie page; studios in the browse filter.
+        expect(find.text('Complete the collection'), findsNothing);
+        expect(find.textContaining('From '), findsNothing);
       });
     }
 
@@ -1392,6 +1362,58 @@ void main() {
       await tester.tap(find.text('Sintel.2010.720p.OpenMovie'));
       await tester.pump();
       expect(find.text('42 / 10'), findsOneWidget);
+    });
+
+    testWidgets('DesktopMovieDetailsScreen shows its collection, and More Like This leaves it out', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      MovieItem film(String id, String title, int year) => MovieItem(
+        imdbId: id,
+        title: title,
+        year: year,
+        synopsis: '',
+        genres: const [],
+        directors: const [],
+        cast: const [],
+        sources: const [],
+      );
+      final before = film('tt0000011', 'Sintel Origins', 2008);
+      final after = film('tt0000012', 'Sintel Returns', 2014);
+      final other = film('tt0000013', 'Big Buck Bunny', 2008);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            similarMoviesProvider.overrideWith((ref, id) async => [after, other]),
+            movieCollectionProvider.overrideWith(
+              (ref, id) async => MovieCollectionItem(name: 'Open Movies', movies: [before, _sampleMovie, after]),
+            ),
+            movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const DesktopMovieDetailsScreen(movie: _sampleMovie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('COLLECTION'), findsOneWidget);
+      expect(find.text('Open Movies'), findsOneWidget);
+      // The other films in release order, the open one left out.
+      final origins = tester.getTopLeft(find.text('Sintel Origins'));
+      final returns = tester.getTopLeft(find.text('Sintel Returns'));
+      expect(origins.dx, lessThan(returns.dx));
+      expect(origins.dy, returns.dy);
+      // More Like This shows only what the collection row doesn't.
+      expect(find.text('Sintel Returns'), findsOneWidget);
+      expect(find.text('Big Buck Bunny'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Big Buck Bunny')).dy, greaterThan(returns.dy));
     });
 
     testWidgets('DesktopMovieDetailsScreen scopes Resume & Start over to the specific torrent', (

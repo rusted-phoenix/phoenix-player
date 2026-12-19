@@ -7,6 +7,7 @@
 //! (one details request each, cached) to learn theirs, and rows TMDB has no
 //! IMDb id for are left out.
 
+mod collections;
 mod lists;
 pub(crate) mod map;
 mod rows;

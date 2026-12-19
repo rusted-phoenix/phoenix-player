@@ -667,6 +667,14 @@ class AppLocalizationsDe extends AppLocalizations {
   String get moreLikeThis => 'Mehr davon';
 
   @override
+  String get movieCollection => 'Filmreihe';
+
+  @override
+  String movieCollectionTitle(String name) {
+    return 'Filmreihe: $name';
+  }
+
+  @override
   String resumeEpisodeAt(String code, String time) {
     return '$code fortsetzen ($time)';
   }
@@ -796,36 +804,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get homeRediscover => 'Wiederentdecken';
-
-  @override
-  String get homeCompleteCollection => 'Reihe vervollständigen';
-
-  @override
-  String get homeKickerYourSeries => 'Deine Filmreihen';
-
-  @override
-  String homeCollectionNext(String collection) {
-    return 'Weiter mit $collection';
-  }
-
-  @override
-  String homeFromStudio(String studio) {
-    return 'Von $studio';
-  }
-
-  @override
-  String homeOnNetwork(String network) {
-    return 'Auf $network';
-  }
-
-  @override
-  String get homeSeeAll => 'Alle anzeigen';
-
-  @override
-  String get homeKickerStudio => 'Ein Studio, das du magst';
-
-  @override
-  String get homeKickerNetwork => 'Ein Sender, den du magst';
 
   @override
   String get homeHiddenGems => 'Verborgene Perlen';

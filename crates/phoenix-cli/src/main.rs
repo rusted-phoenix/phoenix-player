@@ -68,7 +68,7 @@ enum Command {
         /// Year ("2024") or, with TMDB, decade ("2010s").
         #[arg(long)]
         year: Option<String>,
-        /// Studio key with TMDB ("hbo", "marvel", "company:41077").
+        /// Studio key with TMDB ("hbo", "marvel", "pixar").
         #[arg(long)]
         studio: Option<String>,
     },

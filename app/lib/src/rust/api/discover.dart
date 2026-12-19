@@ -10,15 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `apply_hidden`, `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`, `taste_titles`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-
-/// Home "Complete the collection" (TMDB mode; empty in Legacy mode).
-Future<List<CollectionMovie>> collectionMovies() =>
-    RustLib.instance.api.crateApiDiscoverCollectionMovies();
-
-/// Home "From <studio>" / "On <network>" rows (TMDB mode; empty in Legacy mode).
-Future<List<StudioRow>> studioRows() =>
-    RustLib.instance.api.crateApiDiscoverStudioRows();
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
 
 /// Home "Hidden gems" (TMDB mode; empty in Legacy mode).
 Future<List<MovieItem>> hiddenGemMovies() =>
@@ -110,27 +102,6 @@ class BecauseYouWatchedRail {
           shows == other.shows;
 }
 
-/// A "Complete the collection" card: a part of a film series not watched yet.
-class CollectionMovie {
-  final MovieItem movie;
-
-  /// The collection's name ("Dune").
-  final String collection;
-
-  const CollectionMovie({required this.movie, required this.collection});
-
-  @override
-  int get hashCode => movie.hashCode ^ collection.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is CollectionMovie &&
-          runtimeType == other.runtimeType &&
-          movie == other.movie &&
-          collection == other.collection;
-}
-
 /// A personal movie pick and why it was picked ("Because you watched Dune").
 class RecommendedMovie {
   final MovieItem movie;
@@ -205,45 +176,4 @@ class RecommendedShow {
           reason == other.reason &&
           reasonKind == other.reasonKind &&
           reasonValues == other.reasonValues;
-}
-
-/// A "From <studio>" (movies) or "On <network>" (series) Home row.
-class StudioRow {
-  /// Studio or network name, as TMDB has it.
-  final String name;
-
-  /// A TV network (series) rather than a film studio (movies).
-  final bool network;
-
-  /// `studio` for `list_movies` / `list_shows`: all its titles ("See all").
-  final String key;
-  final List<MovieItem> movies;
-  final List<ShowItem> shows;
-
-  const StudioRow({
-    required this.name,
-    required this.network,
-    required this.key,
-    required this.movies,
-    required this.shows,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^
-      network.hashCode ^
-      key.hashCode ^
-      movies.hashCode ^
-      shows.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is StudioRow &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          network == other.network &&
-          key == other.key &&
-          movies == other.movies &&
-          shows == other.shows;
 }

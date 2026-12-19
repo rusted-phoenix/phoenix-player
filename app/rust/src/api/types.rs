@@ -35,6 +35,15 @@ impl From<phoenix_catalog::Genre> for GenreItem {
     }
 }
 
+/// A movie's collection for its page ("Dune" and its films in release order).
+#[derive(Debug, Clone)]
+pub struct MovieCollectionItem {
+    /// Name without " Collection" ("Dune"), as TMDB has it.
+    pub name: String,
+    /// All its movies, the one asked about included.
+    pub movies: Vec<MovieItem>,
+}
+
 /// An entry of the browse Studio menu (TMDB mode); pass `key` as `studio`.
 #[derive(Debug, Clone)]
 pub struct StudioItem {

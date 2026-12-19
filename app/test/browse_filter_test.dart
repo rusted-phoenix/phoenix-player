@@ -1,4 +1,3 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
@@ -43,34 +42,11 @@ void main() {
       expect(f.toQuery(BrowseKind.shows, tmdb: false).studio, isNull);
     });
 
-    test("a Home row's See all starts clean and keeps the row's name", () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final provider = browseFilterProvider(BrowseKind.movies);
-      container.listen(provider, (_, _) {});
-      final notifier = container.read(provider.notifier);
-      notifier.setGenre('Horror');
-      notifier.setYear('1980s');
-      notifier.showStudio('company:41077', 'A24');
-      expect(notifier.state.toQuery(BrowseKind.movies, tmdb: true), (
-        kind: BrowseKind.movies,
-        keywords: '',
-        sort: SortBy.popular,
-        genre: null,
-        year: null,
-        studio: 'company:41077',
-      ));
-      expect(studioNameOf(notifier.state.studio, const [], fallback: notifier.state.studioName), 'A24');
-      // Picking from the menu drops the row's name.
-      notifier.setStudio('hbo');
-      expect(notifier.state.studioName, isNull);
-    });
-
-    test('names come from the menu first', () {
+    test('names come from the menu', () {
       const menu = [StudioItem(key: 'hbo', name: 'HBO')];
       expect(studioNameOf(null, menu), isNull);
-      expect(studioNameOf('hbo', menu, fallback: 'Home Box Office'), 'HBO');
-      expect(studioNameOf('network:67', menu, fallback: 'Showtime'), 'Showtime');
+      expect(studioNameOf('hbo', menu), 'HBO');
+      expect(studioNameOf('gone', menu), isNull);
     });
   });
 

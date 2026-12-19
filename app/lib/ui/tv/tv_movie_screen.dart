@@ -94,7 +94,9 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
     final canResume = resumeSecs != null && resumeSecs >= kMinResumeSecs;
     final loadingSources = extraAsync.isLoading && allSources.isEmpty;
     final similarAsync = ref.watch(similarMoviesProvider(m.imdbId));
-    final similar = similarAsync.value ?? const <MovieItem>[];
+    final collection = ref.watch(movieCollectionProvider(m.imdbId)).value;
+    final collectionMovies = collectionOthers(collection, m.imdbId);
+    final similar = similarBesides(similarAsync.value ?? const <MovieItem>[], collectionMovies);
 
     final data = TvSourcesData(
       title: m.title,
@@ -239,6 +241,25 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                       ),
                     ),
                   ),
+                  if (collection != null && collectionMovies.isNotEmpty)
+                    TvSection(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 34, bottom: similar.isEmpty ? TvMetrics.safeBottom + 8 : 0),
+                        child: TvCardRow(
+                          title: l.movieCollectionTitle(collection.name),
+                          itemCount: collectionMovies.length,
+                          cardSize: TvMetrics.posterCard,
+                          semanticLabel: (i) => collectionMovies[i].title,
+                          cardBuilder: (context, i, _) => TvPosterArt(
+                            title: collectionMovies[i].title,
+                            urls: [?collectionMovies[i].poster, ?collectionMovies[i].fanart],
+                          ),
+                          onActivate: (i) => context.pushReplacement('/movie', extra: collectionMovies[i]),
+                          onLongActivate: (i) =>
+                              showTvTitleActions(context, ref, LibraryEntry.movie(collectionMovies[i])),
+                        ),
+                      ),
+                    ),
                   if (similar.isNotEmpty)
                     TvSection(
                       child: Padding(

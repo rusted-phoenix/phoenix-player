@@ -80,7 +80,12 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
     final resumeSecs = selectedHash != null ? progressByHash[selectedHash]?.positionSecs : null;
     final canResume = resumeSecs != null && resumeSecs >= kMinResumeSecs;
     final searching = extraAsync.isLoading && allSources.isEmpty;
-    final similar = ref.watch(similarMoviesProvider(m.imdbId)).value ?? const <MovieItem>[];
+    final collection = ref.watch(movieCollectionProvider(m.imdbId)).value;
+    final collectionMovies = collectionOthers(collection, m.imdbId);
+    final similar = similarBesides(
+      ref.watch(similarMoviesProvider(m.imdbId)).value ?? const <MovieItem>[],
+      collectionMovies,
+    );
 
     void play(SourceItem src, {bool resume = true}) {
       final hash = extractInfoHash(src.magnet);
@@ -216,6 +221,22 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                     }),
                     onSelect: (s) => setState(() => _manualSelection = s),
                   ),
+                  if (collection != null && collectionMovies.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    _PosterRail(
+                      title: context.l10n.movieCollectionTitle(collection.name),
+                      items: [
+                        for (final s in collectionMovies)
+                          (
+                            title: s.title,
+                            poster: s.poster,
+                            rating: s.rating,
+                            imdbId: s.imdbId,
+                            onTap: () => context.pushReplacement('/movie', extra: s),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (similar.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     _PosterRail(

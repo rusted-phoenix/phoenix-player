@@ -114,46 +114,30 @@ async fn tmdb_home_rows_live() {
     let none = HashSet::new();
     let now = 1_798_113_600;
     let history = [
-        // Dune (2021): its collection has Part Two.
         taste("tt1160419", Movie, 900),
-        // Produced by A24 (TMDB lists production companies, not distributors).
         taste("tt6710474", Movie, 800),
         taste("tt5727208", Movie, 700),
         taste("tt7984734", Movie, 600),
-        // HBO series.
         taste("tt0944947", Show, 500),
         taste("tt7366338", Show, 400),
         taste("tt0141842", Show, 300),
         taste("tt7660850", Show, 200),
     ];
     let t = std::time::Instant::now();
-    let collection = client.collection_row(&history, &none, now, 20).await;
-    println!("\ncomplete the collection ({:?}):", t.elapsed());
-    for c in &collection {
-        println!(
-            "  {} ({:?}) next in {}",
-            c.movie.title, c.movie.year, c.collection
-        );
+    let dune = client.movie_collection("tt15239678").await;
+    println!("\nDune: Part Two's collection ({:?}):", t.elapsed());
+    let Some(dune) = dune else {
+        panic!("Dune: Part Two has a collection")
+    };
+    println!("  {}", dune.name);
+    for m in &dune.movies {
+        println!("    {} ({:?})", m.title, m.year);
     }
-    assert!(
-        collection.iter().any(|c| c.movie.imdb_id == "tt15239678"),
-        "Dune: Part Two"
-    );
-
-    let t = std::time::Instant::now();
-    let studios = client.studio_rows(&history, &none, 20).await;
-    println!("\nstudio rows ({:?}):", t.elapsed());
-    for r in &studios {
-        println!("  {} (network: {})", r.name, r.network);
-        for title in &r.titles {
-            match title {
-                phoenix_catalog::Title::Movie(m) => println!("    {} ({:?})", m.title, m.year),
-                phoenix_catalog::Title::Show(s) => println!("    {} ({:?})", s.title, s.year),
-            }
-        }
-    }
-    assert!(studios.iter().any(|r| r.name == "A24" && !r.network));
-    assert!(studios.iter().any(|r| r.name == "HBO" && r.network));
+    assert_eq!(dune.name, "Dune");
+    let ids: Vec<&str> = dune.movies.iter().map(|m| m.imdb_id.as_str()).collect();
+    assert_eq!(&ids[..2], ["tt1160419", "tt15239678"], "release order");
+    // A film without a collection.
+    assert!(client.movie_collection("tt6710474").await.is_none());
 
     let t = std::time::Instant::now();
     let gems = client.hidden_gems(&history, &none, now, 20).await;

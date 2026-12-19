@@ -151,42 +151,15 @@ pub(crate) fn studio_list(kind: Kind) -> Vec<Studio> {
         .collect()
 }
 
-/// The ids behind a [`crate::ListQuery::studio`] key: a list key, or
-/// `company:<id>` / `network:<id>` (series only) from a Home row. `None` for
-/// no filter or a key with nothing for `kind`.
+/// The ids behind a [`crate::ListQuery::studio`] key; `None` for no filter or
+/// a key with nothing for `kind`.
 pub(crate) fn studio_ids(kind: Kind, key: &str) -> Option<StudioIds> {
     let key = key.trim();
-    if let Some(id) = key.strip_prefix("company:").and_then(|i| i.parse().ok()) {
-        return Some(StudioIds {
-            companies: vec![id],
-            networks: Vec::new(),
-        });
-    }
-    if let Some(id) = key.strip_prefix("network:").and_then(|i| i.parse().ok()) {
-        return (kind == Kind::Tv).then(|| StudioIds {
-            companies: Vec::new(),
-            networks: vec![id],
-        });
-    }
     let (companies, networks) = ENTRIES.iter().find(|e| e.key == key)?.ids(kind);
     (!companies.is_empty() || !networks.is_empty()).then(|| StudioIds {
         companies: companies.to_vec(),
         networks: networks.to_vec(),
     })
-}
-
-/// The filter key for a Home row's studio or network: the list entry that
-/// has this id for `kind`, else `company:<id>` / `network:<id>`.
-pub(crate) fn studio_key(kind: Kind, network: bool, id: u64) -> String {
-    let listed = ENTRIES.iter().find(|e| {
-        let (companies, networks) = e.ids(kind);
-        if network { networks } else { companies }.contains(&id)
-    });
-    match listed {
-        Some(e) => e.key.to_owned(),
-        None if network => format!("network:{id}"),
-        None => format!("company:{id}"),
-    }
 }
 
 #[cfg(test)]
@@ -244,19 +217,6 @@ mod tests {
             Some(vec![420, 38679])
         );
         assert_eq!(studio_ids(Kind::Movie, "fx"), None, "no FX films");
-        assert_eq!(
-            studio_ids(Kind::Movie, "company:41077").map(|s| s.companies),
-            Some(vec![41077])
-        );
-        assert_eq!(studio_ids(Kind::Movie, "network:49"), None);
         assert_eq!(studio_ids(Kind::Movie, "nope"), None);
-    }
-
-    #[test]
-    fn home_rows_find_their_list_entry() {
-        assert_eq!(studio_key(Kind::Tv, true, 49), "hbo");
-        assert_eq!(studio_key(Kind::Movie, false, 420), "marvel");
-        assert_eq!(studio_key(Kind::Movie, false, 41077), "company:41077");
-        assert_eq!(studio_key(Kind::Tv, true, 67), "network:67");
     }
 }

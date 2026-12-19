@@ -154,28 +154,6 @@ pub struct TasteTitle {
     pub last_activity: i64,
 }
 
-/// A card of the "Complete the collection" row.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CollectionMovie {
-    /// The part not watched yet.
-    pub movie: Movie,
-    /// Its collection's name ("Dune").
-    pub collection: String,
-}
-
-/// A "From <studio>" (movies) or "On <network>" (series) Home row.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StudioRow {
-    /// Studio or network name, as TMDB has it.
-    pub name: String,
-    /// A TV network (series) rather than a film studio (movies).
-    pub network: bool,
-    /// [`ListQuery::studio`] key that browses all its titles.
-    pub key: String,
-    /// Its titles, most popular first.
-    pub titles: Vec<Title>,
-}
-
 /// An entry of the browse Studio menu (TMDB mode).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Studio {
@@ -183,6 +161,16 @@ pub struct Studio {
     pub key: String,
     /// Brand name.
     pub name: String,
+}
+
+/// The collection a movie belongs to, for its page ("Dune": Dune, Dune:
+/// Part Two, Dune: Part Three).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MovieCollection {
+    /// Its name without " Collection" ("Dune").
+    pub name: String,
+    /// All its movies, the one asked about included, in release order.
+    pub movies: Vec<Movie>,
 }
 
 /// A TMDB provider for `token`, or `None` for an empty token.
@@ -254,8 +242,7 @@ pub struct ListQuery {
     /// Year or decade from [`CatalogClient::years`] (`"2024"`, `"2010s"`),
     /// `None` = all years (Cinemeta's Newest: its newest year).
     pub year: Option<String>,
-    /// Studio from [`CatalogClient::studios`], or `company:<id>` /
-    /// `network:<id>` from a Home row's [`StudioRow::key`]; TMDB only.
+    /// Studio key from [`CatalogClient::studios`]; TMDB only.
     pub studio: Option<String>,
     /// Search text.
     pub keywords: Option<String>,
@@ -954,35 +941,10 @@ impl CatalogClient {
         .await
     }
 
-    /// Home "Complete the collection" (TMDB only; empty in Legacy mode).
-    /// Titles in `history` and `exclude` are never shown.
-    pub async fn collection_row(
-        &self,
-        history: &[TasteTitle],
-        exclude: &HashSet<String>,
-        now_unix: i64,
-        limit: usize,
-    ) -> Vec<CollectionMovie> {
-        let Some(t) = self.active_tmdb() else {
-            return Vec::new();
-        };
-        let r = t.collection_row(history, exclude, now_unix, limit).await;
-        self.tmdb_answer(&t, r).unwrap_or_default()
-    }
-
-    /// Home "From <studio>" / "On <network>" rows (TMDB only; empty in
-    /// Legacy mode). Titles in `history` and `exclude` are never shown.
-    pub async fn studio_rows(
-        &self,
-        history: &[TasteTitle],
-        exclude: &HashSet<String>,
-        limit: usize,
-    ) -> Vec<StudioRow> {
-        let Some(t) = self.active_tmdb() else {
-            return Vec::new();
-        };
-        let r = t.studio_rows(history, exclude, limit).await;
-        self.tmdb_answer(&t, r).unwrap_or_default()
+    /// The collection a movie belongs to, with all its parts (TMDB only;
+    /// `None` in Legacy mode, for a movie without one, or when TMDB fails).
+    pub async fn movie_collection(&self, imdb_id: &str) -> Option<MovieCollection> {
+        self.active_tmdb()?.movie_collection(imdb_id).await
     }
 
     /// Home "Hidden gems" (TMDB only; empty in Legacy mode). Titles in

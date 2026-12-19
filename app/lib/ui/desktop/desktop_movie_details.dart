@@ -84,7 +84,9 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
     final loadingSources = extraAsync.isLoading && allSources.isEmpty;
 
     final similarAsync = ref.watch(similarMoviesProvider(m.imdbId));
-    final similar = similarAsync.value ?? const <MovieItem>[];
+    final collection = ref.watch(movieCollectionProvider(m.imdbId)).value;
+    final collectionMovies = collectionOthers(collection, m.imdbId);
+    final similar = similarBesides(similarAsync.value ?? const <MovieItem>[], collectionMovies);
 
     PlayRequest buildRequest(SourceItem src, {bool resume = true, CastDeviceItem? castDevice}) {
       final hash = extractInfoHash(src.magnet);
@@ -246,7 +248,37 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   ),
                 ),
               ),
-              // 3. FULL-WIDTH "MORE LIKE THIS" RAIL (ranked in Rust; same 166×292 scale as Home)
+              // 3. THE MOVIE'S COLLECTION (TMDB): its other films in release order
+              if (collection != null && collectionMovies.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 36, PhoenixMetrics.pageGutter, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: SimilarTitlesRail(
+                      eyebrow: context.l10n.movieCollection,
+                      title: collection.name,
+                      loading: false,
+                      library: library,
+                      titles: [
+                        for (final item in collectionMovies)
+                          SimilarRailTitle(
+                            imdbId: item.imdbId,
+                            title: item.title,
+                            year: item.year,
+                            poster: item.poster,
+                            rating: item.rating,
+                            onTap: () => context.pushReplacement('/movie', extra: item),
+                            onToggleFavorite: () => ref
+                                .read(libraryProvider.notifier)
+                                .toggleFavorite(LibraryEntry.movie(item)),
+                            onToggleWatched: () => ref
+                                .read(libraryProvider.notifier)
+                                .toggleWatched(LibraryEntry.movie(item)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              // 4. FULL-WIDTH "MORE LIKE THIS" RAIL (ranked in Rust; same 166×292 scale as Home)
               if (similar.isNotEmpty || similarAsync.isLoading)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 36, PhoenixMetrics.pageGutter, 52),

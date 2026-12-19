@@ -446,22 +446,17 @@ class BrowseStudioMenu extends StatelessWidget {
     required this.studios,
     required this.selected,
     required this.onSelected,
-    this.selectedName,
   });
 
   /// The menu, in order.
   final List<StudioItem> studios;
   final String? selected;
-
-  /// [selected]'s name when it isn't in [studios] (a Home row's studio).
-  final String? selectedName;
   final ValueChanged<String?> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final name = studioNameOf(selected, studios, fallback: selectedName);
-    final listed = selected == null || studios.any((s) => s.key == selected);
+    final name = studioNameOf(selected, studios);
     // A closed menu answers null, so All studios travels as ''.
     return PhoenixMenuButton<String>(
       tooltip: l.sortStudio,
@@ -469,7 +464,6 @@ class BrowseStudioMenu extends StatelessWidget {
       onSelected: (k) => onSelected(k.isEmpty ? null : k),
       items: [
         PhoenixMenuItem(value: '', label: l.filterAllStudios),
-        if (!listed) PhoenixMenuItem(value: selected!, label: name ?? selected!),
         for (final s in studios) PhoenixMenuItem(value: s.key, label: s.name),
       ],
       child: _GhostDropdownLabel(prefix: l.sortStudio, value: name ?? l.filterAllStudios),

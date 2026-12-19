@@ -117,7 +117,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final year = tmdb ? query.year : query.year ?? years.firstOrNull;
     final genre = showsGenres ? filter.genre : null;
     final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
-    final studioName = studioNameOf(query.studio, studios, fallback: filter.studioName);
+    final studioName = studioNameOf(query.studio, studios);
     final heading = filter.keywords.isNotEmpty
         ? l.searchHeading(filter.keywords)
         : [
@@ -215,7 +215,6 @@ class DesktopBrowseScreen extends ConsumerWidget {
                                 BrowseStudioMenu(
                                   studios: studios,
                                   selected: query.studio,
-                                  selectedName: filter.studioName,
                                   onSelected: filterNotifier.setStudio,
                                 ),
                                 const SizedBox(width: 8),

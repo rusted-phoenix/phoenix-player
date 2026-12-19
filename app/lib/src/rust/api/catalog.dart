@@ -113,6 +113,12 @@ Future<void> prefetchThemes({
 Future<List<String>> listYears({required bool movies}) =>
     RustLib.instance.api.crateApiCatalogListYears(movies: movies);
 
+/// The collection a movie belongs to ("Dune": its films in release order,
+/// the movie itself included), for its page. TMDB mode only: `None` in Legacy
+/// mode, for a movie without one, or when TMDB fails.
+Future<MovieCollectionItem?> movieCollection({required String imdbId}) =>
+    RustLib.instance.api.crateApiCatalogMovieCollection(imdbId: imdbId);
+
 /// The Studio menu for movies (`movies == true`) or shows, in menu order; pass
 /// a `key` as `studio`. Empty with Cinemeta (TMDB only).
 Future<List<StudioItem>> listStudios({required bool movies}) =>
