@@ -46,7 +46,7 @@ pub(super) const GEM_MIN_RUNTIME: u32 = 60;
 pub(super) const GEM_MIN_AGE_DAYS: i64 = 365;
 /// Series genres a network row leaves out (kids, news, reality, soap, talk):
 /// a network's most popular shows are often these, not its drama.
-const NETWORK_SKIP_GENRES: [u32; 5] = [10762, 10763, 10764, 10766, 10767];
+pub(super) const NETWORK_SKIP_GENRES: [u32; 5] = [10762, 10763, 10764, 10766, 10767];
 
 /// A collection's display name: "Dune Collection" → "Dune".
 fn collection_name(name: &str) -> String {
@@ -304,6 +304,7 @@ impl TmdbProvider {
         (titles.len() >= ROW_MIN).then(|| StudioRow {
             name: candidates[i].1.clone(),
             network: kind == Kind::Tv,
+            key: super::studios::studio_key(kind, kind == Kind::Tv, candidates[i].0),
             titles,
         })
     }
@@ -583,6 +584,7 @@ mod tests {
         assert_eq!(rows.len(), 1, "no series history, no network row");
         assert_eq!(rows[0].name, "A24");
         assert!(!rows[0].network);
+        assert_eq!(rows[0].key, "company:41077", "See all browses A24");
         let ids: Vec<&str> = rows[0].titles.iter().map(title_id).collect();
         assert_eq!(
             ids,
@@ -640,6 +642,7 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "HBO");
         assert!(rows[0].network);
+        assert_eq!(rows[0].key, "hbo", "the Studio menu's HBO");
         assert!(rows[0].titles.iter().all(|t| matches!(t, Title::Show(_))));
     }
 

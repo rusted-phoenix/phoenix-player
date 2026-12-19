@@ -578,6 +578,18 @@ abstract class AppLocalizations {
   /// **'All years'**
   String get filterAllYears;
 
+  /// Browse filter menu: which studio or TV network (TMDB mode).
+  ///
+  /// In en, this message translates to:
+  /// **'Studio'**
+  String get sortStudio;
+
+  /// No description provided for @filterAllStudios.
+  ///
+  /// In en, this message translates to:
+  /// **'All studios'**
+  String get filterAllStudios;
+
   /// A decade in the browse year menu, e.g. 1980s.
   ///
   /// In en, this message translates to:
@@ -1501,6 +1513,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'On {network}'**
   String homeOnNetwork(String network);
+
+  /// Opens Movies or Series filtered to the studio or network of a Home row.
+  ///
+  /// In en, this message translates to:
+  /// **'See all'**
+  String get homeSeeAll;
 
   /// No description provided for @homeKickerStudio.
   ///

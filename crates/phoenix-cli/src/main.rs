@@ -68,6 +68,9 @@ enum Command {
         /// Year ("2024") or, with TMDB, decade ("2010s").
         #[arg(long)]
         year: Option<String>,
+        /// Studio key with TMDB ("hbo", "marvel", "company:41077").
+        #[arg(long)]
+        studio: Option<String>,
     },
     /// List or search shows.
     Shows {
@@ -334,6 +337,7 @@ async fn run(cli: Cli) -> Result<()> {
             sort,
             genre,
             year,
+            studio,
         } => {
             let q = ListQuery {
                 page,
@@ -342,6 +346,7 @@ async fn run(cli: Cli) -> Result<()> {
                 sort: sort.into(),
                 genre,
                 year,
+                studio,
                 ..ListQuery::default()
             };
             let movies = catalog.movies(&q).await?;

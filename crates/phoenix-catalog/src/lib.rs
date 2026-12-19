@@ -170,8 +170,19 @@ pub struct StudioRow {
     pub name: String,
     /// A TV network (series) rather than a film studio (movies).
     pub network: bool,
+    /// [`ListQuery::studio`] key that browses all its titles.
+    pub key: String,
     /// Its titles, most popular first.
     pub titles: Vec<Title>,
+}
+
+/// An entry of the browse Studio menu (TMDB mode).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Studio {
+    /// Key to pass in [`ListQuery::studio`].
+    pub key: String,
+    /// Brand name.
+    pub name: String,
 }
 
 /// A TMDB provider for `token`, or `None` for an empty token.
@@ -243,6 +254,9 @@ pub struct ListQuery {
     /// Year or decade from [`CatalogClient::years`] (`"2024"`, `"2010s"`),
     /// `None` = all years (Cinemeta's Newest: its newest year).
     pub year: Option<String>,
+    /// Studio from [`CatalogClient::studios`], or `company:<id>` /
+    /// `network:<id>` from a Home row's [`StudioRow::key`]; TMDB only.
+    pub studio: Option<String>,
     /// Search text.
     pub keywords: Option<String>,
     /// UI language ("en").
@@ -262,6 +276,7 @@ impl Default for ListQuery {
             descending: true,
             genre: None,
             year: None,
+            studio: None,
             keywords: None,
             locale: "en".into(),
             content_locale: "en".into(),
@@ -1118,6 +1133,18 @@ impl CatalogClient {
             Section::Shows => "series",
         };
         cinemeta::fetch_years(&self.http, &self.cache, &self.cooldown, &base, kind).await
+    }
+
+    /// The Studio menu for a section (TMDB only; empty with Cinemeta).
+    #[must_use]
+    pub fn studios(&self, section: Section) -> Vec<Studio> {
+        if self.active_tmdb().is_none() {
+            return Vec::new();
+        }
+        tmdb::studio_list(match section {
+            Section::Movies => phoenix_tmdb::Kind::Movie,
+            Section::Shows => phoenix_tmdb::Kind::Tv,
+        })
     }
 
     /// Genres for a section.

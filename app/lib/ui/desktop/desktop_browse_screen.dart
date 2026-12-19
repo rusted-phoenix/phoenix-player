@@ -15,7 +15,7 @@ import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
-import 'desktop_shell.dart' show BrowseSortMenu, BrowseYearMenu;
+import 'desktop_shell.dart' show BrowseSortMenu, BrowseStudioMenu, BrowseYearMenu;
 import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -116,9 +116,12 @@ class DesktopBrowseScreen extends ConsumerWidget {
     // one, else the newest the catalog has.
     final year = tmdb ? query.year : query.year ?? years.firstOrNull;
     final genre = showsGenres ? filter.genre : null;
+    final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
+    final studioName = studioNameOf(query.studio, studios, fallback: filter.studioName);
     final heading = filter.keywords.isNotEmpty
         ? l.searchHeading(filter.keywords)
         : [
+            ?studioName,
             if (genre != null) genreLabel(l, genre),
             sortName,
             if (showsYear && year != null) yearLabel(l, year),
@@ -208,6 +211,15 @@ class DesktopBrowseScreen extends ConsumerWidget {
                                   ],
                                 ),
                               ),
+                              if (studios.isNotEmpty) ...[
+                                BrowseStudioMenu(
+                                  studios: studios,
+                                  selected: query.studio,
+                                  selectedName: filter.studioName,
+                                  onSelected: filterNotifier.setStudio,
+                                ),
+                                const SizedBox(width: 8),
+                              ],
                               if (showsYear && (tmdb || year != null)) ...[
                                 BrowseYearMenu(
                                   years: [if (tmdb) null, ...years],
@@ -620,7 +632,7 @@ class DesktopSearchScreen extends ConsumerWidget {
   }
 
   static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
-      (kind: kind, keywords: q, sort: SortBy.popular, genre: null, year: null);
+      (kind: kind, keywords: q, sort: SortBy.popular, genre: null, year: null, studio: null);
 
   Widget _section(
     BuildContext context,

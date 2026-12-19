@@ -87,6 +87,8 @@ pub struct StudioRow {
     pub name: String,
     /// A TV network (series) rather than a film studio (movies).
     pub network: bool,
+    /// `studio` for `list_movies` / `list_shows`: all its titles ("See all").
+    pub key: String,
     pub movies: Vec<MovieItem>,
     pub shows: Vec<ShowItem>,
 }
@@ -148,6 +150,7 @@ pub async fn studio_rows() -> Result<Vec<StudioRow>> {
                 StudioRow {
                     name: r.name,
                     network: r.network,
+                    key: r.key,
                     movies,
                     shows,
                 }

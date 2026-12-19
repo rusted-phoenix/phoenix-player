@@ -1051,6 +1051,14 @@ void main() {
         addTearDown(tester.view.reset);
         const part = MovieItem(imdbId: 'tt0000002', title: 'Part Two', synopsis: '', genres: [], directors: [], cast: [], sources: []);
         const gem = MovieItem(imdbId: 'tt0000003', title: 'Quiet Gem', synopsis: '', genres: [], directors: [], cast: [], sources: []);
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const Scaffold(body: DesktopHomeScreen())),
+            GoRoute(path: '/shows', builder: (_, _) => const Scaffold(body: Text('Series page'))),
+            GoRoute(path: '/movies', builder: (_, _) => const Scaffold(body: Text('Movies page'))),
+          ],
+        );
+        addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -1066,17 +1074,17 @@ void main() {
               ),
               studioRowsProvider.overrideWith(
                 (ref) async => const [
-                  StudioRow(name: 'A24', network: false, movies: [_sampleMovie], shows: []),
-                  StudioRow(name: 'HBO', network: true, movies: [], shows: [_sampleShow]),
+                  StudioRow(name: 'A24', network: false, key: 'company:41077', movies: [_sampleMovie], shows: []),
+                  StudioRow(name: 'HBO', network: true, key: 'hbo', movies: [], shows: [_sampleShow]),
                 ],
               ),
               hiddenGemsProvider.overrideWith((ref) async => const [gem]),
             ],
-            child: MaterialApp(
+            child: MaterialApp.router(
               localizationsDelegates: phoenixLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               theme: phoenixTheme(),
-              home: const Scaffold(body: DesktopHomeScreen()),
+              routerConfig: router,
             ),
           ),
         );
@@ -1089,6 +1097,16 @@ void main() {
         expect(find.text('On HBO'), shown);
         expect(find.text('Hidden gems'), shown);
         expect(find.text('Quiet Gem'), shown);
+        expect(find.text('See all'), tmdb ? findsNWidgets(2) : findsNothing);
+        if (tmdb) {
+          // "On HBO" (the last studio row) opens Series filtered to HBO.
+          final container = ProviderScope.containerOf(tester.element(find.byType(DesktopHomeScreen)));
+          await tester.tap(find.text('See all').last);
+          await tester.pumpAndSettle();
+          expect(find.text('Series page'), findsOneWidget);
+          final filter = container.read(browseFilterProvider(BrowseKind.shows));
+          expect((filter.studio, filter.studioName), ('hbo', 'HBO'));
+        }
       });
     }
 
@@ -1143,6 +1161,12 @@ void main() {
               genresProvider.overrideWith(
                 (ref, kind) async => const [GenreItem(key: 'Horror', title: 'Horror', count: 0)],
               ),
+              // The bridge answers no studios with Cinemeta.
+              studiosProvider.overrideWith(
+                (ref, kind) async => tmdb
+                    ? const [StudioItem(key: 'hbo', name: 'HBO'), StudioItem(key: 'marvel', name: 'Marvel')]
+                    : const <StudioItem>[],
+              ),
               browseProvider.overrideWith2(
                 (q) => _FakeBrowseNotifier(q, (query) async {
                   last = query;
@@ -1177,14 +1201,27 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('1980s'));
           await tester.pumpAndSettle();
-          expect(last, (kind: BrowseKind.movies, keywords: '', sort: SortBy.featured, genre: 'Horror', year: '1980s'));
           expect(find.text('Horror · Top rated · 1980s'), findsOneWidget);
+          await tester.tap(find.byTooltip('Studio'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Marvel'));
+          await tester.pumpAndSettle();
+          expect(last, (
+            kind: BrowseKind.movies,
+            keywords: '',
+            sort: SortBy.featured,
+            genre: 'Horror',
+            year: '1980s',
+            studio: 'marvel',
+          ));
+          expect(find.text('Marvel · Horror · Top rated · 1980s'), findsOneWidget);
         } else {
           // Legacy's Newest: one year (the newest by default), no genres.
           expect(find.text('Horror'), findsNothing);
           expect(find.text('Newest · 2026'), findsOneWidget);
           expect(last?.sort, SortBy.newest);
           expect(last?.genre, isNull);
+          expect(find.text('All studios'), findsNothing);
         }
       });
     }
@@ -2894,7 +2931,7 @@ void main() {
 
     test('Switching the metadata source invalidates Movies & Series browse providers', () async {
       var builds = 0;
-      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null);
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null, studio: null);
       final container = ProviderContainer(
         overrides: [
           browseProvider(q).overrideWith(

@@ -3,7 +3,7 @@
 use super::app::{run, state};
 use super::types::{
     GenreItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy, SourceItem,
-    SourceResultsItem,
+    SourceResultsItem, StudioItem,
 };
 use anyhow::Result;
 use phoenix_catalog::{ListQuery, Section};
@@ -135,6 +135,7 @@ fn query(
     keywords: Option<String>,
     genre: Option<String>,
     year: Option<String>,
+    studio: Option<String>,
 ) -> ListQuery {
     ListQuery {
         page,
@@ -142,6 +143,7 @@ fn query(
         keywords,
         genre,
         year,
+        studio,
         ..ListQuery::default()
     }
 }
@@ -153,9 +155,10 @@ pub async fn list_movies(
     keywords: Option<String>,
     genre: Option<String>,
     year: Option<String>,
+    studio: Option<String>,
 ) -> Result<MoviePage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year);
+    let q = query(page, sort, keywords, genre, year, studio);
     run(async move {
         let movies = catalog.movies(&q).await?;
         Ok(MoviePage {
@@ -173,9 +176,10 @@ pub async fn list_shows(
     keywords: Option<String>,
     genre: Option<String>,
     year: Option<String>,
+    studio: Option<String>,
 ) -> Result<ShowPage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year);
+    let q = query(page, sort, keywords, genre, year, studio);
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {
@@ -291,6 +295,22 @@ pub async fn list_years(movies: bool) -> Result<Vec<String>> {
         Section::Shows
     };
     run(async move { Ok(catalog.years(section).await?) }).await
+}
+
+/// The Studio menu for movies (`movies == true`) or shows, in menu order; pass
+/// a `key` as `studio`. Empty with Cinemeta (TMDB only).
+pub fn list_studios(movies: bool) -> Result<Vec<StudioItem>> {
+    let section = if movies {
+        Section::Movies
+    } else {
+        Section::Shows
+    };
+    Ok(state()?
+        .catalog
+        .studios(section)
+        .into_iter()
+        .map(StudioItem::from)
+        .collect())
 }
 
 /// Genres for movies (`movies == true`) or shows (`movies == false`), largest first.

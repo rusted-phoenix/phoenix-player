@@ -135,6 +135,9 @@
   "sortHiddenGems": "Hidden gems",
   "@sortHiddenGems": {"description": "Browse sort (TMDB): well rated by few voters."},
   "filterAllYears": "All years",
+  "sortStudio": "Studio",
+  "@sortStudio": { "description": "Browse filter menu: which studio or TV network (TMDB mode)." },
+  "filterAllStudios": "All studios",
   "browseDecade": "{decade}s",
   "@browseDecade": {
     "description": "A decade in the browse year menu, e.g. 1980s.",
@@ -635,6 +638,8 @@
       }
     }
   },
+  "homeSeeAll": "See all",
+  "@homeSeeAll": { "description": "Opens Movies or Series filtered to the studio or network of a Home row." },
   "homeKickerStudio": "A studio you like",
   "homeKickerNetwork": "A network you like",
   "homeHiddenGems": "Hidden gems",

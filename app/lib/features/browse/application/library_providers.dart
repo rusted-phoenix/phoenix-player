@@ -56,6 +56,8 @@ class BrowseFilterState {
     this.sort = SortBy.popular,
     this.genre,
     this.year,
+    this.studio,
+    this.studioName,
   });
 
   final String keywords;
@@ -67,6 +69,13 @@ class BrowseFilterState {
   /// Year (`"2024"`) or, with TMDB, decade (`"2010s"`). `null` = all years
   /// with TMDB, the newest year for Legacy's Newest.
   final String? year;
+
+  /// Studio key from [studiosProvider], or a Home row's `company:`/`network:`
+  /// key (`null` = all studios). TMDB only.
+  final String? studio;
+
+  /// [studio]'s name when it isn't in the Studio menu (a Home row's studio).
+  final String? studioName;
 
   /// The sort this mode offers: Hidden gems is TMDB's.
   SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.hiddenGems ? SortBy.popular : sort;
@@ -90,12 +99,16 @@ class BrowseFilterState {
     SortBy? sort,
     String? Function()? genre,
     String? Function()? year,
+    String? Function()? studio,
+    String? Function()? studioName,
   }) {
     return BrowseFilterState(
       keywords: keywords ?? this.keywords,
       sort: sort ?? this.sort,
       genre: genre != null ? genre() : this.genre,
       year: year != null ? year() : this.year,
+      studio: studio != null ? studio() : this.studio,
+      studioName: studioName != null ? studioName() : this.studioName,
     );
   }
 
@@ -105,7 +118,15 @@ class BrowseFilterState {
         sort: sortFor(tmdb: tmdb),
         genre: showsGenres(tmdb: tmdb) ? genre : null,
         year: yearFor(tmdb: tmdb),
+        studio: tmdb ? studio : null,
       );
+}
+
+/// The name a Studio menu shows for [key]: the menu's own, else the name a
+/// Home row gave, `null` for all studios.
+String? studioNameOf(String? key, List<StudioItem> studios, {String? fallback}) {
+  if (key == null) return null;
+  return studios.where((s) => s.key == key).firstOrNull?.name ?? fallback ?? key;
 }
 
 /// The sorts a browse page offers in this mode.
@@ -124,6 +145,10 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   void setSort(SortBy v) => state = state.copyWith(sort: v);
   void setGenre(String? v) => state = state.copyWith(genre: () => v);
   void setYear(String? v) => state = state.copyWith(year: () => v);
+  void setStudio(String? v) => state = state.copyWith(studio: () => v, studioName: () => null);
+
+  /// A Home row's "See all": everything from one studio, most popular first.
+  void showStudio(String key, String name) => state = BrowseFilterState(studio: key, studioName: name);
   void clearSearch() => state = state.copyWith(keywords: '');
 }
 
@@ -188,6 +213,7 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(browseProvider);
   ref.invalidate(genresProvider);
   ref.invalidate(yearsProvider);
+  ref.invalidate(studiosProvider);
   ref.invalidate(homeFeedProvider);
   ref.invalidate(newReleasesProvider);
   ref.invalidate(topRatedMoviesProvider);

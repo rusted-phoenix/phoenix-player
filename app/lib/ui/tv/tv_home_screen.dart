@@ -19,6 +19,7 @@ import 'tv_movie_screen.dart' show showTvTitleActions;
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/presentation/studio_browse.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// Android TV Home, in the style TV launchers use: one row of cards in focus,
@@ -46,7 +47,7 @@ class _TvItem {
     required this.kicker,
     required this.meta,
     required this.onOpen,
-    required this.entry,
+    this.entry,
     this.watch,
     this.rating,
     this.poster,
@@ -70,8 +71,8 @@ class _TvItem {
   final double? progress;
   final void Function(BuildContext context, WidgetRef ref) onOpen;
 
-  /// The title, for the quick actions (hold OK).
-  final LibraryEntry entry;
+  /// The title, for the quick actions (hold OK); `null` on a "See all" card.
+  final LibraryEntry? entry;
 
   /// The Continue watching card this item stands for.
   final WatchProgressItem? watch;
@@ -242,10 +243,12 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
 
   void _showActions(_TvItem item) {
     final watch = item.watch;
+    final entry = item.entry;
+    if (entry == null) return;
     showTvTitleActions(
       context,
       ref,
-      item.entry,
+      entry,
       onRemoveFromContinue: watch == null ? null : () => ref.read(continueWatchingProvider.notifier).removeCard(watch),
     );
   }
@@ -299,6 +302,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     if (studio != null) {
       add('studio', l.homeFromStudio(studio.name), _CardShape.poster, [
         for (final m in studio.movies) _movieItem(l, m, l.homeKickerStudio),
+        _seeAllItem(l, studio),
       ]);
     }
     add('rediscover', l.homeRediscover, _CardShape.poster, [
@@ -320,10 +324,20 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     if (network != null) {
       add('network', l.homeOnNetwork(network.name), _CardShape.poster, [
         for (final s in network.shows) _showItem(l, s, l.homeKickerNetwork),
+        _seeAllItem(l, network),
       ]);
     }
     return rows;
   }
+
+  /// The last card of a studio row: all its titles on Movies or Series.
+  _TvItem _seeAllItem(AppLocalizations l, discover.StudioRow row) => _TvItem(
+    id: 'all:${row.key}',
+    title: l.homeSeeAll,
+    kicker: row.name,
+    meta: const [],
+    onOpen: (context, ref) => openStudioBrowse(context, ref, row),
+  );
 
   _TvItem _movieItem(AppLocalizations l, MovieItem m, String kicker) => _TvItem(
     id: 'm:${m.imdbId}',
@@ -614,7 +628,7 @@ class _TvRow extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: TvMetrics.cardGap),
               itemBuilder: (context, i) {
                 final personal = row.id == 'picks' || row.id == 'showPicks';
-                final id = row.items[i].entry.id;
+                final id = row.items[i].entry?.id;
                 final card = _TvCard(
                   item: row.items[i],
                   shape: row.shape,
@@ -623,12 +637,12 @@ class _TvRow extends StatelessWidget {
                   dim: focusedRow ? 0.72 : 0.5,
                   onFocus: () => onFocus(i),
                   onOpen: () {
-                    if (personal) pickActivity.note(id, opened: true);
+                    if (personal && id != null) pickActivity.note(id, opened: true);
                     onOpen(row.items[i]);
                   },
                   onActions: () => onActions(row.items[i]),
                 );
-                return personal ? VisiblePick(id: id, child: card) : card;
+                return personal && id != null ? VisiblePick(id: id, child: card) : card;
               },
             ),
           ),
@@ -720,7 +734,7 @@ class _TvCardState extends State<_TvCard> {
               TvArt(urls: arts, memCacheWidth: landscape ? 400 : 240),
             // Watched / favorite marks on poster cards, as on desktop and phones
             // (Continue watching shows its progress instead).
-            if (!landscape && item.watch == null) _TvPosterMarks(id: item.entry.id),
+            if (!landscape && item.watch == null && item.entry != null) _TvPosterMarks(id: item.entry!.id),
             if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(

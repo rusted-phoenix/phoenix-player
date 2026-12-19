@@ -259,6 +259,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get filterAllYears => 'Toutes les années';
 
   @override
+  String get sortStudio => 'Studio';
+
+  @override
+  String get filterAllStudios => 'Tous les studios';
+
+  @override
   String browseDecade(String decade) {
     return 'Années $decade';
   }
@@ -813,6 +819,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String homeOnNetwork(String network) {
     return 'Sur $network';
   }
+
+  @override
+  String get homeSeeAll => 'Tout voir';
 
   @override
   String get homeKickerStudio => 'Un studio que vous aimez';

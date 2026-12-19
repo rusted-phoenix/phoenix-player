@@ -11,8 +11,10 @@ mod lists;
 pub(crate) mod map;
 mod rows;
 mod similar;
+mod studios;
 
 pub(crate) use lists::genre_list;
+pub(crate) use studios::studio_list;
 
 /// Years Newest can show, newest first (from this year).
 pub(crate) fn years_now() -> Vec<String> {

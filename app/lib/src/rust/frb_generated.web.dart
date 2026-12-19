@@ -193,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StoredMediaItem> dco_decode_list_stored_media_item(dynamic raw);
 
   @protected
+  List<StudioItem> dco_decode_list_studio_item(dynamic raw);
+
+  @protected
   List<StudioRow> dco_decode_list_studio_row(dynamic raw);
 
   @protected
@@ -335,6 +338,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StremioAddonInfoItem dco_decode_stremio_addon_info_item(dynamic raw);
+
+  @protected
+  StudioItem dco_decode_studio_item(dynamic raw);
 
   @protected
   StudioRow dco_decode_studio_row(dynamic raw);
@@ -598,6 +604,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<StudioItem> sse_decode_list_studio_item(SseDeserializer deserializer);
+
+  @protected
   List<StudioRow> sse_decode_list_studio_row(SseDeserializer deserializer);
 
   @protected
@@ -778,6 +787,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StremioAddonInfoItem sse_decode_stremio_addon_info_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  StudioItem sse_decode_studio_item(SseDeserializer deserializer);
 
   @protected
   StudioRow sse_decode_studio_row(SseDeserializer deserializer);
@@ -1124,6 +1136,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_studio_item(
+    List<StudioItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_studio_row(
     List<StudioRow> self,
     SseSerializer serializer,
@@ -1357,6 +1375,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     StremioAddonInfoItem self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_studio_item(StudioItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_studio_row(StudioRow self, SseSerializer serializer);

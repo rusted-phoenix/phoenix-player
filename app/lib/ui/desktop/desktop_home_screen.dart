@@ -22,6 +22,7 @@ import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/presentation/studio_browse.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
@@ -380,6 +381,7 @@ class _HomeStudioSection extends ConsumerWidget {
             kicker: l.homeKickerNetwork,
             title: l.homeOnNetwork(row.name),
             shows: row.shows,
+            onSeeAll: () => openStudioBrowse(context, ref, row),
             library: library,
             ref: ref,
           )
@@ -387,6 +389,7 @@ class _HomeStudioSection extends ConsumerWidget {
             kicker: l.homeKickerStudio,
             title: l.homeFromStudio(row.name),
             movies: row.movies,
+            onSeeAll: () => openStudioBrowse(context, ref, row),
             library: library,
             posterOnly: false,
             ref: ref,
@@ -940,6 +943,7 @@ class _HorizontalMovieRow extends StatefulWidget {
   const _HorizontalMovieRow({
     required this.kicker,
     required this.title,
+    this.onSeeAll,
     required this.movies,
     required this.library,
     required this.posterOnly,
@@ -950,6 +954,9 @@ class _HorizontalMovieRow extends StatefulWidget {
 
   final String kicker;
   final String title;
+
+  /// "See all" in the header (Home studio rows).
+  final VoidCallback? onSeeAll;
   final List<MovieItem> movies;
   final LibraryState library;
   final bool posterOnly;
@@ -999,6 +1006,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
+            onSeeAll: widget.onSeeAll,
           ),
         ),
         const SizedBox(height: 14),
@@ -1415,6 +1423,7 @@ class _HorizontalShowRow extends StatefulWidget {
   const _HorizontalShowRow({
     required this.kicker,
     required this.title,
+    this.onSeeAll,
     required this.shows,
     required this.library,
     required this.ref,
@@ -1424,6 +1433,9 @@ class _HorizontalShowRow extends StatefulWidget {
 
   final String kicker;
   final String title;
+
+  /// "See all" in the header (Home studio rows).
+  final VoidCallback? onSeeAll;
   final List<ShowItem> shows;
   final LibraryState library;
   final WidgetRef ref;
@@ -1471,6 +1483,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
+            onSeeAll: widget.onSeeAll,
           ),
         ),
         const SizedBox(height: 14),
@@ -1807,10 +1820,11 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
 }
 
 class _RowArrows extends StatelessWidget {
-  const _RowArrows({required this.onPrev, required this.onNext});
+  const _RowArrows({required this.onPrev, required this.onNext, this.onSeeAll});
 
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -1819,6 +1833,10 @@ class _RowArrows extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (onSeeAll != null) ...[
+          PhoenixGlassButton(label: context.l10n.homeSeeAll, onTap: onSeeAll!, height: 36),
+          const SizedBox(width: 10),
+        ],
         PhoenixGlassButton(
           icon: Icons.chevron_left_rounded,
           onTap: onPrev,

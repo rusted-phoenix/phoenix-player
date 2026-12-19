@@ -214,19 +214,27 @@ class StudioRow {
 
   /// A TV network (series) rather than a film studio (movies).
   final bool network;
+
+  /// `studio` for `list_movies` / `list_shows`: all its titles ("See all").
+  final String key;
   final List<MovieItem> movies;
   final List<ShowItem> shows;
 
   const StudioRow({
     required this.name,
     required this.network,
+    required this.key,
     required this.movies,
     required this.shows,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ network.hashCode ^ movies.hashCode ^ shows.hashCode;
+      name.hashCode ^
+      network.hashCode ^
+      key.hashCode ^
+      movies.hashCode ^
+      shows.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -235,6 +243,7 @@ class StudioRow {
           runtimeType == other.runtimeType &&
           name == other.name &&
           network == other.network &&
+          key == other.key &&
           movies == other.movies &&
           shows == other.shows;
 }

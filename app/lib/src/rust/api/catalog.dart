@@ -49,12 +49,14 @@ Future<MoviePage> listMovies({
   String? keywords,
   String? genre,
   String? year,
+  String? studio,
 }) => RustLib.instance.api.crateApiCatalogListMovies(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
   year: year,
+  studio: studio,
 );
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
@@ -64,12 +66,14 @@ Future<ShowPage> listShows({
   String? keywords,
   String? genre,
   String? year,
+  String? studio,
 }) => RustLib.instance.api.crateApiCatalogListShows(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
   year: year,
+  studio: studio,
 );
 
 /// A single movie with full metadata and torrents by IMDb id.
@@ -108,6 +112,11 @@ Future<void> prefetchThemes({
 /// when the catalog has none). TMDB: the last ten years, then decades ("2010s").
 Future<List<String>> listYears({required bool movies}) =>
     RustLib.instance.api.crateApiCatalogListYears(movies: movies);
+
+/// The Studio menu for movies (`movies == true`) or shows, in menu order; pass
+/// a `key` as `studio`. Empty with Cinemeta (TMDB only).
+Future<List<StudioItem>> listStudios({required bool movies}) =>
+    RustLib.instance.api.crateApiCatalogListStudios(movies: movies);
 
 /// Genres for movies (`movies == true`) or shows (`movies == false`), largest first.
 Future<List<GenreItem>> listGenres({required bool movies}) =>

@@ -35,6 +35,23 @@ impl From<phoenix_catalog::Genre> for GenreItem {
     }
 }
 
+/// An entry of the browse Studio menu (TMDB mode); pass `key` as `studio`.
+#[derive(Debug, Clone)]
+pub struct StudioItem {
+    pub key: String,
+    /// Brand name (not translated).
+    pub name: String,
+}
+
+impl From<phoenix_catalog::Studio> for StudioItem {
+    fn from(s: phoenix_catalog::Studio) -> Self {
+        Self {
+            key: s.key,
+            name: s.name,
+        }
+    }
+}
+
 impl From<SortBy> for phoenix_catalog::Sort {
     fn from(s: SortBy) -> Self {
         use phoenix_catalog::Sort;

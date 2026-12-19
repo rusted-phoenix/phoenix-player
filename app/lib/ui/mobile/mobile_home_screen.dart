@@ -24,6 +24,7 @@ import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/presentation/studio_browse.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
@@ -394,11 +395,13 @@ class _MobileStudioSection extends ConsumerWidget {
         ? _MobileShowRail(
             title: l.homeOnNetwork(row.name),
             items: row.shows,
+            onSeeAll: () => openStudioBrowse(context, ref, row),
             onTap: (s) => context.push('/show', extra: s),
           )
         : _MobilePosterRail(
             title: l.homeFromStudio(row.name),
             items: row.movies,
+            onSeeAll: () => openStudioBrowse(context, ref, row),
             onTap: (m) => context.push('/movie', extra: m),
           );
   }
@@ -673,12 +676,16 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.onSeeAll,
   });
 
   final String title;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
+
+  /// "See all" beside the title (Home studio rows).
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -690,7 +697,17 @@ class _MobilePosterRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: MobileSectionTitle(title),
+            child: Row(
+              children: [
+                Expanded(child: MobileSectionTitle(title)),
+                if (onSeeAll != null)
+                  TextButton(
+                    onPressed: onSeeAll,
+                    style: TextButton.styleFrom(foregroundColor: PhoenixColors.accent),
+                    child: Text(context.l10n.homeSeeAll),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -731,12 +748,16 @@ class _MobileShowRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.onSeeAll,
   });
 
   final String title;
   final List<ShowItem> items;
   final ValueChanged<ShowItem> onTap;
   final List<String>? subtitles;
+
+  /// "See all" beside the title (Home studio rows).
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -748,7 +769,17 @@ class _MobileShowRail extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: MobileSectionTitle(title),
+            child: Row(
+              children: [
+                Expanded(child: MobileSectionTitle(title)),
+                if (onSeeAll != null)
+                  TextButton(
+                    onPressed: onSeeAll,
+                    style: TextButton.styleFrom(foregroundColor: PhoenixColors.accent),
+                    child: Text(context.l10n.homeSeeAll),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           SizedBox(

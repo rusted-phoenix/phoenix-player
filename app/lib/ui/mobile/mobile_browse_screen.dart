@@ -113,6 +113,22 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     }
   }
 
+  /// TMDB's Studio menu: All studios, the big studios and networks.
+  Future<void> _pickStudio(List<StudioItem> studios, String? current, String? currentName) async {
+    final l = context.l10n;
+    final listed = current == null || studios.any((s) => s.key == current);
+    // A dismissed sheet answers null, so All studios travels as ''.
+    final picked = await _pickOption<String>(
+      title: l.sortStudio,
+      options: ['', if (!listed) current, for (final s in studios) s.key],
+      label: (k) => k.isEmpty ? l.filterAllStudios : studioNameOf(k, studios, fallback: currentName)!,
+      current: current ?? '',
+    );
+    if (picked != null && mounted) {
+      ref.read(browseFilterProvider(widget.kind).notifier).setStudio(picked.isEmpty ? null : picked);
+    }
+  }
+
   /// TMDB's year menu: All years, recent years, decades.
   Future<void> _pickYear(List<String> years, String? current) async {
     final l = context.l10n;
@@ -140,6 +156,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     // TMDB: null is All years. Legacy's Newest shows one year: the picked
     // one, else the newest the catalog has.
     final year = tmdb ? query.year : query.year ?? years.firstOrNull;
+    final studios = tmdb ? ref.watch(studiosProvider(widget.kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
+    final studioName = studioNameOf(query.studio, studios, fallback: filter.studioName);
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final first = page.value?.items.firstOrNull;
@@ -213,6 +231,13 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                     active: year != null,
                     trailingIcon: Icons.expand_more_rounded,
                     onTap: () => _pickYear(years, year),
+                  ),
+                if (studios.isNotEmpty)
+                  MobileChip(
+                    label: studioName ?? l.filterAllStudios,
+                    active: studioName != null,
+                    trailingIcon: Icons.expand_more_rounded,
+                    onTap: () => _pickStudio(studios, query.studio, filter.studioName),
                   ),
                 MobileChip(
                   label: l.filterAll,

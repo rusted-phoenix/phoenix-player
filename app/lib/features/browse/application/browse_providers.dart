@@ -10,11 +10,24 @@ import '../../../src/rust/api/types.dart';
 enum BrowseKind { movies, shows }
 
 /// What to list. Records compare by value, so equal queries share state.
-typedef BrowseQuery = ({BrowseKind kind, String keywords, SortBy sort, String? genre, String? year});
+typedef BrowseQuery = ({
+  BrowseKind kind,
+  String keywords,
+  SortBy sort,
+  String? genre,
+  String? year,
+  String? studio,
+});
 
 /// Available genres for movies or shows, sorted by title count.
 final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
   (ref, kind) => catalog.listGenres(movies: kind == BrowseKind.movies),
+);
+
+/// The Studio menu (TMDB mode; empty with Cinemeta): big studios and
+/// networks, only those with titles on this page.
+final studiosProvider = FutureProvider.family<List<StudioItem>, BrowseKind>(
+  (ref, kind) => catalog.listStudios(movies: kind == BrowseKind.movies),
 );
 
 /// The year menu, newest first. Legacy: the years the catalog's Newest list
@@ -83,6 +96,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           keywords: keywords,
           genre: query.genre,
           year: query.year,
+          studio: query.studio,
         );
         if (keywords == null) prefetchThemes(p.items.map((m) => m.imdbId), movies: true);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);
@@ -93,6 +107,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           keywords: keywords,
           genre: query.genre,
           year: query.year,
+          studio: query.studio,
         );
         if (keywords == null) prefetchThemes(p.items.map((s) => s.imdbId), movies: false);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);

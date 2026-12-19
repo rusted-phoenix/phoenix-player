@@ -1,6 +1,7 @@
 //! Browse lists, search, discovery listings and the Home rails on TMDB.
 
 use super::map::{self, FromDetails};
+use super::studios::{self, StudioIds};
 use super::{LIST_TTL, TmdbProvider, kind_of, rows};
 use crate::{
     CatalogError, DiscoverSource, Genre, ListQuery, Page, ProfiledTitle, Section, Sort, Title,
@@ -103,21 +104,36 @@ pub(crate) fn list_url(
     sort: Sort,
     genre: Option<&str>,
     year: Option<YearRange>,
+    studio: Option<&StudioIds>,
     page: u32,
     now: i64,
 ) -> String {
     let genre_ids = genre.map(|g| genres::tmdb_ids(kind, g)).unwrap_or_default();
     let (date_gte, date_lte) = year.map(YearRange::bounds).unzip();
+    // A network's most popular "shows" are talk, kids, news, reality and soap;
+    // they show when their genre is picked.
+    let skip_on_tv = kind == Kind::Tv && studio.is_some() && genre_ids.is_empty();
     let range = urls::Discover {
         page,
         genres: genre_ids.clone(),
         date_gte,
         date_lte,
+        with_companies: studio.map(|s| s.companies.clone()).unwrap_or_default(),
+        with_networks: studio.map(|s| s.networks.clone()).unwrap_or_default(),
+        // Animation studios make shorts too; a studio's list is its features.
+        runtime_gte: (kind == Kind::Movie && studio.is_some()).then_some(rows::GEM_MIN_RUNTIME),
+        without_genres: if skip_on_tv {
+            rows::NETWORK_SKIP_GENRES.to_vec()
+        } else {
+            Vec::new()
+        },
         ..urls::Discover::default()
     };
     match sort {
         // Trending takes no filters; TMDB's popularity is recent interest too.
-        Sort::Popular if genre_ids.is_empty() && year.is_none() => urls::trending(kind, page),
+        Sort::Popular if genre_ids.is_empty() && year.is_none() && studio.is_none() => {
+            urls::trending(kind, page)
+        }
         Sort::Popular => urls::discover(
             kind,
             &urls::Discover {
@@ -169,7 +185,9 @@ pub(crate) fn list_url(
                 vote_average_gte_tenths: Some(rows::GEM_SCORE_TENTHS),
                 // A picked genre is never left out.
                 without_genres: if genre_ids.is_empty() {
-                    rows::GEM_SKIP_GENRES.to_vec()
+                    let mut skip = rows::GEM_SKIP_GENRES.to_vec();
+                    skip.extend(range.without_genres.iter().copied());
+                    skip
                 } else {
                     Vec::new()
                 },
@@ -297,11 +315,16 @@ impl TmdbProvider {
             (self.search_rows(kind, text).await?, None)
         } else {
             let page = q.page.clamp(1, MAX_PAGES);
+            let studio = q
+                .studio
+                .as_deref()
+                .and_then(|k| studios::studio_ids(kind, k));
             let url = list_url(
                 kind,
                 q.sort,
                 query_genre(q),
                 query_year(q),
+                studio.as_ref(),
                 page,
                 now_unix(),
             );
@@ -335,13 +358,14 @@ impl TmdbProvider {
                     Sort::Popular,
                     genre.as_deref(),
                     None,
+                    None,
                     *page,
                     now,
                 ))
                 .await
                 .map(|p| p.results),
             DiscoverSource::Featured { page } => self
-                .page(&list_url(k, Sort::Featured, None, None, *page, now))
+                .page(&list_url(k, Sort::Featured, None, None, None, *page, now))
                 .await
                 .map(|p| p.results),
             DiscoverSource::NewIn { year, page } => self
@@ -487,7 +511,15 @@ mod tests {
     #[test]
     fn newest_is_newest_first_across_all_years_with_genres() {
         let now = 1_797_638_400; // 2026-12-19
-        let u = list_url(Kind::Movie, Sort::Newest, Some("Horror"), None, 1, now);
+        let u = list_url(
+            Kind::Movie,
+            Sort::Newest,
+            Some("Horror"),
+            None,
+            None,
+            1,
+            now,
+        );
         assert!(u.contains("sort_by=primary_release_date.desc"), "{u}");
         assert!(u.contains("primary_release_date.lte=2026-12-19"), "{u}");
         assert!(!u.contains("primary_release_date.gte"), "{u}");
@@ -500,6 +532,7 @@ mod tests {
             Sort::Newest,
             None,
             YearRange::parse("2026"),
+            None,
             2,
             now,
         );
@@ -512,6 +545,7 @@ mod tests {
             Sort::Newest,
             None,
             YearRange::parse("1980s"),
+            None,
             1,
             now,
         );
@@ -548,12 +582,57 @@ mod tests {
     }
 
     #[test]
+    fn a_studio_filters_by_company_or_network() {
+        let now = 1_797_638_400;
+        let marvel = studios::studio_ids(Kind::Movie, "marvel");
+        let u = list_url(
+            Kind::Movie,
+            Sort::Popular,
+            None,
+            None,
+            marvel.as_ref(),
+            1,
+            now,
+        );
+        assert!(
+            u.contains("/discover/movie") && u.contains("with_companies=420"),
+            "{u}"
+        );
+        assert!(u.contains("with_runtime.gte=60"), "features only: {u}");
+        let hbo = studios::studio_ids(Kind::Tv, "hbo");
+        let t = list_url(Kind::Tv, Sort::Featured, None, None, hbo.as_ref(), 1, now);
+        assert!(t.contains("with_networks=49"), "{t}");
+        assert!(
+            t.contains("without_genres=10762%2C10763%2C10764%2C10766%2C10767"),
+            "no talk or kids shows leading a network: {t}"
+        );
+        // A picked genre shows them.
+        let k = list_url(
+            Kind::Tv,
+            Sort::Featured,
+            Some("Kids"),
+            None,
+            hbo.as_ref(),
+            1,
+            now,
+        );
+        assert!(!k.contains("without_genres"), "{k}");
+        // Hidden gems keeps its own skips on top.
+        let g = list_url(Kind::Tv, Sort::HiddenGems, None, None, hbo.as_ref(), 1, now);
+        assert!(
+            g.contains("without_genres=16%2C99%2C10751%2C10402%2C10770%2C10762"),
+            "{g}"
+        );
+    }
+
+    #[test]
     fn popular_with_a_year_leaves_trending() {
         let u = list_url(
             Kind::Movie,
             Sort::Popular,
             None,
             YearRange::parse("1990s"),
+            None,
             1,
             0,
         );
@@ -567,7 +646,7 @@ mod tests {
     #[test]
     fn hidden_gems_are_a_year_old_unless_a_year_is_picked() {
         let now = 1_797_638_400;
-        let u = list_url(Kind::Movie, Sort::HiddenGems, None, None, 1, now);
+        let u = list_url(Kind::Movie, Sort::HiddenGems, None, None, None, 1, now);
         for part in [
             "sort_by=popularity.desc",
             "with_runtime.gte=60",
@@ -584,6 +663,7 @@ mod tests {
             Sort::HiddenGems,
             Some("Animation"),
             YearRange::parse("2026"),
+            None,
             1,
             now,
         );
@@ -598,10 +678,10 @@ mod tests {
     fn popular_uses_trending_unless_filtered() {
         let now = 1_797_638_400;
         assert!(
-            list_url(Kind::Movie, Sort::Popular, None, None, 1, now)
+            list_url(Kind::Movie, Sort::Popular, None, None, None, 1, now)
                 .contains("/trending/movie/week")
         );
-        let g = list_url(Kind::Tv, Sort::Popular, Some("fantasy"), None, 1, now);
+        let g = list_url(Kind::Tv, Sort::Popular, Some("fantasy"), None, None, 1, now);
         assert!(
             g.contains("/discover/tv") && g.contains("with_genres=10765"),
             "{g}"
@@ -610,7 +690,15 @@ mod tests {
 
     #[test]
     fn featured_uses_vote_floor() {
-        let u = list_url(Kind::Movie, Sort::Featured, Some("Action"), None, 1, 0);
+        let u = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            Some("Action"),
+            None,
+            None,
+            1,
+            0,
+        );
         assert!(
             u.contains("sort_by=vote_average.desc")
                 && u.contains("vote_count.gte=1000")
@@ -622,6 +710,7 @@ mod tests {
             Sort::Featured,
             None,
             YearRange::parse("2025"),
+            None,
             1,
             0,
         );
@@ -634,6 +723,7 @@ mod tests {
             Sort::Featured,
             None,
             YearRange::parse("1980s"),
+            None,
             1,
             0,
         );
