@@ -495,13 +495,36 @@ impl CatalogClient {
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
         }
+        let base = self.stremio_base();
         if let Some(t) = self.active_tmdb() {
-            let r = t.show(imdb_id).await;
-            if let Some(r) = self.tmdb_answer(t, r) {
-                return r;
+            // Episodes come from the Stremio catalog: stream addons and the
+            // watch history number episodes as it does (IMDb order), and TMDB
+            // sometimes merges two-part episodes. TMDB supplies the rest.
+            let (details, listed) = tokio::join!(
+                t.show_with(imdb_id, false),
+                cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id)
+            );
+            if let Some(details) = self.tmdb_answer(t, details) {
+                return match (details, listed) {
+                    (Ok(show), Ok(listed)) if !listed.episodes.is_empty() => Ok(Show {
+                        episodes: listed.episodes,
+                        ..show
+                    }),
+                    (Ok(_), _) => {
+                        tracing::warn!(
+                            target: "phoenix_diag::catalog::unavailable",
+                            "episode list unavailable; using TMDB's numbering"
+                        );
+                        let r = t.show(imdb_id).await;
+                        self.tmdb_answer(t, r)
+                            .unwrap_or(Err(CatalogError::Unauthorized))
+                    }
+                    // TMDB doesn't know the show: the Stremio catalog's answer.
+                    (Err(_), listed @ Ok(_)) => listed,
+                    (Err(e), Err(_)) => Err(e),
+                };
             }
         }
-        let base = self.stremio_base();
         cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
     }
 
@@ -1090,6 +1113,73 @@ mod provider_tests {
         c.discover(ContentKind::Movie, &src).await;
         assert_eq!(c.verify_tmdb().await, MetadataProvider::Cinemeta);
         assert_eq!(c.generation(), 1);
+    }
+
+    /// A client on TMDB whose Stremio catalog is the same fake server.
+    async fn tmdb_and_catalog(routes: Vec<(&str, u16, String)>) -> CatalogClient {
+        let canned = Arc::new(Canned {
+            routes: routes
+                .into_iter()
+                .map(|(p, s, b)| (p.to_owned(), s, b))
+                .collect(),
+            ..Canned::default()
+        });
+        let base = start(Arc::clone(&canned)).await;
+        let c = CatalogClient::build(None, None, Some("eyJx"), Some(&base)).unwrap();
+        if let Ok(mut b) = c.stremio_base.write() {
+            *b = base.trim_end_matches("/3").to_owned();
+        }
+        c
+    }
+
+    fn tmdb_breaking_bad() -> Vec<(&'static str, u16, String)> {
+        let find = r#"{"movie_results":[],"tv_results":[{"id":1396}]}"#.to_owned();
+        // TMDB numbers this season differently from the catalog on purpose.
+        let tv = r#"{"id":1396,"name":"Breaking Bad (TMDB)","external_ids":{"imdb_id":"tt0903747"},
+            "seasons":[{"season_number":1,"episode_count":1}],"vote_average":8.9,"vote_count":15000}"#
+            .to_owned();
+        let season = r#"{"id":1396,"season/1":{"season_number":1,"episodes":[
+            {"episode_number":1,"season_number":1,"name":"Merged Pilot"}]}}"#
+            .to_owned();
+        vec![
+            ("/3/find/tt0903747", 200, find),
+            (
+                "/3/tv/1396?language=en-US&append_to_response=season",
+                200,
+                season,
+            ),
+            ("/3/tv/1396", 200, tv),
+        ]
+    }
+
+    #[tokio::test]
+    async fn tmdb_show_takes_episodes_from_the_catalog() {
+        let mut routes = tmdb_breaking_bad();
+        routes.push((
+            "/meta/series/tt0903747.json",
+            200,
+            include_str!("../tests/fixtures/cinemeta_show.json").to_owned(),
+        ));
+        let c = tmdb_and_catalog(routes).await;
+        let show = c.show("tt0903747").await.unwrap();
+        assert_eq!(
+            show.summary.title, "Breaking Bad (TMDB)",
+            "details from TMDB"
+        );
+        assert_eq!(show.summary.rating, Some(8.9), "TMDB's score");
+        assert_eq!(show.episodes.len(), 6, "the catalog's episode list");
+        assert_eq!(show.episodes[0].title, "Pilot");
+        assert!(show.episodes.iter().all(|e| e.title != "Merged Pilot"));
+    }
+
+    #[tokio::test]
+    async fn tmdb_show_uses_tmdb_episodes_when_the_catalog_fails() {
+        let c = tmdb_and_catalog(tmdb_breaking_bad()).await;
+        let show = c.show("tt0903747").await.unwrap();
+        assert_eq!(show.summary.title, "Breaking Bad (TMDB)");
+        let titles: Vec<&str> = show.episodes.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Merged Pilot"]);
+        assert_eq!(c.provider(), MetadataProvider::Tmdb, "no switch");
     }
 
     #[tokio::test]

@@ -393,8 +393,17 @@ impl TmdbProvider {
 
     /// A show with every season's episodes, by IMDb id.
     pub(crate) async fn show(&self, imdb: &str) -> Result<Show, CatalogError> {
+        self.show_with(imdb, true).await
+    }
+
+    /// A show by IMDb id; with `episodes` false the episode list stays empty
+    /// (no season requests): the caller takes episodes from elsewhere.
+    pub(crate) async fn show_with(&self, imdb: &str, episodes: bool) -> Result<Show, CatalogError> {
         let id = self.tmdb_id(Kind::Tv, imdb).await?;
         let mut d = self.tv_details(id).await?;
+        if !episodes {
+            return map::show(&d).ok_or(CatalogError::NotFound);
+        }
         let seasons = d.season_numbers();
         let mut loaded = Vec::new();
         for url in urls::tv_seasons(id, &seasons) {
