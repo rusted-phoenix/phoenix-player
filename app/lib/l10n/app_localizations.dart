@@ -1418,6 +1418,60 @@ abstract class AppLocalizations {
   /// **'Rediscover'**
   String get homeRediscover;
 
+  /// No description provided for @homeCompleteCollection.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete the collection'**
+  String get homeCompleteCollection;
+
+  /// No description provided for @homeKickerYourSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'Your film series'**
+  String get homeKickerYourSeries;
+
+  /// Card subtitle in Complete the collection: the film series it belongs to.
+  ///
+  /// In en, this message translates to:
+  /// **'Next in {collection}'**
+  String homeCollectionNext(String collection);
+
+  /// Home row of a film studio's movies.
+  ///
+  /// In en, this message translates to:
+  /// **'From {studio}'**
+  String homeFromStudio(String studio);
+
+  /// Home row of a TV network's series.
+  ///
+  /// In en, this message translates to:
+  /// **'On {network}'**
+  String homeOnNetwork(String network);
+
+  /// No description provided for @homeKickerStudio.
+  ///
+  /// In en, this message translates to:
+  /// **'A studio you like'**
+  String get homeKickerStudio;
+
+  /// No description provided for @homeKickerNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'A network you like'**
+  String get homeKickerNetwork;
+
+  /// No description provided for @homeHiddenGems.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden gems'**
+  String get homeHiddenGems;
+
+  /// No description provided for @homeKickerHiddenGems.
+  ///
+  /// In en, this message translates to:
+  /// **'Well rated, little known'**
+  String get homeKickerHiddenGems;
+
   /// Under a Rediscover card: when the title was added to favorites (month and year).
   ///
   /// In en, this message translates to:

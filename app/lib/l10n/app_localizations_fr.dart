@@ -761,6 +761,39 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeRediscover => 'Redécouvrez';
 
   @override
+  String get homeCompleteCollection => 'Compléter la saga';
+
+  @override
+  String get homeKickerYourSeries => 'Vos sagas';
+
+  @override
+  String homeCollectionNext(String collection) {
+    return 'Suite de $collection';
+  }
+
+  @override
+  String homeFromStudio(String studio) {
+    return 'De $studio';
+  }
+
+  @override
+  String homeOnNetwork(String network) {
+    return 'Sur $network';
+  }
+
+  @override
+  String get homeKickerStudio => 'Un studio que vous aimez';
+
+  @override
+  String get homeKickerNetwork => 'Une chaîne que vous aimez';
+
+  @override
+  String get homeHiddenGems => 'Pépites méconnues';
+
+  @override
+  String get homeKickerHiddenGems => 'Bien notés, peu connus';
+
+  @override
   String homeRediscoverSaved(String date) {
     return 'Ajouté : $date';
   }

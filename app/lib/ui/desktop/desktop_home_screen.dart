@@ -125,9 +125,12 @@ class DesktopHomeScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 40),
           ],
+          const _HomeCollectionSection(),
           const _HomeNewReleasesSection(),
           const _HomeForYouShowsSection(),
+          const _HomeStudioSection(network: false),
           const _HomeRediscoverSection(),
+          const _HomeHiddenGemsSection(),
           const _HomeTopRatedSection(),
           if (data.trendingShows.isNotEmpty)
             Consumer(
@@ -139,6 +142,7 @@ class DesktopHomeScreen extends ConsumerWidget {
                 ref: ref,
               ),
             ),
+          const _HomeStudioSection(network: true, top: true),
         ],
       ),
     );
@@ -343,6 +347,95 @@ class _HomeForYouShowsSection extends ConsumerWidget {
             ),
         ],
         library: library,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+// TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
+// they may well turn out empty, and nothing in Legacy mode.
+
+class _HomeCollectionSection extends ConsumerWidget {
+  const _HomeCollectionSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(collectionMoviesProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _HorizontalMovieRow(
+        kicker: l.homeKickerYourSeries,
+        title: l.homeCompleteCollection,
+        movies: [for (final c in d) c.movie],
+        subtitles: [for (final c in d) l.homeCollectionNext(c.collection)],
+        library: ref.watch(libraryProvider),
+        posterOnly: false,
+        ref: ref,
+      ),
+    );
+  }
+}
+
+/// "From [studio]" (movies) or, with [network], "On [network]" (series).
+class _HomeStudioSection extends ConsumerWidget {
+  const _HomeStudioSection({required this.network, this.top = false});
+
+  final bool network;
+
+  /// Space above instead of below (the last row on Home).
+  final bool top;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final rows = ref.watch(studioRowsProvider).value;
+    final row = rows?.where((r) => r.network == network).firstOrNull;
+    if (row == null || (network ? row.shows : row.movies).isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    final library = ref.watch(libraryProvider);
+    final child = network
+        ? _HorizontalShowRow(
+            kicker: l.homeKickerNetwork,
+            title: l.homeOnNetwork(row.name),
+            shows: row.shows,
+            library: library,
+            ref: ref,
+          )
+        : _HorizontalMovieRow(
+            kicker: l.homeKickerStudio,
+            title: l.homeFromStudio(row.name),
+            movies: row.movies,
+            library: library,
+            posterOnly: false,
+            ref: ref,
+          );
+    return Padding(
+      padding: top ? const EdgeInsets.only(top: 40) : const EdgeInsets.only(bottom: 40),
+      child: child,
+    );
+  }
+}
+
+class _HomeHiddenGemsSection extends ConsumerWidget {
+  const _HomeHiddenGemsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(hiddenGemsProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _HorizontalMovieRow(
+        kicker: context.l10n.homeKickerHiddenGems,
+        title: context.l10n.homeHiddenGems,
+        movies: d,
+        library: ref.watch(libraryProvider),
+        posterOnly: false,
         ref: ref,
       ),
     );

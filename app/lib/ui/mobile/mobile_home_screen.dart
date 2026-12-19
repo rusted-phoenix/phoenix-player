@@ -77,9 +77,12 @@ class MobileHomeScreen extends ConsumerWidget {
                     onTap: (m) => context.push('/movie', extra: m),
                   ),
                 ),
+              const SliverToBoxAdapter(child: _MobileCollectionSection()),
               const SliverToBoxAdapter(child: _MobileNewReleasesSection()),
               const SliverToBoxAdapter(child: _MobileForYouShowsSection()),
+              const SliverToBoxAdapter(child: _MobileStudioSection(network: false)),
               const SliverToBoxAdapter(child: _MobileRediscoverSection()),
+              const SliverToBoxAdapter(child: _MobileHiddenGemsSection()),
               const SliverToBoxAdapter(child: _MobileTopRatedSection()),
               if (data.trendingShows.isNotEmpty)
                 SliverToBoxAdapter(
@@ -89,6 +92,7 @@ class MobileHomeScreen extends ConsumerWidget {
                     onTap: (s) => context.push('/show', extra: s),
                   ),
                 ),
+              const SliverToBoxAdapter(child: _MobileStudioSection(network: true)),
               SliverToBoxAdapter(child: SizedBox(height: mobileDockClearance(context))),
             ],
           );
@@ -348,6 +352,69 @@ class _MobileForYouShowsSection extends ConsumerWidget {
         ],
         onTap: (s) => context.push('/show', extra: s),
       ),
+    );
+  }
+}
+
+// TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
+// they may well turn out empty, and nothing in Legacy mode.
+
+class _MobileCollectionSection extends ConsumerWidget {
+  const _MobileCollectionSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(collectionMoviesProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    return _MobilePosterRail(
+      title: l.homeCompleteCollection,
+      items: [for (final c in d) c.movie],
+      subtitles: [for (final c in d) l.homeCollectionNext(c.collection)],
+      onTap: (m) => context.push('/movie', extra: m),
+    );
+  }
+}
+
+/// "From [studio]" (movies) or, with [network], "On [network]" (series).
+class _MobileStudioSection extends ConsumerWidget {
+  const _MobileStudioSection({required this.network});
+
+  final bool network;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final row = ref.watch(studioRowsProvider).value?.where((r) => r.network == network).firstOrNull;
+    if (row == null || (network ? row.shows : row.movies).isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    return network
+        ? _MobileShowRail(
+            title: l.homeOnNetwork(row.name),
+            items: row.shows,
+            onTap: (s) => context.push('/show', extra: s),
+          )
+        : _MobilePosterRail(
+            title: l.homeFromStudio(row.name),
+            items: row.movies,
+            onTap: (m) => context.push('/movie', extra: m),
+          );
+  }
+}
+
+class _MobileHiddenGemsSection extends ConsumerWidget {
+  const _MobileHiddenGemsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(hiddenGemsProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    return _MobilePosterRail(
+      title: context.l10n.homeHiddenGems,
+      items: d,
+      onTap: (m) => context.push('/movie', extra: m),
     );
   }
 }

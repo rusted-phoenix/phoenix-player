@@ -31,6 +31,7 @@ import 'package:phoenix/features/update/presentation/update_notice_host.dart';
 import 'package:phoenix/features/update/presentation/update_status_row.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/api/update.dart'
@@ -1040,6 +1041,56 @@ void main() {
       expect(find.text('New releases'), findsOneWidget);
       expect(find.text('Top rated on IMDb'), findsOneWidget);
     });
+
+    for (final tmdb in [true, false]) {
+      testWidgets('DesktopHomeScreen TMDB-only rows ${tmdb ? 'show in TMDB mode' : 'hide in Legacy mode'}', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(1440, 5200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        const part = MovieItem(imdbId: 'tt0000002', title: 'Part Two', synopsis: '', genres: [], directors: [], cast: [], sources: []);
+        const gem = MovieItem(imdbId: 'tt0000003', title: 'Quiet Gem', synopsis: '', genres: [], directors: [], cast: [], sources: []);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeFeedProvider.overrideWith(
+                (ref) async => const HomeFeed(spotlight: [_sampleMovie], topTenMovies: [], trendingShows: []),
+              ),
+              hasTasteHistoryProvider.overrideWithValue(false),
+              newReleasesProvider.overrideWith((ref) async => const []),
+              topRatedMoviesProvider.overrideWith((ref) async => const []),
+              usesTmdbProvider.overrideWithValue(tmdb),
+              collectionMoviesProvider.overrideWith(
+                (ref) async => const [CollectionMovie(movie: part, collection: 'Dune')],
+              ),
+              studioRowsProvider.overrideWith(
+                (ref) async => const [
+                  StudioRow(name: 'A24', network: false, movies: [_sampleMovie], shows: []),
+                  StudioRow(name: 'HBO', network: true, movies: [], shows: [_sampleShow]),
+                ],
+              ),
+              hiddenGemsProvider.overrideWith((ref) async => const [gem]),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: phoenixTheme(),
+              home: const Scaffold(body: DesktopHomeScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final shown = tmdb ? findsOneWidget : findsNothing;
+        expect(find.text('Complete the collection'), shown);
+        expect(find.text('Next in Dune'), shown);
+        expect(find.text('Part Two'), shown);
+        expect(find.text('From A24'), shown);
+        expect(find.text('On HBO'), shown);
+        expect(find.text('Hidden gems'), shown);
+        expect(find.text('Quiet Gem'), shown);
+      });
+    }
 
     testWidgets('DesktopBrowseScreen renders cards and toggles favorites', (tester) async {
       tester.view.physicalSize = const Size(1440, 900);

@@ -4,7 +4,7 @@
 use super::app::{run, state};
 use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
-use phoenix_catalog::Title;
+use phoenix_catalog::{TasteTitle, Title};
 use phoenix_core::ContentKind;
 use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
@@ -70,6 +70,105 @@ fn reason_values(r: Reason) -> Vec<String> {
         Reason::Theme(key) => vec![key],
         Reason::Genres(g) => g,
     }
+}
+
+/// A "Complete the collection" card: a part of a film series not watched yet.
+#[derive(Debug, Clone)]
+pub struct CollectionMovie {
+    pub movie: MovieItem,
+    /// The collection's name ("Dune").
+    pub collection: String,
+}
+
+/// A "From <studio>" (movies) or "On <network>" (series) Home row.
+#[derive(Debug, Clone)]
+pub struct StudioRow {
+    /// Studio or network name, as TMDB has it.
+    pub name: String,
+    /// A TV network (series) rather than a film studio (movies).
+    pub network: bool,
+    pub movies: Vec<MovieItem>,
+    pub shows: Vec<ShowItem>,
+}
+
+/// The user's history as the TMDB Home rows read it (ADR 0055).
+fn taste_titles(history: &[HistoryEntry], now: i64) -> Vec<TasteTitle> {
+    history
+        .iter()
+        .map(|e| TasteTitle {
+            imdb_id: e.imdb_id.clone(),
+            kind: e.kind,
+            finished: !e.signals.seen_only
+                && (e.signals.watched || e.signals.progress.is_some_and(|f| f >= 0.9)),
+            weight: phoenix_recommend::engagement(&e.signals, now).max(0.0),
+            last_activity: e.signals.last_activity,
+        })
+        .collect()
+}
+
+/// Home "Complete the collection" (TMDB mode; empty in Legacy mode).
+pub async fn collection_movies() -> Result<Vec<CollectionMovie>> {
+    let catalog = state()?.catalog.clone();
+    let now = now_unix();
+    let taste = taste_titles(&history()?, now);
+    run(async move {
+        let row = catalog
+            .collection_row(&taste, &Default::default(), now, RAIL_LIMIT)
+            .await;
+        Ok(row
+            .into_iter()
+            .map(|c| CollectionMovie {
+                movie: c.movie.into(),
+                collection: c.collection,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Home "From <studio>" / "On <network>" rows (TMDB mode; empty in Legacy mode).
+pub async fn studio_rows() -> Result<Vec<StudioRow>> {
+    let catalog = state()?.catalog.clone();
+    let taste = taste_titles(&history()?, now_unix());
+    run(async move {
+        let rows = catalog
+            .studio_rows(&taste, &Default::default(), RAIL_LIMIT)
+            .await;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let mut movies = Vec::new();
+                let mut shows = Vec::new();
+                for t in r.titles {
+                    match t {
+                        Title::Movie(m) => movies.push(m.into()),
+                        Title::Show(s) => shows.push(s.into()),
+                    }
+                }
+                StudioRow {
+                    name: r.name,
+                    network: r.network,
+                    movies,
+                    shows,
+                }
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Home "Hidden gems" (TMDB mode; empty in Legacy mode).
+pub async fn hidden_gem_movies() -> Result<Vec<MovieItem>> {
+    let catalog = state()?.catalog.clone();
+    let now = now_unix();
+    let taste = taste_titles(&history()?, now);
+    run(async move {
+        let movies = catalog
+            .hidden_gems(&taste, &Default::default(), now, RAIL_LIMIT)
+            .await;
+        Ok(movies.into_iter().map(MovieItem::from).collect())
+    })
+    .await
 }
 
 /// "Because you watched X" rail (movies or shows, depending on X).
@@ -365,6 +464,48 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
 mod tests {
     use super::*;
     use phoenix_recommend::engagement;
+
+    #[test]
+    fn home_rows_read_finished_and_hidden_titles() {
+        let now = 1_800_000_000;
+        let mut watched = HistoryEntry {
+            imdb_id: "tt0000001".into(),
+            kind: ContentKind::Movie,
+            title: String::new(),
+            signals: Signals {
+                watched: true,
+                last_activity: now - 86_400,
+                ..Signals::default()
+            },
+        };
+        let almost = HistoryEntry {
+            imdb_id: "tt0000002".into(),
+            signals: Signals {
+                progress: Some(0.95),
+                ..Signals::default()
+            },
+            ..watched.clone()
+        };
+        let started = HistoryEntry {
+            imdb_id: "tt0000003".into(),
+            signals: Signals {
+                progress: Some(0.3),
+                ..Signals::default()
+            },
+            ..watched.clone()
+        };
+        let t = taste_titles(&[watched.clone(), almost, started], now);
+        assert_eq!(
+            t.iter().map(|t| t.finished).collect::<Vec<_>>(),
+            [true, true, false]
+        );
+        assert!(t[0].weight > 0.0);
+        // "Not interested" never counts as taste or as finished.
+        watched.signals.seen_only = true;
+        let t = taste_titles(&[watched], now);
+        assert!(!t[0].finished);
+        assert!(t[0].weight.abs() < f32::EPSILON);
+    }
 
     fn media(id: &str, kind: MediaKind, at: i64) -> StoredMedia {
         StoredMedia {

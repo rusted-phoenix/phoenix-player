@@ -113,6 +113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CastSessionItem dco_decode_cast_session_item(dynamic raw);
 
   @protected
+  CollectionMovie dco_decode_collection_movie(dynamic raw);
+
+  @protected
   EpisodeItem dco_decode_episode_item(dynamic raw);
 
   @protected
@@ -144,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CastDeviceItem> dco_decode_list_cast_device_item(dynamic raw);
+
+  @protected
+  List<CollectionMovie> dco_decode_list_collection_movie(dynamic raw);
 
   @protected
   List<EpisodeItem> dco_decode_list_episode_item(dynamic raw);
@@ -183,6 +189,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<StoredMediaItem> dco_decode_list_stored_media_item(dynamic raw);
+
+  @protected
+  List<StudioRow> dco_decode_list_studio_row(dynamic raw);
 
   @protected
   List<SubtitleItem> dco_decode_list_subtitle_item(dynamic raw);
@@ -324,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StremioAddonInfoItem dco_decode_stremio_addon_info_item(dynamic raw);
+
+  @protected
+  StudioRow dco_decode_studio_row(dynamic raw);
 
   @protected
   SubtitleItem dco_decode_subtitle_item(dynamic raw);
@@ -488,6 +500,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CastSessionItem sse_decode_cast_session_item(SseDeserializer deserializer);
 
   @protected
+  CollectionMovie sse_decode_collection_movie(SseDeserializer deserializer);
+
+  @protected
   EpisodeItem sse_decode_episode_item(SseDeserializer deserializer);
 
   @protected
@@ -523,6 +538,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CastDeviceItem> sse_decode_list_cast_device_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CollectionMovie> sse_decode_list_collection_movie(
     SseDeserializer deserializer,
   );
 
@@ -574,6 +594,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StoredMediaItem> sse_decode_list_stored_media_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<StudioRow> sse_decode_list_studio_row(SseDeserializer deserializer);
 
   @protected
   List<SubtitleItem> sse_decode_list_subtitle_item(
@@ -753,6 +776,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StremioAddonInfoItem sse_decode_stremio_addon_info_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  StudioRow sse_decode_studio_row(SseDeserializer deserializer);
 
   @protected
   SubtitleItem sse_decode_subtitle_item(SseDeserializer deserializer);
@@ -967,6 +993,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_collection_movie(
+    CollectionMovie self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_episode_item(EpisodeItem self, SseSerializer serializer);
 
   @protected
@@ -1005,6 +1037,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_cast_device_item(
     List<CastDeviceItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_collection_movie(
+    List<CollectionMovie> self,
     SseSerializer serializer,
   );
 
@@ -1080,6 +1118,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_stored_media_item(
     List<StoredMediaItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_studio_row(
+    List<StudioRow> self,
     SseSerializer serializer,
   );
 
@@ -1311,6 +1355,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     StremioAddonInfoItem self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_studio_row(StudioRow self, SseSerializer serializer);
 
   @protected
   void sse_encode_subtitle_item(SubtitleItem self, SseSerializer serializer);

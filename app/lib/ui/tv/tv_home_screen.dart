@@ -275,6 +275,16 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     add('top10', l.homeTopTen, _CardShape.poster, [
       for (final (i, m) in feed.topTenMovies.indexed) _movieItem(l, m, '${l.homeKickerCharts} · #${i + 1}'),
     ]);
+    final tmdb = ref.watch(usesTmdbProvider);
+    if (tmdb) {
+      add('collection', l.homeCompleteCollection, _CardShape.poster, [
+        for (final c in ref.watch(collectionMoviesProvider).value ?? const <discover.CollectionMovie>[])
+          _movieItem(l, c.movie, l.homeCollectionNext(c.collection)),
+      ]);
+    }
+    final studios = tmdb ? ref.watch(studioRowsProvider).value ?? const <discover.StudioRow>[] : const <discover.StudioRow>[];
+    final studio = studios.where((r) => !r.network).firstOrNull;
+    final network = studios.where((r) => r.network).firstOrNull;
     add('new', l.homeNewReleases, _CardShape.poster, [
       for (final m in ref.watch(newReleasesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerJustReleased),
@@ -285,9 +295,20 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
           _showItem(l, r.show_, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
+    if (studio != null) {
+      add('studio', l.homeFromStudio(studio.name), _CardShape.poster, [
+        for (final m in studio.movies) _movieItem(l, m, l.homeKickerStudio),
+      ]);
+    }
     add('rediscover', l.homeRediscover, _CardShape.poster, [
       for (final e in ref.watch(rediscoverProvider)) _entryItem(l, e),
     ]);
+    if (tmdb) {
+      add('gems', l.homeHiddenGems, _CardShape.poster, [
+        for (final m in ref.watch(hiddenGemsProvider).value ?? const <MovieItem>[])
+          _movieItem(l, m, l.homeKickerHiddenGems),
+      ]);
+    }
     add('topRated', topRatedTitle(l, tmdb: ref.watch(usesTmdbProvider)), _CardShape.poster, [
       for (final m in ref.watch(topRatedMoviesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerAllTimeGreats),
@@ -295,6 +316,11 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     add('trendingShows', l.homeTrendingSeries, _CardShape.poster, [
       for (final s in feed.trendingShows) _showItem(l, s, l.homeKickerOnAir),
     ]);
+    if (network != null) {
+      add('network', l.homeOnNetwork(network.name), _CardShape.poster, [
+        for (final s in network.shows) _showItem(l, s, l.homeKickerNetwork),
+      ]);
+    }
     return rows;
   }
 

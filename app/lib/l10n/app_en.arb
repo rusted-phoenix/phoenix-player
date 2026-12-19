@@ -587,6 +587,42 @@
   },
   "homeKickerRediscover": "From your favorites",
   "homeRediscover": "Rediscover",
+  "homeCompleteCollection": "Complete the collection",
+  "homeKickerYourSeries": "Your film series",
+  "homeCollectionNext": "Next in {collection}",
+  "@homeCollectionNext": {
+    "description": "Card subtitle in Complete the collection: the film series it belongs to.",
+    "placeholders": {
+      "collection": {
+        "type": "String",
+        "example": "Dune"
+      }
+    }
+  },
+  "homeFromStudio": "From {studio}",
+  "@homeFromStudio": {
+    "description": "Home row of a film studio's movies.",
+    "placeholders": {
+      "studio": {
+        "type": "String",
+        "example": "A24"
+      }
+    }
+  },
+  "homeOnNetwork": "On {network}",
+  "@homeOnNetwork": {
+    "description": "Home row of a TV network's series.",
+    "placeholders": {
+      "network": {
+        "type": "String",
+        "example": "HBO"
+      }
+    }
+  },
+  "homeKickerStudio": "A studio you like",
+  "homeKickerNetwork": "A network you like",
+  "homeHiddenGems": "Hidden gems",
+  "homeKickerHiddenGems": "Well rated, little known",
   "homeRediscoverSaved": "Saved {date}",
   "@homeRediscoverSaved": {
     "description": "Under a Rediscover card: when the title was added to favorites (month and year).",

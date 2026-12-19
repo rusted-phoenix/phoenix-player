@@ -166,6 +166,9 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(topRatedMoviesProvider);
   ref.invalidate(recommendedMoviesProvider);
   ref.invalidate(recommendedShowsProvider);
+  ref.invalidate(collectionMoviesProvider);
+  ref.invalidate(studioRowsProvider);
+  ref.invalidate(hiddenGemsProvider);
   ref.invalidate(similarMoviesProvider);
   ref.invalidate(similarShowsProvider);
   ref.invalidate(showDetailProvider);
@@ -305,6 +308,40 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   ref.watch(recommendationFeedbackProvider);
   try {
     return await discover.recommendedShows();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// TMDB Home "Complete the collection" (ADR 0055; empty in Legacy mode).
+final collectionMoviesProvider = FutureProvider<List<discover.CollectionMovie>>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  ref.watch(recommendationFeedbackProvider);
+  try {
+    return await discover.collectionMovies();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// TMDB Home "From [studio]" / "On [network]" rows (empty in Legacy mode).
+final studioRowsProvider = FutureProvider<List<discover.StudioRow>>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  ref.watch(recommendationFeedbackProvider);
+  try {
+    return await discover.studioRows();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode).
+final hiddenGemsProvider = FutureProvider<List<MovieItem>>((ref) async {
+  ref.watch(tasteSignatureProvider);
+  ref.watch(_discoveryDayProvider);
+  ref.watch(recommendationFeedbackProvider);
+  try {
+    return _withThemes(await discover.hiddenGemMovies());
   } catch (_) {
     return const [];
   }
