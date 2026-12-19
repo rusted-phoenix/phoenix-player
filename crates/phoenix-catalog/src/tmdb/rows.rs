@@ -34,8 +34,16 @@ const GEM_PAGES: u32 = 5;
 /// The user's top movie genres hidden gems lean on.
 const GEM_GENRES: usize = 3;
 /// Genres hidden gems leave out unless the user's top genres include them
-/// (documentary, music, TV movie: well rated by few, they would fill the row).
-const GEM_SKIP_GENRES: [u32; 3] = [99, 10402, 10770];
+/// (animation, documentary, family, music, TV movie: fans rate them high, so
+/// they would fill the row).
+const GEM_SKIP_GENRES: [u32; 5] = [16, 99, 10751, 10402, 10770];
+/// Results on a TMDB discover page.
+const TMDB_PAGE_SIZE: u32 = 20;
+/// Hidden gems are at least this old: a new title's first votes run high.
+const GEM_MIN_AGE_DAYS: i64 = 365;
+/// Series genres a network row leaves out (kids, news, reality, soap, talk):
+/// a network's most popular shows are often these, not its drama.
+const NETWORK_SKIP_GENRES: [u32; 5] = [10762, 10763, 10764, 10766, 10767];
 
 /// A collection's display name: "Dune Collection" → "Dune".
 fn collection_name(name: &str) -> String {
@@ -258,6 +266,11 @@ impl TmdbProvider {
                     } else {
                         Vec::new()
                     },
+                    without_genres: if kind == Kind::Tv {
+                        NETWORK_SKIP_GENRES.to_vec()
+                    } else {
+                        Vec::new()
+                    },
                     ..urls::Discover::default()
                 },
             );
@@ -292,8 +305,9 @@ impl TmdbProvider {
         })
     }
 
-    /// "Hidden gems": well-rated movies few people voted on, leaning on the
-    /// user's top genres; a different page each day.
+    /// "Hidden gems": well-rated movies few people voted on, at least a year
+    /// old, in both of the user's top two genres (any of the top three when
+    /// that finds too few); a different page each day.
     pub(crate) async fn hidden_gems(
         self: &Arc<Self>,
         history: &[TasteTitle],
@@ -321,14 +335,21 @@ impl TmdbProvider {
             .into_iter()
             .filter(|g| !genres.contains(g))
             .collect();
-        let url = |page: u32| {
+        let before = ymd(now - GEM_MIN_AGE_DAYS * 86_400);
+        let url = |page: u32, all: bool| {
             urls::discover(
                 Kind::Movie,
                 &urls::Discover {
                     page,
                     sort: "vote_average.desc",
-                    genres: genres.clone(),
+                    genres: if all {
+                        genres.iter().copied().take(2).collect()
+                    } else {
+                        genres.clone()
+                    },
+                    all_genres: all,
                     without_genres: without.clone(),
+                    date_lte: Some(before.clone()),
                     vote_count_gte: Some(GEM_MIN_VOTES),
                     vote_count_lte: Some(GEM_MAX_VOTES),
                     vote_average_gte_tenths: Some(GEM_SCORE_TENTHS),
@@ -336,16 +357,32 @@ impl TmdbProvider {
                 },
             )
         };
-        let Ok(first) = self.get_json::<Page<ListItem>>(&url(1), LIST_TTL).await else {
+        // Both top genres first; any of the top three if that is too narrow.
+        let mut all = genres.len() >= 2;
+        let mut first = self
+            .get_json::<Page<ListItem>>(&url(1, all), LIST_TTL)
+            .await;
+        if all
+            && first
+                .as_ref()
+                .is_ok_and(|p| usize::try_from(p.total_results).unwrap_or(0) < limit)
+        {
+            all = false;
+            first = self
+                .get_json::<Page<ListItem>>(&url(1, all), LIST_TTL)
+                .await;
+        }
+        let Ok(first) = first else {
             return Vec::new();
         };
-        let pages = first.total_pages.clamp(1, GEM_PAGES);
+        // Only full pages take turns: a short last page would make a short row.
+        let pages = (first.total_results / TMDB_PAGE_SIZE).clamp(1, GEM_PAGES);
         let day = u32::try_from(now.div_euclid(86_400).rem_euclid(i64::from(pages))).unwrap_or(0);
         let rows = if day == 0 {
             first.results
         } else {
             match self
-                .get_json::<Page<ListItem>>(&url(day + 1), LIST_TTL)
+                .get_json::<Page<ListItem>>(&url(day + 1, all), LIST_TTL)
                 .await
             {
                 Ok(p) if !p.results.is_empty() => p.results,
@@ -607,9 +644,9 @@ mod tests {
         let mut routes = vec![
             find(1, false),
             ("/3/movie/1?".into(), 200, film(1, "2020-01-01", "")),
-            ("~/3/discover/movie page=1&".into(), 200, page(&[31, 1], 50)),
-            ("~/3/discover/movie page=2&".into(), 200, page(&[32], 50)),
-            ("~/3/discover/movie page=3&".into(), 200, page(&[33], 50)),
+            ("~/3/discover/movie page=1&".into(), 200, page(&[31, 1], 60)),
+            ("~/3/discover/movie page=2&".into(), 200, page(&[32], 60)),
+            ("~/3/discover/movie page=3&".into(), 200, page(&[33], 60)),
         ];
         for id in 31..=33 {
             routes.push((format!("/3/movie/{id}?"), 200, film(id, "2015-01-01", "")));
@@ -639,13 +676,34 @@ mod tests {
             .unwrap();
         for part in [
             "with_genres=18",
-            "without_genres=99%2C10402%2C10770",
+            "without_genres=16%2C99%2C10751%2C10402%2C10770",
+            "primary_release_date.lte=2026-07-01",
             "vote_count.gte=100",
             "vote_count.lte=1500",
             "vote_average.gte=7.5",
         ] {
             assert!(first.contains(part), "{part} in {first}");
         }
+    }
+
+    #[tokio::test]
+    async fn hidden_gems_skip_a_short_last_page() {
+        let mut routes = vec![
+            // 50 results: two full pages and a short third one.
+            ("~/3/discover/movie page=1&".into(), 200, page(&[31], 50)),
+            ("~/3/discover/movie page=2&".into(), 200, page(&[32], 50)),
+            ("~/3/discover/movie page=3&".into(), 200, page(&[33], 50)),
+        ];
+        for id in 31..=33 {
+            routes.push((format!("/3/movie/{id}?"), 200, film(id, "2015-01-01", "")));
+        }
+        let (p, _) = provider(routes).await;
+        let day2 = 3 * 86_400 * 7_000 + 2 * 86_400;
+        let gems = p.hidden_gems(&[], &HashSet::new(), day2, 20).await;
+        assert_eq!(
+            gems[0].imdb_id, "tt0000031",
+            "day 2 of 2 full pages is page 1"
+        );
     }
 
     #[tokio::test]
