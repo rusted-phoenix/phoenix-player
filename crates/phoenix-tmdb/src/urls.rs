@@ -83,6 +83,8 @@ pub struct Discover {
     pub with_keywords: Vec<u64>,
     /// Release types, `|`-joined (movies, e.g. `"2|3"` = limited or theatrical).
     pub release_types: Option<&'static str>,
+    /// Minimum runtime in minutes (movies only; leaves out shorts).
+    pub runtime_gte: Option<u32>,
 }
 
 /// `/discover/{kind}`.
@@ -156,6 +158,9 @@ pub fn discover(kind: Kind, d: &Discover) -> String {
         }
         if let Some(t) = d.release_types {
             p.push(("with_release_type", t.into()));
+        }
+        if let Some(n) = d.runtime_gte {
+            p.push(("with_runtime.gte", n.to_string()));
         }
     }
     if !d.with_keywords.is_empty() {

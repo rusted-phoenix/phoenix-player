@@ -1125,6 +1125,115 @@ void main() {
       expect(find.byTooltip('Remove favorite'), findsOneWidget);
     });
 
+    for (final tmdb in [true, false]) {
+      testWidgets('DesktopBrowseScreen sorts and years (${tmdb ? 'TMDB' : 'Legacy'})', (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        BrowseQuery? last;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            retry: (_, _) => null,
+            overrides: [
+              usesTmdbProvider.overrideWithValue(tmdb),
+              yearsProvider.overrideWith(
+                (ref, kind) async => tmdb ? const ['2026', '2025', '2020s', '1980s'] : const ['2026', '2025'],
+              ),
+              genresProvider.overrideWith(
+                (ref, kind) async => const [GenreItem(key: 'Horror', title: 'Horror', count: 0)],
+              ),
+              browseProvider.overrideWith2(
+                (q) => _FakeBrowseNotifier(q, (query) async {
+                  last = query;
+                  return const BrowsePage(items: [_sampleMovie], nextPage: null);
+                }),
+              ),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: phoenixLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              theme: phoenixTheme(),
+              home: const Scaffold(body: DesktopBrowseScreen(kind: BrowseKind.movies)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // TMDB: a year menu beside every sort, All years by default.
+        expect(find.text('All years'), tmdb ? findsOneWidget : findsNothing);
+        await tester.tap(find.byTooltip('Sort by'));
+        await tester.pumpAndSettle();
+        expect(find.text('Hidden gems'), tmdb ? findsOneWidget : findsNothing);
+        expect(find.text('Top rated'), tmdb ? findsOneWidget : findsNothing);
+        expect(find.text('Featured'), tmdb ? findsNothing : findsOneWidget);
+        await tester.tap(find.text(tmdb ? 'Top rated' : 'Newest'));
+        await tester.pumpAndSettle();
+
+        if (tmdb) {
+          await tester.tap(find.text('Horror'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Year'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('1980s'));
+          await tester.pumpAndSettle();
+          expect(last, (kind: BrowseKind.movies, keywords: '', sort: SortBy.featured, genre: 'Horror', year: '1980s'));
+          expect(find.text('Horror · Top rated · 1980s'), findsOneWidget);
+        } else {
+          // Legacy's Newest: one year (the newest by default), no genres.
+          expect(find.text('Horror'), findsNothing);
+          expect(find.text('Newest · 2026'), findsOneWidget);
+          expect(last?.sort, SortBy.newest);
+          expect(last?.genre, isNull);
+        }
+      });
+    }
+
+    testWidgets('MobileBrowseScreen picks a decade from the year chip (TMDB)', (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      BrowseQuery? last;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            usesTmdbProvider.overrideWithValue(true),
+            yearsProvider.overrideWith((ref, kind) async => const ['2026', '2020s', '1980s']),
+            genresProvider.overrideWith(
+              (ref, kind) async => const [GenreItem(key: 'Horror', title: 'Horror', count: 0)],
+            ),
+            browseProvider.overrideWith2(
+              (q) => _FakeBrowseNotifier(q, (query) async {
+                last = query;
+                return const BrowsePage(items: [_sampleMovie], nextPage: null);
+              }),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: MobileBrowseScreen(kind: BrowseKind.movies)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('All years'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1980s'));
+      await tester.pumpAndSettle();
+      expect(last?.year, '1980s');
+      // Genres still apply alongside the year.
+      await tester.tap(find.text('Horror'));
+      await tester.pumpAndSettle();
+      expect(last?.genre, 'Horror');
+      expect(last?.year, '1980s');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('DesktopSearchScreen shows movies and series together', (tester) async {
       tester.view.physicalSize = const Size(1440, 1000);
       tester.view.devicePixelRatio = 1.0;
@@ -2785,7 +2894,7 @@ void main() {
 
     test('Switching the metadata source invalidates Movies & Series browse providers', () async {
       var builds = 0;
-      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null);
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null);
       final container = ProviderContainer(
         overrides: [
           browseProvider(q).overrideWith(

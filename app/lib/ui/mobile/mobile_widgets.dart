@@ -76,11 +76,14 @@ class MobilePageTitle extends StatelessWidget {
 /// Selectable glass capsule (genres, seasons, quality filters); the accent
 /// marks only the selected one.
 class MobileChip extends StatelessWidget {
-  const MobileChip({super.key, required this.label, required this.active, required this.onTap});
+  const MobileChip({super.key, required this.label, required this.active, required this.onTap, this.trailingIcon});
 
   final String label;
   final bool active;
   final VoidCallback onTap;
+
+  /// After the label, e.g. a chevron on a chip that opens a picker.
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -99,13 +102,26 @@ class MobileChip extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 36),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: active ? PhoenixColors.accent : PhoenixColors.textSecondary,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  fontSize: PhoenixType.small,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: active ? PhoenixColors.accent : PhoenixColors.textSecondary,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      fontSize: PhoenixType.small,
+                    ),
+                  ),
+                  if (trailingIcon != null) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      trailingIcon,
+                      size: 16,
+                      color: active ? PhoenixColors.accent : PhoenixColors.textSecondary,
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

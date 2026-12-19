@@ -560,6 +560,30 @@ abstract class AppLocalizations {
   /// **'Featured'**
   String get sortFeatured;
 
+  /// No description provided for @sortTopRated.
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get sortTopRated;
+
+  /// Browse sort (TMDB): well rated by few voters.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden gems'**
+  String get sortHiddenGems;
+
+  /// No description provided for @filterAllYears.
+  ///
+  /// In en, this message translates to:
+  /// **'All years'**
+  String get filterAllYears;
+
+  /// A decade in the browse year menu, e.g. 1980s.
+  ///
+  /// In en, this message translates to:
+  /// **'{decade}s'**
+  String browseDecade(String decade);
+
   /// No description provided for @sortYear.
   ///
   /// In en, this message translates to:

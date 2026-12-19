@@ -46,6 +46,10 @@ final uiModeProvider = Provider<UiMode>((ref) {
 
 /// Active filter state for a browse section (owned in Riverpod so the desktop
 /// top bar and mobile filter sheets stay synchronized with the grid).
+///
+/// TMDB mode combines every sort with a genre and a year or decade. Legacy
+/// mode (the Stremio catalog) has three fixed lists: Newest takes a year
+/// instead of a genre, and the others take no year.
 class BrowseFilterState {
   const BrowseFilterState({
     this.keywords = '',
@@ -57,15 +61,29 @@ class BrowseFilterState {
   final String keywords;
   final SortBy sort;
 
-  /// Genre for Popular and Featured (`null` = all).
+  /// Genre (`null` = all).
   final String? genre;
 
-  /// Year for Newest (`null` = the newest the catalog offers). The catalog's
-  /// Newest list takes a year instead of a genre, so the two are kept apart.
+  /// Year (`"2024"`) or, with TMDB, decade (`"2010s"`). `null` = all years
+  /// with TMDB, the newest year for Legacy's Newest.
   final String? year;
 
-  /// Whether the year picker replaces the genre filter.
-  bool get picksYear => sort == SortBy.newest;
+  /// The sort this mode offers: Hidden gems is TMDB's.
+  SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.hiddenGems ? SortBy.popular : sort;
+
+  /// Whether the year menu shows (with TMDB for every sort).
+  bool showsYear({required bool tmdb}) => tmdb || sortFor(tmdb: tmdb) == SortBy.newest;
+
+  /// Whether the genre filter shows (Legacy's Newest takes a year instead).
+  bool showsGenres({required bool tmdb}) => tmdb || sortFor(tmdb: tmdb) != SortBy.newest;
+
+  /// The year to ask for: Legacy only takes single years, and only on Newest.
+  String? yearFor({required bool tmdb}) {
+    if (!showsYear(tmdb: tmdb)) return null;
+    final y = year;
+    if (y == null || tmdb) return y;
+    return RegExp(r'^\d{4}$').hasMatch(y) ? y : null;
+  }
 
   BrowseFilterState copyWith({
     String? keywords,
@@ -81,14 +99,18 @@ class BrowseFilterState {
     );
   }
 
-  BrowseQuery toQuery(BrowseKind kind) => (
+  BrowseQuery toQuery(BrowseKind kind, {required bool tmdb}) => (
         kind: kind,
         keywords: keywords,
-        sort: sort,
-        // The catalog takes Newest's year in its `genre` field.
-        genre: picksYear ? year : genre,
+        sort: sortFor(tmdb: tmdb),
+        genre: showsGenres(tmdb: tmdb) ? genre : null,
+        year: yearFor(tmdb: tmdb),
       );
 }
+
+/// The sorts a browse page offers in this mode.
+List<SortBy> browseSorts({required bool tmdb}) =>
+    tmdb ? SortBy.values : const [SortBy.popular, SortBy.newest, SortBy.featured];
 
 class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   BrowseFilterNotifier(this.kind);
@@ -1394,8 +1416,18 @@ String formatTimestamp(int seconds) {
 }
 
 /// Human-readable sort label shared across desktop and mobile.
-String sortLabel(AppLocalizations l, SortBy s) => switch (s) {
+String sortLabel(AppLocalizations l, SortBy s, {bool tmdb = false}) => switch (s) {
       SortBy.popular => l.sortPopular,
       SortBy.newest => l.sortNewest,
-      SortBy.featured => l.sortFeatured,
+      // The same list: TMDB's top rated is the honest name there.
+      SortBy.featured => tmdb ? l.sortTopRated : l.sortFeatured,
+      SortBy.hiddenGems => l.sortHiddenGems,
     };
+
+/// A year menu entry: a year as is, a decade (`"2010s"`) in the UI language,
+/// `null` as All years.
+String yearLabel(AppLocalizations l, String? year) {
+  if (year == null) return l.filterAllYears;
+  final decade = RegExp(r'^(\d{4})s$').firstMatch(year);
+  return decade == null ? year : l.browseDecade(decade.group(1)!);
+}

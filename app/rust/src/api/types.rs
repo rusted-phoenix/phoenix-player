@@ -8,10 +8,13 @@ use phoenix_core as core;
 pub enum SortBy {
     /// Most popular right now.
     Popular,
-    /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
+    /// Newest releases. Cinemeta: one year at a time (`year`, see `list_years`);
+    /// TMDB: newest first, any genre and year or decade.
     Newest,
-    /// The catalog's curated picks.
+    /// The catalog's curated picks; "Top rated" with TMDB.
     Featured,
+    /// Well rated by few voters (TMDB; Cinemeta serves its curated picks).
+    HiddenGems,
 }
 
 /// A catalog genre and how many titles it contains.
@@ -39,6 +42,7 @@ impl From<SortBy> for phoenix_catalog::Sort {
             SortBy::Popular => Sort::Popular,
             SortBy::Newest => Sort::Newest,
             SortBy::Featured => Sort::Featured,
+            SortBy::HiddenGems => Sort::HiddenGems,
         }
     }
 }

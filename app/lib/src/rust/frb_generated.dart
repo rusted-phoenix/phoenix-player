@@ -211,6 +211,7 @@ abstract class RustLibApi extends BaseApi {
     required SortBy sort,
     String? keywords,
     String? genre,
+    String? year,
   });
 
   List<NetInterfaceItem> crateApiStreamListNetworkInterfaces();
@@ -220,6 +221,7 @@ abstract class RustLibApi extends BaseApi {
     required SortBy sort,
     String? keywords,
     String? genre,
+    String? year,
   });
 
   Future<TorrentListingItem> crateApiStreamListTorrentFiles({
@@ -1613,6 +1615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required SortBy sort,
     String? keywords,
     String? genre,
+    String? year,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1622,6 +1625,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_sort_by(sort, serializer);
           sse_encode_opt_String(keywords, serializer);
           sse_encode_opt_String(genre, serializer);
+          sse_encode_opt_String(year, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1634,7 +1638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiCatalogListMoviesConstMeta,
-        argValues: [page, sort, keywords, genre],
+        argValues: [page, sort, keywords, genre, year],
         apiImpl: this,
       ),
     );
@@ -1642,7 +1646,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCatalogListMoviesConstMeta => const TaskConstMeta(
     debugName: "list_movies",
-    argNames: ["page", "sort", "keywords", "genre"],
+    argNames: ["page", "sort", "keywords", "genre", "year"],
   );
 
   @override
@@ -1673,6 +1677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required SortBy sort,
     String? keywords,
     String? genre,
+    String? year,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1682,6 +1687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_sort_by(sort, serializer);
           sse_encode_opt_String(keywords, serializer);
           sse_encode_opt_String(genre, serializer);
+          sse_encode_opt_String(year, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1694,7 +1700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiCatalogListShowsConstMeta,
-        argValues: [page, sort, keywords, genre],
+        argValues: [page, sort, keywords, genre, year],
         apiImpl: this,
       ),
     );
@@ -1702,7 +1708,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCatalogListShowsConstMeta => const TaskConstMeta(
     debugName: "list_shows",
-    argNames: ["page", "sort", "keywords", "genre"],
+    argNames: ["page", "sort", "keywords", "genre", "year"],
   );
 
   @override

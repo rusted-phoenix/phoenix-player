@@ -32,6 +32,7 @@ enum SortArg {
     Popular,
     Newest,
     Featured,
+    HiddenGems,
 }
 
 impl From<SortArg> for Sort {
@@ -40,6 +41,7 @@ impl From<SortArg> for Sort {
             SortArg::Popular => Sort::Popular,
             SortArg::Newest => Sort::Newest,
             SortArg::Featured => Sort::Featured,
+            SortArg::HiddenGems => Sort::HiddenGems,
         }
     }
 }
@@ -63,6 +65,9 @@ enum Command {
         /// Genre filter (e.g. "Action").
         #[arg(long)]
         genre: Option<String>,
+        /// Year ("2024") or, with TMDB, decade ("2010s").
+        #[arg(long)]
+        year: Option<String>,
     },
     /// List or search shows.
     Shows {
@@ -328,6 +333,7 @@ async fn run(cli: Cli) -> Result<()> {
             limit,
             sort,
             genre,
+            year,
         } => {
             let q = ListQuery {
                 page,
@@ -335,6 +341,7 @@ async fn run(cli: Cli) -> Result<()> {
                 keywords: search,
                 sort: sort.into(),
                 genre,
+                year,
                 ..ListQuery::default()
             };
             let movies = catalog.movies(&q).await?;

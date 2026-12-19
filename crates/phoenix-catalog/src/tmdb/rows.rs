@@ -24,11 +24,11 @@ const STUDIO_VOTES: u32 = 100;
 /// A studio row with fewer titles than this is not shown.
 const ROW_MIN: usize = 5;
 /// Hidden gems: TMDB score floor, in tenths.
-const GEM_SCORE_TENTHS: u8 = 75;
+pub(super) const GEM_SCORE_TENTHS: u8 = 75;
 /// Hidden gems: vote window (well rated by few).
-const GEM_MIN_VOTES: u32 = 100;
+pub(super) const GEM_MIN_VOTES: u32 = 100;
 /// See [`GEM_MIN_VOTES`].
-const GEM_MAX_VOTES: u32 = 1500;
+pub(super) const GEM_MAX_VOTES: u32 = 1500;
 /// Hidden gems rotate over this many pages, one a day.
 const GEM_PAGES: u32 = 5;
 /// The user's top movie genres hidden gems lean on.
@@ -36,11 +36,14 @@ const GEM_GENRES: usize = 3;
 /// Genres hidden gems leave out unless the user's top genres include them
 /// (animation, documentary, family, music, TV movie: fans rate them high, so
 /// they would fill the row).
-const GEM_SKIP_GENRES: [u32; 5] = [16, 99, 10751, 10402, 10770];
+pub(super) const GEM_SKIP_GENRES: [u32; 5] = [16, 99, 10751, 10402, 10770];
 /// Results on a TMDB discover page.
 const TMDB_PAGE_SIZE: u32 = 20;
+/// Hidden gems are feature length: well-loved shorts (music videos, short
+/// films) would otherwise fill the row.
+pub(super) const GEM_MIN_RUNTIME: u32 = 60;
 /// Hidden gems are at least this old: a new title's first votes run high.
-const GEM_MIN_AGE_DAYS: i64 = 365;
+pub(super) const GEM_MIN_AGE_DAYS: i64 = 365;
 /// Series genres a network row leaves out (kids, news, reality, soap, talk):
 /// a network's most popular shows are often these, not its drama.
 const NETWORK_SKIP_GENRES: [u32; 5] = [10762, 10763, 10764, 10766, 10767];
@@ -353,6 +356,7 @@ impl TmdbProvider {
                     vote_count_gte: Some(GEM_MIN_VOTES),
                     vote_count_lte: Some(GEM_MAX_VOTES),
                     vote_average_gte_tenths: Some(GEM_SCORE_TENTHS),
+                    runtime_gte: Some(GEM_MIN_RUNTIME),
                     ..urls::Discover::default()
                 },
             )
@@ -681,6 +685,7 @@ mod tests {
             "vote_count.gte=100",
             "vote_count.lte=1500",
             "vote_average.gte=7.5",
+            "with_runtime.gte=60",
         ] {
             assert!(first.contains(part), "{part} in {first}");
         }

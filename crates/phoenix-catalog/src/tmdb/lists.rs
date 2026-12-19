@@ -1,7 +1,7 @@
 //! Browse lists, search, discovery listings and the Home rails on TMDB.
 
 use super::map::{self, FromDetails};
-use super::{LIST_TTL, TmdbProvider, kind_of};
+use super::{LIST_TTL, TmdbProvider, kind_of, rows};
 use crate::{
     CatalogError, DiscoverSource, Genre, ListQuery, Page, ProfiledTitle, Section, Sort, Title,
     discover,
@@ -15,8 +15,10 @@ use std::time::Duration;
 const SEARCH_TAKE: usize = 10;
 /// A person's best-known titles added to a search.
 const PERSON_TAKE: usize = 20;
-/// Votes a title needs for "Featured".
+/// Votes a title needs for "Top rated" (`Sort::Featured`).
 const FEATURED_VOTES: u32 = 1000;
+/// "Top rated" within one year: fewer titles have had time to gather votes.
+const FEATURED_YEAR_VOTES: u32 = 300;
 /// Votes a movie needs for "Top rated" (well-voted all-time greats).
 pub(crate) const TOP_RATED_VOTES: u32 = 5000;
 /// Votes a new release needs (keeps out obscure titles).
@@ -54,11 +56,45 @@ fn query_genre(q: &ListQuery) -> Option<&str> {
         .filter(|g| !g.is_empty() && !g.eq_ignore_ascii_case("all"))
 }
 
-/// A four-digit year given as Newest's "genre" (as with Cinemeta).
-fn query_year(q: &ListQuery) -> Option<u16> {
-    query_genre(q)
-        .filter(|g| g.len() == 4)
-        .and_then(|g| g.parse().ok())
+/// A browse year filter: one calendar year or a decade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum YearRange {
+    /// One calendar year.
+    Year(u16),
+    /// Ten years from this one (`2010` = 2010–2019).
+    Decade(u16),
+}
+
+impl YearRange {
+    /// `"2024"` or `"2010s"`; anything else is no filter.
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        let s = s.trim();
+        let digits = |d: &str| d.len() == 4 && d.bytes().all(|b| b.is_ascii_digit());
+        if let Some(d) = s.strip_suffix('s').filter(|d| digits(d)) {
+            let y: u16 = d.parse().ok()?;
+            return (y % 10 == 0).then_some(Self::Decade(y));
+        }
+        digits(s).then(|| s.parse().ok().map(Self::Year)).flatten()
+    }
+
+    /// First and last day, `YYYY-MM-DD`.
+    fn bounds(self) -> (String, String) {
+        let (from, to) = match self {
+            Self::Year(y) => (y, y),
+            Self::Decade(y) => (y, y.saturating_add(9)),
+        };
+        (format!("{from:04}-01-01"), format!("{to:04}-12-31"))
+    }
+}
+
+/// The year filter of a query (`None` = all years).
+fn query_year(q: &ListQuery) -> Option<YearRange> {
+    q.year.as_deref().and_then(YearRange::parse)
+}
+
+/// The earlier of two `YYYY-MM-DD` dates.
+fn earlier(a: String, b: String) -> String {
+    if a <= b { a } else { b }
 }
 
 /// The URL of one list page for a browse query (no search text).
@@ -66,44 +102,102 @@ pub(crate) fn list_url(
     kind: Kind,
     sort: Sort,
     genre: Option<&str>,
-    year: Option<u16>,
+    year: Option<YearRange>,
     page: u32,
     now: i64,
 ) -> String {
     let genre_ids = genre.map(|g| genres::tmdb_ids(kind, g)).unwrap_or_default();
+    let (date_gte, date_lte) = year.map(YearRange::bounds).unzip();
+    let range = urls::Discover {
+        page,
+        genres: genre_ids.clone(),
+        date_gte,
+        date_lte,
+        ..urls::Discover::default()
+    };
     match sort {
-        Sort::Popular if genre_ids.is_empty() => urls::trending(kind, page),
+        // Trending takes no filters; TMDB's popularity is recent interest too.
+        Sort::Popular if genre_ids.is_empty() && year.is_none() => urls::trending(kind, page),
         Sort::Popular => urls::discover(
             kind,
             &urls::Discover {
-                page,
-                genres: genre_ids,
                 sort: "popularity.desc",
-                ..urls::Discover::default()
+                ..range
             },
         ),
-        Sort::Newest => urls::discover(
-            kind,
-            &urls::Discover {
-                page,
-                year: Some(year.unwrap_or_else(|| discover::year_of(now))),
-                date_lte: Some(ymd(now)),
-                sort: "popularity.desc",
-                release_types: (kind == Kind::Movie).then_some("2|3|4"),
-                ..urls::Discover::default()
-            },
-        ),
+        Sort::Newest => {
+            let today = ymd(now);
+            urls::discover(
+                kind,
+                &urls::Discover {
+                    sort: match kind {
+                        Kind::Movie => "primary_release_date.desc",
+                        Kind::Tv => "first_air_date.desc",
+                    },
+                    date_lte: Some(
+                        range
+                            .date_lte
+                            .clone()
+                            .map_or(today.clone(), |d| earlier(d, today)),
+                    ),
+                    vote_count_gte: Some(NEW_RELEASE_VOTES),
+                    release_types: (kind == Kind::Movie).then_some("2|3|4"),
+                    ..range
+                },
+            )
+        }
         Sort::Featured => urls::discover(
             kind,
             &urls::Discover {
-                page,
-                genres: genre_ids,
                 sort: "vote_average.desc",
-                vote_count_gte: Some(FEATURED_VOTES),
-                ..urls::Discover::default()
+                vote_count_gte: Some(if matches!(year, Some(YearRange::Year(_))) {
+                    FEATURED_YEAR_VOTES
+                } else {
+                    FEATURED_VOTES
+                }),
+                ..range
+            },
+        ),
+        // Most talked about first: by score, a small fan base's 9.8 led.
+        Sort::HiddenGems => urls::discover(
+            kind,
+            &urls::Discover {
+                sort: "popularity.desc",
+                runtime_gte: Some(rows::GEM_MIN_RUNTIME),
+                vote_count_gte: Some(rows::GEM_MIN_VOTES),
+                vote_count_lte: Some(rows::GEM_MAX_VOTES),
+                vote_average_gte_tenths: Some(rows::GEM_SCORE_TENTHS),
+                // A picked genre is never left out.
+                without_genres: if genre_ids.is_empty() {
+                    rows::GEM_SKIP_GENRES.to_vec()
+                } else {
+                    Vec::new()
+                },
+                // A new title's first votes run high: a year old, unless a
+                // year or decade was picked.
+                date_lte: range
+                    .date_lte
+                    .clone()
+                    .or_else(|| Some(ymd(now - rows::GEM_MIN_AGE_DAYS * 86_400))),
+                ..range
             },
         ),
     }
+}
+
+/// Home New Releases' source: one year's released titles, most popular first.
+fn new_in_url(kind: Kind, year: u16, page: u32, now: i64) -> String {
+    urls::discover(
+        kind,
+        &urls::Discover {
+            page,
+            year: Some(year),
+            date_lte: Some(ymd(now)),
+            sort: "popularity.desc",
+            release_types: (kind == Kind::Movie).then_some("2|3|4"),
+            ..urls::Discover::default()
+        },
+    )
 }
 
 /// Whether every word of `query` is in `name` (case-insensitive).
@@ -251,7 +345,7 @@ impl TmdbProvider {
                 .await
                 .map(|p| p.results),
             DiscoverSource::NewIn { year, page } => self
-                .page(&list_url(k, Sort::Newest, None, Some(*year), *page, now))
+                .page(&new_in_url(k, *year, *page, now))
                 .await
                 .map(|p| p.results),
             DiscoverSource::Search(q) => self.search_rows(k, q).await.map(|mut r| {
@@ -339,10 +433,22 @@ impl TmdbProvider {
     }
 }
 
-/// Years Newest can show, newest first.
+/// Single years the year menu lists before its decades.
+const RECENT_YEARS: u16 = 10;
+/// The oldest decade the year menu lists.
+const FIRST_DECADE: u16 = 1920;
+
+/// The browse year menu, newest first: the last ten years, then every decade
+/// back to the 1920s (`"2026"` … `"2017"`, `"2020s"` … `"1920s"`).
 pub(crate) fn years(now: i64) -> Vec<String> {
     let this = discover::year_of(now);
-    (1900..=this).rev().map(|y| y.to_string()).collect()
+    let recent = (this.saturating_sub(RECENT_YEARS - 1)..=this)
+        .rev()
+        .map(|y| y.to_string());
+    let decades = (FIRST_DECADE / 10..=this / 10)
+        .rev()
+        .map(|d| format!("{}s", d * 10));
+    recent.chain(decades).collect()
 }
 
 /// Genres for the Browse filter.
@@ -379,15 +485,111 @@ mod tests {
     }
 
     #[test]
-    fn newest_sort_builds_released_only_query() {
+    fn newest_is_newest_first_across_all_years_with_genres() {
         let now = 1_797_638_400; // 2026-12-19
-        let u = list_url(Kind::Movie, Sort::Newest, None, None, 1, now);
-        assert!(u.contains("primary_release_year=2026"), "{u}");
+        let u = list_url(Kind::Movie, Sort::Newest, Some("Horror"), None, 1, now);
+        assert!(u.contains("sort_by=primary_release_date.desc"), "{u}");
         assert!(u.contains("primary_release_date.lte=2026-12-19"), "{u}");
+        assert!(!u.contains("primary_release_date.gte"), "{u}");
+        assert!(u.contains("with_genres=27"), "{u}");
+        assert!(u.contains("vote_count.gte=20"), "{u}");
         assert!(u.contains("with_release_type=2%7C3%7C4"), "{u}");
-        let y = list_url(Kind::Tv, Sort::Newest, None, Some(2019), 2, now);
+        // A year caps at today; a past decade at its own end.
+        let y = list_url(
+            Kind::Tv,
+            Sort::Newest,
+            None,
+            YearRange::parse("2026"),
+            2,
+            now,
+        );
+        assert!(y.contains("sort_by=first_air_date.desc"), "{y}");
+        assert!(y.contains("first_air_date.gte=2026-01-01"), "{y}");
+        assert!(y.contains("first_air_date.lte=2026-12-19"), "{y}");
+        assert!(y.contains("page=2"), "{y}");
+        let d = list_url(
+            Kind::Movie,
+            Sort::Newest,
+            None,
+            YearRange::parse("1980s"),
+            1,
+            now,
+        );
+        assert!(d.contains("primary_release_date.gte=1980-01-01"), "{d}");
+        assert!(d.contains("primary_release_date.lte=1989-12-31"), "{d}");
+    }
+
+    #[test]
+    fn home_new_releases_keep_one_year_by_popularity() {
+        let now = 1_797_638_400;
+        let u = new_in_url(Kind::Movie, 2026, 1, now);
+        assert!(u.contains("primary_release_year=2026"), "{u}");
+        assert!(u.contains("sort_by=popularity.desc"), "{u}");
+        assert!(u.contains("primary_release_date.lte=2026-12-19"), "{u}");
+    }
+
+    #[test]
+    fn year_filters_parse_years_and_decades_only() {
+        assert_eq!(YearRange::parse("2024"), Some(YearRange::Year(2024)));
+        assert_eq!(YearRange::parse(" 1980s "), Some(YearRange::Decade(1980)));
+        for bad in ["", "all", "1985s", "24", "20245", "horror"] {
+            assert_eq!(YearRange::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn year_menu_lists_ten_years_then_decades() {
+        let y = years(1_797_638_400);
+        assert_eq!(y[..3], ["2026", "2025", "2024"]);
+        assert_eq!(y[9], "2017");
+        assert_eq!(y[10], "2020s");
+        assert_eq!(y.last().map(String::as_str), Some("1920s"));
+        assert_eq!(y.len(), 10 + 11);
+    }
+
+    #[test]
+    fn popular_with_a_year_leaves_trending() {
+        let u = list_url(
+            Kind::Movie,
+            Sort::Popular,
+            None,
+            YearRange::parse("1990s"),
+            1,
+            0,
+        );
         assert!(
-            y.contains("first_air_date_year=2019") && y.contains("page=2"),
+            u.contains("/discover/movie") && u.contains("sort_by=popularity.desc"),
+            "{u}"
+        );
+        assert!(u.contains("primary_release_date.gte=1990-01-01"), "{u}");
+    }
+
+    #[test]
+    fn hidden_gems_are_a_year_old_unless_a_year_is_picked() {
+        let now = 1_797_638_400;
+        let u = list_url(Kind::Movie, Sort::HiddenGems, None, None, 1, now);
+        for part in [
+            "sort_by=popularity.desc",
+            "with_runtime.gte=60",
+            "vote_count.gte=100",
+            "vote_count.lte=1500",
+            "vote_average.gte=7.5",
+            "without_genres=16%2C99%2C10751%2C10402%2C10770",
+            "primary_release_date.lte=2025-12-19",
+        ] {
+            assert!(u.contains(part), "{part} in {u}");
+        }
+        let y = list_url(
+            Kind::Movie,
+            Sort::HiddenGems,
+            Some("Animation"),
+            YearRange::parse("2026"),
+            1,
+            now,
+        );
+        assert!(y.contains("primary_release_date.lte=2026-12-31"), "{y}");
+        assert!(
+            y.contains("with_genres=16") && !y.contains("without_genres"),
             "{y}"
         );
     }
@@ -415,6 +617,27 @@ mod tests {
                 && u.contains("with_genres=28"),
             "{u}"
         );
+        let y = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            None,
+            YearRange::parse("2025"),
+            1,
+            0,
+        );
+        assert!(
+            y.contains("vote_count.gte=300"),
+            "a single year needs fewer votes: {y}"
+        );
+        let d = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            None,
+            YearRange::parse("1980s"),
+            1,
+            0,
+        );
+        assert!(d.contains("vote_count.gte=1000"), "{d}");
     }
 
     #[test]

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/metadata_source.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
@@ -68,7 +69,7 @@ Future<void> warmUpBrowsePosters(
 }) async {
   for (final kind in BrowseKind.values) {
     if (!context.mounted) return;
-    final query = ref.read(browseFilterProvider(kind)).toQuery(kind);
+    final query = ref.read(browseFilterProvider(kind)).toQuery(kind, tmdb: ref.read(usesTmdbProvider));
     final BrowsePage page;
     try {
       page = await ref.read(browseProvider(query).future);
@@ -99,24 +100,29 @@ class DesktopBrowseScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filter = ref.watch(browseFilterProvider(kind));
-    final query = filter.toQuery(kind);
+    final tmdb = ref.watch(usesTmdbProvider);
+    final query = filter.toQuery(kind, tmdb: tmdb);
     final page = ref.watch(browseProvider(query));
 
     final l = context.l10n;
     final kicker = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
-    // Newest shows one year: the picked one, else the newest the catalog has.
-    final year = filter.year ?? years.firstOrNull;
+    final sort = filter.sortFor(tmdb: tmdb);
+    final sortName = sortLabel(l, sort, tmdb: tmdb);
+    final showsYear = filter.showsYear(tmdb: tmdb);
+    final showsGenres = filter.showsGenres(tmdb: tmdb);
+    // TMDB: null is All years. Legacy's Newest shows one year: the picked
+    // one, else the newest the catalog has.
+    final year = tmdb ? query.year : query.year ?? years.firstOrNull;
+    final genre = showsGenres ? filter.genre : null;
     final heading = filter.keywords.isNotEmpty
         ? l.searchHeading(filter.keywords)
-        : filter.picksYear
-            ? year == null
-                ? sortLabel(l, filter.sort)
-                : '${sortLabel(l, filter.sort)} · $year'
-            : filter.genre != null
-                ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
-                : sortLabel(l, filter.sort);
+        : [
+            if (genre != null) genreLabel(l, genre),
+            sortName,
+            if (showsYear && year != null) yearLabel(l, year),
+          ].join(' · ');
     final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
     final first = page.value?.items.firstOrNull;
@@ -202,15 +208,19 @@ class DesktopBrowseScreen extends ConsumerWidget {
                                   ],
                                 ),
                               ),
-                              if (filter.picksYear && year != null) ...[
-                                BrowseYearMenu(years: years, selected: year, onSelected: filterNotifier.setYear),
+                              if (showsYear && (tmdb || year != null)) ...[
+                                BrowseYearMenu(
+                                  years: [if (tmdb) null, ...years],
+                                  selected: year,
+                                  onSelected: filterNotifier.setYear,
+                                ),
                                 const SizedBox(width: 8),
                               ],
-                              BrowseSortMenu(selected: filter.sort, onSelected: filterNotifier.setSort),
+                              BrowseSortMenu(selected: sort, tmdb: tmdb, onSelected: filterNotifier.setSort),
                             ],
                           ),
-                          // Newest can't be filtered by genre (the catalog takes a year there).
-                          if (genres.isNotEmpty && !filter.picksYear) ...[
+                          // Legacy's Newest can't be filtered by genre (the catalog takes a year there).
+                          if (genres.isNotEmpty && showsGenres) ...[
                             const SizedBox(height: 18),
                             // Genres as one row of glass chips (ember = active).
                             Wrap(
@@ -610,7 +620,7 @@ class DesktopSearchScreen extends ConsumerWidget {
   }
 
   static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
-      (kind: kind, keywords: q, sort: SortBy.popular, genre: null);
+      (kind: kind, keywords: q, sort: SortBy.popular, genre: null, year: null);
 
   Widget _section(
     BuildContext context,

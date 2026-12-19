@@ -436,6 +436,19 @@ fn list_genre(query: &ListQuery) -> Option<String> {
         .map(normalize_genre)
 }
 
+/// Newest's year: the query's year when it is one (a decade or none is not),
+/// else a year given as its genre (the catalog's own form).
+fn newest_year(query: &ListQuery) -> Option<String> {
+    let is_year = |y: &str| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit());
+    query
+        .year
+        .as_deref()
+        .map(str::trim)
+        .filter(|y| is_year(y))
+        .map(str::to_owned)
+        .or_else(|| list_genre(query).filter(|g| is_year(g)))
+}
+
 /// The search text of a list query, if any.
 fn list_keywords(query: &ListQuery) -> Option<&str> {
     query
@@ -456,10 +469,11 @@ fn catalog_url(base: &str, kind: &str, query: &ListQuery, page: u32) -> String {
 
     let (catalog_id, genre) = match query.sort {
         Sort::Popular => ("top", list_genre(query)),
-        Sort::Featured => ("imdbRating", list_genre(query)),
+        // Hidden gems is TMDB's; the curated list is the nearest Cinemeta has.
+        Sort::Featured | Sort::HiddenGems => ("imdbRating", list_genre(query)),
         // The manifest makes `genre` required on `year`, and its values are
         // years; `fetch_list` fills in the newest one when none was picked.
-        Sort::Newest => ("year", list_genre(query)),
+        Sort::Newest => ("year", newest_year(query)),
     };
 
     let mut extras = Vec::new();
@@ -576,7 +590,7 @@ async fn fetch_list<T>(
     let defaulted;
     let query = if query.sort == Sort::Newest
         && list_keywords(query).is_none()
-        && list_genre(query).is_none()
+        && newest_year(query).is_none()
     {
         let Some(year) = fetch_years(http, cache, cooldown, base, kind)
             .await?
@@ -589,7 +603,7 @@ async fn fetch_list<T>(
             });
         };
         defaulted = ListQuery {
-            genre: Some(year),
+            year: Some(year),
             ..query.clone()
         };
         &defaulted
@@ -1546,6 +1560,28 @@ mod tests {
         assert_eq!(
             url(Sort::Featured, 3),
             format!("{BASE}/catalog/movie/imdbRating/skip=100.json")
+        );
+        assert_eq!(
+            url(Sort::HiddenGems, 1),
+            format!("{BASE}/catalog/movie/imdbRating.json"),
+            "TMDB's hidden gems fall back to the curated list"
+        );
+    }
+
+    #[test]
+    fn newest_reads_its_year_from_the_year_field() {
+        let mut q = query(Sort::Newest, Some("horror"));
+        q.year = Some("2024".into());
+        assert_eq!(
+            catalog_url(BASE, "movie", &q, 1),
+            format!("{BASE}/catalog/movie/year/genre=2024.json")
+        );
+        // A decade (TMDB's) or a genre is no year: the newest year is filled in.
+        q.year = Some("2010s".into());
+        assert_eq!(newest_year(&q), None);
+        assert_eq!(
+            newest_year(&query(Sort::Newest, Some("2025"))),
+            Some("2025".into())
         );
     }
 

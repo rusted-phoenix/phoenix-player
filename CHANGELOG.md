@@ -10,11 +10,13 @@ also its release notes on GitHub.
 ### Added
 
 - New Home rows with TMDB: Complete the collection (the next films of a series you started), From a studio and On a network you watch a lot, and Hidden gems (well rated, little known; a new set each day). They are not shown with Cinemeta.
+- Movies and Series with TMDB: sort by Popular, Newest, Top rated or Hidden gems, filter by genre with every sort, and pick a year or a decade (e.g. Top rated horror of the 1980s). Newest now lists the latest releases first. With Cinemeta the lists stay as they were.
 - When the metadata source isn't answering, Home says which one, with Retry, a one-click switch from Cinemeta to TMDB, and a shortcut to the metadata source settings.
 - Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
 
 ### Changed
 
+- Hidden gems on Home leaves out short films.
 - Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". Series keep the episode numbering your addons and watch history use.
 
 ### Removed

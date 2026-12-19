@@ -544,11 +544,15 @@ enum SortBy {
   /// Most popular right now.
   popular,
 
-  /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
+  /// Newest releases. Cinemeta: one year at a time (`year`, see `list_years`);
+  /// TMDB: newest first, any genre and year or decade.
   newest,
 
-  /// The catalog's curated picks.
+  /// The catalog's curated picks; "Top rated" with TMDB.
   featured,
+
+  /// Well rated by few voters (TMDB; Cinemeta serves its curated picks).
+  hiddenGems,
 }
 
 /// One torrent for a movie/episode.

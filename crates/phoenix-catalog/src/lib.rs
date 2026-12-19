@@ -212,8 +212,10 @@ pub enum Sort {
     /// year as this list's `genre` (see [`CatalogClient::years`]); without one
     /// the newest year is used. It can't be filtered by genre.
     Newest,
-    /// The catalog's curated picks (`imdbRating`).
+    /// The catalog's curated picks (`imdbRating`); "Top rated" with TMDB.
     Featured,
+    /// Well rated by few voters (TMDB only; Cinemeta serves [`Self::Featured`]).
+    HiddenGems,
 }
 
 /// One page of a catalog list.
@@ -238,6 +240,9 @@ pub struct ListQuery {
     pub descending: bool,
     /// Genre key from [`CatalogClient::genres`], `None` = all.
     pub genre: Option<String>,
+    /// Year or decade from [`CatalogClient::years`] (`"2024"`, `"2010s"`),
+    /// `None` = all years (Cinemeta's Newest: its newest year).
+    pub year: Option<String>,
     /// Search text.
     pub keywords: Option<String>,
     /// UI language ("en").
@@ -256,6 +261,7 @@ impl Default for ListQuery {
             sort: Sort::default(),
             descending: true,
             genre: None,
+            year: None,
             keywords: None,
             locale: "en".into(),
             content_locale: "en".into(),
@@ -1099,8 +1105,9 @@ impl CatalogClient {
             .collect()
     }
 
-    /// The years Newest can show for a section, newest first, as the catalog's
-    /// manifest offers them (empty if the catalog has no Newest list).
+    /// The browse year menu for a section, newest first. Cinemeta: the years
+    /// its Newest list offers (empty without one). TMDB: the last ten years,
+    /// then decades (`"2010s"`), for every sort.
     pub async fn years(&self, section: Section) -> Result<Vec<String>, CatalogError> {
         if self.active_tmdb().is_some() {
             return Ok(tmdb::years_now());

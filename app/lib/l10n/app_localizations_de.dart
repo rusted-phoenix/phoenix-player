@@ -250,6 +250,20 @@ class AppLocalizationsDe extends AppLocalizations {
   String get sortFeatured => 'Empfohlen';
 
   @override
+  String get sortTopRated => 'Bestbewertet';
+
+  @override
+  String get sortHiddenGems => 'Verborgene Perlen';
+
+  @override
+  String get filterAllYears => 'Alle Jahre';
+
+  @override
+  String browseDecade(String decade) {
+    return '${decade}er';
+  }
+
+  @override
   String get sortYear => 'Jahr';
 
   @override

@@ -391,40 +391,49 @@ String _navWatched(AppLocalizations l) => l.navWatched;
 
 /// Sort picker for the Movies / Series toolbar.
 class BrowseSortMenu extends StatelessWidget {
-  const BrowseSortMenu({super.key, required this.selected, required this.onSelected});
+  const BrowseSortMenu({super.key, required this.selected, required this.onSelected, this.tmdb = false});
 
   final SortBy selected;
   final ValueChanged<SortBy> onSelected;
 
+  /// TMDB mode: more sorts, and Featured reads Top rated.
+  final bool tmdb;
+
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     return PhoenixMenuButton<SortBy>(
-      tooltip: context.l10n.sortBy,
+      tooltip: l.sortBy,
       selected: selected,
       onSelected: onSelected,
-      items: [for (final s in SortBy.values) PhoenixMenuItem(value: s, label: sortLabel(context.l10n, s))],
-      child: _GhostDropdownLabel(prefix: context.l10n.sort, value: sortLabel(context.l10n, selected)),
+      items: [
+        for (final s in browseSorts(tmdb: tmdb)) PhoenixMenuItem(value: s, label: sortLabel(l, s, tmdb: tmdb)),
+      ],
+      child: _GhostDropdownLabel(prefix: l.sort, value: sortLabel(l, selected, tmdb: tmdb)),
     );
   }
 }
 
-/// Year picker for the Newest list (the catalog shows one year at a time).
+/// Year picker for the Movies / Series toolbar: Legacy's Newest takes one
+/// year; TMDB offers All years (`null`), recent years and decades.
 class BrowseYearMenu extends StatelessWidget {
   const BrowseYearMenu({super.key, required this.years, required this.selected, required this.onSelected});
 
-  /// Years the catalog offers, newest first.
-  final List<String> years;
-  final String selected;
-  final ValueChanged<String> onSelected;
+  /// Menu entries, newest first (`null` = All years).
+  final List<String?> years;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
+    // A closed menu answers null, so All years travels as ''.
     return PhoenixMenuButton<String>(
-      tooltip: context.l10n.sortYear,
-      selected: selected,
-      onSelected: onSelected,
-      items: [for (final y in years) PhoenixMenuItem(value: y, label: y)],
-      child: _GhostDropdownLabel(prefix: context.l10n.sortYear, value: selected),
+      tooltip: l.sortYear,
+      selected: selected ?? '',
+      onSelected: (y) => onSelected(y.isEmpty ? null : y),
+      items: [for (final y in years) PhoenixMenuItem(value: y ?? '', label: yearLabel(l, y))],
+      child: _GhostDropdownLabel(prefix: l.sortYear, value: yearLabel(l, selected)),
     );
   }
 }

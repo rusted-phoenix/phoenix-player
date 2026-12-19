@@ -1465,6 +1465,7 @@ fn wire__crate__api__catalog__list_movies_impl(
             let api_sort = <crate::api::types::SortBy>::sse_decode(&mut deserializer);
             let api_keywords = <Option<String>>::sse_decode(&mut deserializer);
             let api_genre = <Option<String>>::sse_decode(&mut deserializer);
+            let api_year = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -1474,6 +1475,7 @@ fn wire__crate__api__catalog__list_movies_impl(
                             api_sort,
                             api_keywords,
                             api_genre,
+                            api_year,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -1539,6 +1541,7 @@ fn wire__crate__api__catalog__list_shows_impl(
             let api_sort = <crate::api::types::SortBy>::sse_decode(&mut deserializer);
             let api_keywords = <Option<String>>::sse_decode(&mut deserializer);
             let api_genre = <Option<String>>::sse_decode(&mut deserializer);
+            let api_year = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -1548,6 +1551,7 @@ fn wire__crate__api__catalog__list_shows_impl(
                             api_sort,
                             api_keywords,
                             api_genre,
+                            api_year,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -5306,6 +5310,7 @@ impl SseDecode for crate::api::types::SortBy {
             0 => crate::api::types::SortBy::Popular,
             1 => crate::api::types::SortBy::Newest,
             2 => crate::api::types::SortBy::Featured,
+            3 => crate::api::types::SortBy::HiddenGems,
             _ => unreachable!("Invalid variant for SortBy: {}", inner),
         };
     }
@@ -6775,6 +6780,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::SortBy {
             Self::Popular => 0.into_dart(),
             Self::Newest => 1.into_dart(),
             Self::Featured => 2.into_dart(),
+            Self::HiddenGems => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -8179,6 +8185,7 @@ impl SseEncode for crate::api::types::SortBy {
                 crate::api::types::SortBy::Popular => 0,
                 crate::api::types::SortBy::Newest => 1,
                 crate::api::types::SortBy::Featured => 2,
+                crate::api::types::SortBy::HiddenGems => 3,
                 _ => {
                     unimplemented!("");
                 }

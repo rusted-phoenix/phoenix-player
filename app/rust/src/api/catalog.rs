@@ -129,12 +129,19 @@ pub fn clear_tmdb_own_token() -> Result<()> {
     Ok(())
 }
 
-fn query(page: u32, sort: SortBy, keywords: Option<String>, genre: Option<String>) -> ListQuery {
+fn query(
+    page: u32,
+    sort: SortBy,
+    keywords: Option<String>,
+    genre: Option<String>,
+    year: Option<String>,
+) -> ListQuery {
     ListQuery {
         page,
         sort: sort.into(),
         keywords,
         genre,
+        year,
         ..ListQuery::default()
     }
 }
@@ -145,9 +152,10 @@ pub async fn list_movies(
     sort: SortBy,
     keywords: Option<String>,
     genre: Option<String>,
+    year: Option<String>,
 ) -> Result<MoviePage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre);
+    let q = query(page, sort, keywords, genre, year);
     run(async move {
         let movies = catalog.movies(&q).await?;
         Ok(MoviePage {
@@ -164,9 +172,10 @@ pub async fn list_shows(
     sort: SortBy,
     keywords: Option<String>,
     genre: Option<String>,
+    year: Option<String>,
 ) -> Result<ShowPage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre);
+    let q = query(page, sort, keywords, genre, year);
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {
@@ -271,9 +280,9 @@ pub async fn prefetch_themes(imdb_ids: Vec<String>, movies: bool) -> Result<()> 
     .await
 }
 
-/// The years the Newest list offers for movies (`movies == true`) or shows,
-/// newest first, from the catalog's manifest. Newest shows one year at a time
-/// (pass it as `genre`); empty when the catalog has no Newest list.
+/// The year menu for movies (`movies == true`) or shows, newest first; pass
+/// one as `year`. Cinemeta: the years of its Newest list (one at a time; empty
+/// when the catalog has none). TMDB: the last ten years, then decades ("2010s").
 pub async fn list_years(movies: bool) -> Result<Vec<String>> {
     let catalog = state()?.catalog.clone();
     let section = if movies {

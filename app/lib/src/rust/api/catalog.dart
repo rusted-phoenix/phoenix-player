@@ -48,11 +48,13 @@ Future<MoviePage> listMovies({
   required SortBy sort,
   String? keywords,
   String? genre,
+  String? year,
 }) => RustLib.instance.api.crateApiCatalogListMovies(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
+  year: year,
 );
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
@@ -61,11 +63,13 @@ Future<ShowPage> listShows({
   required SortBy sort,
   String? keywords,
   String? genre,
+  String? year,
 }) => RustLib.instance.api.crateApiCatalogListShows(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
+  year: year,
 );
 
 /// A single movie with full metadata and torrents by IMDb id.
@@ -99,9 +103,9 @@ Future<void> prefetchThemes({
   movies: movies,
 );
 
-/// The years the Newest list offers for movies (`movies == true`) or shows,
-/// newest first, from the catalog's manifest. Newest shows one year at a time
-/// (pass it as `genre`); empty when the catalog has no Newest list.
+/// The year menu for movies (`movies == true`) or shows, newest first; pass
+/// one as `year`. Cinemeta: the years of its Newest list (one at a time; empty
+/// when the catalog has none). TMDB: the last ten years, then decades ("2010s").
 Future<List<String>> listYears({required bool movies}) =>
     RustLib.instance.api.crateApiCatalogListYears(movies: movies);
 

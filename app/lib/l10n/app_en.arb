@@ -131,6 +131,17 @@
   "sortPopular": "Popular",
   "sortNewest": "Newest",
   "sortFeatured": "Featured",
+  "sortTopRated": "Top rated",
+  "sortHiddenGems": "Hidden gems",
+  "@sortHiddenGems": {"description": "Browse sort (TMDB): well rated by few voters."},
+  "filterAllYears": "All years",
+  "browseDecade": "{decade}s",
+  "@browseDecade": {
+    "description": "A decade in the browse year menu, e.g. 1980s.",
+    "placeholders": {
+      "decade": {"type": "String", "example": "1980"}
+    }
+  },
   "sortYear": "Year",
   "genreAction": "Action",
   "@genreAction": {

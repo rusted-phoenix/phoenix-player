@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/metadata_source.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
@@ -44,9 +45,15 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     super.dispose();
   }
 
-  /// Sort options as a bottom sheet (thumb-reachable, matches the other sheets).
-  Future<void> _pickSort(SortBy current) async {
-    final picked = await showModalBottomSheet<SortBy>(
+  /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
+  /// Answers null when dismissed.
+  Future<T?> _pickOption<T>({
+    required String title,
+    required List<T> options,
+    required String Function(T) label,
+    required T current,
+  }) {
+    return showModalBottomSheet<T>(
       context: context,
       // Root navigator: tab screens live under the floating dock, which would
       // otherwise cover the bottom of the sheet.
@@ -56,53 +63,83 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       builder: (sheetContext) => MobileGlassSheet(
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
-                  child: MobileSectionTitle(context.l10n.sortBy),
-                ),
-                for (final s in SortBy.values)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-                    title: Text(
-                      sortLabel(context.l10n, s),
-                      style: TextStyle(
-                        color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                        fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    ),
-                    trailing: s == current
-                        ? const Icon(Icons.check_rounded, color: PhoenixColors.accent)
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(s),
+        // The rows' ink needs a Material above the glass, or it hides under it.
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
+                    child: MobileSectionTitle(title),
                   ),
-                const SizedBox(height: 8),
-              ],
+                  for (final o in options)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+                      title: Text(
+                        label(o),
+                        style: TextStyle(
+                          color: o == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                          fontWeight: o == current ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      trailing: o == current ? const Icon(Icons.check_rounded, color: PhoenixColors.accent) : null,
+                      onTap: () => Navigator.of(sheetContext).pop(o),
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _pickSort(SortBy current, {required bool tmdb}) async {
+    final l = context.l10n;
+    final picked = await _pickOption<SortBy>(
+      title: l.sortBy,
+      options: browseSorts(tmdb: tmdb),
+      label: (s) => sortLabel(l, s, tmdb: tmdb),
+      current: current,
     );
     if (picked != null && picked != current && mounted) {
       ref.read(browseFilterProvider(widget.kind).notifier).setSort(picked);
     }
   }
 
+  /// TMDB's year menu: All years, recent years, decades.
+  Future<void> _pickYear(List<String> years, String? current) async {
+    final l = context.l10n;
+    // A dismissed sheet answers null, so All years travels as ''.
+    final picked = await _pickOption<String>(
+      title: l.sortYear,
+      options: ['', ...years],
+      label: (y) => yearLabel(l, y.isEmpty ? null : y),
+      current: current ?? '',
+    );
+    if (picked != null && mounted) {
+      ref.read(browseFilterProvider(widget.kind).notifier).setYear(picked.isEmpty ? null : picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(browseFilterProvider(widget.kind));
-    final query = filter.toQuery(widget.kind);
+    final tmdb = ref.watch(usesTmdbProvider);
+    final query = filter.toQuery(widget.kind, tmdb: tmdb);
+    final sort = filter.sortFor(tmdb: tmdb);
     final page = ref.watch(browseProvider(query));
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(widget.kind)).value ?? const <String>[];
-    // Newest shows one year: the picked one, else the newest the catalog has.
-    final year = filter.year ?? years.firstOrNull;
+    // TMDB: null is All years. Legacy's Newest shows one year: the picked
+    // one, else the newest the catalog has.
+    final year = tmdb ? query.year : query.year ?? years.firstOrNull;
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final first = page.value?.items.firstOrNull;
@@ -127,8 +164,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 MobilePillButton(
                   icon: Icons.sort_rounded,
                   iconColor: PhoenixColors.accent,
-                  label: sortLabel(l, filter.sort),
-                  onTap: () => _pickSort(filter.sort),
+                  label: sortLabel(l, sort, tmdb: tmdb),
+                  onTap: () => _pickSort(sort, tmdb: tmdb),
                 ),
                 const SizedBox(width: 8),
                 const MobileSettingsButton(),
@@ -150,8 +187,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               },
             ),
           ),
-          // Newest takes a year instead of a genre (a year is required: no "All").
-          if (filter.picksYear && years.isNotEmpty) ...[
+          // Legacy's Newest takes a year instead of a genre (a year is required: no "All").
+          if (!tmdb && filter.showsYear(tmdb: false) && years.isNotEmpty) ...[
             const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
@@ -164,11 +201,19 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   ),
               ],
             ),
-          ] else if (!filter.picksYear && genres.isNotEmpty) ...[
+          ] else if (filter.showsGenres(tmdb: tmdb) && (genres.isNotEmpty || tmdb)) ...[
             const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
+                // TMDB: every sort takes a year or decade too, picked from a sheet.
+                if (tmdb)
+                  MobileChip(
+                    label: yearLabel(l, year),
+                    active: year != null,
+                    trailingIcon: Icons.expand_more_rounded,
+                    onTap: () => _pickYear(years, year),
+                  ),
                 MobileChip(
                   label: l.filterAll,
                   active: filter.genre == null,
