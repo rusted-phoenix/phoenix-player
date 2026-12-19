@@ -25,9 +25,9 @@ $lang = 'language=en-US'
 function Save-Tmdb([string]$name, [string]$path, [string]$auth = "Bearer $token") {
     $file = Join-Path $out $name
     $code = & curl.exe -s -o $file -w '%{http_code}' -H "Authorization: $auth" -H 'Accept: application/json' "$api$path"
-    # Re-indent so diffs of a re-capture stay readable.
-    $json = Get-Content $file -Raw | ConvertFrom-Json
-    $json | ConvertTo-Json -Depth 32 | Set-Content -Encoding utf8 $file
+    # Keep TMDB's bytes as sent (no re-indent: Windows PowerShell would add a BOM
+    # and rewrite the JSON). Parse only to read the ids the next requests need.
+    $json = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     Write-Host "$name <- HTTP $code"
     return $json
 }
