@@ -121,6 +121,7 @@ pub fn parse_tv(body: &[u8]) -> Result<TvDetails, TmdbError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
