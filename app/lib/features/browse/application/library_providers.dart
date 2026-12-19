@@ -77,8 +77,8 @@ class BrowseFilterState {
   /// [studio]'s name when it isn't in the Studio menu (a Home row's studio).
   final String? studioName;
 
-  /// The sort this mode offers: Hidden gems is TMDB's.
-  SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.hiddenGems ? SortBy.popular : sort;
+  /// The sort this mode offers: Oldest is TMDB's.
+  SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.oldest ? SortBy.popular : sort;
 
   /// Whether the year menu shows (with TMDB for every sort).
   bool showsYear({required bool tmdb}) => tmdb || sortFor(tmdb: tmdb) == SortBy.newest;
@@ -130,8 +130,9 @@ String? studioNameOf(String? key, List<StudioItem> studios, {String? fallback}) 
 }
 
 /// The sorts a browse page offers in this mode.
-List<SortBy> browseSorts({required bool tmdb}) =>
-    tmdb ? SortBy.values : const [SortBy.popular, SortBy.newest, SortBy.featured];
+List<SortBy> browseSorts({required bool tmdb}) => tmdb
+    ? const [SortBy.popular, SortBy.featured, SortBy.newest, SortBy.oldest]
+    : const [SortBy.popular, SortBy.featured, SortBy.newest];
 
 class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   BrowseFilterNotifier(this.kind);
@@ -1447,7 +1448,7 @@ String sortLabel(AppLocalizations l, SortBy s, {bool tmdb = false}) => switch (s
       SortBy.newest => l.sortNewest,
       // The same list: TMDB's top rated is the honest name there.
       SortBy.featured => tmdb ? l.sortTopRated : l.sortFeatured,
-      SortBy.hiddenGems => l.sortHiddenGems,
+      SortBy.oldest => l.sortOldest,
     };
 
 /// A year menu entry: a year as is, a decade (`"2010s"`) in the UI language,

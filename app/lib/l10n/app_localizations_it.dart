@@ -253,7 +253,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sortTopRated => 'I più votati';
 
   @override
-  String get sortHiddenGems => 'Gemme nascoste';
+  String get sortOldest => 'Meno recenti';
 
   @override
   String get filterAllYears => 'Tutti gli anni';

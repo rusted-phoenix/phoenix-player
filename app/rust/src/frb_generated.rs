@@ -5361,7 +5361,7 @@ impl SseDecode for crate::api::types::SortBy {
             0 => crate::api::types::SortBy::Popular,
             1 => crate::api::types::SortBy::Newest,
             2 => crate::api::types::SortBy::Featured,
-            3 => crate::api::types::SortBy::HiddenGems,
+            3 => crate::api::types::SortBy::Oldest,
             _ => unreachable!("Invalid variant for SortBy: {}", inner),
         };
     }
@@ -6846,7 +6846,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::SortBy {
             Self::Popular => 0.into_dart(),
             Self::Newest => 1.into_dart(),
             Self::Featured => 2.into_dart(),
-            Self::HiddenGems => 3.into_dart(),
+            Self::Oldest => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -8280,7 +8280,7 @@ impl SseEncode for crate::api::types::SortBy {
                 crate::api::types::SortBy::Popular => 0,
                 crate::api::types::SortBy::Newest => 1,
                 crate::api::types::SortBy::Featured => 2,
-                crate::api::types::SortBy::HiddenGems => 3,
+                crate::api::types::SortBy::Oldest => 3,
                 _ => {
                     unimplemented!("");
                 }

@@ -566,11 +566,11 @@ abstract class AppLocalizations {
   /// **'Top rated'**
   String get sortTopRated;
 
-  /// Browse sort (TMDB): well rated by few voters.
+  /// Browse sort (TMDB): oldest releases first.
   ///
   /// In en, this message translates to:
-  /// **'Hidden gems'**
-  String get sortHiddenGems;
+  /// **'Oldest'**
+  String get sortOldest;
 
   /// No description provided for @filterAllYears.
   ///

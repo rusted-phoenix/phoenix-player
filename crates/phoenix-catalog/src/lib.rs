@@ -225,8 +225,8 @@ pub enum Sort {
     Newest,
     /// The catalog's curated picks (`imdbRating`); "Top rated" with TMDB.
     Featured,
-    /// Well rated by few voters (TMDB only; Cinemeta serves [`Self::Featured`]).
-    HiddenGems,
+    /// Oldest first (TMDB only; Cinemeta serves [`Self::Popular`]).
+    Oldest,
 }
 
 /// One page of a catalog list.

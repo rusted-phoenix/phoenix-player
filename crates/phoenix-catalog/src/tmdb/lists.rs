@@ -24,6 +24,11 @@ const FEATURED_YEAR_VOTES: u32 = 300;
 pub(crate) const TOP_RATED_VOTES: u32 = 5000;
 /// Votes a new release needs (keeps out obscure titles).
 const NEW_RELEASE_VOTES: u32 = 20;
+/// Oldest movies: well-known enough to lead the list (live, 2026-12-20: the
+/// list opens with The Birth of a Nation, Caligari, Nosferatu).
+const OLDEST_MOVIE_VOTES: u32 = 300;
+/// Oldest series (opens with I Love Lucy, Gunsmoke, Alfred Hitchcock Presents).
+const OLDEST_TV_VOTES: u32 = 100;
 /// Person credits change rarely.
 const PERSON_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// TMDB serves at most this many pages of a list.
@@ -174,29 +179,26 @@ pub(crate) fn list_url(
                 ..range
             },
         ),
-        // Most talked about first: by score, a small fan base's 9.8 led.
-        Sort::HiddenGems => urls::discover(
+        // Oldest first: enough votes and, for movies, feature length, or the
+        // 1870s-1890s camera tests lead; a channel's news, kids and talk shows
+        // stay out unless their genre is picked.
+        Sort::Oldest => urls::discover(
             kind,
             &urls::Discover {
-                sort: "popularity.desc",
-                runtime_gte: Some(rows::GEM_MIN_RUNTIME),
-                vote_count_gte: Some(rows::GEM_MIN_VOTES),
-                vote_count_lte: Some(rows::GEM_MAX_VOTES),
-                vote_average_gte_tenths: Some(rows::GEM_SCORE_TENTHS),
-                // A picked genre is never left out.
-                without_genres: if genre_ids.is_empty() {
-                    let mut skip = rows::GEM_SKIP_GENRES.to_vec();
-                    skip.extend(range.without_genres.iter().copied());
-                    skip
-                } else {
-                    Vec::new()
+                sort: match kind {
+                    Kind::Movie => "primary_release_date.asc",
+                    Kind::Tv => "first_air_date.asc",
                 },
-                // A new title's first votes run high: a year old, unless a
-                // year or decade was picked.
-                date_lte: range
-                    .date_lte
-                    .clone()
-                    .or_else(|| Some(ymd(now - rows::GEM_MIN_AGE_DAYS * 86_400))),
+                vote_count_gte: Some(match kind {
+                    Kind::Movie => OLDEST_MOVIE_VOTES,
+                    Kind::Tv => OLDEST_TV_VOTES,
+                }),
+                runtime_gte: (kind == Kind::Movie).then_some(rows::GEM_MIN_RUNTIME),
+                without_genres: if kind == Kind::Tv && genre_ids.is_empty() {
+                    rows::NETWORK_SKIP_GENRES.to_vec()
+                } else {
+                    range.without_genres.clone()
+                },
                 ..range
             },
         ),
@@ -617,11 +619,12 @@ mod tests {
             now,
         );
         assert!(!k.contains("without_genres"), "{k}");
-        // Hidden gems keeps its own skips on top.
-        let g = list_url(Kind::Tv, Sort::HiddenGems, None, None, hbo.as_ref(), 1, now);
+        // Oldest on a network keeps the same skips.
+        let o = list_url(Kind::Tv, Sort::Oldest, None, None, hbo.as_ref(), 1, now);
+        assert!(o.contains("with_networks=49"), "{o}");
         assert!(
-            g.contains("without_genres=16%2C99%2C10751%2C10402%2C10770%2C10762"),
-            "{g}"
+            o.contains("without_genres=10762%2C10763%2C10764%2C10766%2C10767"),
+            "{o}"
         );
     }
 
@@ -644,34 +647,36 @@ mod tests {
     }
 
     #[test]
-    fn hidden_gems_are_a_year_old_unless_a_year_is_picked() {
+    fn oldest_lists_known_features_and_shows_oldest_first() {
         let now = 1_797_638_400;
-        let u = list_url(Kind::Movie, Sort::HiddenGems, None, None, None, 1, now);
+        let u = list_url(Kind::Movie, Sort::Oldest, None, None, None, 1, now);
         for part in [
-            "sort_by=popularity.desc",
+            "sort_by=primary_release_date.asc",
+            "vote_count.gte=300",
             "with_runtime.gte=60",
-            "vote_count.gte=100",
-            "vote_count.lte=1500",
-            "vote_average.gte=7.5",
-            "without_genres=16%2C99%2C10751%2C10402%2C10770",
-            "primary_release_date.lte=2025-12-19",
         ] {
             assert!(u.contains(part), "{part} in {u}");
         }
-        let y = list_url(
-            Kind::Movie,
-            Sort::HiddenGems,
-            Some("Animation"),
-            YearRange::parse("2026"),
+        let t = list_url(
+            Kind::Tv,
+            Sort::Oldest,
+            None,
+            YearRange::parse("1950s"),
             None,
             1,
             now,
         );
-        assert!(y.contains("primary_release_date.lte=2026-12-31"), "{y}");
-        assert!(
-            y.contains("with_genres=16") && !y.contains("without_genres"),
-            "{y}"
-        );
+        for part in [
+            "sort_by=first_air_date.asc",
+            "vote_count.gte=100",
+            "first_air_date.gte=1950-01-01",
+            "without_genres=10762%2C10763%2C10764%2C10766%2C10767",
+        ] {
+            assert!(t.contains(part), "{part} in {t}");
+        }
+        // A picked genre is never left out.
+        let k = list_url(Kind::Tv, Sort::Oldest, Some("Kids"), None, None, 1, now);
+        assert!(!k.contains("without_genres"), "{k}");
     }
 
     #[test]

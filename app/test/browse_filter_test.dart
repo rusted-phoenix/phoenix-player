@@ -27,12 +27,12 @@ void main() {
       expect(f.toQuery(BrowseKind.shows, tmdb: false).year, isNull);
     });
 
-    test("TMDB's picks fall back: Hidden gems is Popular, a decade no year", () {
-      const f = BrowseFilterState(sort: SortBy.hiddenGems, year: '1980s');
+    test("TMDB's picks fall back: Oldest is Popular, a decade no year", () {
+      const f = BrowseFilterState(sort: SortBy.oldest, year: '1980s');
       expect(f.toQuery(BrowseKind.movies, tmdb: false).sort, SortBy.popular);
       final newest = f.copyWith(sort: SortBy.newest);
       expect(newest.toQuery(BrowseKind.movies, tmdb: false).year, isNull);
-      expect(browseSorts(tmdb: false), isNot(contains(SortBy.hiddenGems)));
+      expect(browseSorts(tmdb: false), isNot(contains(SortBy.oldest)));
     });
   });
 
@@ -95,5 +95,8 @@ void main() {
     expect(yearLabel(AppLocalizationsDe(), '1980s'), '1980er');
     expect(sortLabel(en, SortBy.featured), 'Featured');
     expect(sortLabel(en, SortBy.featured, tmdb: true), 'Top rated');
+    expect(sortLabel(en, SortBy.oldest, tmdb: true), 'Oldest');
+    expect(browseSorts(tmdb: true), [SortBy.popular, SortBy.featured, SortBy.newest, SortBy.oldest]);
+    expect(browseSorts(tmdb: false), [SortBy.popular, SortBy.featured, SortBy.newest]);
   });
 }

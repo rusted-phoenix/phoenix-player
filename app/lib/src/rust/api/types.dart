@@ -551,8 +551,8 @@ enum SortBy {
   /// The catalog's curated picks; "Top rated" with TMDB.
   featured,
 
-  /// Well rated by few voters (TMDB; Cinemeta serves its curated picks).
-  hiddenGems,
+  /// Oldest first (TMDB; Cinemeta serves Popular).
+  oldest,
 }
 
 /// One torrent for a movie/episode.

@@ -468,9 +468,10 @@ fn catalog_url(base: &str, kind: &str, query: &ListQuery, page: u32) -> String {
     }
 
     let (catalog_id, genre) = match query.sort {
-        Sort::Popular => ("top", list_genre(query)),
+        // Cinemeta has no oldest-first list.
+        Sort::Popular | Sort::Oldest => ("top", list_genre(query)),
         // Hidden gems is TMDB's; the curated list is the nearest Cinemeta has.
-        Sort::Featured | Sort::HiddenGems => ("imdbRating", list_genre(query)),
+        Sort::Featured => ("imdbRating", list_genre(query)),
         // The manifest makes `genre` required on `year`, and its values are
         // years; `fetch_list` fills in the newest one when none was picked.
         Sort::Newest => ("year", newest_year(query)),
@@ -1562,9 +1563,9 @@ mod tests {
             format!("{BASE}/catalog/movie/imdbRating/skip=100.json")
         );
         assert_eq!(
-            url(Sort::HiddenGems, 1),
-            format!("{BASE}/catalog/movie/imdbRating.json"),
-            "TMDB's hidden gems fall back to the curated list"
+            url(Sort::Oldest, 1),
+            format!("{BASE}/catalog/movie/top.json"),
+            "TMDB's Oldest falls back to Popular"
         );
     }
 

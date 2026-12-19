@@ -1188,7 +1188,17 @@ void main() {
         expect(find.text('All years'), tmdb ? findsOneWidget : findsNothing);
         await tester.tap(find.byTooltip('Sort by'));
         await tester.pumpAndSettle();
-        expect(find.text('Hidden gems'), tmdb ? findsOneWidget : findsNothing);
+        expect(find.text('Hidden gems'), findsNothing);
+        expect(find.text('Oldest'), tmdb ? findsOneWidget : findsNothing);
+        // Popular, Top rated, Newest, Oldest from top to bottom.
+        final order = [tmdb ? 'Top rated' : 'Featured', 'Newest', if (tmdb) 'Oldest'];
+        for (var i = 1; i < order.length; i++) {
+          expect(
+            tester.getTopLeft(find.text(order[i - 1]).last).dy,
+            lessThan(tester.getTopLeft(find.text(order[i]).last).dy),
+            reason: '${order[i - 1]} above ${order[i]}',
+          );
+        }
         expect(find.text('Top rated'), tmdb ? findsOneWidget : findsNothing);
         expect(find.text('Featured'), tmdb ? findsNothing : findsOneWidget);
         await tester.tap(find.text(tmdb ? 'Top rated' : 'Newest'));

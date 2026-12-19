@@ -253,7 +253,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sortTopRated => 'Top rated';
 
   @override
-  String get sortHiddenGems => 'Hidden gems';
+  String get sortOldest => 'Oldest';
 
   @override
   String get filterAllYears => 'All years';

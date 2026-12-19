@@ -10,7 +10,7 @@ also its release notes on GitHub.
 ### Added
 
 - New Home rows with TMDB: Complete the collection (the next films of a series you started), From a studio and On a network you watch a lot, and Hidden gems (well rated, little known; a new set each day). They are not shown with Cinemeta.
-- Movies and Series with TMDB: sort by Popular, Newest, Top rated or Hidden gems, filter by genre with every sort, and pick a year or a decade (e.g. Top rated horror of the 1980s). Newest now lists the latest releases first. With Cinemeta the lists stay as they were.
+- Movies and Series with TMDB: sort by Popular, Top rated, Newest or Oldest, filter by genre with every sort, and pick a year or a decade (e.g. Top rated horror of the 1980s). Newest now lists the latest releases first. With Cinemeta the lists stay as they were; Featured now comes right after Popular in the Sort menu.
 - Movies and Series with TMDB: a Studio filter for the big names (HBO, Netflix, Apple TV+, Disney+, Prime Video, FX, AMC, BBC, Disney, Disney Animation, Pixar, Marvel, Lucasfilm), each shown only where it has titles. It works with every sort, genre and year, e.g. Top rated Marvel of the 2010s.
 - "See all" on the Home "From …" and "On …" rows opens Movies or Series with everything from that studio or network.
 - When the metadata source isn't answering, Home says which one, with Retry, a one-click switch from Cinemeta to TMDB, and a shortcut to the metadata source settings.

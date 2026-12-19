@@ -32,7 +32,7 @@ enum SortArg {
     Popular,
     Newest,
     Featured,
-    HiddenGems,
+    Oldest,
 }
 
 impl From<SortArg> for Sort {
@@ -41,7 +41,7 @@ impl From<SortArg> for Sort {
             SortArg::Popular => Sort::Popular,
             SortArg::Newest => Sort::Newest,
             SortArg::Featured => Sort::Featured,
-            SortArg::HiddenGems => Sort::HiddenGems,
+            SortArg::Oldest => Sort::Oldest,
         }
     }
 }

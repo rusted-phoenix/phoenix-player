@@ -13,8 +13,8 @@ pub enum SortBy {
     Newest,
     /// The catalog's curated picks; "Top rated" with TMDB.
     Featured,
-    /// Well rated by few voters (TMDB; Cinemeta serves its curated picks).
-    HiddenGems,
+    /// Oldest first (TMDB; Cinemeta serves Popular).
+    Oldest,
 }
 
 /// A catalog genre and how many titles it contains.
@@ -59,7 +59,7 @@ impl From<SortBy> for phoenix_catalog::Sort {
             SortBy::Popular => Sort::Popular,
             SortBy::Newest => Sort::Newest,
             SortBy::Featured => Sort::Featured,
-            SortBy::HiddenGems => Sort::HiddenGems,
+            SortBy::Oldest => Sort::Oldest,
         }
     }
 }
