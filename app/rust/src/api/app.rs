@@ -79,6 +79,11 @@ where
     state()?.runtime.spawn(fut).await.context("task panicked")?
 }
 
+/// TMDB API Read Access Token built in at compile time (`build.rs`: the
+/// `PHOENIX_TMDB_TOKEN` env var or `secrets.json`); empty means Cinemeta.
+/// Only ever sent as an `Authorization` header.
+const TMDB_TOKEN: &str = env!("PHOENIX_TMDB_TOKEN");
+
 /// Starts the catalog client and torrent engine. Call once at startup.
 ///
 /// `cache_dir` is where torrent data and subtitles go (the platform cache
@@ -155,14 +160,15 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     };
     let catalog_cache_dir = root.join("catalog_cache");
     let catalog = Arc::new(
-        match CatalogClient::with_options(
+        match CatalogClient::with_tmdb(
             settings.custom_catalog_addon.as_deref(),
             Some(catalog_cache_dir.clone()),
+            Some(TMDB_TOKEN),
         ) {
             Ok(c) => c,
             Err(_) => {
                 tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "using default catalog");
-                CatalogClient::with_options(None, Some(catalog_cache_dir))?
+                CatalogClient::with_tmdb(None, Some(catalog_cache_dir), Some(TMDB_TOKEN))?
             }
         },
     );
@@ -224,6 +230,12 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         ffmpeg,
     });
     let _ = state().map(|s| {
+        // Check the TMDB token early; a rejected one switches to the Stremio
+        // catalog and the UI reloads its lists (`wait_metadata_provider_change`).
+        let catalog = Arc::clone(&s.catalog);
+        s.runtime.spawn(async move {
+            catalog.verify_tmdb().await;
+        });
         s.engine.set_kill_switch(kill_switch_interface);
         s.engine.set_rate_limits(down_bps, up_bps);
         // Pick the encoder and open the conversion server now, not on the first cast.

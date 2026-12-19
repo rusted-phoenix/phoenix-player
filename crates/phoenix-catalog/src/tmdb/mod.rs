@@ -198,7 +198,7 @@ impl TmdbProvider {
                 Some(401) => {
                     if !self.rejected.swap(true, Ordering::AcqRel) {
                         tracing::warn!(
-                            target: "phoenix_diag::catalog.tmdb::rejected",
+                            target: "phoenix_diag::catalog.tmdb::http_401",
                             "TMDB rejected the access token"
                         );
                     }
@@ -240,7 +240,7 @@ impl TmdbProvider {
             Some(TmdbError::Unauthorized) => {
                 if !self.rejected.swap(true, Ordering::AcqRel) {
                     tracing::warn!(
-                        target: "phoenix_diag::catalog.tmdb::rejected",
+                        target: "phoenix_diag::catalog.tmdb::http_401",
                         "TMDB rejected the access token"
                     );
                 }

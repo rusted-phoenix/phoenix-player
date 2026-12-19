@@ -9,7 +9,20 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current_watched_ids`, `query`, `watched_ids`
+// These functions are ignored because they are not marked as `pub`: `current_watched_ids`, `provider_info`, `query`, `watched_ids`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`
+
+/// The active metadata source.
+MetadataProviderInfo metadataProvider() =>
+    RustLib.instance.api.crateApiCatalogMetadataProvider();
+
+/// Resolves once the metadata source differs from `known_generation`
+/// (at once if it already does).
+Future<MetadataProviderInfo> waitMetadataProviderChange({
+  required BigInt knownGeneration,
+}) => RustLib.instance.api.crateApiCatalogWaitMetadataProviderChange(
+  knownGeneration: knownGeneration,
+);
 
 /// One page of movies. Pass 1 first, then the returned `next_page`.
 Future<MoviePage> listMovies({
@@ -103,3 +116,46 @@ SourceItem? pickBestSource({
   sources: sources,
   maxHeight: maxHeight,
 );
+
+/// The active metadata source and when it last changed.
+class MetadataProviderInfo {
+  /// Active source.
+  final MetadataSource source;
+
+  /// Changes whenever the source changes (reload catalog lists then).
+  final BigInt generation;
+
+  /// TMDB rejected the built-in token in this run.
+  final bool tmdbRejected;
+
+  const MetadataProviderInfo({
+    required this.source,
+    required this.generation,
+    required this.tmdbRejected,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^ generation.hashCode ^ tmdbRejected.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MetadataProviderInfo &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          generation == other.generation &&
+          tmdbRejected == other.tmdbRejected;
+}
+
+/// Where titles, posters and ratings come from.
+enum MetadataSource {
+  /// TMDB.
+  tmdb,
+
+  /// The default Stremio catalog (Cinemeta).
+  cinemeta,
+
+  /// A catalog addon chosen in Sources & Addons.
+  customCatalog,
+}

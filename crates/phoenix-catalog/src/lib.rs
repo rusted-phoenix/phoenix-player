@@ -369,7 +369,7 @@ impl CatalogClient {
                 Ok(true) => {}
                 Ok(false) => self.fall_back(),
                 Err(e) => {
-                    tracing::warn!(target: "phoenix_diag::catalog.tmdb::verify_failed", error = %e, "TMDB check failed")
+                    tracing::warn!(target: "phoenix_diag::catalog.tmdb::unavailable", "TMDB check failed: {e}")
                 }
             }
         }
@@ -394,7 +394,6 @@ impl CatalogClient {
                 t.clear_memory();
             }
             self.generation.fetch_add(1, Ordering::AcqRel);
-            tracing::warn!(target: "phoenix_diag::catalog.tmdb::fallback", "using the Stremio catalog for this run");
         }
     }
 

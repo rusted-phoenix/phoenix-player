@@ -197,6 +197,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ManagedTorrentItem dco_decode_managed_torrent_item(dynamic raw);
 
   @protected
+  MetadataProviderInfo dco_decode_metadata_provider_info(dynamic raw);
+
+  @protected
+  MetadataSource dco_decode_metadata_source(dynamic raw);
+
+  @protected
   MovieItem dco_decode_movie_item(dynamic raw);
 
   @protected
@@ -582,6 +588,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ManagedTorrentItem sse_decode_managed_torrent_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  MetadataProviderInfo sse_decode_metadata_provider_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MetadataSource sse_decode_metadata_source(SseDeserializer deserializer);
 
   @protected
   MovieItem sse_decode_movie_item(SseDeserializer deserializer);
@@ -1076,6 +1090,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_managed_torrent_item(
     ManagedTorrentItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_metadata_provider_info(
+    MetadataProviderInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_metadata_source(
+    MetadataSource self,
     SseSerializer serializer,
   );
 

@@ -52,6 +52,10 @@ pub(super) const AREAS: Codes = &[
         "Check catalog configuration validation and fallback to defaults.",
     ),
     (
+        "catalog.tmdb",
+        "Check the built-in TMDB token, the /authentication check and the fallback to the Stremio catalog.",
+    ),
+    (
         "cast.convert",
         "Check bundled media tools and conversion warm-up.",
     ),

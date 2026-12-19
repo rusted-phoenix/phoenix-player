@@ -11,6 +11,59 @@ use phoenix_core::ContentKind;
 use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
 use std::collections::HashSet;
 
+/// Where titles, posters and ratings come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataSource {
+    /// TMDB.
+    Tmdb,
+    /// The default Stremio catalog (Cinemeta).
+    Cinemeta,
+    /// A catalog addon chosen in Sources & Addons.
+    CustomCatalog,
+}
+
+/// The active metadata source and when it last changed.
+#[derive(Debug, Clone)]
+pub struct MetadataProviderInfo {
+    /// Active source.
+    pub source: MetadataSource,
+    /// Changes whenever the source changes (reload catalog lists then).
+    pub generation: u64,
+    /// TMDB rejected the built-in token in this run.
+    pub tmdb_rejected: bool,
+}
+
+fn provider_info(catalog: &phoenix_catalog::CatalogClient) -> MetadataProviderInfo {
+    MetadataProviderInfo {
+        source: match catalog.provider() {
+            phoenix_catalog::MetadataProvider::Tmdb => MetadataSource::Tmdb,
+            phoenix_catalog::MetadataProvider::Cinemeta => MetadataSource::Cinemeta,
+            phoenix_catalog::MetadataProvider::CustomCatalog => MetadataSource::CustomCatalog,
+        },
+        generation: catalog.generation(),
+        tmdb_rejected: catalog.tmdb_rejected(),
+    }
+}
+
+/// The active metadata source.
+#[flutter_rust_bridge::frb(sync)]
+pub fn metadata_provider() -> Result<MetadataProviderInfo> {
+    Ok(provider_info(&state()?.catalog))
+}
+
+/// Resolves once the metadata source differs from `known_generation`
+/// (at once if it already does).
+pub async fn wait_metadata_provider_change(known_generation: u64) -> Result<MetadataProviderInfo> {
+    let catalog = state()?.catalog.clone();
+    run(async move {
+        while catalog.generation() == known_generation {
+            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+        }
+        Ok(provider_info(&catalog))
+    })
+    .await
+}
+
 fn query(page: u32, sort: SortBy, keywords: Option<String>, genre: Option<String>) -> ListQuery {
     ListQuery {
         page,

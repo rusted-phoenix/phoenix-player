@@ -314,7 +314,12 @@ async fn run(cli: Cli) -> Result<()> {
         } => return subsync::bench(&video, &truth, &wrong, audio, quick).await,
         _ => {}
     }
-    let catalog = CatalogClient::new()?;
+    // TMDB when PHOENIX_TMDB_TOKEN holds a TMDB API Read Access Token.
+    let tmdb_token = std::env::var("PHOENIX_TMDB_TOKEN").ok();
+    let catalog = CatalogClient::with_tmdb(None, None, tmdb_token.as_deref())?;
+    if tmdb_token.is_some() {
+        eprintln!("metadata: {:?}", catalog.verify_tmdb().await);
+    }
 
     match cli.command {
         Command::Movies {
