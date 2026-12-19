@@ -139,6 +139,41 @@ pub enum CatalogError {
     Unauthorized,
 }
 
+/// A title from the user's own history, for the TMDB Home rows (ADR 0055).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TasteTitle {
+    /// IMDb id.
+    pub imdb_id: String,
+    /// Movie or series.
+    pub kind: ContentKind,
+    /// Watched to the end (marked watched, or nearly all played).
+    pub finished: bool,
+    /// How much it says about the user's taste (0 = nothing: "Not interested").
+    pub weight: f32,
+    /// Last activity, unix seconds.
+    pub last_activity: i64,
+}
+
+/// A card of the "Complete the collection" row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectionMovie {
+    /// The part not watched yet.
+    pub movie: Movie,
+    /// Its collection's name ("Dune").
+    pub collection: String,
+}
+
+/// A "From <studio>" (movies) or "On <network>" (series) Home row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StudioRow {
+    /// Studio or network name, as TMDB has it.
+    pub name: String,
+    /// A TV network (series) rather than a film studio (movies).
+    pub network: bool,
+    /// Its titles, most popular first.
+    pub titles: Vec<Title>,
+}
+
 /// A TMDB provider for `token`, or `None` for an empty token.
 fn make_tmdb(
     http: &reqwest::Client,
@@ -896,6 +931,53 @@ impl CatalogClient {
             deadline,
         )
         .await
+    }
+
+    /// Home "Complete the collection" (TMDB only; empty in Legacy mode).
+    /// Titles in `history` and `exclude` are never shown.
+    pub async fn collection_row(
+        &self,
+        history: &[TasteTitle],
+        exclude: &HashSet<String>,
+        now_unix: i64,
+        limit: usize,
+    ) -> Vec<CollectionMovie> {
+        let Some(t) = self.active_tmdb() else {
+            return Vec::new();
+        };
+        let r = t.collection_row(history, exclude, now_unix, limit).await;
+        self.tmdb_answer(&t, r).unwrap_or_default()
+    }
+
+    /// Home "From <studio>" / "On <network>" rows (TMDB only; empty in
+    /// Legacy mode). Titles in `history` and `exclude` are never shown.
+    pub async fn studio_rows(
+        &self,
+        history: &[TasteTitle],
+        exclude: &HashSet<String>,
+        limit: usize,
+    ) -> Vec<StudioRow> {
+        let Some(t) = self.active_tmdb() else {
+            return Vec::new();
+        };
+        let r = t.studio_rows(history, exclude, limit).await;
+        self.tmdb_answer(&t, r).unwrap_or_default()
+    }
+
+    /// Home "Hidden gems" (TMDB only; empty in Legacy mode). Titles in
+    /// `history` and `exclude` are never shown.
+    pub async fn hidden_gems(
+        &self,
+        history: &[TasteTitle],
+        exclude: &HashSet<String>,
+        now_unix: i64,
+        limit: usize,
+    ) -> Vec<Movie> {
+        let Some(t) = self.active_tmdb() else {
+            return Vec::new();
+        };
+        let r = t.hidden_gems(history, exclude, now_unix, limit).await;
+        self.tmdb_answer(&t, r).unwrap_or_default()
     }
 
     /// Home "New Releases": popular titles released in the last ~5 months

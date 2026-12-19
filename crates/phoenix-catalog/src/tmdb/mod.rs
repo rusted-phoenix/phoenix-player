@@ -9,6 +9,7 @@
 
 mod lists;
 pub(crate) mod map;
+mod rows;
 mod similar;
 
 pub(crate) use lists::genre_list;
@@ -509,10 +510,15 @@ pub(crate) mod test_server {
                     if let Some(a) = headers.get("authorization") {
                         canned.auth.lock().unwrap().push(a.clone());
                     }
+                    // `~a b` matches a path containing every piece; else a prefix.
+                    let matches = |p: &str| match p.strip_prefix('~') {
+                        Some(pieces) => pieces.split(' ').all(|piece| path.contains(piece)),
+                        None => path.starts_with(p),
+                    };
                     let (status, body) = canned
                         .routes
                         .iter()
-                        .filter(|(p, _, _)| path.starts_with(p.as_str()))
+                        .filter(|(p, _, _)| matches(p))
                         .max_by_key(|(p, _, _)| p.len())
                         .map_or(
                             (404, r#"{"status_code":34,"success":false}"#.to_owned()),

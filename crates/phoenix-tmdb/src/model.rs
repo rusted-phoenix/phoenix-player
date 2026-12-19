@@ -35,6 +35,9 @@ pub struct Page<T> {
     /// Number of pages TMDB has (it serves at most 500).
     #[serde(default)]
     pub total_pages: u32,
+    /// Number of rows TMDB has in all.
+    #[serde(default)]
+    pub total_results: u32,
 }
 
 /// A movie, show or (in multi search) person row.

@@ -63,6 +63,16 @@ pub struct Discover {
     pub year: Option<u16>,
     /// Minimum number of votes.
     pub vote_count_gte: Option<u32>,
+    /// Maximum number of votes.
+    pub vote_count_lte: Option<u32>,
+    /// Minimum TMDB score in tenths (75 = 7.5).
+    pub vote_average_gte_tenths: Option<u8>,
+    /// None of these genres.
+    pub without_genres: Vec<u32>,
+    /// Made by any of these companies (`|`).
+    pub with_companies: Vec<u64>,
+    /// Aired on any of these networks (`|`; shows only).
+    pub with_networks: Vec<u64>,
     /// With any of these actors (`|`; movies only).
     pub with_cast: Vec<u64>,
     /// With any of these crew members (`|`; movies only).
@@ -114,6 +124,21 @@ pub fn discover(kind: Kind, d: &Discover) -> String {
     }
     if let Some(n) = d.vote_count_gte {
         p.push(("vote_count.gte", n.to_string()));
+    }
+    if let Some(n) = d.vote_count_lte {
+        p.push(("vote_count.lte", n.to_string()));
+    }
+    if let Some(v) = d.vote_average_gte_tenths {
+        p.push(("vote_average.gte", format!("{}.{}", v / 10, v % 10)));
+    }
+    if !d.without_genres.is_empty() {
+        p.push(("without_genres", joined(&d.without_genres, ",")));
+    }
+    if !d.with_companies.is_empty() {
+        p.push(("with_companies", joined(&d.with_companies, "|")));
+    }
+    if kind == Kind::Tv && !d.with_networks.is_empty() {
+        p.push(("with_networks", joined(&d.with_networks, "|")));
     }
     if !d.genres.is_empty() {
         let sep = if d.all_genres { "," } else { "|" };
@@ -272,6 +297,40 @@ mod tests {
                 .count();
             assert!(n <= MAX_APPEND);
         }
+    }
+
+    #[test]
+    fn discover_builds_home_row_filters() {
+        let gems = discover(
+            Kind::Movie,
+            &Discover {
+                vote_count_gte: Some(100),
+                vote_count_lte: Some(1500),
+                vote_average_gte_tenths: Some(75),
+                without_genres: vec![99, 10402],
+                with_companies: vec![41077],
+                with_networks: vec![49],
+                ..Discover::default()
+            },
+        );
+        for part in [
+            "vote_count.gte=100",
+            "vote_count.lte=1500",
+            "vote_average.gte=7.5",
+            "without_genres=99%2C10402",
+            "with_companies=41077",
+        ] {
+            assert!(gems.contains(part), "{part} in {gems}");
+        }
+        assert!(!gems.contains("with_networks"), "networks are for shows");
+        let tv = discover(
+            Kind::Tv,
+            &Discover {
+                with_networks: vec![49, 213],
+                ..Discover::default()
+            },
+        );
+        assert!(tv.contains("with_networks=49%7C213"), "{tv}");
     }
 
     #[test]
