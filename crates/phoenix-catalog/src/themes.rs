@@ -729,22 +729,7 @@ pub(crate) fn seed_themes(
 ) -> Vec<SeedTheme> {
     let mut by_key: Vec<SeedTheme> = Vec::new();
     let mut add = |key: String, weight: f32, qids: Vec<String>| {
-        if let Some(t) = by_key.iter_mut().find(|t| t.key == key) {
-            // A subject visible in the story as well as in the catalog is
-            // more central than a background classification. Reward once.
-            t.weight = if weight == TEXT_CONCEPT_WEIGHT && t.weight == CONCEPT_WEIGHT {
-                1.35
-            } else {
-                t.weight.max(weight)
-            };
-            for q in qids {
-                if !t.qids.contains(&q) {
-                    t.qids.push(q);
-                }
-            }
-        } else {
-            by_key.push(SeedTheme { key, weight, qids });
-        }
+        push_theme(&mut by_key, key, weight, qids);
     };
     for f in facets {
         if let Some(c) = concept_by_qid().get(f.qid.as_str()) {
@@ -778,6 +763,128 @@ pub(crate) fn seed_themes(
     }
     by_key.sort_by(|a, b| b.weight.total_cmp(&a.weight));
     by_key
+}
+
+/// Adds a seed theme or strengthens the one with the same key.
+fn push_theme(by_key: &mut Vec<SeedTheme>, key: String, weight: f32, qids: Vec<String>) {
+    if let Some(t) = by_key.iter_mut().find(|t| t.key == key) {
+        // A subject visible in the story as well as in the catalog is
+        // more central than a background classification. Reward once.
+        t.weight = if weight == TEXT_CONCEPT_WEIGHT && t.weight == CONCEPT_WEIGHT {
+            1.35
+        } else {
+            t.weight.max(weight)
+        };
+        for q in qids {
+            if !t.qids.contains(&q) {
+                t.qids.push(q);
+            }
+        }
+    } else {
+        by_key.push(SeedTheme { key, weight, qids });
+    }
+}
+
+/// Prefix of a TMDB keyword's theme key and search handle (`kw:9715`).
+pub(crate) const KEYWORD_PREFIX: &str = "kw:";
+
+/// TMDB keywords about how a title was made or released, not what it's about.
+const GENERIC_KEYWORDS: &[&str] = &[
+    "aftercreditsstinger",
+    "duringcreditsstinger",
+    "woman director",
+    "sequel",
+    "prequel",
+    "remake",
+    "reboot",
+    "3d",
+    "imax",
+    "short film",
+    "anthology",
+    "miniseries",
+    "limited series",
+    "live action remake",
+    "independent film",
+    "duringcreditstinger",
+    "aftercreditstinger",
+    "based on novel or book",
+    "based on comic",
+    "based on manga",
+    "based on video game",
+    "based on play or musical",
+    "based on short story",
+    "based on young adult novel",
+    "based on true story",
+    "biography",
+    "sitcom",
+    "tv movie",
+];
+
+/// The theme a TMDB keyword stands for: a curated concept when the keyword's
+/// name has one of its words ("vampire hunter" → `vampire`), else its own
+/// niche key (`kw:<id>`). `None` for keywords about production or release.
+pub(crate) fn keyword_theme(id: u64, name: &str) -> Option<(String, f32)> {
+    let normalized = normalize_text(name);
+    let lower = normalized.trim();
+    if lower.is_empty() || GENERIC_KEYWORDS.contains(&lower) {
+        return None;
+    }
+    if let Some(c) = text_concepts(name, None).into_iter().next() {
+        return Some((c.key.to_owned(), CONCEPT_WEIGHT));
+    }
+    if is_generic(lower, false) {
+        return None;
+    }
+    Some((format!("{KEYWORD_PREFIX}{id}"), OTHER_SUBJECT_WEIGHT))
+}
+
+/// Theme keys of a title's TMDB keywords.
+pub(crate) fn keyword_keys<'a>(
+    keywords: impl IntoIterator<Item = (u64, &'a str)>,
+) -> HashSet<String> {
+    keywords
+        .into_iter()
+        .filter_map(|(id, name)| keyword_theme(id, name).map(|(k, _)| k))
+        .collect()
+}
+
+/// The seed's themes from its TMDB keywords plus the word list, strongest
+/// first. A theme's `qids` hold the keyword handles (`kw:<id>`) that find
+/// more titles with it.
+pub(crate) fn seed_themes_from_keywords<'a>(
+    keywords: impl IntoIterator<Item = (u64, &'a str)>,
+    title: &str,
+    description: Option<&str>,
+) -> Vec<SeedTheme> {
+    let mut by_key: Vec<SeedTheme> = Vec::new();
+    for (id, name) in keywords {
+        if let Some((key, weight)) = keyword_theme(id, name) {
+            push_theme(
+                &mut by_key,
+                key,
+                weight,
+                vec![format!("{KEYWORD_PREFIX}{id}")],
+            );
+        }
+    }
+    for c in text_concepts(title, description) {
+        push_theme(
+            &mut by_key,
+            c.key.to_owned(),
+            TEXT_CONCEPT_WEIGHT,
+            Vec::new(),
+        );
+    }
+    by_key.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    by_key
+}
+
+/// TMDB keyword ids among a theme's search handles.
+pub(crate) fn keyword_ids(handles: &[String]) -> Vec<u64> {
+    handles
+        .iter()
+        .filter_map(|h| h.strip_prefix(KEYWORD_PREFIX)?.parse().ok())
+        .collect()
 }
 
 /// Seed themes worth a Wikidata search for more titles: concepts and niche
@@ -837,9 +944,11 @@ pub(crate) fn qids_of_key(key: &str) -> Vec<String> {
     )
 }
 
-/// Whether a theme key is a curated concept (vs. a niche Wikidata id).
+/// Whether a theme key is a curated concept (vs. a niche Wikidata id or a
+/// niche TMDB keyword, `kw:<id>`).
 pub fn is_concept_key(key: &str) -> bool {
-    !(key.starts_with('Q') && key[1..].bytes().all(|b| b.is_ascii_digit()))
+    !(key.starts_with(KEYWORD_PREFIX)
+        || (key.starts_with('Q') && key[1..].bytes().all(|b| b.is_ascii_digit())))
 }
 
 /// Theme keys the word list finds in a title and its plot blurb.
@@ -1050,6 +1159,34 @@ mod tests {
         ]);
         assert_eq!(sorted(keys), ["Q21401869", "vampire"]);
         assert!(is_concept_key("vampire") && !is_concept_key("Q21401869"));
+        assert!(!is_concept_key("kw:9715"));
+    }
+
+    #[test]
+    fn keyword_maps_to_concept_or_niche_key() {
+        assert_eq!(
+            keyword_theme(1, "vampire hunter").map(|t| t.0).as_deref(),
+            Some("vampire")
+        );
+        assert_eq!(
+            keyword_theme(2, "lighthouse keeper")
+                .map(|t| t.0)
+                .as_deref(),
+            Some("kw:2")
+        );
+        assert_eq!(keyword_theme(3, "duringcreditsstinger"), None);
+        assert_eq!(keyword_theme(4, "based on novel or book"), None);
+        let seed = seed_themes_from_keywords(
+            [(1, "vampire hunter"), (2, "lighthouse keeper")],
+            "Night",
+            None,
+        );
+        assert_eq!(seed[0].key, "vampire");
+        assert_eq!(keyword_ids(&seed[0].qids), vec![1]);
+        assert!(
+            search_themes(&seed).iter().all(|t| t.key != "kw:2"),
+            "niche keywords are not searched"
+        );
         assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
         assert_eq!(qids_of_key("Q5"), ["Q5"]);
     }

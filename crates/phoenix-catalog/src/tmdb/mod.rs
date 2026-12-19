@@ -1,0 +1,748 @@
+//! TMDB as the metadata source: cached requests with the token in the
+//! `Authorization` header, IMDb ↔ TMDB ids, details, hydration. Lists and
+//! Home rails are in `lists.rs`, "More Like This" in `similar.rs`, the mapping
+//! to Phoenix types in `map.rs`.
+//!
+//! Everything Phoenix saves stays keyed on IMDb ids: TMDB rows are hydrated
+//! (one details request each, cached) to learn theirs, and rows TMDB has no
+//! IMDb id for are left out.
+
+mod lists;
+pub(crate) mod map;
+mod similar;
+
+pub(crate) use lists::genre_list;
+
+/// Years Newest can show, newest first (from this year).
+pub(crate) fn years_now() -> Vec<String> {
+    lists::years(lists::now())
+}
+
+use crate::cache::{HostCooldown, ResponseCache};
+use crate::cinemeta::{self, PoolCache};
+use crate::{CatalogError, themes};
+use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
+use phoenix_tmdb::{self as api, Kind, MovieDetails, TmdbError, TmdbToken, TvDetails, urls};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::Semaphore;
+
+/// Lists, discover and search pages.
+pub(crate) const LIST_TTL: Duration = Duration::from_secs(30 * 60);
+/// Movie details change rarely.
+const MOVIE_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
+/// Show details (new episodes, air dates) change more often.
+const TV_TTL: Duration = Duration::from_secs(12 * 3600);
+/// IMDb → TMDB lookups, person credits and collections.
+const STABLE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+/// One request may take this long.
+const TIMEOUT: Duration = Duration::from_secs(12);
+/// Detail requests in flight at once (TMDB allows far more; stay polite).
+pub(crate) const CONCURRENCY: usize = 12;
+/// Responses kept in memory.
+const MEMORY_ENTRIES: usize = 1024;
+/// TMDB answers kept on disk (details are bigger and more numerous than
+/// Cinemeta's catalog pages).
+const DISK_FILES: usize = 3000;
+/// Disk budget for TMDB answers.
+const DISK_BYTES: u64 = 96 * 1024 * 1024;
+
+/// A hydrated title.
+#[derive(Debug, Clone)]
+pub(crate) enum Details {
+    /// A movie.
+    Movie(Box<MovieDetails>),
+    /// A show (seasons not loaded).
+    Tv(Box<TvDetails>),
+}
+
+impl Details {
+    /// The TMDB id.
+    pub(crate) fn tmdb_id(&self) -> u64 {
+        match self {
+            Self::Movie(d) => d.id,
+            Self::Tv(d) => d.id,
+        }
+    }
+}
+
+/// TMDB kind of a Phoenix content kind.
+pub(crate) fn kind_of(kind: ContentKind) -> Kind {
+    match kind {
+        ContentKind::Movie => Kind::Movie,
+        ContentKind::Show => Kind::Tv,
+    }
+}
+
+/// TMDB failures as catalog errors.
+fn catalog_error(e: TmdbError) -> CatalogError {
+    match e {
+        TmdbError::Unauthorized => CatalogError::Unauthorized,
+        TmdbError::NotFound => CatalogError::NotFound,
+        other => CatalogError::Upstream(other.to_string()),
+    }
+}
+
+/// The TMDB metadata provider.
+pub(crate) struct TmdbProvider {
+    http: reqwest::Client,
+    token: TmdbToken,
+    /// API base; [`api::API_BASE`] except in tests.
+    base: String,
+    cache: Arc<ResponseCache>,
+    cooldown: Arc<HostCooldown>,
+    /// The token was rejected: every call fails fast until the app restarts.
+    rejected: AtomicBool,
+    /// IMDb id → TMDB kind and id (learned from details and `/find`).
+    ids: Mutex<HashMap<String, (Kind, u64)>>,
+    /// Curated theme key → TMDB keyword ids seen for it (theme lists).
+    theme_keywords: Mutex<HashMap<String, Vec<u64>>>,
+    /// Built "More Like This" pools (movies).
+    pub(crate) movie_pools: PoolCache<Movie>,
+    /// Built "More Like This" pools (shows).
+    pub(crate) show_pools: PoolCache<ShowSummary>,
+}
+
+impl std::fmt::Debug for TmdbProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TmdbProvider")
+            .field("rejected", &self.is_rejected())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TmdbProvider {
+    /// A provider with its own response cache in `<disk_dir>/tmdb`.
+    pub(crate) fn new(token: TmdbToken, http: reqwest::Client, disk_dir: Option<PathBuf>) -> Self {
+        Self::with_base(token, http, disk_dir, api::API_BASE)
+    }
+
+    /// [`Self::new`] against another API base (tests).
+    pub(crate) fn with_base(
+        token: TmdbToken,
+        http: reqwest::Client,
+        disk_dir: Option<PathBuf>,
+        base: &str,
+    ) -> Self {
+        Self {
+            http,
+            token,
+            base: base.trim_end_matches('/').to_owned(),
+            cache: Arc::new(ResponseCache::with_disk_limits(
+                LIST_TTL,
+                MEMORY_ENTRIES,
+                disk_dir.map(|d| d.join("tmdb")),
+                DISK_FILES,
+                DISK_BYTES,
+            )),
+            cooldown: Arc::new(HostCooldown::default()),
+            rejected: AtomicBool::new(false),
+            ids: Mutex::new(HashMap::new()),
+            theme_keywords: Mutex::new(HashMap::new()),
+            movie_pools: PoolCache::default(),
+            show_pools: PoolCache::default(),
+        }
+    }
+
+    /// Whether TMDB rejected the token in this run.
+    pub(crate) fn is_rejected(&self) -> bool {
+        self.rejected.load(Ordering::Acquire)
+    }
+
+    /// Clears what is kept in memory (cached answers on disk stay).
+    pub(crate) fn clear_memory(&self) {
+        self.cache.clear_memory();
+        self.movie_pools.clear();
+        self.show_pools.clear();
+    }
+
+    fn at(&self, url: &str) -> String {
+        match url.strip_prefix(api::API_BASE) {
+            Some(rest) if self.base != api::API_BASE => format!("{}{rest}", self.base),
+            _ => url.to_owned(),
+        }
+    }
+
+    fn request(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut auth = reqwest::header::HeaderValue::from_str(&self.token.bearer())
+            .unwrap_or_else(|_| reqwest::header::HeaderValue::from_static(""));
+        auth.set_sensitive(true);
+        self.http
+            .get(url)
+            .header(reqwest::header::AUTHORIZATION, auth)
+            .header(reqwest::header::ACCEPT, "application/json")
+    }
+
+    /// One answer, cached under its URL for `ttl` (the token is a header,
+    /// so URLs and cache files hold no secret).
+    pub(crate) async fn get(&self, url: &str, ttl: Duration) -> Result<Arc<[u8]>, CatalogError> {
+        if self.is_rejected() {
+            return Err(CatalogError::Unauthorized);
+        }
+        let url = self.at(url);
+        let res = cinemeta::fetch_cached_request(
+            &self.cache,
+            &self.cooldown,
+            &url,
+            &url,
+            ttl,
+            Some(TIMEOUT),
+            || self.request(&url),
+        )
+        .await;
+        match res {
+            Err(CatalogError::Http(e)) => match e.status().map(|s| s.as_u16()) {
+                Some(401) => {
+                    if !self.rejected.swap(true, Ordering::AcqRel) {
+                        tracing::warn!(
+                            target: "phoenix_diag::catalog.tmdb::rejected",
+                            "TMDB rejected the access token"
+                        );
+                    }
+                    Err(CatalogError::Unauthorized)
+                }
+                Some(404) => Err(CatalogError::NotFound),
+                _ => Err(CatalogError::Http(e)),
+            },
+            other => other,
+        }
+    }
+
+    /// [`Self::get`] parsed as `T`.
+    pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+        ttl: Duration,
+    ) -> Result<T, CatalogError> {
+        let body = self.get(url, ttl).await?;
+        api::parse(&body).map_err(catalog_error)
+    }
+
+    /// Checks the token once (`/authentication`, never cached). `Ok(false)`
+    /// when TMDB rejected it; `Err` when TMDB couldn't be asked.
+    pub(crate) async fn verify(&self) -> Result<bool, CatalogError> {
+        if self.is_rejected() {
+            return Ok(false);
+        }
+        let url = self.at(&urls::authentication());
+        let resp = self
+            .request(&url)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        let body = crate::read_bounded_bytes(resp, 64 * 1024).await?;
+        match api::classify(status, &body) {
+            None => Ok(true),
+            Some(TmdbError::Unauthorized) => {
+                if !self.rejected.swap(true, Ordering::AcqRel) {
+                    tracing::warn!(
+                        target: "phoenix_diag::catalog.tmdb::rejected",
+                        "TMDB rejected the access token"
+                    );
+                }
+                Ok(false)
+            }
+            Some(e) => Err(catalog_error(e)),
+        }
+    }
+
+    fn remember_id(&self, imdb: &str, kind: Kind, id: u64) {
+        if let Ok(mut g) = self.ids.lock() {
+            if g.len() > 50_000 {
+                g.clear();
+            }
+            g.insert(imdb.to_owned(), (kind, id));
+        }
+    }
+
+    /// Learns which keyword ids stand for which curated themes.
+    fn learn_keywords(&self, keywords: &[api::Keyword]) {
+        let Ok(mut g) = self.theme_keywords.lock() else {
+            return;
+        };
+        for k in keywords {
+            if let Some((key, _)) = themes::keyword_theme(k.id, &k.name)
+                && themes::is_concept_key(&key)
+            {
+                let ids = g.entry(key).or_default();
+                if !ids.contains(&k.id) && ids.len() < 8 {
+                    ids.push(k.id);
+                }
+            }
+        }
+    }
+
+    /// Keyword ids for a theme key (`kw:<id>` or a curated concept seen before).
+    pub(crate) fn keyword_ids_for(&self, key: &str) -> Vec<u64> {
+        if let Some(id) = key
+            .strip_prefix(themes::KEYWORD_PREFIX)
+            .and_then(|n| n.parse().ok())
+        {
+            return vec![id];
+        }
+        self.theme_keywords
+            .lock()
+            .ok()
+            .and_then(|g| g.get(key).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The TMDB id of an IMDb id (`/find`, cached).
+    pub(crate) async fn tmdb_id(&self, kind: Kind, imdb: &str) -> Result<u64, CatalogError> {
+        let imdb = imdb.trim();
+        if !crate::is_valid_imdb_id(imdb) {
+            return Err(CatalogError::NotFound);
+        }
+        if let Some((k, id)) = self.ids.lock().ok().and_then(|g| g.get(imdb).copied())
+            && k == kind
+        {
+            return Ok(id);
+        }
+        let found: api::FindResult = self.get_json(&urls::find_imdb(imdb), STABLE_TTL).await?;
+        let rows = match kind {
+            Kind::Movie => found.movie_results,
+            Kind::Tv => found.tv_results,
+        };
+        let id = rows.first().map(|r| r.id).ok_or(CatalogError::NotFound)?;
+        self.remember_id(imdb, kind, id);
+        Ok(id)
+    }
+
+    /// Movie details by TMDB id.
+    pub(crate) async fn movie_details(&self, id: u64) -> Result<MovieDetails, CatalogError> {
+        let d: MovieDetails = self.get_json(&urls::movie_details(id), MOVIE_TTL).await?;
+        if let Some(imdb) = d.imdb() {
+            self.remember_id(imdb, Kind::Movie, d.id);
+        }
+        self.learn_keywords(d.keyword_list());
+        Ok(d)
+    }
+
+    /// Show details by TMDB id (no seasons).
+    pub(crate) async fn tv_details(&self, id: u64) -> Result<TvDetails, CatalogError> {
+        let body = self.get(&urls::tv_details(id), TV_TTL).await?;
+        let d = api::parse_tv(&body).map_err(catalog_error)?;
+        if let Some(imdb) = d.imdb() {
+            self.remember_id(imdb, Kind::Tv, d.id);
+        }
+        self.learn_keywords(d.keyword_list());
+        Ok(d)
+    }
+
+    /// Details of either kind.
+    pub(crate) async fn details(&self, kind: Kind, id: u64) -> Result<Details, CatalogError> {
+        match kind {
+            Kind::Movie => self
+                .movie_details(id)
+                .await
+                .map(|d| Details::Movie(Box::new(d))),
+            Kind::Tv => self.tv_details(id).await.map(|d| Details::Tv(Box::new(d))),
+        }
+    }
+
+    /// Details for many `(kind, id)` (at most [`CONCURRENCY`] in flight), in
+    /// order; failures are dropped. With a `deadline`, returns what finished
+    /// by then and whether everything did.
+    pub(crate) async fn hydrate(
+        self: &Arc<Self>,
+        items: &[(Kind, u64)],
+        deadline: Option<tokio::time::Instant>,
+    ) -> (Vec<Details>, bool) {
+        let sem = Arc::new(Semaphore::new(CONCURRENCY));
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, &(kind, id)) in items.iter().enumerate() {
+            let this = Arc::clone(self);
+            let sem = Arc::clone(&sem);
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                (idx, this.details(kind, id).await)
+            });
+        }
+        let mut done: Vec<(usize, Details)> = Vec::new();
+        let mut complete = true;
+        while !set.is_empty() {
+            let joined = match deadline {
+                Some(end) => match tokio::time::timeout_at(end, set.join_next()).await {
+                    Ok(j) => j,
+                    Err(_) => {
+                        complete = false;
+                        set.abort_all();
+                        break;
+                    }
+                },
+                None => set.join_next().await,
+            };
+            if let Some(Ok((idx, Ok(d)))) = joined {
+                done.push((idx, d));
+            }
+        }
+        done.sort_unstable_by_key(|(i, _)| *i);
+        (done.into_iter().map(|(_, d)| d).collect(), complete)
+    }
+
+    /// A movie by IMDb id.
+    pub(crate) async fn movie(&self, imdb: &str) -> Result<Movie, CatalogError> {
+        let id = self.tmdb_id(Kind::Movie, imdb).await?;
+        let d = self.movie_details(id).await?;
+        map::movie(&d).ok_or(CatalogError::NotFound)
+    }
+
+    /// A show with every season's episodes, by IMDb id.
+    pub(crate) async fn show(&self, imdb: &str) -> Result<Show, CatalogError> {
+        let id = self.tmdb_id(Kind::Tv, imdb).await?;
+        let mut d = self.tv_details(id).await?;
+        let seasons = d.season_numbers();
+        let mut loaded = Vec::new();
+        for url in urls::tv_seasons(id, &seasons) {
+            let body = self.get(&url, TV_TTL).await?;
+            let part = api::parse_tv(&body).map_err(catalog_error)?;
+            loaded.extend(part.season_details);
+        }
+        loaded.sort_by_key(|s| s.season_number);
+        d.season_details = loaded;
+        map::show(&d).ok_or(CatalogError::NotFound)
+    }
+
+    /// Full ranking metadata for one title by IMDb id.
+    pub(crate) async fn profiled_title(
+        &self,
+        kind: ContentKind,
+        imdb: &str,
+    ) -> Result<crate::ProfiledTitle, CatalogError> {
+        let k = kind_of(kind);
+        let id = self.tmdb_id(k, imdb).await?;
+        let d = self.details(k, id).await?;
+        map::profiled(&d).ok_or(CatalogError::NotFound)
+    }
+
+    /// Full ranking metadata for many IMDb ids (failures skipped, order kept).
+    pub(crate) async fn profiled_titles(
+        self: &Arc<Self>,
+        kind: ContentKind,
+        imdb_ids: &[String],
+        deadline: Option<tokio::time::Instant>,
+    ) -> Vec<crate::ProfiledTitle> {
+        let sem = Arc::new(Semaphore::new(CONCURRENCY));
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, imdb) in imdb_ids.iter().enumerate() {
+            let this = Arc::clone(self);
+            let sem = Arc::clone(&sem);
+            let imdb = imdb.clone();
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                (idx, this.profiled_title(kind, &imdb).await)
+            });
+        }
+        let mut done = Vec::new();
+        while !set.is_empty() {
+            let joined = match deadline {
+                Some(end) => match tokio::time::timeout_at(end, set.join_next()).await {
+                    Ok(j) => j,
+                    Err(_) => {
+                        set.abort_all();
+                        break;
+                    }
+                },
+                None => set.join_next().await,
+            };
+            if let Some(Ok((idx, Ok(p)))) = joined {
+                done.push((idx, p));
+            }
+        }
+        done.sort_unstable_by_key(|(i, _)| *i);
+        done.into_iter().map(|(_, p)| p).collect()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) mod test_server {
+    //! A tiny HTTP server that answers each path with canned TMDB bodies.
+
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Canned answers by path prefix (`/3/movie/45745`), and every path asked.
+    #[derive(Default)]
+    pub(crate) struct Canned {
+        pub routes: Vec<(String, u16, String)>,
+        pub asked: Mutex<Vec<String>>,
+        pub auth: Mutex<Vec<String>>,
+    }
+
+    /// Starts the server; returns its base URL (`http://127.0.0.1:port/3`).
+    pub(crate) async fn start(canned: Arc<Canned>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                let canned = Arc::clone(&canned);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16 * 1024];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    let headers: HashMap<String, String> = req
+                        .lines()
+                        .skip(1)
+                        .filter_map(|l| l.split_once(':'))
+                        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+                        .collect();
+                    canned.asked.lock().unwrap().push(path.clone());
+                    if let Some(a) = headers.get("authorization") {
+                        canned.auth.lock().unwrap().push(a.clone());
+                    }
+                    let (status, body) = canned
+                        .routes
+                        .iter()
+                        .filter(|(p, _, _)| path.starts_with(p.as_str()))
+                        .max_by_key(|(p, _, _)| p.len())
+                        .map_or(
+                            (404, r#"{"status_code":34,"success":false}"#.to_owned()),
+                            |(_, s, b)| (*s, b.clone()),
+                        );
+                    let resp = format!(
+                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        format!("http://{addr}/3")
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::test_server::{Canned, start};
+    use super::*;
+
+    const MOVIE: &str = r#"{"id":45745,"imdb_id":"tt1727587","title":"Sintel","release_date":"2010-09-27",
+        "genres":[{"id":16,"name":"Animation"}],"vote_average":7.1,"vote_count":900,
+        "keywords":{"keywords":[{"id":12554,"name":"dragon"}]}}"#;
+
+    async fn provider(routes: Vec<(&str, u16, &str)>) -> (Arc<TmdbProvider>, Arc<Canned>) {
+        let canned = Arc::new(Canned {
+            routes: routes
+                .into_iter()
+                .map(|(p, s, b)| (p.to_owned(), s, b.to_owned()))
+                .collect(),
+            ..Canned::default()
+        });
+        let base = start(Arc::clone(&canned)).await;
+        let p = TmdbProvider::with_base(
+            TmdbToken::new("eyJtest-token").unwrap(),
+            reqwest::Client::new(),
+            None,
+            &base,
+        );
+        (Arc::new(p), canned)
+    }
+
+    #[tokio::test]
+    async fn find_maps_imdb_to_tmdb_and_sends_token_only_as_header() {
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt1727587",
+                200,
+                r#"{"movie_results":[{"id":45745}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/45745", 200, MOVIE),
+        ])
+        .await;
+        let m = p.movie("tt1727587").await.unwrap();
+        assert_eq!((m.imdb_id.as_str(), m.tmdb_id), ("tt1727587", Some(45745)));
+        // Second lookup uses the learned id, no second /find.
+        p.movie("tt1727587").await.unwrap();
+        let asked = canned.asked.lock().unwrap().clone();
+        assert_eq!(asked.iter().filter(|a| a.starts_with("/3/find")).count(), 1);
+        assert!(
+            asked
+                .iter()
+                .all(|a| !a.contains("eyJ") && !a.contains("api_key"))
+        );
+        let auth = canned.auth.lock().unwrap().clone();
+        assert!(!auth.is_empty() && auth.iter().all(|a| a == "Bearer eyJtest-token"));
+    }
+
+    #[tokio::test]
+    async fn find_empty_is_not_found() {
+        let (p, _) = provider(vec![(
+            "/3/find/",
+            200,
+            r#"{"movie_results":[],"tv_results":[]}"#,
+        )])
+        .await;
+        assert!(matches!(
+            p.movie("tt0000001").await,
+            Err(CatalogError::NotFound)
+        ));
+        assert!(matches!(
+            p.movie("nonsense").await,
+            Err(CatalogError::NotFound)
+        ));
+        assert!(!p.is_rejected());
+    }
+
+    #[tokio::test]
+    async fn unauthorized_marks_rejected() {
+        let body = r#"{"status_code":7,"status_message":"Invalid API key","success":false}"#;
+        let (p, canned) = provider(vec![("/3/", 401, body)]).await;
+        assert!(matches!(
+            p.movie("tt1727587").await,
+            Err(CatalogError::Unauthorized)
+        ));
+        assert!(p.is_rejected());
+        // Fails fast afterwards: nothing more is asked.
+        let n = canned.asked.lock().unwrap().len();
+        assert!(matches!(
+            p.movie("tt0903747").await,
+            Err(CatalogError::Unauthorized)
+        ));
+        assert_eq!(canned.asked.lock().unwrap().len(), n);
+        assert!(!p.verify().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn verify_accepts_a_good_token_and_rejects_a_bad_one() {
+        let (good, _) = provider(vec![(
+            "/3/authentication",
+            200,
+            r#"{"success":true,"status_code":1}"#,
+        )])
+        .await;
+        assert!(good.verify().await.unwrap());
+        let (bad, _) = provider(vec![(
+            "/3/authentication",
+            401,
+            r#"{"success":false,"status_code":7}"#,
+        )])
+        .await;
+        assert!(!bad.verify().await.unwrap());
+        assert!(bad.is_rejected());
+    }
+
+    #[tokio::test]
+    async fn show_loads_seasons_in_chunks() {
+        let seasons: String = (0..=22)
+            .map(|n| format!(r#"{{"season_number":{n}}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let tv = format!(
+            r#"{{"id":7,"name":"Long","external_ids":{{"imdb_id":"tt0000007"}},"seasons":[{seasons}]}}"#
+        );
+        let first: String = (0..20)
+            .map(|n| format!(r#""season/{n}":{{"season_number":{n},"episodes":[{{"episode_number":1,"season_number":{n},"name":"E"}}]}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let rest: String = (20..=22)
+            .map(|n| format!(r#""season/{n}":{{"season_number":{n},"episodes":[{{"episode_number":1,"season_number":{n},"name":"E"}}]}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let first = format!(r#"{{"id":7,{first}}}"#);
+        let rest = format!(r#"{{"id":7,{rest}}}"#);
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt0000007",
+                200,
+                r#"{"movie_results":[],"tv_results":[{"id":7}]}"#,
+            ),
+            (
+                "/3/tv/7?language=en-US&append_to_response=external_ids",
+                200,
+                &tv,
+            ),
+            (
+                "/3/tv/7?language=en-US&append_to_response=season%2F0%2C",
+                200,
+                &first,
+            ),
+            (
+                "/3/tv/7?language=en-US&append_to_response=season%2F20",
+                200,
+                &rest,
+            ),
+        ])
+        .await;
+        let show = p.show("tt0000007").await.unwrap();
+        assert_eq!(show.summary.num_seasons, 22);
+        assert_eq!(show.episodes.len(), 23);
+        assert_eq!(show.episodes.first().map(|e| e.season), Some(0));
+        assert_eq!(show.episodes.last().map(|e| e.season), Some(22));
+        let tv_requests = canned
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|a| a.starts_with("/3/tv/7"))
+            .count();
+        assert_eq!(tv_requests, 3);
+    }
+
+    fn movie(id: u64, director: &str, keyword: &str, votes: u32) -> String {
+        format!(
+            r#"{{"id":{id},"imdb_id":"tt{id:07}","title":"Film {id}","release_date":"2015-01-01",
+            "genres":[{{"id":18,"name":"Drama"}}],"vote_average":7.0,"vote_count":{votes},"popularity":10.0,
+            "keywords":{{"keywords":[{{"id":{kid},"name":"{keyword}"}}]}},
+            "credits":{{"cast":[],"crew":[{{"id":{pid},"name":"{director}","job":"Director"}}]}}}}"#,
+            kid = 100 + id,
+            pid = director.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn similar_pool_ranks_shared_keywords_and_maker_first() {
+        let seed = movie(1, "Ann Maker", "vampire hunter", 500);
+        let close = movie(2, "Ann Maker", "vampire", 300);
+        let far = movie(3, "Bob Other", "lighthouse keeper", 3000);
+        let mid = movie(4, "Bob Other", "vampire", 3000);
+        let rows = r#"{"page":1,"total_pages":1,"results":[{"id":3,"genre_ids":[18],"vote_count":3000},{"id":4,"genre_ids":[18],"vote_count":3000},{"id":2,"genre_ids":[18],"vote_count":300}]}"#;
+        let (p, _) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/2?", 200, &close),
+            ("/3/movie/3?", 200, &far),
+            ("/3/movie/4?", 200, &mid),
+            ("/3/discover/movie", 200, rows),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                3,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids.first(), Some(&"tt0000002"), "{ids:?}");
+        assert!(
+            !ids.contains(&"tt0000001"),
+            "the seed itself is never similar"
+        );
+    }
+}

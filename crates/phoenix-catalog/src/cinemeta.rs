@@ -924,35 +924,35 @@ fn needs_theme_meta(existing: Option<&mut (u8, CinemetaMeta)>, scheduled: bool) 
 
 /// How long a built "More Like This" pool is reused (reopening a title, or a
 /// watched change, then only re-ranks: milliseconds, no network).
-const POOL_TTL: Duration = Duration::from_secs(30 * 60);
+pub(crate) const POOL_TTL: Duration = Duration::from_secs(30 * 60);
 /// Reuse partial results for immediate back navigation and feedback, then
 /// rebuild them with the answers that arrived after the deadline.
-const PARTIAL_TTL: Duration = Duration::from_secs(10);
+pub(crate) const PARTIAL_TTL: Duration = Duration::from_secs(10);
 /// Most pools kept in memory.
 const POOL_MAX: usize = 16;
 
 /// One scored-ready candidate of a pool.
 #[derive(Clone)]
-struct PoolEntry<T> {
-    profile: TitleProfile,
-    sources: u8,
+pub(crate) struct PoolEntry<T> {
+    pub(crate) profile: TitleProfile,
+    pub(crate) sources: u8,
     /// Themes from its title and plot (word list) and from the theme lists
     /// that found it; known without waiting for Wikidata.
-    base_themes: HashSet<String>,
+    pub(crate) base_themes: HashSet<String>,
     /// `base_themes` plus its Wikidata genres and subjects, when known.
-    themes: HashSet<String>,
+    pub(crate) themes: HashSet<String>,
     /// Whether its Wikidata facets were known when `themes` was made.
-    facets_known: bool,
-    item: T,
+    pub(crate) facets_known: bool,
+    pub(crate) item: T,
 }
 
 /// Everything "More Like This" needs for one seed, before the watched filter.
 pub(crate) struct SimilarPool<T> {
-    seed: TitleProfile,
-    seed_themes: Vec<themes::SeedTheme>,
-    entries: Vec<PoolEntry<T>>,
+    pub(crate) seed: TitleProfile,
+    pub(crate) seed_themes: Vec<themes::SeedTheme>,
+    pub(crate) entries: Vec<PoolEntry<T>>,
     /// Some candidates' Wikidata facets were still being fetched.
-    pending: bool,
+    pub(crate) pending: bool,
 }
 
 impl<T: Clone> SimilarPool<T> {
@@ -1022,7 +1022,7 @@ impl<T> std::fmt::Debug for PoolCache<T> {
 }
 
 impl<T> PoolCache<T> {
-    fn get(&self, key: &str) -> Option<Arc<SimilarPool<T>>> {
+    pub(crate) fn get(&self, key: &str) -> Option<Arc<SimilarPool<T>>> {
         let mut g = self.inner.lock().ok()?;
         match g.get(key) {
             Some((until, pool)) if *until > std::time::Instant::now() => Some(Arc::clone(pool)),
@@ -1034,7 +1034,7 @@ impl<T> PoolCache<T> {
         }
     }
 
-    fn put(&self, key: String, pool: Arc<SimilarPool<T>>, ttl: Duration) {
+    pub(crate) fn put(&self, key: String, pool: Arc<SimilarPool<T>>, ttl: Duration) {
         let Ok(mut g) = self.inner.lock() else { return };
         let now = std::time::Instant::now();
         let expires = now + ttl;
@@ -1181,7 +1181,7 @@ async fn join_hydration(
 }
 
 /// Ranks a pool without the excluded ids (pure, no network).
-fn rank_pool<T: Clone>(
+pub(crate) fn rank_pool<T: Clone>(
     pool: &SimilarPool<T>,
     exclude: &HashSet<String>,
     limit: usize,

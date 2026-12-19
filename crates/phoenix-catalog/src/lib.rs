@@ -18,6 +18,7 @@ mod discover;
 pub mod plot;
 mod similar;
 mod themes;
+mod tmdb;
 mod wikidata;
 
 pub use cinemeta::DEFAULT_CATALOG_BASE;
@@ -32,6 +33,7 @@ use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use url::Url;
@@ -132,6 +134,20 @@ pub enum CatalogError {
     /// Building the HTTP client failed.
     #[error("http client: {0}")]
     Http(#[from] reqwest::Error),
+    /// The metadata source rejected the access token.
+    #[error("metadata source rejected the access token")]
+    Unauthorized,
+}
+
+/// Where titles, posters and ratings come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataProvider {
+    /// TMDB (built-in access token).
+    Tmdb,
+    /// The default Stremio catalog (Cinemeta) with Wikidata themes.
+    Cinemeta,
+    /// A catalog addon the user chose in Sources & Addons.
+    CustomCatalog,
 }
 
 /// Which list a browse page shows.
@@ -232,6 +248,14 @@ pub struct CatalogClient {
     movie_pools: cinemeta::PoolCache<Movie>,
     /// Built "More Like This" pools (shows).
     show_pools: cinemeta::PoolCache<ShowSummary>,
+    /// TMDB, when a token was given.
+    tmdb: Option<Arc<tmdb::TmdbProvider>>,
+    /// A custom catalog addon is set (it wins over TMDB).
+    custom: AtomicBool,
+    /// Bumped whenever the provider changes (screens reload their lists).
+    generation: AtomicU64,
+    /// The switch away from a rejected TMDB token was made.
+    fell_back: AtomicBool,
 }
 
 impl CatalogClient {
@@ -246,6 +270,29 @@ impl CatalogClient {
         catalog_base_url: Option<&str>,
         disk_cache_dir: Option<PathBuf>,
     ) -> Result<Self, CatalogError> {
+        Self::with_tmdb(catalog_base_url, disk_cache_dir, None)
+    }
+
+    /// Client that uses TMDB when `tmdb_token` (a TMDB API Read Access Token)
+    /// is given and no custom catalog addon is set; otherwise the Stremio
+    /// catalog as [`Self::with_options`].
+    pub fn with_tmdb(
+        catalog_base_url: Option<&str>,
+        disk_cache_dir: Option<PathBuf>,
+        tmdb_token: Option<&str>,
+    ) -> Result<Self, CatalogError> {
+        Self::build(catalog_base_url, disk_cache_dir, tmdb_token, None)
+    }
+
+    fn build(
+        catalog_base_url: Option<&str>,
+        disk_cache_dir: Option<PathBuf>,
+        tmdb_token: Option<&str>,
+        tmdb_base: Option<&str>,
+    ) -> Result<Self, CatalogError> {
+        let custom = catalog_base_url
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
         let stremio_base = match catalog_base_url.map(str::trim).filter(|s| !s.is_empty()) {
             Some(url) => normalize_stremio_base_url(url)?,
             None => DEFAULT_CATALOG_BASE.to_owned(),
@@ -259,6 +306,20 @@ impl CatalogClient {
             .gzip(true)
             .build()?;
         let facets = Arc::new(wikidata::FacetStore::new(disk_cache_dir.as_deref()));
+        let tmdb = tmdb_token
+            .and_then(phoenix_tmdb::TmdbToken::new)
+            .map(|token| {
+                let provider = match tmdb_base {
+                    Some(base) => tmdb::TmdbProvider::with_base(
+                        token,
+                        http.clone(),
+                        disk_cache_dir.clone(),
+                        base,
+                    ),
+                    None => tmdb::TmdbProvider::new(token, http.clone(), disk_cache_dir.clone()),
+                };
+                Arc::new(provider)
+            });
         Ok(Self {
             http,
             cache: Arc::new(ResponseCache::with_disk_dir(
@@ -271,7 +332,81 @@ impl CatalogClient {
             facets,
             movie_pools: cinemeta::PoolCache::default(),
             show_pools: cinemeta::PoolCache::default(),
+            tmdb,
+            custom: AtomicBool::new(custom),
+            generation: AtomicU64::new(0),
+            fell_back: AtomicBool::new(false),
         })
+    }
+
+    /// Where metadata comes from right now.
+    pub fn provider(&self) -> MetadataProvider {
+        if self.custom.load(Ordering::Acquire) {
+            MetadataProvider::CustomCatalog
+        } else if self.active_tmdb().is_some() {
+            MetadataProvider::Tmdb
+        } else {
+            MetadataProvider::Cinemeta
+        }
+    }
+
+    /// Changes whenever [`Self::provider`] changes, so lists can be reloaded.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// Whether TMDB rejected the built-in token in this run.
+    pub fn tmdb_rejected(&self) -> bool {
+        self.tmdb.as_ref().is_some_and(|t| t.is_rejected())
+    }
+
+    /// Checks the TMDB token (when TMDB is in use) and switches to the
+    /// Stremio catalog for the rest of the run if TMDB rejects it. A network
+    /// failure changes nothing. Returns the provider afterwards.
+    pub async fn verify_tmdb(&self) -> MetadataProvider {
+        if let Some(t) = self.active_tmdb() {
+            match t.verify().await {
+                Ok(true) => {}
+                Ok(false) => self.fall_back(),
+                Err(e) => {
+                    tracing::warn!(target: "phoenix_diag::catalog.tmdb::verify_failed", error = %e, "TMDB check failed")
+                }
+            }
+        }
+        self.provider()
+    }
+
+    /// TMDB, when it is the active provider.
+    fn active_tmdb(&self) -> Option<&Arc<tmdb::TmdbProvider>> {
+        if self.custom.load(Ordering::Acquire) {
+            return None;
+        }
+        self.tmdb.as_ref().filter(|t| !t.is_rejected())
+    }
+
+    /// TMDB rejected the token: use the Stremio catalog from now on (once).
+    fn fall_back(&self) {
+        if !self.fell_back.swap(true, Ordering::AcqRel) {
+            self.cache.clear_memory();
+            self.movie_pools.clear();
+            self.show_pools.clear();
+            if let Some(t) = &self.tmdb {
+                t.clear_memory();
+            }
+            self.generation.fetch_add(1, Ordering::AcqRel);
+            tracing::warn!(target: "phoenix_diag::catalog.tmdb::fallback", "using the Stremio catalog for this run");
+        }
+    }
+
+    /// `Some(result)` to return from TMDB, or `None` to answer from the
+    /// Stremio catalog because TMDB just rejected the token.
+    fn tmdb_answer<T>(&self, t: &tmdb::TmdbProvider, result: T) -> Option<T> {
+        if t.is_rejected() {
+            self.fall_back();
+            None
+        } else {
+            Some(result)
+        }
     }
 
     /// Updates the active Stremio catalog base URL live (e.g. after saving
@@ -283,6 +418,14 @@ impl CatalogClient {
             Some(url) => normalize_stremio_base_url(url)?,
             None => DEFAULT_CATALOG_BASE.to_owned(),
         };
+        let custom = catalog_base_url
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
+        let before = self.provider();
+        self.custom.store(custom, Ordering::Release);
+        if self.provider() != before {
+            self.generation.fetch_add(1, Ordering::AcqRel);
+        }
         let changed = self
             .stremio_base
             .read()
@@ -309,6 +452,12 @@ impl CatalogClient {
 
     /// One page of movies from the configured Stremio catalog.
     pub async fn movies(&self, query: &ListQuery) -> Result<Page<Movie>, CatalogError> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.list::<Movie>(phoenix_tmdb::Kind::Movie, query).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await
     }
@@ -319,12 +468,24 @@ impl CatalogClient {
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
         }
+        if let Some(t) = self.active_tmdb() {
+            let r = t.movie(imdb_id).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         cinemeta::fetch_movie(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
     }
 
     /// One page of shows from the configured Stremio catalog.
     pub async fn shows(&self, query: &ListQuery) -> Result<Page<ShowSummary>, CatalogError> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.list::<ShowSummary>(phoenix_tmdb::Kind::Tv, query).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         cinemeta::fetch_shows(&self.http, &self.cache, &self.cooldown, &base, query).await
     }
@@ -334,6 +495,12 @@ impl CatalogClient {
         let imdb_id = imdb_id.trim();
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
+        }
+        if let Some(t) = self.active_tmdb() {
+            let r = t.show(imdb_id).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
         }
         let base = self.stremio_base();
         cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
@@ -462,6 +629,25 @@ impl CatalogClient {
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
         }
+        if let Some(t) = self.active_tmdb() {
+            let content = if kind == "movie" {
+                ContentKind::Movie
+            } else {
+                ContentKind::Show
+            };
+            let r = <Self as PoolsFor<T>>::tmdb_similar(
+                t,
+                content,
+                imdb_id,
+                exclude,
+                limit,
+                preferences,
+            )
+            .await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         let ctx = cinemeta::SimilarCtx {
             http: &self.http,
@@ -480,6 +666,10 @@ impl CatalogClient {
     /// is safe for personal features: Wikidata never learns the user's history
     /// or picks.
     pub async fn attach_known_themes(&self, items: &mut [ProfiledTitle]) {
+        // TMDB profiles carry their keyword themes from the start.
+        if self.active_tmdb().is_some() {
+            return;
+        }
         let ids: Vec<String> = items.iter().map(|p| p.profile.imdb_id.clone()).collect();
         let known = wikidata::known_facets(&self.facets, &ids).await;
         for p in items {
@@ -498,6 +688,10 @@ impl CatalogClient {
         &self,
         ids: &[String],
     ) -> std::collections::HashMap<String, HashSet<String>> {
+        // TMDB profiles carry their keyword themes from the start.
+        if self.active_tmdb().is_some() {
+            return std::collections::HashMap::new();
+        }
         wikidata::known_facets(&self.facets, ids)
             .await
             .into_iter()
@@ -517,6 +711,9 @@ impl CatalogClient {
     /// holds it), only if this device already has that list; never fetched
     /// here. Empty otherwise.
     pub async fn known_theme_titles(&self, kind: ContentKind, key: &str) -> Vec<String> {
+        if let Some(t) = self.active_tmdb() {
+            return t.known_theme_titles(kind, key).await;
+        }
         let ctx = wikidata::Ctx {
             http: self.http.clone(),
             cache: Arc::clone(&self.cache),
@@ -535,6 +732,10 @@ impl CatalogClient {
     /// This" without waiting for Wikidata. Remembered titles cost nothing;
     /// must be called inside a Tokio runtime.
     pub fn prefetch_themes(&self, imdb_ids: &[String], kind: ContentKind) {
+        // TMDB titles are listed with their keywords already.
+        if self.active_tmdb().is_some() {
+            return;
+        }
         let ids: Vec<String> = imdb_ids
             .iter()
             .map(|id| id.trim())
@@ -560,6 +761,12 @@ impl CatalogClient {
     /// One discovery listing with ranking metadata (best effort: a failing
     /// source yields an empty list).
     pub async fn discover(&self, kind: ContentKind, source: &DiscoverSource) -> Vec<ProfiledTitle> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.discover(kind, source).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         discover::discover(&self.http, &self.cache, &self.cooldown, &base, kind, source).await
     }
@@ -573,6 +780,12 @@ impl CatalogClient {
         let imdb_id = imdb_id.trim();
         if !is_valid_imdb_id(imdb_id) {
             return Err(CatalogError::NotFound);
+        }
+        if let Some(t) = self.active_tmdb() {
+            let r = t.profiled_title(kind, imdb_id).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
         }
         let base = self.stremio_base();
         discover::profiled_title(
@@ -600,6 +813,12 @@ impl CatalogClient {
         ids: &[String],
         deadline: Option<tokio::time::Instant>,
     ) -> Vec<ProfiledTitle> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.profiled_titles(kind, ids, deadline).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         discover::profiled_titles(
             &self.http,
@@ -616,6 +835,12 @@ impl CatalogClient {
     /// Home "New Releases": popular titles released in the last ~5 months
     /// (never upcoming ones), freshest hits first. `now_unix` = current time.
     pub async fn new_releases(&self, kind: ContentKind, now_unix: i64, limit: usize) -> Vec<Title> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.new_releases(kind, now_unix, limit).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         let year = discover::year_of(now_unix);
         let mut sources = vec![
@@ -666,6 +891,12 @@ impl CatalogClient {
     /// Draws from cached Stremio catalog pages (`Popular` + `Featured`), so it
     /// needs no `/meta` hydration requests.
     pub async fn top_rated_movies(&self, now_unix: i64, limit: usize) -> Vec<Movie> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.top_rated_movies(now_unix, limit).await;
+            if let Some(r) = self.tmdb_answer(t, r) {
+                return r;
+            }
+        }
         let base = self.stremio_base();
         let mut pool = Vec::new();
         {
@@ -723,6 +954,9 @@ impl CatalogClient {
     /// The years Newest can show for a section, newest first, as the catalog's
     /// manifest offers them (empty if the catalog has no Newest list).
     pub async fn years(&self, section: Section) -> Result<Vec<String>, CatalogError> {
+        if self.active_tmdb().is_some() {
+            return Ok(tmdb::years_now());
+        }
         let base = self.stremio_base();
         let kind = match section {
             Section::Movies => "movie",
@@ -737,6 +971,9 @@ impl CatalogClient {
         section: Section,
         _content_locale: &str,
     ) -> Result<Vec<Genre>, CatalogError> {
+        if self.active_tmdb().is_some() {
+            return Ok(tmdb::genre_list(section));
+        }
         Ok(cinemeta::default_genres(section))
     }
 }
@@ -744,17 +981,126 @@ impl CatalogClient {
 /// The "More Like This" pool cache for one result type.
 trait PoolsFor<T> {
     fn pools(&self) -> &cinemeta::PoolCache<T>;
+
+    /// "More Like This" of this result type on TMDB.
+    async fn tmdb_similar(
+        t: &Arc<tmdb::TmdbProvider>,
+        kind: ContentKind,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: Option<&SimilarPreferences>,
+    ) -> Result<Vec<T>, CatalogError>;
 }
 
 impl PoolsFor<Movie> for CatalogClient {
     fn pools(&self) -> &cinemeta::PoolCache<Movie> {
         &self.movie_pools
     }
+
+    async fn tmdb_similar(
+        t: &Arc<tmdb::TmdbProvider>,
+        kind: ContentKind,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: Option<&SimilarPreferences>,
+    ) -> Result<Vec<Movie>, CatalogError> {
+        t.similar(kind, imdb_id, exclude, limit, preferences, &t.movie_pools)
+            .await
+    }
 }
 
 impl PoolsFor<ShowSummary> for CatalogClient {
     fn pools(&self) -> &cinemeta::PoolCache<ShowSummary> {
         &self.show_pools
+    }
+
+    async fn tmdb_similar(
+        t: &Arc<tmdb::TmdbProvider>,
+        kind: ContentKind,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: Option<&SimilarPreferences>,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
+        t.similar(kind, imdb_id, exclude, limit, preferences, &t.show_pools)
+            .await
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod provider_tests {
+    use super::*;
+    use crate::tmdb::test_server::{Canned, start};
+
+    #[test]
+    fn custom_addon_wins_over_token() {
+        let c = CatalogClient::with_tmdb(Some("https://catalog.example.test"), None, Some("eyJx"))
+            .unwrap();
+        assert_eq!(c.provider(), MetadataProvider::CustomCatalog);
+        c.configure(None).unwrap();
+        assert_eq!(c.provider(), MetadataProvider::Tmdb);
+        assert_eq!(c.generation(), 1);
+        c.configure(Some("https://catalog.example.test")).unwrap();
+        assert_eq!(c.provider(), MetadataProvider::CustomCatalog);
+        assert_eq!(c.generation(), 2);
+    }
+
+    #[test]
+    fn no_token_is_cinemeta() {
+        for token in [None, Some(""), Some("   ")] {
+            let c = CatalogClient::with_tmdb(None, None, token).unwrap();
+            assert_eq!(c.provider(), MetadataProvider::Cinemeta);
+            assert!(!c.tmdb_rejected());
+        }
+    }
+
+    #[tokio::test]
+    async fn unauthorized_switches_backend_once() {
+        let canned = Arc::new(Canned {
+            routes: vec![(
+                "/3/".into(),
+                401,
+                r#"{"status_code":7,"success":false}"#.into(),
+            )],
+            ..Canned::default()
+        });
+        let base = start(Arc::clone(&canned)).await;
+        let c = CatalogClient::build(None, None, Some("eyJx"), Some(&base)).unwrap();
+        // The Stremio catalog answers from the same fake server (404 → empty).
+        if let Ok(mut b) = c.stremio_base.write() {
+            *b = base.trim_end_matches("/3").to_owned();
+        }
+        assert_eq!(c.provider(), MetadataProvider::Tmdb);
+        let src = DiscoverSource::Popular {
+            genre: None,
+            page: 1,
+        };
+        assert!(c.discover(ContentKind::Movie, &src).await.is_empty());
+        assert_eq!(c.provider(), MetadataProvider::Cinemeta);
+        assert!(c.tmdb_rejected());
+        assert_eq!(c.generation(), 1);
+        let asked = canned.asked.lock().unwrap().clone();
+        assert!(
+            asked.iter().any(|a| a.starts_with("/catalog/")),
+            "{asked:?}"
+        );
+        // Later calls go straight to the Stremio catalog; no second switch.
+        c.discover(ContentKind::Movie, &src).await;
+        assert_eq!(c.verify_tmdb().await, MetadataProvider::Cinemeta);
+        assert_eq!(c.generation(), 1);
+    }
+
+    #[tokio::test]
+    async fn network_failure_does_not_switch() {
+        // Nothing listens on port 9 of localhost.
+        let c =
+            CatalogClient::build(None, None, Some("eyJx"), Some("http://127.0.0.1:9/3")).unwrap();
+        assert_eq!(c.verify_tmdb().await, MetadataProvider::Tmdb);
+        assert_eq!(c.generation(), 0);
+        assert!(!c.tmdb_rejected());
     }
 }
 

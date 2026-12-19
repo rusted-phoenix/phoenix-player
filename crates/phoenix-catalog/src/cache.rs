@@ -167,8 +167,9 @@ fn write_disk_entry(dir: &Path, key: &str, bytes: &[u8]) {
     }
 }
 
-/// Removes expired, oversized, or excess cache files from `dir` (best effort).
-pub(crate) fn prune_disk_cache(dir: &Path) {
+/// Removes expired, oversized, or excess cache files from `dir` (best
+/// effort), keeping at most `max_files` files and `max_bytes` bytes.
+pub(crate) fn prune_disk_cache_within(dir: &Path, max_files: usize, max_bytes: u64) {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return;
     };
@@ -204,12 +205,12 @@ pub(crate) fn prune_disk_cache(dir: &Path) {
         kept.push((modified, meta.len(), path));
     }
 
-    if kept.len() > MAX_DISK_FILES || total_bytes > MAX_DISK_BYTES {
+    if kept.len() > max_files || total_bytes > max_bytes {
         // Oldest first so we trim stale entries first.
         kept.sort_unstable_by_key(|(mtime, _, _)| *mtime);
         let mut count = kept.len();
         for (_, size, path) in kept {
-            if count <= MAX_DISK_FILES && total_bytes <= MAX_DISK_BYTES {
+            if count <= max_files && total_bytes <= max_bytes {
                 break;
             }
             if std::fs::remove_file(&path).is_ok() {
@@ -243,8 +244,19 @@ impl ResponseCache {
         max_entries: usize,
         disk_dir: Option<PathBuf>,
     ) -> Self {
+        Self::with_disk_limits(ttl, max_entries, disk_dir, MAX_DISK_FILES, MAX_DISK_BYTES)
+    }
+
+    /// A cache whose disk folder is pruned to `max_files` / `max_bytes` at start.
+    pub(crate) fn with_disk_limits(
+        ttl: Duration,
+        max_entries: usize,
+        disk_dir: Option<PathBuf>,
+        max_files: usize,
+        max_bytes: u64,
+    ) -> Self {
         if let Some(ref dir) = disk_dir {
-            prune_disk_cache(dir);
+            prune_disk_cache_within(dir, max_files, max_bytes);
         }
         Self {
             inner: Mutex::new(CacheInner {

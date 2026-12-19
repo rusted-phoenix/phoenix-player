@@ -31,11 +31,11 @@ pub fn authentication() -> String {
     build("/authentication", &[])
 }
 
-/// `/trending/{kind}/day`.
+/// `/trending/{kind}/week`: what people watch right now, steadier than a day.
 #[must_use]
 pub fn trending(kind: Kind, page: u32) -> String {
     build(
-        &format!("/trending/{}/day", kind.path()),
+        &format!("/trending/{}/week", kind.path()),
         &[
             ("language", LANGUAGE.into()),
             ("page", page.max(1).to_string()),
@@ -49,8 +49,10 @@ pub fn trending(kind: Kind, page: u32) -> String {
 pub struct Discover {
     /// 1-based page.
     pub page: u32,
-    /// Any of these genres (`|`, OR).
+    /// These genres: any of them (`|`), or all when [`Self::all_genres`].
     pub genres: Vec<u32>,
+    /// Every genre in [`Self::genres`] must match (`,`).
+    pub all_genres: bool,
     /// `popularity.desc`, `vote_average.desc`, `primary_release_date.desc`, …
     pub sort: &'static str,
     /// Released on or after.
@@ -114,7 +116,8 @@ pub fn discover(kind: Kind, d: &Discover) -> String {
         p.push(("vote_count.gte", n.to_string()));
     }
     if !d.genres.is_empty() {
-        p.push(("with_genres", joined(&d.genres, "|")));
+        let sep = if d.all_genres { "," } else { "|" };
+        p.push(("with_genres", joined(&d.genres, sep)));
     }
     if kind == Kind::Movie {
         if !d.with_cast.is_empty() {
@@ -187,46 +190,26 @@ pub fn movie_details(id: u64) -> String {
     )
 }
 
-/// What `/tv/{id}` always appends (counts toward [`MAX_APPEND`]).
-const TV_APPEND: [&str; 5] = [
-    "external_ids",
-    "keywords",
-    "aggregate_credits",
-    "content_ratings",
-    "videos",
-];
-
-/// How many seasons fit next to [`TV_APPEND`] in the first `/tv/{id}` request.
-pub const TV_FIRST_SEASONS: usize = MAX_APPEND - TV_APPEND.len();
-
-/// `/tv/{id}` with the show's extras and `season/N` for each of `seasons`
-/// (at most [`TV_FIRST_SEASONS`]; more are ignored, see [`tv_seasons`]).
+/// `/tv/{id}` with the show's extras appended (no seasons; see [`tv_seasons`]).
 #[must_use]
-pub fn tv_details(id: u64, seasons: &[u32]) -> String {
-    let mut append: Vec<String> = TV_APPEND.iter().map(|s| (*s).to_owned()).collect();
-    append.extend(
-        seasons
-            .iter()
-            .take(TV_FIRST_SEASONS)
-            .map(|n| format!("season/{n}")),
-    );
+pub fn tv_details(id: u64) -> String {
     build(
         &format!("/tv/{id}"),
         &[
             ("language", LANGUAGE.into()),
-            ("append_to_response", append.join(",")),
+            (
+                "append_to_response",
+                "external_ids,keywords,credits,content_ratings,videos".into(),
+            ),
         ],
     )
 }
 
-/// Further `/tv/{id}` requests that append only `season/N`, [`MAX_APPEND`]
-/// at a time, for the seasons after the first [`TV_FIRST_SEASONS`].
+/// `/tv/{id}` requests that append only `season/N`, [`MAX_APPEND`] seasons
+/// at a time, covering every season in `seasons`.
 #[must_use]
 pub fn tv_seasons(id: u64, seasons: &[u32]) -> Vec<String> {
     seasons
-        .iter()
-        .skip(TV_FIRST_SEASONS)
-        .collect::<Vec<_>>()
         .chunks(MAX_APPEND)
         .map(|chunk| {
             let append = chunk
@@ -273,16 +256,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tv_details_appends_at_most_20() {
+    fn season_chunks_of_twenty() {
         let seasons: Vec<u32> = (0..=35).collect();
-        let first = tv_details(1396, &seasons);
-        let appended = first.split("append_to_response=").nth(1).unwrap();
-        assert_eq!(appended.split("%2C").count(), MAX_APPEND);
-        let rest = tv_seasons(1396, &seasons);
-        // 36 seasons: 15 in the first request, 20 + 1 after.
-        assert_eq!(rest.len(), 2);
-        assert!(rest[0].contains("season%2F15") && rest[1].ends_with("season%2F35"));
-        for u in &rest {
+        assert!(!tv_details(1396).contains("season"));
+        let urls = tv_seasons(1396, &seasons);
+        // 36 seasons (specials included): 20 + 16.
+        assert_eq!(urls.len(), 2);
+        assert!(urls[0].contains("season%2F0%2C") && urls[1].ends_with("season%2F35"));
+        for u in &urls {
             let n = u
                 .split("append_to_response=")
                 .nth(1)
@@ -335,7 +316,7 @@ mod tests {
             search_person("Christopher Nolan"),
             person_credits(525),
             movie_details(45745),
-            tv_details(1396, &[1, 2]),
+            tv_details(1396),
             find_imdb("tt1727587"),
             collection(10),
         ];

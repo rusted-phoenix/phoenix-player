@@ -484,8 +484,8 @@ pub struct Season {
     pub episodes: Vec<EpisodeItem>,
 }
 
-/// `/tv/{id}` with `external_ids,keywords,aggregate_credits,content_ratings,videos`
-/// and `season/N` appended.
+/// `/tv/{id}` with `external_ids,keywords,credits,content_ratings,videos`
+/// appended, and `season/N` objects from [`crate::urls::tv_seasons`].
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct TvDetails {
     /// TMDB id.
@@ -550,9 +550,9 @@ pub struct TvDetails {
     /// Appended keywords.
     #[serde(default)]
     pub keywords: Option<TvKeywords>,
-    /// Appended aggregate credits.
+    /// Appended credits (the current season's cast).
     #[serde(default)]
-    pub aggregate_credits: Option<Credits>,
+    pub credits: Option<Credits>,
     /// Appended content ratings.
     #[serde(default)]
     pub content_ratings: Option<ContentRatings>,
