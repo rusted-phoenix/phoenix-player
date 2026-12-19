@@ -1022,6 +1022,36 @@ abstract class AppLocalizations {
   /// **'Check your internet connection and try again.'**
   String get loadErrorMessage;
 
+  /// No description provided for @metadataSourceDownTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata source is not responding'**
+  String get metadataSourceDownTitle;
+
+  /// No description provided for @metadataSourceDownCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinemeta isn\'t answering, so there are no titles to show. Check your internet connection and try again, or choose another metadata source.'**
+  String get metadataSourceDownCinemeta;
+
+  /// No description provided for @metadataSourceDownTmdb.
+  ///
+  /// In en, this message translates to:
+  /// **'Neither TMDB nor Cinemeta is answering, so there are no titles to show. Check your internet connection and try again.'**
+  String get metadataSourceDownTmdb;
+
+  /// No description provided for @metadataSourceDownUseTmdb.
+  ///
+  /// In en, this message translates to:
+  /// **'Use TMDB'**
+  String get metadataSourceDownUseTmdb;
+
+  /// No description provided for @metadataSourceDownSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata source settings'**
+  String get metadataSourceDownSettings;
+
   /// No description provided for @castKindDlna.
   ///
   /// In en, this message translates to:

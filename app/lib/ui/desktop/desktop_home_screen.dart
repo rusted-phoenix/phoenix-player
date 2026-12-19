@@ -21,7 +21,7 @@ import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
-import '../../features/diagnostics/presentation/phoenix_error_text.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
@@ -50,29 +50,7 @@ class DesktopHomeScreen extends ConsumerWidget {
           ),
         ),
       ),
-      error: (e, _) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.cloud_off_rounded,
-              size: 36,
-              color: PhoenixColors.textMuted,
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: PhoenixErrorText.error(e, source: 'home', center: true),
-            ),
-            const SizedBox(height: 16),
-            PhoenixGoldButton(
-              label: context.l10n.retry,
-              icon: Icons.refresh_rounded,
-              onPressed: () => ref.invalidate(homeFeedProvider),
-            ),
-          ],
-        ),
-      ),
+      error: (e, _) => MetadataSourceDownView(error: e),
       data: (data) => ListView(
         padding: const EdgeInsets.fromLTRB(
           PhoenixMetrics.pageGutter,

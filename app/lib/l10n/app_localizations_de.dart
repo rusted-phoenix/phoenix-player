@@ -515,6 +515,23 @@ class AppLocalizationsDe extends AppLocalizations {
       'Prüfe deine Internetverbindung und versuch es noch einmal.';
 
   @override
+  String get metadataSourceDownTitle => 'Die Metadatenquelle antwortet nicht';
+
+  @override
+  String get metadataSourceDownCinemeta =>
+      'Cinemeta antwortet nicht, daher gibt es keine Titel. Prüfe deine Internetverbindung und versuche es erneut, oder wähle eine andere Metadatenquelle.';
+
+  @override
+  String get metadataSourceDownTmdb =>
+      'Weder TMDB noch Cinemeta antworten, daher gibt es keine Titel. Prüfe deine Internetverbindung und versuche es erneut.';
+
+  @override
+  String get metadataSourceDownUseTmdb => 'TMDB verwenden';
+
+  @override
+  String get metadataSourceDownSettings => 'Einstellungen der Metadatenquelle';
+
+  @override
   String get castKindDlna => 'DLNA / Smart-TV';
 
   @override

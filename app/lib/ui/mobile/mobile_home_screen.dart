@@ -23,6 +23,7 @@ import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
@@ -52,7 +53,7 @@ class MobileHomeScreen extends ConsumerWidget {
         ),
         error: (e, _) => Padding(
           padding: EdgeInsets.only(top: headerHeight),
-          child: MobileLoadError(error: e, onRetry: () => ref.invalidate(homeFeedProvider)),
+          child: MetadataSourceDownView(error: e),
         ),
         data: (data) {
           final hero = data.spotlight.isNotEmpty ? data.spotlight.first : null;

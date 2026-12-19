@@ -18,6 +18,7 @@ import 'tv_shell.dart' show TvShellScope;
 import 'tv_movie_screen.dart' show showTvTitleActions;
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
 import '../../features/browse/application/metadata_source.dart';
 
 /// Android TV Home, in the style TV launchers use: one row of cards in focus,
@@ -403,27 +404,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     final feed = ref.watch(homeFeedProvider);
     final data = feed.value;
     if (data == null) {
-      if (feed.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
-              const SizedBox(height: 12),
-              Text(
-                '${feed.error}',
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.bodyLarge),
-              ),
-              const SizedBox(height: 16),
-              PhoenixGoldButton(
-                label: context.l10n.retry,
-                icon: Icons.refresh_rounded,
-                onPressed: () => ref.invalidate(homeFeedProvider),
-              ),
-            ],
-          ),
-        );
-      }
+      if (feed.hasError) return MetadataSourceDownView(error: feed.error!);
       return const Center(
         child: SizedBox(
           width: 24,

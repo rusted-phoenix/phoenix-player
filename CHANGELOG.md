@@ -10,6 +10,7 @@ also its release notes on GitHub.
 ### Added
 
 - New Home rows with TMDB: Complete the collection (the next films of a series you started), From a studio and On a network you watch a lot, and Hidden gems (well rated, little known; a new set each day). They are not shown with Cinemeta.
+- When the metadata source isn't answering, Home says which one, with Retry, a one-click switch from Cinemeta to TMDB, and a shortcut to the metadata source settings.
 - Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
 
 ### Changed
