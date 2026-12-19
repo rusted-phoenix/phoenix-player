@@ -5,9 +5,11 @@
 
 use std::path::PathBuf;
 
-const KEYS: [(&str, &str); 2] = [
+const KEYS: [(&str, &str); 3] = [
     ("PHOENIX_TRAKT_CLIENT_ID", "trakt_client_id"),
     ("PHOENIX_OPENSUBTITLES_API_KEY", "opensubtitles_api_key"),
+    // TMDB API Read Access Token (sent only as a Bearer header).
+    ("PHOENIX_TMDB_TOKEN", "tmdb_token"),
 ];
 
 fn main() {

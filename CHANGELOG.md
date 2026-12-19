@@ -5,6 +5,12 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [2.0.0] - Unreleased
+
+### Changed
+
+- Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". If you set your own catalog addon, Phoenix keeps using it.
+
 ## [1.7.0] - 2026-12-19
 
 ### Added

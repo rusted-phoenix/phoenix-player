@@ -2463,6 +2463,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-tmdb"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "phoenix-torrent"
 version = "1.0.0"
 dependencies = [
