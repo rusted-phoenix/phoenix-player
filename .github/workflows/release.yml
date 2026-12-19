@@ -3,6 +3,13 @@ name: Release
 # Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand from
 # the Actions tab (builds everything, uploads the files to the run, no release).
 #
+# Pull requests: a PR with the `pre-test` label builds every platform (no release), again
+# on every push while the label stays; the files are on the run for 7 days. A new build
+# cancels the one still running, and when its builds finish it deletes the files of the
+# PR's older runs, so only the newest build is kept. Removing the label cancels a running
+# build. PRs without the label, and PRs from forks (no secrets), build nothing: the run
+# shows up as skipped.
+#
 # Order: the checks run first: the changelog here, and everything ci.yml checks (Rust on
 # Linux and Windows, cargo-deny, Flutter), called from there so both workflows check the
 # same things. The platform builds start only when all of them pass, so a red check never
@@ -22,10 +29,26 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
 
+# Tags and hand runs never cancel each other. On a PR, a run that builds (see the `if` on
+# `checks` and `changelog`) or that removes the `pre-test` label shares the PR's group and
+# cancels the build still running; any other PR event (another label, a push without the
+# label) gets a group of its own, so it can't cancel a build.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{
+    (github.event_name == 'pull_request'
+      && !(github.event.action == 'unlabeled' && github.event.label.name == 'pre-test')
+      && !(github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test')))
+    && format('-idle-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,8 +62,16 @@ env:
 
 jobs:
   # Rust (Linux + Windows), cargo-deny and Flutter, exactly as on every push.
+  # On a PR, only with the `pre-test` label, from a branch of this repository, and not when
+  # some other label was added. The builds need this job and `changelog`, so they skip
+  # with them. Keep this `if` the same in `changelog` and in the concurrency group above.
   checks:
     name: Checks
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
     uses: ./.github/workflows/ci.yml
     # actions: write only for ci.yml's prune-rust-caches job (runs on main only).
     permissions:
@@ -51,6 +82,12 @@ jobs:
   # seconds when it's missing; other runs only warn.
   changelog:
     name: Changelog
+    # Same as `checks`.
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -407,6 +444,42 @@ jobs:
           name: release-ios
           path: Phoenix-ios-unsigned.ipa
           retention-days: 7
+
+  # PR builds (`pre-test` label): once this run's builds are done, delete the files of the
+  # PR's older runs, so only the newest build stays. Runs even if a build failed; when the
+  # checks fail nothing was built, so the older files are kept (they expire after 7 days).
+  prune-pr-artifacts:
+    name: Delete older PR builds
+    needs: [checks, build-windows, build-macos, build-android, build-ios]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete artifacts of this PR's older Release runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          runs=$(gh api --paginate -X GET "repos/$REPO/actions/workflows/release.yml/runs" \
+            -f event=pull_request -f branch="$BRANCH" -F per_page=100 \
+            --jq ".workflow_runs[] | select(.id < $RUN_ID) | select(any(.pull_requests[]; .number == $PR)) | .id")
+          deleted=0
+          for run in $runs; do
+            artifacts=$(gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.expired | not) | .id')
+            for artifact in $artifacts; do
+              echo "Deleting artifact $artifact of run $run"
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$artifact"
+              deleted=$((deleted + 1))
+            done
+          done
+          echo "Deleted $deleted artifact(s) of older runs."
 
   publish:
     name: Publish Draft Release
