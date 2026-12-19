@@ -74,6 +74,7 @@ const diagnosticOperations = {
   'startup.migrate',
   'storage.credentials',
   'settings.catalog',
+  'catalog.tmdb',
   'cast.convert',
   'subtitles',
   'update',

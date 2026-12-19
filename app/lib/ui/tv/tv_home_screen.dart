@@ -18,6 +18,7 @@ import 'tv_shell.dart' show TvShellScope;
 import 'tv_movie_screen.dart' show showTvTitleActions;
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// Android TV Home, in the style TV launchers use: one row of cards in focus,
 /// the next one peeking in below, and a large hero at the top that describes
@@ -287,7 +288,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     add('rediscover', l.homeRediscover, _CardShape.poster, [
       for (final e in ref.watch(rediscoverProvider)) _entryItem(l, e),
     ]);
-    add('topRated', l.homeTopRated, _CardShape.poster, [
+    add('topRated', topRatedTitle(l, tmdb: ref.watch(usesTmdbProvider)), _CardShape.poster, [
       for (final m in ref.watch(topRatedMoviesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerAllTimeGreats),
     ]);

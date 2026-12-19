@@ -208,6 +208,22 @@
   "@genreWestern": {
     "description": "Catalog genre name"
   },
+  "genreMusic": "Music",
+  "@genreMusic": { "description": "Genre name (TMDB genre)." },
+  "genreTvMovie": "TV Movie",
+  "@genreTvMovie": { "description": "Genre name (TMDB genre)." },
+  "genreKids": "Kids",
+  "@genreKids": { "description": "Genre name (TMDB genre)." },
+  "genreNews": "News",
+  "@genreNews": { "description": "Genre name (TMDB genre)." },
+  "genrePolitics": "Politics",
+  "@genrePolitics": { "description": "Genre name (TMDB genre)." },
+  "genreReality": "Reality",
+  "@genreReality": { "description": "Genre name (TMDB genre)." },
+  "genreSoap": "Soap",
+  "@genreSoap": { "description": "Genre name (TMDB genre)." },
+  "genreTalk": "Talk",
+  "@genreTalk": { "description": "Genre name (TMDB genre)." },
   "couldNotLoadTitle": "Could not load {title}: {error}",
   "@couldNotLoadTitle": {
     "placeholders": {
@@ -549,6 +565,8 @@
   "homeSeriesForYou": "Series picked for you",
   "homeKickerAllTimeGreats": "All-time greats",
   "homeTopRated": "Top rated on IMDb",
+  "homeTopRatedTmdb": "Top rated",
+  "@homeTopRatedTmdb": { "description": "Home row of well-voted titles when ratings come from TMDB (no source named)." },
   "homeKickerRediscover": "From your favorites",
   "homeRediscover": "Rediscover",
   "homeRediscoverSaved": "Saved {date}",
@@ -2047,6 +2065,9 @@
   "aboutCreditInterface": "Interface",
   "aboutCreditSubtitles": "Subtitles",
   "aboutCreditSync": "Watch history sync",
+  "aboutCreditMetadata": "Titles, posters and ratings",
+  "aboutTmdbNotice": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+  "@aboutTmdbNotice": { "description": "TMDB's required attribution notice. Keep it in English in every language." },
   "aboutLicense": "Free and open source under the GNU General Public License v3.",
   "aboutCopyright": "© {year} Phoenix Player contributors",
   "@aboutCopyright": {

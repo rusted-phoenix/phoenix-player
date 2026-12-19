@@ -23,6 +23,7 @@ import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
 /// Continue Watching, on-device personal picks ("Top Picks for You", "Because
@@ -402,12 +403,13 @@ class _MobileTopRatedSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final topRated = ref.watch(topRatedMoviesProvider);
+    final title = topRatedTitle(context.l10n, tmdb: ref.watch(usesTmdbProvider));
     return _mobileAsyncRailSlot(
       value: topRated,
-      title: context.l10n.homeTopRated,
+      title: title,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
-        title: context.l10n.homeTopRated,
+        title: title,
         items: d,
         onTap: (m) => context.push('/movie', extra: m),
       ),

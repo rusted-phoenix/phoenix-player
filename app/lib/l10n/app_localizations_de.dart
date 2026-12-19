@@ -310,6 +310,30 @@ class AppLocalizationsDe extends AppLocalizations {
   String get genreWestern => 'Western';
 
   @override
+  String get genreMusic => 'Musik';
+
+  @override
+  String get genreTvMovie => 'Fernsehfilm';
+
+  @override
+  String get genreKids => 'Kinder';
+
+  @override
+  String get genreNews => 'Nachrichten';
+
+  @override
+  String get genrePolitics => 'Politik';
+
+  @override
+  String get genreReality => 'Reality-TV';
+
+  @override
+  String get genreSoap => 'Seifenoper';
+
+  @override
+  String get genreTalk => 'Talkshow';
+
+  @override
   String couldNotLoadTitle(String title, String error) {
     return '$title konnte nicht geladen werden: $error';
   }
@@ -726,6 +750,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get homeTopRated => 'Bestbewertet auf IMDb';
+
+  @override
+  String get homeTopRatedTmdb => 'Bestbewertet';
 
   @override
   String get homeKickerRediscover => 'Aus deinen Favoriten';
@@ -2592,6 +2619,13 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get aboutCreditSync => 'Verlauf synchronisieren';
+
+  @override
+  String get aboutCreditMetadata => 'Titel, Poster und Bewertungen';
+
+  @override
+  String get aboutTmdbNotice =>
+      'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
   @override
   String get aboutLicense =>

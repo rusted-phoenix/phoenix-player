@@ -22,6 +22,7 @@ import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/presentation/phoenix_error_text.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
 /// Continue Watching, personal "Top Picks for You" (movies & series, learned
@@ -375,14 +376,15 @@ class _HomeTopRatedSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final topRated = ref.watch(topRatedMoviesProvider);
     final library = ref.watch(libraryProvider);
+    final title = topRatedTitle(context.l10n, tmdb: ref.watch(usesTmdbProvider));
     return _asyncRailSlot(
       value: topRated,
       kicker: context.l10n.homeKickerAllTimeGreats,
-      title: context.l10n.homeTopRated,
+      title: title,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
         kicker: context.l10n.homeKickerAllTimeGreats,
-        title: context.l10n.homeTopRated,
+        title: title,
         movies: d,
         library: library,
         posterOnly: false,

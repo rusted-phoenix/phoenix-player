@@ -70,6 +70,14 @@ String genreLabel(AppLocalizations l, String genre) {
     'thriller' => l.genreThriller,
     'war' => l.genreWar,
     'western' => l.genreWestern,
+    'music' => l.genreMusic,
+    'tv movie' => l.genreTvMovie,
+    'kids' => l.genreKids,
+    'news' => l.genreNews,
+    'politics' => l.genrePolitics,
+    'reality' => l.genreReality,
+    'soap' => l.genreSoap,
+    'talk' => l.genreTalk,
     _ =>
       genre.isEmpty ? genre : '${genre[0].toUpperCase()}${genre.substring(1)}',
   };

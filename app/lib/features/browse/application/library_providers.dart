@@ -155,7 +155,24 @@ final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
   }
 });
 
-/// Home "Top Rated on IMDb": well-voted classics by their real IMDb rating.
+/// Reloads every list that comes from the metadata source (after the user
+/// changes the catalog addon, or the source switches by itself).
+void invalidateCatalogQueries(Ref ref) {
+  ref.invalidate(browseProvider);
+  ref.invalidate(genresProvider);
+  ref.invalidate(yearsProvider);
+  ref.invalidate(homeFeedProvider);
+  ref.invalidate(newReleasesProvider);
+  ref.invalidate(topRatedMoviesProvider);
+  ref.invalidate(recommendedMoviesProvider);
+  ref.invalidate(recommendedShowsProvider);
+  ref.invalidate(similarMoviesProvider);
+  ref.invalidate(similarShowsProvider);
+  ref.invalidate(showDetailProvider);
+}
+
+/// Home "Top rated": well-voted classics by their rating (IMDb's with the
+/// Stremio catalog, TMDB's with TMDB).
 final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
   try {
     return _withThemes(await discover.topRatedMovies());
@@ -1222,19 +1239,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void _invalidateSourceQueries({bool includeCatalog = false}) {
     ref.invalidate(movieSourcesProvider);
     ref.invalidate(episodeSourcesProvider);
-    if (includeCatalog) {
-      ref.invalidate(browseProvider);
-      ref.invalidate(genresProvider);
-      ref.invalidate(yearsProvider);
-      ref.invalidate(homeFeedProvider);
-      ref.invalidate(newReleasesProvider);
-      ref.invalidate(topRatedMoviesProvider);
-      ref.invalidate(recommendedMoviesProvider);
-      ref.invalidate(recommendedShowsProvider);
-      ref.invalidate(similarMoviesProvider);
-      ref.invalidate(similarShowsProvider);
-      ref.invalidate(showDetailProvider);
-    }
+    if (includeCatalog) invalidateCatalogQueries(ref);
   }
 
   /// Reloads settings from Rust persistence (e.g. after JSON bundle import).

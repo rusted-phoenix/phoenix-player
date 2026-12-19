@@ -680,6 +680,54 @@ abstract class AppLocalizations {
   /// **'Western'**
   String get genreWestern;
 
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get genreMusic;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'TV Movie'**
+  String get genreTvMovie;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Kids'**
+  String get genreKids;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'News'**
+  String get genreNews;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Politics'**
+  String get genrePolitics;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Reality'**
+  String get genreReality;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Soap'**
+  String get genreSoap;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Talk'**
+  String get genreTalk;
+
   /// No description provided for @couldNotLoadTitle.
   ///
   /// In en, this message translates to:
@@ -1351,6 +1399,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Top rated on IMDb'**
   String get homeTopRated;
+
+  /// Home row of well-voted titles when ratings come from TMDB (no source named).
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get homeTopRatedTmdb;
 
   /// No description provided for @homeKickerRediscover.
   ///
@@ -4309,6 +4363,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch history sync'**
   String get aboutCreditSync;
+
+  /// No description provided for @aboutCreditMetadata.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles, posters and ratings'**
+  String get aboutCreditMetadata;
+
+  /// TMDB's required attribution notice. Keep it in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'This product uses the TMDB API but is not endorsed or certified by TMDB.'**
+  String get aboutTmdbNotice;
 
   /// No description provided for @aboutLicense.
   ///

@@ -1041,6 +1041,7 @@ List<(String, String)> _credits(AppLocalizations l) => [
       ('Flutter', l.aboutCreditInterface),
       ('OpenSubtitles', l.aboutCreditSubtitles),
       ('Trakt', l.aboutCreditSync),
+      ('TMDB', l.aboutCreditMetadata),
     ];
 
 /// Settings → About: the app's card (logo, name, version, tagline, links),
@@ -1169,7 +1170,7 @@ class SettingsAboutPane extends ConsumerWidget {
         ),
         const SizedBox(height: 18),
         Text(
-          '${l.aboutLicense}\n${l.aboutCopyright('2026')}',
+          '${l.aboutTmdbNotice}\n${l.aboutLicense}\n${l.aboutCopyright('2026')}',
           style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.6),
         ),
       ],
