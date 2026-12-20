@@ -1498,9 +1498,16 @@ mod tests {
         assert!(store.hidden_recommendations().is_empty());
         let reopened = JsonFileStore::open(&file).unwrap();
         assert_eq!(reopened.new_episodes_hidden(), ["tt0000001"]);
-        reopened.set_new_episodes_hidden("tt0000001", false).unwrap();
+        reopened
+            .set_new_episodes_hidden("tt0000001", false)
+            .unwrap();
         assert!(reopened.new_episodes_hidden().is_empty());
-        assert!(JsonFileStore::open(&file).unwrap().new_episodes_hidden().is_empty());
+        assert!(
+            JsonFileStore::open(&file)
+                .unwrap()
+                .new_episodes_hidden()
+                .is_empty()
+        );
     }
 
     #[test]

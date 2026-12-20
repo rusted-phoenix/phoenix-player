@@ -164,6 +164,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NetInterfaceItem> dco_decode_list_net_interface_item(dynamic raw);
 
   @protected
+  List<NewEpisodeItem> dco_decode_list_new_episode_item(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
 
   @protected
@@ -222,6 +225,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetInterfaceItem dco_decode_net_interface_item(dynamic raw);
+
+  @protected
+  NewEpisodeItem dco_decode_new_episode_item(dynamic raw);
 
   @protected
   OpenSubtitlesStatusItem dco_decode_open_subtitles_status_item(dynamic raw);
@@ -568,6 +574,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<NewEpisodeItem> sse_decode_list_new_episode_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
 
   @protected
@@ -646,6 +657,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetInterfaceItem sse_decode_net_interface_item(SseDeserializer deserializer);
+
+  @protected
+  NewEpisodeItem sse_decode_new_episode_item(SseDeserializer deserializer);
 
   @protected
   OpenSubtitlesStatusItem sse_decode_open_subtitles_status_item(
@@ -1083,6 +1097,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_new_episode_item(
+    List<NewEpisodeItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_loose(
     List<int> self,
     SseSerializer serializer,
@@ -1190,6 +1210,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_net_interface_item(
     NetInterfaceItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_new_episode_item(
+    NewEpisodeItem self,
     SseSerializer serializer,
   );
 

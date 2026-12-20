@@ -616,6 +616,18 @@ impl CatalogClient {
         cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
     }
 
+    /// The show as the Stremio catalog lists it (Cinemeta or the user's catalog
+    /// addon): episodes in the numbering stream addons use, with no TMDB
+    /// request. Disk-cached like [`Self::show`]'s episode list.
+    pub async fn catalog_show(&self, imdb_id: &str) -> Result<Show, CatalogError> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return Err(CatalogError::NotFound);
+        }
+        let base = self.stremio_base();
+        cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
+    }
+
     /// "More Like This" movies for `imdb_id`, best first (at most `limit`).
     ///
     /// Content-based: candidates come from every genre of the movie, its

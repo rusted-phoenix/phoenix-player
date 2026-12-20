@@ -4,11 +4,13 @@
 use super::app::{run, state};
 use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
+use phoenix_catalog::new_episodes::{new_episode, NewEpisode, ShowProgress, FOLLOW_WINDOW_SECS};
 use phoenix_catalog::{TasteTitle, Title};
-use phoenix_core::ContentKind;
+use phoenix_core::{ContentKind, ShowSummary};
 use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many titles each Home rail shows.
@@ -390,10 +392,368 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
     .await
 }
 
+/// How many followed shows "New episodes" fetches at once.
+const NEW_EPISODES_FETCHES: usize = 4;
+
+/// A card in the Home "New episodes" row: the next episode to watch of a
+/// followed show, or the season premiere of a favorite not started yet.
+#[derive(Debug, Clone)]
+pub struct NewEpisodeItem {
+    pub show: ShowItem,
+    pub season: u32,
+    pub episode: u32,
+    pub episode_title: String,
+    pub thumbnail: Option<String>,
+    pub first_aired: Option<i64>,
+    /// Out, unwatched episodes after this one.
+    pub more_count: u32,
+    /// A season premiere of a show not started yet.
+    pub premiere: bool,
+}
+
+/// A show "New episodes" looks at, with what the user has done with it.
+#[derive(Debug, Clone)]
+struct Followed {
+    imdb_id: String,
+    /// Title and artwork saved in the library, when there are any.
+    snapshot: Option<StoredMedia>,
+    progress: ShowProgress,
+}
+
+/// Favorite shows, plus shows with an episode watched or played in the last
+/// [`FOLLOW_WINDOW_SECS`], minus `hidden`; in IMDb id order.
+fn followed_shows(
+    favorites: &[StoredMedia],
+    episode_dates: &BTreeMap<String, i64>,
+    watched_episodes: &[String],
+    progress: &[WatchProgress],
+    hidden: &HashSet<String>,
+    now: i64,
+) -> Vec<Followed> {
+    let since = now - FOLLOW_WINDOW_SECS;
+    let mut snapshots: BTreeMap<String, Option<StoredMedia>> = BTreeMap::new();
+    for f in favorites.iter().filter(|m| m.kind == MediaKind::Show) {
+        snapshots.insert(f.imdb_id.clone(), Some(f.clone()));
+    }
+    for (key, &at) in episode_dates {
+        if at < since {
+            continue;
+        }
+        if let Some((id, _, _)) = parse_episode_watched_key(key) {
+            snapshots.entry(id).or_insert(None);
+        }
+    }
+    let mut newest_progress: Vec<&WatchProgress> = progress
+        .iter()
+        .filter(|p| p.media.kind == MediaKind::Show && p.season.is_some())
+        .collect();
+    newest_progress.sort_by_key(|p| std::cmp::Reverse(p.updated_at));
+    for p in newest_progress.iter().filter(|p| p.updated_at >= since) {
+        let snap = snapshots.entry(p.media.imdb_id.clone()).or_insert(None);
+        if snap.is_none() {
+            *snap = Some(p.media.clone());
+        }
+    }
+    snapshots.retain(|id, _| !hidden.contains(id));
+
+    let mut shows: BTreeMap<String, Followed> = snapshots
+        .into_iter()
+        .map(|(imdb_id, snapshot)| {
+            let f = Followed {
+                imdb_id: imdb_id.clone(),
+                snapshot,
+                progress: ShowProgress::default(),
+            };
+            (imdb_id, f)
+        })
+        .collect();
+    for key in watched_episodes {
+        let Some((id, s, e)) = parse_episode_watched_key(key) else {
+            continue;
+        };
+        if let Some(f) = shows.get_mut(&id) {
+            f.progress.watched.insert((s, e));
+        }
+    }
+    for p in progress {
+        let (Some(s), Some(e)) = (p.season, p.episode) else {
+            continue;
+        };
+        if let Some(f) = shows.get_mut(&p.media.imdb_id) {
+            f.progress.in_progress.insert((s, e));
+        }
+    }
+    shows.into_values().collect()
+}
+
+/// The row's items: newest first, then by title; at most [`RAIL_LIMIT`].
+/// Title and artwork come from the library when saved there (so they match
+/// the rest of the app), else from the fetched catalog show.
+fn card_items(cards: Vec<(Followed, ShowSummary, NewEpisode)>) -> Vec<NewEpisodeItem> {
+    let mut items: Vec<(i64, NewEpisodeItem)> = cards
+        .into_iter()
+        .map(|(f, summary, card)| {
+            let show = match f.snapshot {
+                Some(m) => ShowItem {
+                    imdb_id: m.imdb_id,
+                    title: m.title,
+                    year: m.year,
+                    num_seasons: m.num_seasons,
+                    rating: m.rating,
+                    poster: m.poster,
+                    fanart: m.fanart,
+                },
+                None => summary.into(),
+            };
+            let item = NewEpisodeItem {
+                show,
+                season: card.season,
+                episode: card.episode,
+                episode_title: card.title,
+                thumbnail: card.thumbnail,
+                first_aired: card.first_aired,
+                more_count: card.more_count,
+                premiere: card.premiere,
+            };
+            (card.came_out, item)
+        })
+        .collect();
+    items.sort_by(|(a_at, a), (b_at, b)| {
+        b_at.cmp(a_at).then_with(|| a.show.title.cmp(&b.show.title))
+    });
+    items.into_iter().take(RAIL_LIMIT).map(|(_, i)| i).collect()
+}
+
+/// Home "New episodes": followed shows with a newly aired episode to watch.
+/// Fetches only each show's catalog episode list (cached), a few at a time;
+/// a show that fails to load is left out.
+pub async fn new_episodes() -> Result<Vec<NewEpisodeItem>> {
+    let st = state()?;
+    let store = st.store.clone();
+    let catalog = st.catalog.clone();
+    let now = now_unix();
+    let hidden: HashSet<String> = store.new_episodes_hidden().into_iter().collect();
+    let followed = followed_shows(
+        &store.list_favorites(),
+        &store.list_watched_episode_dates(),
+        &store.list_watched_episodes(None),
+        &store.list_all_progress(),
+        &hidden,
+        now,
+    );
+    run(async move {
+        let permits = Arc::new(tokio::sync::Semaphore::new(NEW_EPISODES_FETCHES));
+        let mut tasks = tokio::task::JoinSet::new();
+        for f in followed {
+            let catalog = catalog.clone();
+            let permits = permits.clone();
+            tasks.spawn(async move {
+                let _permit = permits.acquire_owned().await.ok()?;
+                let show = catalog.catalog_show(&f.imdb_id).await.ok()?;
+                let card = new_episode(&show.episodes, &f.progress, now)?;
+                Some((f, show.summary, card))
+            });
+        }
+        let mut cards = Vec::new();
+        while let Some(done) = tasks.join_next().await {
+            if let Ok(Some(card)) = done {
+                cards.push(card);
+            }
+        }
+        Ok(card_items(cards))
+    })
+    .await
+}
+
+/// Shows kept out of "New episodes" (local only, never synced).
+#[flutter_rust_bridge::frb(sync)]
+pub fn new_episodes_hidden() -> Result<Vec<String>> {
+    Ok(state()?.store.new_episodes_hidden())
+}
+
+/// Keeps a show out of (or back in) "New episodes".
+pub async fn set_new_episodes_hidden(imdb_id: String, hidden: bool) -> Result<()> {
+    let store = state()?.store.clone();
+    state()?
+        .runtime
+        .spawn_blocking(move || store.set_new_episodes_hidden(&imdb_id, hidden))
+        .await??;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use phoenix_recommend::engagement;
+
+    const NE_NOW: i64 = 1_800_000_000;
+    const NE_DAY: i64 = 86_400;
+
+    fn ne_media(id: &str, kind: MediaKind) -> StoredMedia {
+        StoredMedia {
+            imdb_id: id.into(),
+            kind,
+            title: format!("Title {id}"),
+            year: None,
+            num_seasons: 1,
+            rating: None,
+            poster: Some(format!("https://img.example.test/{id}.jpg")),
+            fanart: None,
+            added_at: 0,
+        }
+    }
+
+    fn progress_at(id: &str, season: u32, episode: u32, days_ago: i64) -> WatchProgress {
+        WatchProgress {
+            key: format!("{id}:S{season:02}E{episode:02}#{}", "a".repeat(40)),
+            media: ne_media(id, MediaKind::Show),
+            season: Some(season),
+            episode: Some(episode),
+            info_hash: None,
+            magnet: None,
+            file_index: None,
+            source_label: None,
+            position_secs: 600,
+            duration_secs: 2400,
+            updated_at: NE_NOW - days_ago * NE_DAY,
+        }
+    }
+
+    fn followed_fixture() -> Vec<Followed> {
+        let favorites = [
+            ne_media("tt0000001", MediaKind::Show),
+            ne_media("tt0000005", MediaKind::Show),
+            ne_media("tt0000009", MediaKind::Movie),
+        ];
+        let dates: BTreeMap<String, i64> = [
+            ("tt0000002:S01E01", 400),
+            ("tt0000002:S01E02", 89),
+            ("tt0000003:S01E01", 91),
+        ]
+        .into_iter()
+        .map(|(k, d)| (k.to_owned(), NE_NOW - d * NE_DAY))
+        .collect();
+        let watched: Vec<String> = dates.keys().cloned().collect();
+        let progress = [progress_at("tt0000004", 2, 3, 10)];
+        let hidden: HashSet<String> = ["tt0000005".to_owned()].into_iter().collect();
+        followed_shows(&favorites, &dates, &watched, &progress, &hidden, NE_NOW)
+    }
+
+    #[test]
+    fn followed_shows_takes_favorites_recent_watching_and_skips_hidden() {
+        let ids: Vec<String> = followed_fixture().into_iter().map(|f| f.imdb_id).collect();
+        assert_eq!(ids, ["tt0000001", "tt0000002", "tt0000004"]);
+        let d = followed_fixture()
+            .into_iter()
+            .find(|f| f.imdb_id == "tt0000004");
+        assert_eq!(
+            d.map(|f| f.progress.in_progress),
+            Some([(2, 3)].into_iter().collect())
+        );
+    }
+
+    #[test]
+    fn followed_show_counts_old_watched_episodes_as_progress() {
+        let b = followed_fixture()
+            .into_iter()
+            .find(|f| f.imdb_id == "tt0000002");
+        assert_eq!(
+            b.map(|f| f.progress.watched),
+            Some([(1, 1), (1, 2)].into_iter().collect())
+        );
+    }
+
+    #[test]
+    fn followed_show_without_snapshot_has_none() {
+        let all = followed_fixture();
+        let snap = |id: &str| {
+            all.iter()
+                .find(|f| f.imdb_id == id)
+                .map(|f| f.snapshot.clone())
+        };
+        assert_eq!(snap("tt0000002"), Some(None));
+        assert_eq!(
+            snap("tt0000004").flatten().map(|m| m.title),
+            Some("Title tt0000004".to_owned())
+        );
+        assert_eq!(
+            snap("tt0000001").flatten().map(|m| m.imdb_id),
+            Some("tt0000001".to_owned())
+        );
+    }
+
+    fn ne_card(came_out: i64) -> NewEpisode {
+        NewEpisode {
+            season: 2,
+            episode: 5,
+            title: "Episode".into(),
+            thumbnail: None,
+            first_aired: Some(came_out),
+            came_out,
+            more_count: 0,
+            premiere: false,
+        }
+    }
+
+    fn summary(id: &str, title: &str) -> ShowSummary {
+        ShowSummary {
+            imdb_id: id.into(),
+            title: title.into(),
+            year: None,
+            num_seasons: 2,
+            rating: None,
+            images: phoenix_core::Images {
+                poster: Some("https://img.example.test/sintel.jpg".into()),
+                fanart: None,
+            },
+        }
+    }
+
+    fn bare(id: &str) -> Followed {
+        Followed {
+            imdb_id: id.into(),
+            snapshot: None,
+            progress: ShowProgress::default(),
+        }
+    }
+
+    #[test]
+    fn card_without_snapshot_uses_the_catalog_show() {
+        let items = card_items(vec![(
+            bare("tt0000002"),
+            summary("tt0000002", "Sintel Series"),
+            ne_card(5),
+        )]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].show.title, "Sintel Series");
+        assert!(items[0].show.poster.is_some());
+        assert_eq!((items[0].season, items[0].episode), (2, 5));
+    }
+
+    #[test]
+    fn card_prefers_the_stored_snapshot() {
+        let mut f = bare("tt0000001");
+        f.snapshot = Some(ne_media("tt0000001", MediaKind::Show));
+        let items = card_items(vec![(f, summary("tt0000001", "Other"), ne_card(5))]);
+        assert_eq!(items[0].show.title, "Title tt0000001");
+    }
+
+    #[test]
+    fn cards_newest_first_then_title() {
+        let items = card_items(vec![
+            (bare("tt1"), summary("tt1", "B"), ne_card(5)),
+            (bare("tt2"), summary("tt2", "C"), ne_card(9)),
+            (bare("tt3"), summary("tt3", "A"), ne_card(9)),
+        ]);
+        let titles: Vec<&str> = items.iter().map(|i| i.show.title.as_str()).collect();
+        assert_eq!(titles, ["A", "C", "B"]);
+        let many = card_items(
+            (0..25)
+                .map(|i| (bare("tt9"), summary("tt9", &format!("T{i}")), ne_card(i)))
+                .collect(),
+        );
+        assert_eq!(many.len(), RAIL_LIMIT);
+    }
 
     #[test]
     fn home_rows_read_finished_and_hidden_titles() {

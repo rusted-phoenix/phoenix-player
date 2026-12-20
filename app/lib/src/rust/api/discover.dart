@@ -9,8 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`, `taste_titles`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`, `taste_titles`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Followed`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Home "Hidden gems" (TMDB mode; empty in Legacy mode).
 Future<List<MovieItem>> hiddenGemMovies() =>
@@ -70,6 +71,25 @@ Future<List<RecommendedShow>> recommendedShows() =>
 Future<BecauseYouWatchedRail?> becauseYouWatched() =>
     RustLib.instance.api.crateApiDiscoverBecauseYouWatched();
 
+/// Home "New episodes": followed shows with a newly aired episode to watch.
+/// Fetches only each show's catalog episode list (cached), a few at a time;
+/// a show that fails to load is left out.
+Future<List<NewEpisodeItem>> newEpisodes() =>
+    RustLib.instance.api.crateApiDiscoverNewEpisodes();
+
+/// Shows kept out of "New episodes" (local only, never synced).
+List<String> newEpisodesHidden() =>
+    RustLib.instance.api.crateApiDiscoverNewEpisodesHidden();
+
+/// Keeps a show out of (or back in) "New episodes".
+Future<void> setNewEpisodesHidden({
+  required String imdbId,
+  required bool hidden,
+}) => RustLib.instance.api.crateApiDiscoverSetNewEpisodesHidden(
+  imdbId: imdbId,
+  hidden: hidden,
+);
+
 /// "Because you watched X" rail (movies or shows, depending on X).
 class BecauseYouWatchedRail {
   final String anchorTitle;
@@ -100,6 +120,59 @@ class BecauseYouWatchedRail {
           anchorImdbId == other.anchorImdbId &&
           movies == other.movies &&
           shows == other.shows;
+}
+
+/// A card in the Home "New episodes" row: the next episode to watch of a
+/// followed show, or the season premiere of a favorite not started yet.
+class NewEpisodeItem {
+  final ShowItem show_;
+  final int season;
+  final int episode;
+  final String episodeTitle;
+  final String? thumbnail;
+  final PlatformInt64? firstAired;
+
+  /// Out, unwatched episodes after this one.
+  final int moreCount;
+
+  /// A season premiere of a show not started yet.
+  final bool premiere;
+
+  const NewEpisodeItem({
+    required this.show_,
+    required this.season,
+    required this.episode,
+    required this.episodeTitle,
+    this.thumbnail,
+    this.firstAired,
+    required this.moreCount,
+    required this.premiere,
+  });
+
+  @override
+  int get hashCode =>
+      show_.hashCode ^
+      season.hashCode ^
+      episode.hashCode ^
+      episodeTitle.hashCode ^
+      thumbnail.hashCode ^
+      firstAired.hashCode ^
+      moreCount.hashCode ^
+      premiere.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewEpisodeItem &&
+          runtimeType == other.runtimeType &&
+          show_ == other.show_ &&
+          season == other.season &&
+          episode == other.episode &&
+          episodeTitle == other.episodeTitle &&
+          thumbnail == other.thumbnail &&
+          firstAired == other.firstAired &&
+          moreCount == other.moreCount &&
+          premiere == other.premiere;
 }
 
 /// A personal movie pick and why it was picked ("Because you watched Dune").
