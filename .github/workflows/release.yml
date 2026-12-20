@@ -122,9 +122,6 @@ jobs:
     needs: [changelog, checks]
     runs-on: windows-latest
     timeout-minutes: 60
-    # Download link for the PR builds comment (`pr-builds`).
-    outputs:
-      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -174,7 +171,6 @@ jobs:
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
         with:
           name: release-windows
           path: |
@@ -188,9 +184,6 @@ jobs:
     needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
-    # Download link for the PR builds comment (`pr-builds`).
-    outputs:
-      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -243,7 +236,6 @@ jobs:
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-arm64.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
         with:
           name: release-macos
           path: Phoenix-macos-arm64.dmg
@@ -255,9 +247,6 @@ jobs:
     needs: [changelog, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 75
-    # Download link for the PR builds comment (`pr-builds`).
-    outputs:
-      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -378,7 +367,6 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
           df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
         with:
           name: release-android
           path: release-android/*.apk
@@ -389,9 +377,6 @@ jobs:
     needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
-    # Download link for the PR builds comment (`pr-builds`).
-    outputs:
-      url: ${{ steps.upload.outputs.artifact-url }}
     # Fixed intermediates folder, so cargokit's Rust build can be cached.
     env:
       FLUTTER_XCODE_OBJROOT: ${{ github.workspace }}/app/build/ios-obj
@@ -456,7 +441,6 @@ jobs:
           cd build/ios/ipa
           zip -ry ../../../../Phoenix-ios-unsigned.ipa Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
         with:
           name: release-ios
           path: Phoenix-ios-unsigned.ipa
@@ -487,17 +471,14 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
           RUN_NUMBER: ${{ github.run_number }}
           CHECKS: ${{ needs.checks.result }}
           CHANGELOG: ${{ needs.changelog.result }}
           WINDOWS: ${{ needs.build-windows.result }}
-          WINDOWS_URL: ${{ needs.build-windows.outputs.url }}
           MACOS: ${{ needs.build-macos.result }}
-          MACOS_URL: ${{ needs.build-macos.outputs.url }}
           ANDROID: ${{ needs.build-android.result }}
-          ANDROID_URL: ${{ needs.build-android.outputs.url }}
           IOS: ${{ needs.build-ios.result }}
-          IOS_URL: ${{ needs.build-ios.outputs.url }}
         run: |
           set -euo pipefail
           marker='<!-- phoenix-pre-test-builds -->'
@@ -505,6 +486,16 @@ jobs:
           old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
           commit=${HEAD_SHA:0:7}
+          # Links from this run's artifacts, not from job outputs: GitHub drops a job output
+          # that contains a secret's value, and the Android key alias secret appears in the
+          # repository name, so Android's link never arrived that way.
+          artifacts=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | "\(.name) \(.id)"')
+          url_of() { # artifact name -> download link, empty when not uploaded
+            local id
+            id=$(printf '%s\n' "$artifacts" | awk -v n="$1" '$1 == n { print $2; exit }')
+            if [ -n "$id" ]; then echo "$RUN_URL/artifacts/$id"; fi
+          }
           row() { # platform, result, download link, what the download holds
             case "$2" in
               success) if [ -n "$3" ]; then echo "| $1 | ✅ | [$4]($3) |"; else echo "| $1 | ✅ | not uploaded |"; fi ;;
@@ -523,10 +514,10 @@ jobs:
               echo
               echo "| Platform | Result | Download |"
               echo "|---|---|---|"
-              row "Windows (x64)" "$WINDOWS" "$WINDOWS_URL" "setup .exe + portable .zip"
-              row "macOS (Apple Silicon)" "$MACOS" "$MACOS_URL" ".dmg"
-              row "Android" "$ANDROID" "$ANDROID_URL" "arm64 + armv7 APKs"
-              row "iOS (unsigned)" "$IOS" "$IOS_URL" ".ipa"
+              row "Windows (x64)" "$WINDOWS" "$(url_of release-windows)" "setup .exe + portable .zip"
+              row "macOS (Apple Silicon)" "$MACOS" "$(url_of release-macos)" ".dmg"
+              row "Android" "$ANDROID" "$(url_of release-android)" "arm64 + armv7 APKs"
+              row "iOS (unsigned)" "$IOS" "$(url_of release-ios)" ".ipa"
             else
               echo "❌ Checks failed on \`$commit\`, so nothing was built: [run #$RUN_NUMBER]($RUN_URL)."
               echo
