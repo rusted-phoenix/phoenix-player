@@ -15,6 +15,7 @@
 mod cache;
 mod cinemeta;
 mod discover;
+pub mod new_episodes;
 pub mod plot;
 mod similar;
 mod themes;
