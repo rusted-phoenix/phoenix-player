@@ -5,10 +5,11 @@ name: Release
 #
 # Pull requests: a PR with the `pre-test` label builds every platform (no release), again
 # on every push while the label stays; the files are on the run for 7 days. A new build
-# cancels the one still running, and when its builds finish it deletes the files of the
-# PR's older runs, so only the newest build is kept. Removing the label cancels a running
-# build. PRs without the label, and PRs from forks (no secrets), build nothing: the run
-# shows up as skipped.
+# cancels the one still running; when its builds finish it posts a PR comment with each
+# platform's result and download link, deletes the previous build's comment and the files
+# of the PR's older runs, so only the newest build is kept. Removing the label cancels a
+# running build and deletes the comment. PRs without the label, and PRs from forks (no
+# secrets), build nothing: the run shows up as skipped.
 #
 # Order: the checks run first: the changelog here, and everything ci.yml checks (Rust on
 # Linux and Windows, cargo-deny, Flutter), called from there so both workflows check the
@@ -121,6 +122,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: windows-latest
     timeout-minutes: 60
+    # Download link for the PR builds comment (`pr-builds`).
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -170,6 +174,7 @@ jobs:
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-windows
           path: |
@@ -183,6 +188,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
+    # Download link for the PR builds comment (`pr-builds`).
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -235,6 +243,7 @@ jobs:
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "Phoenix Player" -srcfolder "$stage" -ov -format UDZO Phoenix-macos-arm64.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-macos
           path: Phoenix-macos-arm64.dmg
@@ -246,6 +255,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    # Download link for the PR builds comment (`pr-builds`).
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
     env:
       # TMDB API Read Access Token, built into the app (app/rust/build.rs).
       PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
@@ -366,6 +378,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../release-android/Phoenix-android-armeabi-v7a.apk
           df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-android
           path: release-android/*.apk
@@ -376,6 +389,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
+    # Download link for the PR builds comment (`pr-builds`).
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
     # Fixed intermediates folder, so cargokit's Rust build can be cached.
     env:
       FLUTTER_XCODE_OBJROOT: ${{ github.workspace }}/app/build/ios-obj
@@ -440,24 +456,105 @@ jobs:
           cd build/ios/ipa
           zip -ry ../../../../Phoenix-ios-unsigned.ipa Payload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-ios
           path: Phoenix-ios-unsigned.ipa
           retention-days: 7
 
-  # PR builds (`pre-test` label): once this run's builds are done, delete the files of the
-  # PR's older runs, so only the newest build stays. Runs even if a build failed; when the
-  # checks fail nothing was built, so the older files are kept (they expire after 7 days).
-  prune-pr-artifacts:
-    name: Delete older PR builds
-    needs: [checks, build-windows, build-macos, build-android, build-ios]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.checks.result == 'success' }}
+  # PR builds (`pre-test` label), once this run's builds are done:
+  # 1. Post a comment with each platform's result and download link, then delete the
+  #    comment of the PR's previous build (found by the marker below), so the PR shows
+  #    only the newest one.
+  # 2. Delete the files of the PR's older runs, so only the newest build is kept.
+  # When the checks fail nothing was built: the comment says so and repeats the previous
+  # build's links, and the older files are kept (they expire after 7 days). A run cancelled
+  # by a newer push posts nothing.
+  pr-builds:
+    name: Comment PR builds, delete older ones
+    needs: [checks, changelog, build-windows, build-macos, build-android, build-ios]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.checks.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
+      pull-requests: write
     steps:
+      - name: Post the builds comment, delete the previous one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          CHECKS: ${{ needs.checks.result }}
+          CHANGELOG: ${{ needs.changelog.result }}
+          WINDOWS: ${{ needs.build-windows.result }}
+          WINDOWS_URL: ${{ needs.build-windows.outputs.url }}
+          MACOS: ${{ needs.build-macos.result }}
+          MACOS_URL: ${{ needs.build-macos.outputs.url }}
+          ANDROID: ${{ needs.build-android.result }}
+          ANDROID_URL: ${{ needs.build-android.outputs.url }}
+          IOS: ${{ needs.build-ios.result }}
+          IOS_URL: ${{ needs.build-ios.outputs.url }}
+        run: |
+          set -euo pipefail
+          marker='<!-- phoenix-pre-test-builds -->'
+          builds_marker='<!-- phoenix-pre-test-builds-table -->'
+          old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
+          commit=${HEAD_SHA:0:7}
+          row() { # platform, result, download link, what the download holds
+            case "$2" in
+              success) if [ -n "$3" ]; then echo "| $1 | ✅ | [$4]($3) |"; else echo "| $1 | ✅ | not uploaded |"; fi ;;
+              failure) echo "| $1 | ❌ failed | [log]($RUN_URL) |" ;;
+              *) echo "| $1 | $2 | |" ;;
+            esac
+          }
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "$marker"
+            echo "### Pre-test builds"
+            echo
+            if [ "$CHECKS" = success ] && [ "$CHANGELOG" = success ]; then
+              echo "$builds_marker"
+              echo "Commit \`$commit\` · [run #$RUN_NUMBER]($RUN_URL) · files kept until $(date -u -d '+7 days' '+%b %-d') · sign in to GitHub to download"
+              echo
+              echo "| Platform | Result | Download |"
+              echo "|---|---|---|"
+              row "Windows (x64)" "$WINDOWS" "$WINDOWS_URL" "setup .exe + portable .zip"
+              row "macOS (Apple Silicon)" "$MACOS" "$MACOS_URL" ".dmg"
+              row "Android" "$ANDROID" "$ANDROID_URL" "arm64 + armv7 APKs"
+              row "iOS (unsigned)" "$IOS" "$IOS_URL" ".ipa"
+            else
+              echo "❌ Checks failed on \`$commit\`, so nothing was built: [run #$RUN_NUMBER]($RUN_URL)."
+              echo
+              # Repeat the previous build's links: its files are kept.
+              last=$(printf '%s\n' "$old" | tail -n 1)
+              if [ -n "$last" ]; then
+                previous=$(gh api "repos/$REPO/issues/comments/$last" --jq .body | sed -n "/$builds_marker/,\$p")
+              else
+                previous=""
+              fi
+              if [ -n "$previous" ]; then
+                echo "**Last builds:**"
+                echo
+                printf '%s\n' "$previous"
+              else
+                echo "No earlier builds for this PR."
+              fi
+            fi
+          } > "$body"
+          cat "$body"
+          gh api "repos/$REPO/issues/$PR/comments" -F "body=@$body" --jq .html_url
+          for id in $old; do
+            echo "Deleting previous comment $id"
+            gh api -X DELETE "repos/$REPO/issues/comments/$id"
+          done
+
       - name: Delete artifacts of this PR's older Release runs
+        if: needs.checks.result == 'success' && needs.changelog.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -480,6 +577,34 @@ jobs:
             done
           done
           echo "Deleted $deleted artifact(s) of older runs."
+
+  # Removing the `pre-test` label cancels a running build (concurrency group above) and
+  # deletes the builds comment; the files expire after 7 days.
+  pr-label-removed:
+    name: Delete the PR builds comment
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'unlabeled'
+      && github.event.label.name == 'pre-test'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Delete the builds comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker='<!-- phoenix-pre-test-builds -->'
+          old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
+          for id in $old; do
+            echo "Deleting builds comment $id"
+            gh api -X DELETE "repos/$REPO/issues/comments/$id"
+          done
 
   publish:
     name: Publish Draft Release
