@@ -1113,6 +1113,51 @@ void main() {
       expect(find.byTooltip('Remove favorite'), findsOneWidget);
     });
 
+    testWidgets('DesktopBrowseScreen keeps its filters when a filter finds nothing', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            usesTmdbProvider.overrideWithValue(true),
+            yearsProvider.overrideWith((ref, kind) async => const ['2026']),
+            genresProvider.overrideWith(
+              (ref, kind) async => const [GenreItem(key: 'Horror', title: 'Horror', count: 0)],
+            ),
+            studiosProvider.overrideWith((ref, kind) async => const [StudioItem(key: 'pixar', name: 'Pixar')]),
+            browseProvider.overrideWith2(
+              (q) => _FakeBrowseNotifier(q, (query) async {
+                // Pixar made no horror film.
+                if (query.genre == 'Horror') return const BrowsePage(items: [], nextPage: null);
+                return const BrowsePage(items: [_sampleMovie], nextPage: null);
+              }),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: DesktopBrowseScreen(kind: BrowseKind.movies)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Horror'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nothing found'), findsOneWidget);
+      expect(find.byTooltip('Studio'), findsOneWidget);
+      expect(find.byTooltip('Sort by'), findsOneWidget);
+      // The filter can be undone on the same page.
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing found'), findsNothing);
+      expect(find.text(_sampleMovie.title), findsOneWidget);
+    });
+
     for (final tmdb in [true, false]) {
       testWidgets('DesktopBrowseScreen sorts and years (${tmdb ? 'TMDB' : 'Legacy'})', (tester) async {
         tester.view.physicalSize = const Size(1440, 900);
