@@ -1,7 +1,6 @@
-use std::{
-    f64,
-    time::{Duration, Instant},
-};
+// PHOENIX PATCH: no `std::f64` module import, so `f64::INFINITY` is the
+// associated constant (the module constant is deprecated and warned on every build).
+use std::time::{Duration, Instant};
 
 use crate::rtte::RttEstimator;
 
