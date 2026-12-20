@@ -211,6 +211,7 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(recommendedMoviesProvider);
   ref.invalidate(recommendedShowsProvider);
   ref.invalidate(hiddenGemsProvider);
+  ref.invalidate(newEpisodesProvider);
   ref.invalidate(similarMoviesProvider);
   ref.invalidate(similarShowsProvider);
   ref.invalidate(showDetailProvider);
@@ -1061,7 +1062,8 @@ class NewEpisodesHidden extends Notifier<Set<String>> {
 final newEpisodesHiddenProvider = NotifierProvider<NewEpisodesHidden, Set<String>>(NewEpisodesHidden.new);
 
 /// What "New episodes" depends on in the library, as one string, so a
-/// playback tick or a movie toggle doesn't refetch the row.
+/// playback tick or a movie toggle doesn't refetch the row: favorite shows,
+/// watched episodes, and which episodes are in Continue Watching.
 final _newEpisodesSignatureProvider = Provider<String>((ref) {
   final library = ref.watch(libraryProvider);
   final shows = [
@@ -1069,7 +1071,8 @@ final _newEpisodesSignatureProvider = Provider<String>((ref) {
       if (e.show != null) e.id,
   ]..sort();
   final episodes = library.watchedEpisodes.toList()..sort();
-  return '${shows.join(',')}|${episodes.join(',')}';
+  final started = {for (final p in ref.watch(continueWatchingProvider)) progressScopeKey(p)}.toList()..sort();
+  return '${shows.join(',')}|${episodes.join(',')}|${started.join(',')}';
 });
 
 /// Home "New episodes" (built in Rust, `new_episodes`); empty on error or while
@@ -1077,7 +1080,6 @@ final _newEpisodesSignatureProvider = Provider<String>((ref) {
 final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) async {
   ref.watch(_discoveryDayProvider);
   ref.watch(newEpisodesHiddenProvider);
-  ref.watch(_startedIdsProvider);
   ref.watch(_newEpisodesSignatureProvider);
   if (!RustLib.instance.initialized) return const [];
   try {

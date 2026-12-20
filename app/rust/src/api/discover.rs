@@ -392,8 +392,17 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
     .await
 }
 
-/// How many followed shows "New episodes" fetches at once.
+/// How many followed shows "New episodes" fetches at once, across all runs.
 const NEW_EPISODES_FETCHES: usize = 4;
+
+/// The one limit every "New episodes" run shares, so overlapping runs (rapid
+/// library changes during a cold load) never put more requests in flight.
+fn new_episodes_permits() -> Arc<tokio::sync::Semaphore> {
+    static PERMITS: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    PERMITS
+        .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(NEW_EPISODES_FETCHES)))
+        .clone()
+}
 
 /// A card in the Home "New episodes" row: the next episode to watch of a
 /// followed show, or the season premiere of a favorite not started yet.
@@ -542,7 +551,7 @@ pub async fn new_episodes() -> Result<Vec<NewEpisodeItem>> {
         now,
     );
     run(async move {
-        let permits = Arc::new(tokio::sync::Semaphore::new(NEW_EPISODES_FETCHES));
+        let permits = new_episodes_permits();
         let mut tasks = tokio::task::JoinSet::new();
         for f in followed {
             let catalog = catalog.clone();
@@ -637,6 +646,20 @@ mod tests {
         let progress = [progress_at("tt0000004", 2, 3, 10)];
         let hidden: HashSet<String> = ["tt0000005".to_owned()].into_iter().collect();
         followed_shows(&favorites, &dates, &watched, &progress, &hidden, NE_NOW)
+    }
+
+    #[test]
+    fn new_episodes_runs_share_one_fetch_limit() {
+        // Overlapping runs (rapid library changes) must not multiply the
+        // requests in flight: one process-wide limit.
+        assert!(Arc::ptr_eq(
+            &new_episodes_permits(),
+            &new_episodes_permits()
+        ));
+        assert_eq!(
+            new_episodes_permits().available_permits(),
+            NEW_EPISODES_FETCHES
+        );
     }
 
     #[test]

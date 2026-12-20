@@ -53,6 +53,19 @@ void main() {
       expect(picked, (season: 1, episode: 4));
     });
 
+    test('a requested episode already watched gives way to the normal rules', () {
+      // Opened from the card at S1E4, watched it to the end, came back.
+      final picked = pickInitialEpisode(
+        allEpisodes: eps,
+        lastProgress: null,
+        watchedEpisodes: {episodeWatchedKey('tt0000001', 1, 3), episodeWatchedKey('tt0000001', 1, 4)},
+        showImdbId: 'tt0000001',
+        nowUnixSecs: _now,
+        requested: (season: 1, episode: 4),
+      );
+      expect(picked, (season: 1, episode: 5));
+    });
+
     test('missing requested episode falls back', () {
       ({int season, int? episode}) pick(({int season, int episode})? requested) => pickInitialEpisode(
             allEpisodes: eps,
@@ -97,6 +110,11 @@ void main() {
         _ep(2, 3, firstAired: _now + 3 * _day),
       ];
       expect(nextEpisodeAirDate(eps, _now), _now + 3 * _day);
+    });
+
+    test('an episode airing today is still the next one (not out until tomorrow)', () {
+      final eps = [_ep(2, 2, firstAired: _now - _day ~/ 2), _ep(2, 3, firstAired: _now + 6 * _day)];
+      expect(nextEpisodeAirDate(eps, _now), _now - _day ~/ 2);
     });
 
     test('none scheduled', () {
@@ -161,4 +179,62 @@ void main() {
       expect(find.byTooltip('Show new episodes'), findsOneWidget);
     });
   });
+
+  group('newEpisodesProvider refreshes', () {
+    WatchProgressItem at(int season, int episode, int position) => WatchProgressItem(
+          key: watchProgressKey(imdbId: 'tt0000001', season: season, episode: episode, infoHash: 'a' * 40),
+          media: _show,
+          season: season,
+          episode: episode,
+          infoHash: 'a' * 40,
+          positionSecs: position,
+          durationSecs: 2400,
+          updatedAt: _now,
+        );
+
+    (ProviderContainer, List<int>) setUp(List<WatchProgressItem> initial) {
+      final container = ProviderContainer(
+        overrides: [continueWatchingProvider.overrideWith(() => _SettableProgress(initial))],
+      );
+      addTearDown(container.dispose);
+      final builds = <int>[0];
+      container.listen(newEpisodesProvider, (_, next) {
+        if (!next.isLoading) builds[0]++;
+      }, fireImmediately: true);
+      return (container, builds);
+    }
+
+    test('on a new Continue Watching episode of a show already there, not on a playback tick', () async {
+      final (container, builds) = setUp([at(1, 3, 600)]);
+      await container.read(newEpisodesProvider.future);
+      final before = builds[0];
+      (container.read(continueWatchingProvider.notifier) as _SettableProgress).set([at(1, 3, 660)]);
+      await container.read(newEpisodesProvider.future);
+      expect(builds[0], before, reason: 'a position tick must not refetch');
+      (container.read(continueWatchingProvider.notifier) as _SettableProgress).set([at(1, 3, 660), at(2, 5, 600)]);
+      await container.read(newEpisodesProvider.future);
+      expect(builds[0], greaterThan(before));
+    });
+
+    test('when catalog queries are invalidated (Retry, metadata source change)', () async {
+      final (container, builds) = setUp(const []);
+      await container.read(newEpisodesProvider.future);
+      final before = builds[0];
+      container.read(_invalidateCatalog)();
+      await container.read(newEpisodesProvider.future);
+      expect(builds[0], greaterThan(before));
+    });
+  });
+}
+
+final _invalidateCatalog = Provider<void Function()>((ref) => () => invalidateCatalogQueries(ref));
+
+class _SettableProgress extends ContinueWatchingNotifier {
+  _SettableProgress(this._initial);
+  final List<WatchProgressItem> _initial;
+
+  @override
+  List<WatchProgressItem> build() => _initial;
+
+  void set(List<WatchProgressItem> items) => state = items;
 }

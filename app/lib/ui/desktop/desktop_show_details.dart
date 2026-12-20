@@ -32,13 +32,15 @@ String? formatAirDate(int? unixSecs) {
   return DateFormat.yMMMd(currentL10n.localeName).format(d);
 }
 
-/// Air date (unix secs) of the earliest regular episode scheduled after
-/// [nowSecs], or `null` when none is listed.
+/// Air date (unix secs) of the earliest regular episode not out yet, or `null`
+/// when none is listed. Like Home "New episodes", an episode is out a day after
+/// its air date (dates have no time zone), so one airing today still counts.
 int? nextEpisodeAirDate(List<EpisodeItem> episodes, int nowSecs) {
+  const outDelay = 86400;
   int? next;
   for (final e in episodes) {
     final t = e.firstAired;
-    if (e.season > 0 && t != null && t > nowSecs && (next == null || t < next)) next = t;
+    if (e.season > 0 && t != null && t + outDelay > nowSecs && (next == null || t < next)) next = t;
   }
   return next;
 }
@@ -53,7 +55,8 @@ int? nextEpisodeAirDate(List<EpisodeItem> episodes, int nowSecs) {
 /// 4. With only specials, the last special season.
 ///
 /// A [requested] episode (opened from Home "New episodes") comes before all of
-/// these when the show lists it.
+/// these when the show lists it and it isn't watched yet (back from playing it
+/// to the end, the page moves on as usual).
 ({int season, int? episode}) pickInitialEpisode({
   required List<EpisodeItem> allEpisodes,
   required WatchProgressItem? lastProgress,
@@ -64,6 +67,7 @@ int? nextEpisodeAirDate(List<EpisodeItem> episodes, int nowSecs) {
 }) {
   if (allEpisodes.isEmpty) return (season: 1, episode: null);
   if (requested != null &&
+      !watchedEpisodes.contains(episodeWatchedKey(showImdbId, requested.season, requested.episode)) &&
       allEpisodes.any((e) => e.season == requested.season && e.episode == requested.episode)) {
     return (season: requested.season, episode: requested.episode);
   }

@@ -88,10 +88,20 @@ pub fn new_episode(episodes: &[Episode], progress: &ShowProgress, now: i64) -> O
         .filter(|e| is_new(e))
         .filter_map(|e| e.first_aired)
         .max()?;
-    let after_highest = regular
-        .iter()
-        .rposition(|e| progress.watched.contains(&(e.season, e.episode)))
-        .map_or(0, |i| i + 1);
+    // The user's position: the furthest watched or started episode. Started and
+    // not finished means it sits in Continue Watching, which already offers it.
+    let reached = |e: &&Episode| {
+        let key = (e.season, e.episode);
+        progress.watched.contains(&key) || progress.in_progress.contains(&key)
+    };
+    let highest = regular.iter().rposition(reached);
+    if let Some(i) = highest {
+        let key = (regular[i].season, regular[i].episode);
+        if !progress.watched.contains(&key) {
+            return None;
+        }
+    }
+    let after_highest = highest.map_or(0, |i| i + 1);
     let next_idx = (after_highest..regular.len())
         .chain(0..after_highest)
         .find(|&i| unwatched(&&regular[i]))?;
@@ -233,6 +243,35 @@ mod tests {
         let p = ShowProgress {
             watched: [(1, 1)].into_iter().collect(),
             in_progress: [(1, 2)].into_iter().collect(),
+        };
+        assert_eq!(new_episode(&eps, &p, NOW), None);
+    }
+
+    #[test]
+    fn in_progress_only_show_is_covered_by_continue_watching() {
+        // Started at S4E1 (in Continue Watching, nothing marked watched); S4E2 is new.
+        let mut eps: Vec<Episode> = (1..=3).map(|e| ep(1, e, Some(2000))).collect();
+        eps.extend([ep(4, 1, Some(10)), ep(4, 2, Some(3))]);
+        let p = ShowProgress {
+            watched: HashSet::new(),
+            in_progress: [(4, 1)].into_iter().collect(),
+        };
+        assert_eq!(new_episode(&eps, &p, NOW), None);
+    }
+
+    #[test]
+    fn position_counts_the_furthest_in_progress_episode() {
+        // Watched S1E1, then started S1E3 (in progress); S1E4 is new: S1E3 is
+        // in Continue Watching, so no card (and never a wrap back to S1E2).
+        let eps = [
+            ep(1, 1, Some(40)),
+            ep(1, 2, Some(33)),
+            ep(1, 3, Some(26)),
+            ep(1, 4, Some(3)),
+        ];
+        let p = ShowProgress {
+            watched: [(1, 1)].into_iter().collect(),
+            in_progress: [(1, 3)].into_iter().collect(),
         };
         assert_eq!(new_episode(&eps, &p, NOW), None);
     }
