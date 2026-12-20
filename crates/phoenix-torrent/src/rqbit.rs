@@ -660,6 +660,24 @@ impl RqbitEngine {
         ))
     }
 
+    /// Marks `stream`'s torrent as open in a player until `stop_stream`, so the idle check
+    /// leaves it running. A finished torrent counts as idle until then, so the check may
+    /// have paused it after `open_file` made sure it runs: start it again. (A pause still
+    /// in flight is undone by the check itself, which looks again once it has paused.)
+    async fn claim_stream(&self, stream: &StreamHandle) {
+        let Ok((torrent, _)) = Self::parse_id(&stream.id) else {
+            return;
+        };
+        self.sharing.opened(torrent);
+        if let Some(h) = self.session.get(TorrentIdOrHash::Id(torrent))
+            && matches!(h.stats().state, TorrentStatsState::Paused)
+            && !self.kill_switch.is_tripped()
+            && let Err(e) = self.session.unpause(&h).await
+        {
+            tracing::debug!(torrent_id = torrent, error = %e, "couldn't resume an opened stream");
+        }
+    }
+
     /// Saves the info-hashes of unclaimed backup sources, when the session is kept.
     fn save_backups(&self) -> Result<(), TorrentError> {
         let Some(dir) = &self.session_dir else {
@@ -1202,7 +1220,7 @@ async fn pause_idle_finished(
 }
 
 /// Pauses every running, finished torrent no player has open (sharing off).
-async fn pause_finished_unwatched(session: &Session, sharing: &Sharing) {
+async fn pause_finished_unwatched(session: &Arc<Session>, sharing: &Sharing) {
     let handles: Vec<(usize, Arc<ManagedTorrent>)> =
         session.with_torrents(|iter| iter.map(|(id, h)| (id, Arc::clone(h))).collect());
     for (id, h) in handles {
@@ -1219,6 +1237,14 @@ async fn pause_finished_unwatched(session: &Session, sharing: &Sharing) {
         tracing::info!(torrent_id = id, "finished and not shared: pausing");
         if let Err(e) = session.pause(&h).await {
             tracing::debug!(torrent_id = id, error = %e, "couldn't pause a finished torrent");
+            continue;
+        }
+        // A player opened it while it was being paused (`claim_stream` looked before
+        // this pause landed): it has to keep running.
+        if sharing.is_open(id)
+            && let Err(e) = session.unpause(&h).await
+        {
+            tracing::debug!(torrent_id = id, error = %e, "couldn't resume an opened stream");
         }
     }
 }
@@ -1276,10 +1302,7 @@ impl TorrentEngine for RqbitEngine {
         free_space: bool,
     ) -> Result<StreamHandle, TorrentError> {
         let handle = self.open_file(input, hint, file_index, free_space).await?;
-        // A player has it open until `stop_stream`: never paused as idle meanwhile.
-        if let Ok((torrent, _)) = Self::parse_id(&handle.id) {
-            self.sharing.opened(torrent);
-        }
+        self.claim_stream(&handle).await;
         Ok(handle)
     }
 
@@ -1901,5 +1924,61 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The idle check (finished, nobody watching, sharing off) could pause a finished
+    // torrent after `open_file` had made sure it runs but before the stream was marked
+    // open; nothing started it again, so the player's stream stayed paused.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::unwrap_used)]
+    async fn a_stream_paused_by_the_idle_check_while_opening_runs_again() {
+        let dir = std::env::temp_dir().join(format!("phoenix-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Sintel.Test.mkv");
+        let data: Vec<u8> = (0..(2 * 1024 * 1024 + 77))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        std::fs::write(&path, &data).unwrap();
+        let torrent = librqbit::create_torrent(
+            &path,
+            librqbit::CreateTorrentOptions::default(),
+            &librqbit::spawn_utils::BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap()
+        .as_bytes()
+        .unwrap()
+        .to_vec();
+        let mut cfg = crate::EngineConfig::new(&dir);
+        cfg.enable_upnp = false;
+        cfg.listen_port_range = None;
+        cfg.share_finished = false;
+        let engine = RqbitEngine::start(cfg).await.unwrap();
+
+        let stream = engine
+            .open_file(
+                &TorrentInput::TorrentBytes(torrent),
+                &phoenix_core::FileHint::default(),
+                None,
+                false,
+            )
+            .await
+            .unwrap();
+        // The idle check lands between the two steps of `start_stream_input`.
+        pause_finished_unwatched(&engine.session, &engine.sharing).await;
+        assert!(
+            engine.torrent_speed_limits(&stream.id).is_none(),
+            "paused by the check"
+        );
+        engine.claim_stream(&stream).await;
+        assert!(
+            engine.torrent_speed_limits(&stream.id).is_some(),
+            "the opened stream runs again"
+        );
+
+        engine.shutdown().await;
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

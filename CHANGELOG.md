@@ -24,6 +24,10 @@ also its release notes on GitHub.
 
 - The custom catalog addon address in Settings. Choose the Metadata source instead; a catalog addon set in an earlier version is no longer used.
 
+### Fixed
+
+- Playing a fully downloaded title with "Keep sharing downloaded files" off could, rarely, leave its stream stuck paused.
+
 ## [1.7.0] - 2026-12-19
 
 ### Added
