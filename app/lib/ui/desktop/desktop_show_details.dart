@@ -32,6 +32,17 @@ String? formatAirDate(int? unixSecs) {
   return DateFormat.yMMMd(currentL10n.localeName).format(d);
 }
 
+/// Air date (unix secs) of the earliest regular episode scheduled after
+/// [nowSecs], or `null` when none is listed.
+int? nextEpisodeAirDate(List<EpisodeItem> episodes, int nowSecs) {
+  int? next;
+  for (final e in episodes) {
+    final t = e.firstAired;
+    if (e.season > 0 && t != null && t > nowSecs && (next == null || t < next)) next = t;
+  }
+  return next;
+}
+
 /// Picks the initial season & episode when opening a show:
 /// 1. Active in-progress resume episode (`>= kMinResumeSecs`), if it still exists.
 /// 2. If any episode of this show is marked watched, the next unwatched aired
@@ -155,6 +166,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final isFav = library.isFavorite(show.imdbId);
     final isWatched = library.isWatched(show.imdbId);
     final hidden = ref.watch(recommendationFeedbackProvider).contains(show.imdbId);
+    final newEpisodesHidden = ref.watch(newEpisodesHiddenProvider).contains(show.imdbId);
     final progress = ref.watch(continueWatchingProvider);
     final cwNotifier = ref.read(continueWatchingProvider.notifier);
     final d = detail.value;
@@ -166,6 +178,8 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
       (episodesBySeason[e.season] ??= []).add(e);
     }
     final seasons = episodesBySeason.keys.toList()..sort();
+    final nextAirSecs = nextEpisodeAirDate(allEpisodes, DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final nextAir = nextAirSecs == null ? null : formatAirDate(nextAirSecs);
     WatchProgressItem? lastProgress;
     final progressByEp = <(int, int), WatchProgressItem>{};
     for (final p in progress) {
@@ -310,6 +324,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       if (d?.status != null && d!.status!.isNotEmpty)
                         DetailsMetaLine.badge(showStatusLabel(l, d.status!)),
                       if (d?.network != null && d!.network!.isNotEmpty) DetailsMetaLine.text(d.network!),
+                      if (nextAir != null) DetailsMetaLine.text(l.showNextEpisode(nextAir)),
                       if (show.rating != null) DetailsMetaLine.rating(show.rating!),
                       if (show.imdbId.startsWith('tt')) DetailsMetaLine.imdbLink(show.imdbId),
                     ],
@@ -380,6 +395,15 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
                       onTap: () => unawaited(
                         ref.read(recommendationFeedbackProvider.notifier).toggle(show.imdbId),
+                      ),
+                    ),
+                    PhoenixGlassButton(
+                      icon: newEpisodesHidden
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_off_outlined,
+                      label: newEpisodesHidden ? l.showNewEpisodes : l.hideNewEpisodes,
+                      onTap: () => unawaited(
+                        ref.read(newEpisodesHiddenProvider.notifier).toggle(show.imdbId),
                       ),
                     ),
                   ],

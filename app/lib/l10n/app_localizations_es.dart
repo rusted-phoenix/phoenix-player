@@ -824,6 +824,17 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String showNextEpisode(String date) {
+    return 'Próximo episodio: $date';
+  }
+
+  @override
+  String get hideNewEpisodes => 'Ocultar episodios nuevos';
+
+  @override
+  String get showNewEpisodes => 'Mostrar episodios nuevos';
+
+  @override
   String get homeHiddenGems => 'Joyas ocultas';
 
   @override

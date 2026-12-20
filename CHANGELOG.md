@@ -16,6 +16,7 @@ also its release notes on GitHub.
 - When the metadata source isn't answering, Home says which one, with Retry, a one-click switch from Cinemeta to TMDB, and a shortcut to the metadata source settings.
 - Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
 - A New episodes row on Home: the next episode to watch of the shows you follow (your favorite series and the ones you watched in the last three months) once a new one is out, and the season premiere for favorites you haven't started. Works with TMDB and Cinemeta.
+- Series pages show when the next episode airs, and a Hide new episodes button keeps a show out of the New episodes row.
 
 ### Changed
 

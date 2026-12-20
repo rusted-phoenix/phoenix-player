@@ -1520,6 +1520,24 @@ abstract class AppLocalizations {
   /// **'Season {season} out now'**
   String homeNewEpisodesSeasonOut(int season);
 
+  /// Series page: when the next scheduled episode airs.
+  ///
+  /// In en, this message translates to:
+  /// **'Next episode: {date}'**
+  String showNextEpisode(String date);
+
+  /// No description provided for @hideNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide new episodes'**
+  String get hideNewEpisodes;
+
+  /// No description provided for @showNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Show new episodes'**
+  String get showNewEpisodes;
+
   /// No description provided for @homeHiddenGems.
   ///
   /// In en, this message translates to:

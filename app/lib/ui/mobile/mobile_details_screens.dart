@@ -9,7 +9,8 @@ import '../../features/details/presentation/show_details_screen.dart' show showD
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
-import '../desktop/desktop_show_details.dart' show episodeCode, pickInitialEpisode;
+import '../desktop/desktop_show_details.dart'
+    show episodeCode, formatAirDate, nextEpisodeAirDate, pickInitialEpisode;
 import '../desktop/details_common.dart'
     show
         findResumedSource,
@@ -297,6 +298,8 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
     final d = detail.value;
 
     final allEpisodes = d?.episodes ?? const <EpisodeItem>[];
+    final nextAirSecs = nextEpisodeAirDate(allEpisodes, DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final nextAir = nextAirSecs == null ? null : formatAirDate(nextAirSecs);
     final bySeason = <int, List<EpisodeItem>>{};
     for (final e in allEpisodes) {
       (bySeason[e.season] ??= []).add(e);
@@ -362,6 +365,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
           MobileGlassHeaderPage(
             header: _MobileDetailsTopBar(
               imdbId: show.imdbId,
+              isShow: true,
               isFavorite: isFav,
               isWatched: isWatched,
               onToggleFavorite: () =>
@@ -383,6 +387,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                     context.l10n.seasonCount(regularSeasons),
                   if (d?.status != null && d!.status!.isNotEmpty)
                     showStatusLabel(context.l10n, d.status!),
+                  if (nextAir != null) context.l10n.showNextEpisode(nextAir),
                   if (show.rating != null) '★ ${show.rating!.toStringAsFixed(1)}',
                 ],
                 genres: d?.genres ?? const [],
@@ -709,6 +714,7 @@ bool _hasTrailer(String? trailer) => trailer != null && trailer.trim().isNotEmpt
 class _MobileDetailsTopBar extends ConsumerWidget {
   const _MobileDetailsTopBar({
     required this.imdbId,
+    this.isShow = false,
     required this.isFavorite,
     required this.isWatched,
     required this.onToggleFavorite,
@@ -716,6 +722,9 @@ class _MobileDetailsTopBar extends ConsumerWidget {
   });
 
   final String imdbId;
+
+  /// Series pages also get the "Hide new episodes" button.
+  final bool isShow;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onToggleFavorite;
@@ -724,6 +733,7 @@ class _MobileDetailsTopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hidden = ref.watch(recommendationFeedbackProvider).contains(imdbId);
+    final newEpisodesHidden = isShow && ref.watch(newEpisodesHiddenProvider).contains(imdbId);
     return SizedBox(
       height: kMobileTopBarHeight,
       child: Padding(
@@ -732,6 +742,14 @@ class _MobileDetailsTopBar extends ConsumerWidget {
           children: [
             const MobileBackButton(),
             const Spacer(),
+            if (isShow) ...[
+              MobileRoundButton(
+                icon: newEpisodesHidden ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                tooltip: newEpisodesHidden ? context.l10n.showNewEpisodes : context.l10n.hideNewEpisodes,
+                onTap: () => unawaited(ref.read(newEpisodesHiddenProvider.notifier).toggle(imdbId)),
+              ),
+              const SizedBox(width: 8),
+            ],
             MobileRoundButton(
               icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
               tooltip: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,

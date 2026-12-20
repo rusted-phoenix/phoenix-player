@@ -9,7 +9,8 @@ import '../../features/details/presentation/show_details_screen.dart' show showD
 import '../../features/player/presentation/player_screen.dart' show PlayRequest;
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
-import '../desktop/desktop_show_details.dart' show episodeCode, formatAirDate, pickInitialEpisode;
+import '../desktop/desktop_show_details.dart'
+    show episodeCode, formatAirDate, nextEpisodeAirDate, pickInitialEpisode;
 import '../desktop/details_common.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_movie_screen.dart'
@@ -93,8 +94,11 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
     final progress = ref.watch(continueWatchingProvider);
     final cw = ref.read(continueWatchingProvider.notifier);
     final d = detail.value;
+    final newEpisodesHidden = ref.watch(newEpisodesHiddenProvider).contains(show.imdbId);
 
     final allEpisodes = d?.episodes ?? const <EpisodeItem>[];
+    final nextAirSecs = nextEpisodeAirDate(allEpisodes, DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final nextAir = nextAirSecs == null ? null : formatAirDate(nextAirSecs);
     final bySeason = <int, List<EpisodeItem>>{};
     for (final e in allEpisodes) {
       (bySeason[e.season] ??= []).add(e);
@@ -293,6 +297,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
                                 if (show.rating != null && show.rating! > 0) TvRatingText(show.rating!),
                                 if (d?.status != null && d!.status!.isNotEmpty)
                                   TvBadgeText(showStatusLabel(l, d.status!)),
+                                if (nextAir != null) Text(l.showNextEpisode(nextAir)),
                               ],
                               synopsis: d?.synopsis ?? '',
                               synopsisLines: 2,
@@ -343,6 +348,15 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
                                 tooltip: isWatched ? l.watched : l.markWatched,
                                 onPressed: () =>
                                     ref.read(libraryProvider.notifier).toggleWatched(LibraryEntry.show(show)),
+                              ),
+                              const SizedBox(width: 12),
+                              TvButton(
+                                icon: newEpisodesHidden
+                                    ? Icons.notifications_active_outlined
+                                    : Icons.notifications_off_outlined,
+                                tooltip: newEpisodesHidden ? l.showNewEpisodes : l.hideNewEpisodes,
+                                onPressed: () =>
+                                    unawaited(ref.read(newEpisodesHiddenProvider.notifier).toggle(show.imdbId)),
                               ),
                             ],
                           ),
