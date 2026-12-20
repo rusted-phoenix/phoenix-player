@@ -348,6 +348,11 @@ pub trait AppStore: Send + Sync {
     fn clear_pick_activity(&self) -> Result<(), StoreError>;
     /// Sets a reversible recommendation exclusion independently of Trakt and library lists.
     fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
+    /// Local-only IMDb IDs of shows kept out of the Home "New episodes" row.
+    fn new_episodes_hidden(&self) -> Vec<String>;
+    /// Keeps a show out of (or back in) the "New episodes" row; independent of
+    /// favorites, watched history, recommendations and Trakt.
+    fn set_new_episodes_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
     /// Returns all favorited titles, newest first.
     fn list_favorites(&self) -> Vec<StoredMedia>;
     /// Toggles favorite status; returns `true` if now favorited.
@@ -511,6 +516,8 @@ struct StoreData {
     series_tracks: BTreeMap<String, SeriesTracks>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     hidden_recommendations: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    new_episodes_hidden: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pick_days: BTreeMap<String, PickDays>,
     favorites: BTreeMap<String, StoredMedia>,
@@ -807,6 +814,24 @@ impl AppStore for JsonFileStore {
                 g.hidden_recommendations.insert(id.to_owned())
             } else {
                 g.hidden_recommendations.remove(id)
+            };
+            ((), changed)
+        })
+    }
+
+    fn new_episodes_hidden(&self) -> Vec<String> {
+        self.state
+            .read()
+            .map(|g| g.new_episodes_hidden.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn set_new_episodes_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let changed = if hidden {
+                g.new_episodes_hidden.insert(id.to_owned())
+            } else {
+                g.new_episodes_hidden.remove(id)
             };
             ((), changed)
         })
@@ -1462,6 +1487,20 @@ mod tests {
         store.clear_pick_activity().unwrap();
         assert!(store.pick_activity(124).is_empty());
         assert_eq!(store.hidden_recommendations(), ids);
+    }
+
+    #[test]
+    fn new_episodes_hidden_round_trips_and_is_independent() {
+        let file = temp_path("new-episodes-hidden").join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        store.set_new_episodes_hidden("tt0000001", true).unwrap();
+        assert_eq!(store.new_episodes_hidden(), ["tt0000001"]);
+        assert!(store.hidden_recommendations().is_empty());
+        let reopened = JsonFileStore::open(&file).unwrap();
+        assert_eq!(reopened.new_episodes_hidden(), ["tt0000001"]);
+        reopened.set_new_episodes_hidden("tt0000001", false).unwrap();
+        assert!(reopened.new_episodes_hidden().is_empty());
+        assert!(JsonFileStore::open(&file).unwrap().new_episodes_hidden().is_empty());
     }
 
     #[test]
