@@ -19,7 +19,13 @@ async fn tmdb() -> Option<CatalogClient> {
 async fn tmdb_similar_movies_and_shows_live() {
     let Some(client) = tmdb().await else { return };
     let none = HashSet::new();
-    for id in ["tt33764258", "tt0468569", "tt0816692", "tt1375666"] {
+    for id in [
+        "tt15239678",
+        "tt33764258",
+        "tt0468569",
+        "tt0816692",
+        "tt1375666",
+    ] {
         let t = std::time::Instant::now();
         let movies = client.similar_movies(id, &none, 20).await.unwrap();
         println!("\nmovie {id} ({:?}):", t.elapsed());

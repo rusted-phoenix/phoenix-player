@@ -859,12 +859,15 @@ pub(crate) fn seed_themes_from_keywords<'a>(
     let mut by_key: Vec<SeedTheme> = Vec::new();
     for (id, name) in keywords {
         if let Some((key, weight)) = keyword_theme(id, name) {
-            push_theme(
-                &mut by_key,
-                key,
-                weight,
-                vec![format!("{KEYWORD_PREFIX}{id}")],
-            );
+            // A broad subject ("revenge") still scores, but its keyword list is
+            // every popular film with it (Iron Man 2 and The Beekeeper for Dune:
+            // Part Two), so it never fetches titles, as in Legacy mode.
+            let handles = if GENERIC_SUBJECTS.contains(&key.as_str()) {
+                Vec::new()
+            } else {
+                vec![format!("{KEYWORD_PREFIX}{id}")]
+            };
+            push_theme(&mut by_key, key, weight, handles);
         }
     }
     for c in text_concepts(title, description) {
@@ -1189,5 +1192,25 @@ mod tests {
         );
         assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
         assert_eq!(qids_of_key("Q5"), ["Q5"]);
+    }
+
+    #[test]
+    fn a_broad_keyword_scores_but_fetches_no_titles() {
+        let seed = seed_themes_from_keywords(
+            [(9748, "revenge"), (1, "vampire hunter")],
+            "Dune: Part Two",
+            Some("Paul Atreides on a path of revenge."),
+        );
+        let Some(revenge) = seed.iter().find(|t| t.key == "revenge") else {
+            panic!("revenge is a seed theme: {seed:?}");
+        };
+        assert!(revenge.weight > 0.0, "it still counts as a shared theme");
+        assert!(keyword_ids(&revenge.qids).is_empty());
+        let searched: Vec<&str> = search_themes(&seed)
+            .iter()
+            .map(|t| t.key.as_str())
+            .collect();
+        assert!(!searched.contains(&"revenge"), "{searched:?}");
+        assert!(searched.contains(&"vampire"), "{searched:?}");
     }
 }

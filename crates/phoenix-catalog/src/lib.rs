@@ -47,6 +47,10 @@ const CACHE_MAX_ENTRIES: usize = 512;
 pub(crate) const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum concurrent metadata hydration requests (keeps upstream traffic polite).
 const HYDRATE_CONCURRENCY: usize = 6;
+/// How long a TMDB show page waits for the Stremio catalog's episode list
+/// before it uses TMDB's own: a catalog that hangs instead of answering would
+/// otherwise hold every show page for the full request timeout.
+const CATALOG_EPISODES_BUDGET: Duration = Duration::from_secs(6);
 
 /// Validates a canonical IMDb identifier (`tt` followed by 1–16 ASCII digits) before
 /// interpolating it into upstream URL paths.
@@ -588,10 +592,17 @@ impl CatalogClient {
             // Episodes come from the Stremio catalog: stream addons and the
             // watch history number episodes as it does (IMDb order), and TMDB
             // sometimes merges two-part episodes. TMDB supplies the rest.
-            let (details, listed) = tokio::join!(
-                t.show_with(imdb_id, false),
-                cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id)
-            );
+            let listed = async {
+                tokio::time::timeout(
+                    CATALOG_EPISODES_BUDGET,
+                    cinemeta::fetch_show(&self.http, &self.cache, &self.cooldown, &base, imdb_id),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    Err(CatalogError::Upstream("catalog episodes: timed out".into()))
+                })
+            };
+            let (details, listed) = tokio::join!(t.show_with(imdb_id, false), listed);
             if let Some(details) = self.tmdb_answer(&t, details) {
                 return match (details, listed) {
                     (Ok(show), Ok(listed)) if !listed.episodes.is_empty() => Ok(Show {
@@ -1315,6 +1326,33 @@ mod provider_tests {
         let titles: Vec<&str> = show.episodes.iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["Merged Pilot"]);
         assert_eq!(c.provider(), MetadataProvider::Tmdb, "no switch");
+    }
+
+    #[tokio::test]
+    async fn tmdb_show_does_not_wait_for_a_hanging_catalog() {
+        let c = tmdb_and_catalog(tmdb_breaking_bad()).await;
+        // A catalog host that accepts the connection and never answers.
+        let hang = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = hang.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = hang.accept().await {
+                held.push(sock);
+            }
+        });
+        if let Ok(mut b) = c.stremio_base.write() {
+            *b = format!("http://{addr}");
+        }
+        let started = std::time::Instant::now();
+        let show = c.show("tt0903747").await.unwrap();
+        let waited = started.elapsed();
+        assert!(
+            // The request timeout is 20 s; the page must not wait for it.
+            waited < Duration::from_secs(10),
+            "waited {waited:?}"
+        );
+        let titles: Vec<&str> = show.episodes.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Merged Pilot"], "TMDB's episodes after the budget");
     }
 
     #[tokio::test]

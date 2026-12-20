@@ -18,6 +18,9 @@ const SEARCH_TAKE: usize = 10;
 const PERSON_TAKE: usize = 20;
 /// Votes a title needs for "Top rated" (`Sort::Featured`).
 const FEATURED_VOTES: u32 = 1000;
+/// How long a title must have been out for the all-time and decade "Top
+/// rated" lists (live, 2026-12-20: 2026 releases at 8.8-8.9 led the list).
+const FEATURED_SETTLE_SECS: i64 = 365 * 86_400;
 /// "Top rated" within one year: fewer titles have had time to gather votes.
 const FEATURED_YEAR_VOTES: u32 = 300;
 /// Votes a movie needs for "Top rated" (well-voted all-time greats).
@@ -167,18 +170,36 @@ pub(crate) fn list_url(
                 },
             )
         }
-        Sort::Featured => urls::discover(
-            kind,
-            &urls::Discover {
-                sort: "vote_average.desc",
-                vote_count_gte: Some(if matches!(year, Some(YearRange::Year(_))) {
-                    FEATURED_YEAR_VOTES
-                } else {
-                    FEATURED_VOTES
-                }),
-                ..range
-            },
-        ),
+        Sort::Featured => {
+            let one_year = matches!(year, Some(YearRange::Year(_)));
+            // A title out less than a year has early, fan-heavy scores (a
+            // 2026 film at 8.9 above The Godfather): all-time and decade lists
+            // wait a year; a single year's list shows it.
+            let date_lte = if one_year {
+                range.date_lte.clone()
+            } else {
+                let settled = ymd(now - FEATURED_SETTLE_SECS);
+                Some(
+                    range
+                        .date_lte
+                        .clone()
+                        .map_or(settled.clone(), |d| earlier(d, settled)),
+                )
+            };
+            urls::discover(
+                kind,
+                &urls::Discover {
+                    sort: "vote_average.desc",
+                    vote_count_gte: Some(if one_year {
+                        FEATURED_YEAR_VOTES
+                    } else {
+                        FEATURED_VOTES
+                    }),
+                    date_lte,
+                    ..range
+                },
+            )
+        }
         // Oldest first: enough votes and, for movies, feature length, or the
         // 1870s-1890s camera tests lead; a channel's news, kids and talk shows
         // stay out unless their genre is picked.
@@ -246,14 +267,46 @@ fn person_titles(credits: PersonCredits, kind: Kind) -> Vec<ListItem> {
     rows
 }
 
-/// Title hits first, then the titles of the person the query names.
-pub(crate) fn merge_search(titles: Vec<ListItem>, person: Vec<ListItem>) -> Vec<ListItem> {
+/// Whether `query` is a person's whole name ("tom hanks" for Tom Hanks; not
+/// "nolan" for Christopher Nolan).
+fn is_full_name(name: &str, query: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        let mut w: Vec<String> = s
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        w.sort();
+        w
+    };
+    let name = words(name);
+    !name.is_empty() && name == words(query)
+}
+
+/// The rows of a search. Title hits first, then the titles of the person the
+/// query names; when the query is that person's whole name, their titles come
+/// right after any title called exactly that (search "Tom Hanks": his films,
+/// not documentaries about him).
+pub(crate) fn merge_search(
+    query: &str,
+    titles: Vec<ListItem>,
+    person: Vec<ListItem>,
+    full_name: bool,
+) -> Vec<ListItem> {
     let mut seen = std::collections::HashSet::new();
-    titles
-        .into_iter()
-        .chain(person)
-        .filter(|r| seen.insert(r.id))
-        .collect()
+    let ordered: Vec<ListItem> = if full_name && !person.is_empty() {
+        let q = query.trim().to_lowercase();
+        let (exact, other): (Vec<_>, Vec<_>) = titles.into_iter().partition(|r| {
+            r.title
+                .as_deref()
+                .or(r.name.as_deref())
+                .is_some_and(|t| t.trim().to_lowercase() == q)
+        });
+        exact.into_iter().chain(person).chain(other).collect()
+    } else {
+        titles.into_iter().chain(person).collect()
+    };
+    ordered.into_iter().filter(|r| seen.insert(r.id)).collect()
 }
 
 impl TmdbProvider {
@@ -261,27 +314,29 @@ impl TmdbProvider {
         self.get_json(url, LIST_TTL).await
     }
 
-    /// The titles of `kind` of the person `query` names, if it names one.
-    async fn person_rows(&self, kind: Kind, query: &str) -> Vec<ListItem> {
+    /// The titles of `kind` of the person `query` names, if it names one, and
+    /// whether the query is that person's whole name.
+    async fn person_rows(&self, kind: Kind, query: &str) -> (Vec<ListItem>, bool) {
         let Ok(hits) = self
             .get_json::<phoenix_tmdb::Page<PersonHit>>(&urls::search_person(query), LIST_TTL)
             .await
         else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let Some(person) = hits
             .results
             .into_iter()
             .find(|p| names_person(&p.name, query))
         else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
+        let full_name = is_full_name(&person.name, query);
         match self
             .get_json::<PersonCredits>(&urls::person_credits(person.id), PERSON_TTL)
             .await
         {
-            Ok(credits) => person_titles(credits, kind),
-            Err(_) => Vec::new(),
+            Ok(credits) => (person_titles(credits, kind), full_name),
+            Err(_) => (Vec::new(), false),
         }
     }
 
@@ -292,14 +347,15 @@ impl TmdbProvider {
         query: &str,
     ) -> Result<Vec<ListItem>, CatalogError> {
         let url = urls::search(kind, query, 1);
-        let (titles, person) = tokio::join!(self.page(&url), self.person_rows(kind, query));
+        let (titles, (person, full_name)) =
+            tokio::join!(self.page(&url), self.person_rows(kind, query));
         let titles = match titles {
             Ok(p) => p.results,
             Err(CatalogError::Unauthorized) => return Err(CatalogError::Unauthorized),
             Err(e) if person.is_empty() => return Err(e),
             Err(_) => Vec::new(),
         };
-        Ok(merge_search(titles, person))
+        Ok(merge_search(query, titles, person, full_name))
     }
 
     /// One browse page.
@@ -736,12 +792,66 @@ mod tests {
     }
 
     #[test]
+    fn top_rated_leaves_out_titles_out_less_than_a_year() {
+        // 2026-12-20.
+        let now = 1_797_724_800;
+        let all = list_url(Kind::Movie, Sort::Featured, None, None, None, 1, now);
+        assert!(all.contains("primary_release_date.lte=2025-12-20"), "{all}");
+        let tv = list_url(
+            Kind::Tv,
+            Sort::Featured,
+            Some("Animation"),
+            None,
+            None,
+            1,
+            now,
+        );
+        assert!(tv.contains("first_air_date.lte=2025-12-20"), "{tv}");
+        let decade = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            None,
+            YearRange::parse("2020s"),
+            None,
+            1,
+            now,
+        );
+        assert!(
+            decade.contains("primary_release_date.lte=2025-12-20"),
+            "{decade}"
+        );
+        let old = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            None,
+            YearRange::parse("1980s"),
+            None,
+            1,
+            now,
+        );
+        assert!(old.contains("primary_release_date.lte=1989-12-31"), "{old}");
+        let year = list_url(
+            Kind::Movie,
+            Sort::Featured,
+            None,
+            YearRange::parse("2026"),
+            None,
+            1,
+            now,
+        );
+        assert!(
+            year.contains("primary_release_date.lte=2026-12-31"),
+            "a year's list keeps its new titles: {year}"
+        );
+    }
+
+    #[test]
     fn search_merges_person_credits_titles_first() {
         let row = |id: u64| ListItem {
             id,
             ..ListItem::default()
         };
-        let merged = merge_search(vec![row(1), row(2)], vec![row(2), row(3)]);
+        let merged = merge_search("nolan", vec![row(1), row(2)], vec![row(2), row(3)], false);
         assert_eq!(
             merged.iter().map(|r| r.id).collect::<Vec<_>>(),
             vec![1, 2, 3]
@@ -749,6 +859,30 @@ mod tests {
         assert!(names_person("Christopher Nolan", "nolan"));
         assert!(names_person("Christopher Nolan", "christopher NOLAN"));
         assert!(!names_person("Christopher Nolan", "inception"));
+    }
+
+    #[test]
+    fn a_whole_name_search_lists_the_persons_titles_before_films_about_them() {
+        let row = |id: u64, title: &str| ListItem {
+            id,
+            title: Some(title.to_owned()),
+            ..ListItem::default()
+        };
+        let titles = vec![
+            row(1, "Tom Hanks: The Nomad"),
+            row(2, "Tom Hanks"),
+            row(3, "Saturday Night Live: The Best of Tom Hanks"),
+        ];
+        let person = vec![row(10, "Forrest Gump"), row(11, "Saving Private Ryan")];
+        let merged = merge_search("tom hanks", titles, person, true);
+        assert_eq!(
+            merged.iter().map(|r| r.id).collect::<Vec<_>>(),
+            vec![2, 10, 11, 1, 3],
+            "a title called exactly that, then his films, then the rest"
+        );
+        assert!(is_full_name("Tom Hanks", "  tom   HANKS "));
+        assert!(is_full_name("Christopher Nolan", "Nolan Christopher"));
+        assert!(!is_full_name("Christopher Nolan", "nolan"));
     }
 
     #[test]

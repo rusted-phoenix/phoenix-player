@@ -172,6 +172,14 @@ fn theme_keys(
     themes::sorted(keys)
 }
 
+/// How well known a title is, for the rankers' popularity (log-normalised
+/// within each pool): its vote count. TMDB's own `popularity` is current
+/// interest, so a famous film from a few years ago would rank as unknown
+/// beside this month's releases (and be called a "Hidden gem").
+fn how_known(votes: Option<u32>) -> Option<f64> {
+    votes.filter(|&v| v > 0).map(f64::from)
+}
+
 /// What the rankers read about a movie.
 pub(crate) fn movie_profile(d: &MovieDetails) -> Option<TitleProfile> {
     Some(TitleProfile {
@@ -181,7 +189,7 @@ pub(crate) fn movie_profile(d: &MovieDetails) -> Option<TitleProfile> {
         year: year(d.release_date.as_deref()),
         genres: genre_keys(Kind::Movie, &d.genres),
         rating: rating(d.vote_average, d.vote_count),
-        popularity: d.popularity,
+        popularity: how_known(d.vote_count),
         directors: crew(d.credits.as_ref(), &["Director"]),
         writers: crew(d.credits.as_ref(), &["Screenplay", "Writer"]),
         cast: cast(d.credits.as_ref()),
@@ -199,7 +207,7 @@ pub(crate) fn tv_profile(d: &TvDetails) -> Option<TitleProfile> {
         year: year(d.first_air_date.as_deref()),
         genres: genre_keys(Kind::Tv, &d.genres),
         rating: rating(d.vote_average, d.vote_count),
-        popularity: d.popularity,
+        popularity: how_known(d.vote_count),
         directors: creators(d),
         writers: crew(d.credits.as_ref(), &["Writer"]),
         cast: cast(d.credits.as_ref()),
@@ -274,6 +282,12 @@ mod tests {
             "videos":{"results":[{"site":"YouTube","key":"teaser1","type":"Teaser","official":true},{"site":"YouTube","key":"trailer1","type":"Trailer","official":true}]}}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn profile_popularity_is_how_known_not_current_interest() {
+        let p = movie_profile(&movie_json()).unwrap();
+        assert_eq!(p.popularity, Some(900.0));
     }
 
     #[test]
