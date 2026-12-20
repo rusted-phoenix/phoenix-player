@@ -54,7 +54,10 @@ class _MetadataSourcePanelState extends ConsumerState<MetadataSourcePanel> {
   Future<void> _saveToken() async {
     final l = context.l10n;
     final raw = _tokenCtrl.text.trim();
-    if (raw.isEmpty) return;
+    if (raw.isEmpty) {
+      _setNotice(l.tmdbOwnTokenEmpty, error: true);
+      return;
+    }
     setState(() {
       _busy = true;
       _notice = null;

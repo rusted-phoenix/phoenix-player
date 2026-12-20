@@ -1304,6 +1304,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Guardado. No se pudo contactar con TMDB para comprobarlo.';
 
   @override
+  String get tmdbOwnTokenEmpty =>
+      'Pega primero tu token de acceso de lectura de la API.';
+
+  @override
   String get tmdbOwnTokenRemove => 'Quitar token';
 
   @override

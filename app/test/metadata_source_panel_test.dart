@@ -115,6 +115,12 @@ void main() {
     await _choose(tester, _en.metadataSourceTmdbOwn);
     expect(find.text(_en.tmdbOwnTokenMissing), findsOneWidget);
 
+    // Save with nothing pasted says what is missing.
+    await tester.tap(find.text(_en.save));
+    await tester.pumpAndSettle();
+    expect(find.text(_en.tmdbOwnTokenEmpty), findsOneWidget);
+    expect(api.savedToken, isNull);
+
     final field = find.byType(TextField).last;
     await tester.enterText(field, 'eyJwrong');
     await tester.tap(find.text(_en.save));

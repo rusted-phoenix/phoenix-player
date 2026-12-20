@@ -1294,6 +1294,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Saved. TMDB could not be reached to check it.';
 
   @override
+  String get tmdbOwnTokenEmpty => 'Paste your API Read Access Token first.';
+
+  @override
   String get tmdbOwnTokenRemove => 'Remove token';
 
   @override

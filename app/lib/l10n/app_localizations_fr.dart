@@ -1307,6 +1307,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Enregistré. TMDB n\'a pas pu être joint pour le vérifier.';
 
   @override
+  String get tmdbOwnTokenEmpty =>
+      'Collez d\'abord votre jeton d\'accès en lecture à l\'API.';
+
+  @override
   String get tmdbOwnTokenRemove => 'Supprimer le jeton';
 
   @override

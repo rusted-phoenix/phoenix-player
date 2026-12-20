@@ -1302,6 +1302,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Gespeichert. TMDB war zur Prüfung nicht erreichbar.';
 
   @override
+  String get tmdbOwnTokenEmpty => 'Füge zuerst dein API-Lesezugriffstoken ein.';
+
+  @override
   String get tmdbOwnTokenRemove => 'Token entfernen';
 
   @override

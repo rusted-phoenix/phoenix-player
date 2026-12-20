@@ -367,6 +367,7 @@
   "tmdbOwnTokenAccepted": "TMDB ha accettato il token.",
   "tmdbOwnTokenRejected": "TMDB ha rifiutato questo token. Copia il token di accesso in lettura all'API, non la chiave API più corta.",
   "tmdbOwnTokenUnchecked": "Salvato. Non è stato possibile contattare TMDB per verificarlo.",
+  "tmdbOwnTokenEmpty": "Incolla prima il tuo token di accesso in lettura all'API.",
   "tmdbOwnTokenRemove": "Rimuovi token",
   "catalogAddonNotUsed": "Questo è un addon di catalogo. Il catalogo ora si sceglie in Fonte dei metadati, quindi non è stato aggiunto.",
   "save": "Salva",

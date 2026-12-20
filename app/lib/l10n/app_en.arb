@@ -948,6 +948,7 @@
   "tmdbOwnTokenAccepted": "TMDB accepted the token.",
   "tmdbOwnTokenRejected": "TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.",
   "tmdbOwnTokenUnchecked": "Saved. TMDB could not be reached to check it.",
+  "tmdbOwnTokenEmpty": "Paste your API Read Access Token first.",
   "tmdbOwnTokenRemove": "Remove token",
   "catalogAddonNotUsed": "This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.",
   "save": "Save",

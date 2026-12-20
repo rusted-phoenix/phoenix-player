@@ -2306,6 +2306,12 @@ abstract class AppLocalizations {
   /// **'Saved. TMDB could not be reached to check it.'**
   String get tmdbOwnTokenUnchecked;
 
+  /// No description provided for @tmdbOwnTokenEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste your API Read Access Token first.'**
+  String get tmdbOwnTokenEmpty;
+
   /// No description provided for @tmdbOwnTokenRemove.
   ///
   /// In en, this message translates to:

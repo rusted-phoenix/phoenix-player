@@ -367,6 +367,7 @@
   "tmdbOwnTokenAccepted": "TMDB a accepté le jeton.",
   "tmdbOwnTokenRejected": "TMDB a refusé ce jeton. Copiez le jeton d'accès en lecture à l'API, pas la clé d'API plus courte.",
   "tmdbOwnTokenUnchecked": "Enregistré. TMDB n'a pas pu être joint pour le vérifier.",
+  "tmdbOwnTokenEmpty": "Collez d'abord votre jeton d'accès en lecture à l'API.",
   "tmdbOwnTokenRemove": "Supprimer le jeton",
   "catalogAddonNotUsed": "C'est un addon de catalogue. Le catalogue se choisit désormais dans Source des métadonnées, il n'a donc pas été ajouté.",
   "save": "Enregistrer",

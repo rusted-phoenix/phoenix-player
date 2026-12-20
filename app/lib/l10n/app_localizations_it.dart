@@ -1303,6 +1303,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Salvato. Non è stato possibile contattare TMDB per verificarlo.';
 
   @override
+  String get tmdbOwnTokenEmpty =>
+      'Incolla prima il tuo token di accesso in lettura all\'API.';
+
+  @override
   String get tmdbOwnTokenRemove => 'Rimuovi token';
 
   @override
