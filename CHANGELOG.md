@@ -23,6 +23,7 @@ also its release notes on GitHub.
 ### Removed
 
 - The custom catalog addon address in Settings. Choose the Metadata source instead; a catalog addon set in an earlier version is no longer used.
+- The portable Windows zip. It couldn't update itself from inside the app; use the installer instead. It needs no admin rights, and your settings, library and downloads carry over.
 
 ### Fixed
 

@@ -167,15 +167,13 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --no-progress -y
           }
-      - name: Package (installer + portable zip)
+      - name: Package (installer)
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
-          path: |
-            dist/Phoenix-windows-x64-setup.exe
-            dist/Phoenix-windows-x64.zip
+          path: dist/Phoenix-windows-x64-setup.exe
           retention-days: 7
 
   # Apple Silicon only (M1 and later): one Rust target instead of two.
@@ -514,7 +512,7 @@ jobs:
               echo
               echo "| Platform | Result | Download |"
               echo "|---|---|---|"
-              row "Windows (x64)" "$WINDOWS" "$(url_of release-windows)" "setup .exe + portable .zip"
+              row "Windows (x64)" "$WINDOWS" "$(url_of release-windows)" "setup .exe"
               row "macOS (Apple Silicon)" "$MACOS" "$(url_of release-macos)" ".dmg"
               row "Android" "$ANDROID" "$(url_of release-android)" "arm64 + armv7 APKs"
               row "iOS (unsigned)" "$IOS" "$(url_of release-ios)" ".ipa"
