@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../features/player/application/dialogue_boost.dart';
+import '../src/rust/api/discover.dart' show NewEpisodeItem;
 import 'app_localizations.dart';
 
 export 'app_localizations.dart';
@@ -180,6 +181,14 @@ String pickReasonLabel(
 String rediscoverSavedLabel(AppLocalizations l, int addedAtSecs) {
   final at = DateTime.fromMillisecondsSinceEpoch(addedAtSecs * 1000);
   return l.homeRediscoverSaved(DateFormat.yMMM(l.localeName).format(at));
+}
+
+/// Line under a Home "New episodes" card: "S02E05 · +2 more", or for a
+/// premiere of a series not started yet, "Season 3 out now".
+String newEpisodeLabel(AppLocalizations l, NewEpisodeItem item) {
+  if (item.premiere) return l.homeNewEpisodesSeasonOut(item.season);
+  final code = 'S${item.season.toString().padLeft(2, '0')}E${item.episode.toString().padLeft(2, '0')}';
+  return item.moreCount > 0 ? '$code · ${l.homeNewEpisodesMore(item.moreCount)}' : code;
 }
 
 /// Short "why this pick" line for narrow cards: "Like Dune" instead of

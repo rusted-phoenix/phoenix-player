@@ -12,10 +12,13 @@ import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_media_card.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
+import 'package:phoenix/ui/desktop/desktop_show_details.dart' show DesktopShowDetailsScreen;
 import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
@@ -208,6 +211,93 @@ void main() {
       await _finish(tester);
     });
   }
+
+  const newEpisode = NewEpisodeItem(
+    show_: ShowItem(imdbId: 'tt9000021', title: 'Open Series', numSeasons: 2),
+    season: 2,
+    episode: 5,
+    episodeTitle: 'The Open Road',
+    moreCount: 2,
+    premiere: false,
+  );
+
+  for (final mode in UiMode.values) {
+    testWidgets('${mode.name} Home shows New episodes first, with the episode to watch', (tester) async {
+      if (mode == UiMode.tv) debugTvUiOverride = true;
+      await _pumpApp(
+        tester,
+        mode,
+        extra: [newEpisodesProvider.overrideWith((ref) async => const [newEpisode])],
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      if (mode == UiMode.tv) {
+        // The row arrives after the first focus landed on Spotlight; it sits
+        // above it (first, as Continue Watching is empty). Its focused card
+        // puts its kicker in the hero, in capitals.
+        for (var i = 0; i < 4 && find.text('S02E05 · +2 MORE').evaluate().isEmpty; i++) {
+          await _press(tester, LogicalKeyboardKey.arrowUp);
+        }
+        expect(find.text('S02E05 · +2 MORE'), findsOneWidget);
+      } else {
+        expect(find.text('New episodes'), findsOneWidget);
+        expect(find.text('Open Series'), findsOneWidget);
+        expect(find.text('S02E05 · +2 more'), findsOneWidget);
+        // Before the other rows: above New Releases.
+        final releases = find.text('New Releases');
+        if (releases.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(find.text('New episodes')).dy,
+            lessThan(tester.getTopLeft(releases.first).dy),
+          );
+        }
+      }
+      await _finish(tester);
+    });
+
+    testWidgets('${mode.name} Home has no New episodes row when there is nothing new', (tester) async {
+      if (mode == UiMode.tv) debugTvUiOverride = true;
+      await _pumpApp(tester, mode, extra: [newEpisodesProvider.overrideWith((ref) async => const [])]);
+      expect(find.text('New episodes'), findsNothing);
+      expect(find.textContaining('S02E05'), findsNothing);
+      await _finish(tester);
+    });
+  }
+
+  testWidgets('desktop Home: New episodes stays away while loading, other rows show', (tester) async {
+    final never = Completer<List<NewEpisodeItem>>();
+    final entries = [
+      LibraryEntry.fromStored(const StoredMediaItem(imdbId: 'tt9000011', isMovie: true, title: 'Cosmos Laundromat', numSeasons: 0, addedAt: 1742040000)),
+    ];
+    await _pumpApp(
+      tester,
+      UiMode.desktop,
+      extra: [
+        newEpisodesProvider.overrideWith((ref) => never.future),
+        rediscoverProvider.overrideWithValue(entries),
+      ],
+    );
+    expect(find.text('New episodes'), findsNothing);
+    await tester.dragUntilVisible(find.text('Rediscover'), find.byType(DesktopHomeScreen), const Offset(0, -300));
+    expect(find.text('Rediscover'), findsOneWidget);
+    await _finish(tester);
+  });
+
+  testWidgets('desktop: a New episodes card opens the show at its episode', (tester) async {
+    await _pumpApp(
+      tester,
+      UiMode.desktop,
+      extra: [newEpisodesProvider.overrideWith((ref) async => const [newEpisode])],
+    );
+    // The poster is the tap target (the title sits under it).
+    final card = find.ancestor(of: find.text('Open Series'), matching: find.byType(DesktopMediaCard));
+    await tester.tapAt(tester.getTopLeft(card) + const Offset(60, 60));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final screen = tester.widget<DesktopShowDetailsScreen>(find.byType(DesktopShowDetailsScreen));
+    expect(screen.show.imdbId, 'tt9000021');
+    expect(screen.requested, (season: 2, episode: 5));
+    await _finish(tester);
+  });
 
   testWidgets('TV Home: the remote moves along a row, the hero follows, Left opens the rail', (tester) async {
     debugTvUiOverride = true;

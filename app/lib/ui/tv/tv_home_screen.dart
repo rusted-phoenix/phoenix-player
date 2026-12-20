@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
+import '../../features/details/application/show_route.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
@@ -263,6 +264,10 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
       _CardShape.landscape,
       [for (final p in continueWatchingCards(ref.watch(continueWatchingProvider))) _progressItem(l, p)],
     );
+    add('newEpisodes', l.homeNewEpisodes, _CardShape.poster, [
+      for (final item in ref.watch(newEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
+        _newEpisodeItem(l, item),
+    ]);
     add('spotlight', l.homeSpotlight, _CardShape.landscape, [
       for (final m in feed.spotlight) _movieItem(l, m, l.homeKickerFeatured),
     ]);
@@ -337,6 +342,24 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     onOpen: (context, _) => context.push('/show', extra: s),
     entry: LibraryEntry.show(s),
   );
+
+  _TvItem _newEpisodeItem(AppLocalizations l, discover.NewEpisodeItem item) {
+    final s = item.show_;
+    return _TvItem(
+      id: 'n:${s.imdbId}',
+      title: s.title,
+      kicker: newEpisodeLabel(l, item),
+      meta: [if (!item.premiere && item.episodeTitle.isNotEmpty) item.episodeTitle],
+      rating: s.rating,
+      poster: s.poster,
+      backdrop: s.fanart,
+      onOpen: (context, _) => context.push(
+        '/show',
+        extra: item.premiere ? ShowRoute(s) : ShowRoute(s, season: item.season, episode: item.episode),
+      ),
+      entry: LibraryEntry.show(s),
+    );
+  }
 
   _TvItem _entryItem(AppLocalizations l, LibraryEntry e) => _TvItem(
     id: 'f:${e.id}',

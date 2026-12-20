@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
@@ -92,6 +93,7 @@ class DesktopHomeScreen extends ConsumerWidget {
             const SizedBox(height: 40),
           ],
           const _HomeContinueWatchingSection(),
+          const _HomeNewEpisodesSection(),
           const _HomeForYouMoviesSection(),
           if (data.topTenMovies.isNotEmpty) ...[
             Consumer(
@@ -360,14 +362,71 @@ class _HomeRediscoverSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(rediscoverProvider);
     if (entries.isEmpty) return const SizedBox.shrink();
+    final library = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
-      child: _LibraryEntryRow(
+      child: _PosterCardRow(
         kicker: context.l10n.homeKickerRediscover,
         title: context.l10n.homeRediscover,
-        entries: entries,
-        library: ref.watch(libraryProvider),
-        ref: ref,
+        itemCount: entries.length,
+        itemBuilder: (context, i) {
+          final e = entries[i];
+          return DesktopMediaCard(
+            title: e.title,
+            subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+            poster: e.poster,
+            rating: e.rating,
+            isFavorite: library.isFavorite(e.id),
+            isWatched: library.isWatched(e.id),
+            onTap: () => openLibraryEntry(context, e),
+            onToggleFavorite: () => notifier.toggleFavorite(e),
+            onToggleWatched: () => notifier.toggleWatched(e),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// "New episodes": the next episode to watch of each followed show with a
+/// newly aired one (built in Rust); a card opens the show at that episode.
+class _HomeNewEpisodesSection extends ConsumerWidget {
+  const _HomeNewEpisodesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final library = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _PosterCardRow(
+        kicker: context.l10n.homeKickerNewEpisodes,
+        title: context.l10n.homeNewEpisodes,
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final item = items[i];
+          final show = item.show_;
+          return DesktopMediaCard(
+            title: show.title,
+            subtitle: newEpisodeLabel(context.l10n, item),
+            subtitleTooltip: item.premiere ? null : item.episodeTitle,
+            poster: show.poster,
+            rating: show.rating,
+            isFavorite: library.isFavorite(show.imdbId),
+            isWatched: library.isWatched(show.imdbId),
+            onTap: () => context.push(
+              '/show',
+              extra: item.premiere
+                  ? ShowRoute(show)
+                  : ShowRoute(show, season: item.season, episode: item.episode),
+            ),
+            onToggleFavorite: () => notifier.toggleFavorite(LibraryEntry.show(show)),
+            onToggleWatched: () => notifier.toggleWatched(LibraryEntry.show(show)),
+          );
+        },
       ),
     );
   }
@@ -983,26 +1042,25 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
 
 /// A row of saved titles (movies and series mixed), each card saying when it
 /// was saved; used by Rediscover.
-class _LibraryEntryRow extends StatefulWidget {
-  const _LibraryEntryRow({
+/// A titled, arrow-scrolled row of poster cards (Rediscover, New episodes).
+class _PosterCardRow extends StatefulWidget {
+  const _PosterCardRow({
     required this.kicker,
     required this.title,
-    required this.entries,
-    required this.library,
-    required this.ref,
+    required this.itemCount,
+    required this.itemBuilder,
   });
 
   final String kicker;
   final String title;
-  final List<LibraryEntry> entries;
-  final LibraryState library;
-  final WidgetRef ref;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
 
   @override
-  State<_LibraryEntryRow> createState() => _LibraryEntryRowState();
+  State<_PosterCardRow> createState() => _PosterCardRowState();
 }
 
-class _LibraryEntryRowState extends State<_LibraryEntryRow> {
+class _PosterCardRowState extends State<_PosterCardRow> {
   final _ctrl = ScrollController();
 
   @override
@@ -1045,26 +1103,9 @@ class _LibraryEntryRowState extends State<_LibraryEntryRow> {
             scrollDirection: Axis.horizontal,
             scrollCacheExtent: const ScrollCacheExtent.pixels(700),
             clipBehavior: Clip.none,
-            itemCount: widget.entries.length,
+            itemCount: widget.itemCount,
             separatorBuilder: (_, _) => const SizedBox(width: 16),
-            itemBuilder: (context, i) {
-              final e = widget.entries[i];
-              final notifier = widget.ref.read(libraryProvider.notifier);
-              return SizedBox(
-                width: 166,
-                child: DesktopMediaCard(
-                  title: e.title,
-                  subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
-                  poster: e.poster,
-                  rating: e.rating,
-                  isFavorite: widget.library.isFavorite(e.id),
-                  isWatched: widget.library.isWatched(e.id),
-                  onTap: () => openLibraryEntry(context, e),
-                  onToggleFavorite: () => notifier.toggleFavorite(e),
-                  onToggleWatched: () => notifier.toggleWatched(e),
-                ),
-              );
-            },
+            itemBuilder: (context, i) => SizedBox(width: 166, child: widget.itemBuilder(context, i)),
           ),
         ),
       ],

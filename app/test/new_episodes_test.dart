@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/l10n/app_localizations_en.dart';
+import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart' show pickInitialEpisode;
 
@@ -55,6 +58,27 @@ void main() {
           );
       expect(pick((season: 9, episode: 1)), pick(null));
       expect(pick(null), (season: 1, episode: 2));
+    });
+  });
+
+  group('newEpisodeLabel', () {
+    final en = AppLocalizationsEn();
+    NewEpisodeItem item({int more = 0, bool premiere = false, int season = 2, int episode = 5}) => NewEpisodeItem(
+          show_: const ShowItem(imdbId: 'tt0000001', title: 'Open Series', numSeasons: 3),
+          season: season,
+          episode: episode,
+          episodeTitle: 'The Open Road',
+          moreCount: more,
+          premiere: premiere,
+        );
+
+    test('episode code, with how many more follow', () {
+      expect(newEpisodeLabel(en, item()), 'S02E05');
+      expect(newEpisodeLabel(en, item(more: 2)), 'S02E05 · +2 more');
+    });
+
+    test('premiere card says the season is out', () {
+      expect(newEpisodeLabel(en, item(premiere: true, season: 3, episode: 1)), 'Season 3 out now');
     });
   });
 }

@@ -1030,6 +1030,63 @@ final _startedIdsProvider = Provider<String>((ref) {
   return ids.join('\n');
 });
 
+/// Shows kept out of Home "New episodes" (local; serialized writes like
+/// [RecommendationFeedback], the rows update only after the write succeeds).
+class NewEpisodesHidden extends Notifier<Set<String>> {
+  final _writes = SerialQueue();
+
+  @override
+  Set<String> build() {
+    if (!RustLib.instance.initialized) return const {};
+    return discover.newEpisodesHidden().toSet();
+  }
+
+  /// Hides [imdbId] from the row, or shows it again.
+  Future<void> toggle(String imdbId) => _writes.run(() async {
+    if (!ref.mounted) return;
+    final hide = !state.contains(imdbId);
+    if (RustLib.instance.initialized) {
+      try {
+        await discover.setNewEpisodesHidden(imdbId: imdbId, hidden: hide);
+      } catch (e) {
+        if (ref.mounted) ref.read(libraryWriteFailureProvider.notifier).report(e);
+        return;
+      }
+    }
+    if (!ref.mounted) return;
+    state = hide ? {...state, imdbId} : ({...state}..remove(imdbId));
+  });
+}
+
+final newEpisodesHiddenProvider = NotifierProvider<NewEpisodesHidden, Set<String>>(NewEpisodesHidden.new);
+
+/// What "New episodes" depends on in the library, as one string, so a
+/// playback tick or a movie toggle doesn't refetch the row.
+final _newEpisodesSignatureProvider = Provider<String>((ref) {
+  final library = ref.watch(libraryProvider);
+  final shows = [
+    for (final e in library.favorites.values)
+      if (e.show != null) e.id,
+  ]..sort();
+  final episodes = library.watchedEpisodes.toList()..sort();
+  return '${shows.join(',')}|${episodes.join(',')}';
+});
+
+/// Home "New episodes" (built in Rust, `new_episodes`); empty on error or while
+/// loading, which hides the row.
+final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) async {
+  ref.watch(_discoveryDayProvider);
+  ref.watch(newEpisodesHiddenProvider);
+  ref.watch(_startedIdsProvider);
+  ref.watch(_newEpisodesSignatureProvider);
+  if (!RustLib.instance.initialized) return const [];
+  try {
+    return await discover.newEpisodes();
+  } catch (_) {
+    return const [];
+  }
+});
+
 /// The Home "Rediscover" row ([rediscoverEntries]); empty hides it.
 final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
   ref.watch(_discoveryDayProvider);

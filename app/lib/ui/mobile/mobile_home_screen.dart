@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
@@ -69,6 +70,7 @@ class MobileHomeScreen extends ConsumerWidget {
                   child: _MobileHeroBanner(movie: hero, maxQualityHeight: maxH),
                 ),
               const SliverToBoxAdapter(child: _MobileContinueWatchingSection()),
+              const SliverToBoxAdapter(child: _MobileNewEpisodesSection()),
               const SliverToBoxAdapter(child: _MobileForYouMoviesSection()),
               if (data.topTenMovies.isNotEmpty)
                 SliverToBoxAdapter(
@@ -408,6 +410,58 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   rating: e.rating,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "New episodes": the next episode to watch of each followed show with a
+/// newly aired one; a tile opens the show at that episode.
+class _MobileNewEpisodesSection extends ConsumerWidget {
+  const _MobileNewEpisodesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            child: MobileSectionTitle(context.l10n.homeNewEpisodes),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 224,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final item = items[i];
+                final show = item.show_;
+                return MobilePosterTile(
+                  width: 126,
+                  title: show.title,
+                  subtitle: newEpisodeLabel(context.l10n, item),
+                  poster: show.poster,
+                  rating: show.rating,
+                  imdbId: show.imdbId,
+                  onTap: () => context.push(
+                    '/show',
+                    extra: item.premiere
+                        ? ShowRoute(show)
+                        : ShowRoute(show, season: item.season, episode: item.episode),
+                  ),
                 );
               },
             ),

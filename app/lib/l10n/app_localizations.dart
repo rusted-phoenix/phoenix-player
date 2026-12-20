@@ -1496,6 +1496,30 @@ abstract class AppLocalizations {
   /// **'Rediscover'**
   String get homeRediscover;
 
+  /// No description provided for @homeKickerNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'From the shows you follow'**
+  String get homeKickerNewEpisodes;
+
+  /// Home row: the next episode to watch of followed shows once a new one is out.
+  ///
+  /// In en, this message translates to:
+  /// **'New episodes'**
+  String get homeNewEpisodes;
+
+  /// On a New episodes card after the episode code: how many more unwatched episodes are out.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String homeNewEpisodesMore(int count);
+
+  /// On a New episodes card for a favorite series not started yet: a new season premiered.
+  ///
+  /// In en, this message translates to:
+  /// **'Season {season} out now'**
+  String homeNewEpisodesSeasonOut(int season);
+
   /// No description provided for @homeHiddenGems.
   ///
   /// In en, this message translates to:

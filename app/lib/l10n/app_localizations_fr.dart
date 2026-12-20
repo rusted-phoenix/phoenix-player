@@ -808,6 +808,22 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeRediscover => 'Redécouvrez';
 
   @override
+  String get homeKickerNewEpisodes => 'Des séries que vous suivez';
+
+  @override
+  String get homeNewEpisodes => 'Nouveaux épisodes';
+
+  @override
+  String homeNewEpisodesMore(int count) {
+    return '+$count autres';
+  }
+
+  @override
+  String homeNewEpisodesSeasonOut(int season) {
+    return 'Saison $season disponible';
+  }
+
+  @override
   String get homeHiddenGems => 'Pépites méconnues';
 
   @override
