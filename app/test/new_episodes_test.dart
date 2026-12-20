@@ -1,0 +1,60 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/ui/desktop/desktop_show_details.dart' show pickInitialEpisode;
+
+const _day = 86400;
+const _now = 1800000000;
+
+EpisodeItem _ep(int season, int episode, {int? firstAired}) => EpisodeItem(
+      season: season,
+      episode: episode,
+      title: 'S${season}E$episode',
+      overview: '',
+      sources: const [],
+      firstAired: firstAired ?? _now - 30 * _day,
+    );
+
+final _show = StoredMediaItem(imdbId: 'tt0000001', isMovie: false, title: 'Open Series', numSeasons: 1, addedAt: 0);
+
+WatchProgressItem _progressAt(int season, int episode) => WatchProgressItem(
+      key: watchProgressKey(imdbId: 'tt0000001', season: season, episode: episode, infoHash: 'a' * 40),
+      media: _show,
+      season: season,
+      episode: episode,
+      infoHash: 'a' * 40,
+      positionSecs: 600,
+      durationSecs: 2400,
+      updatedAt: _now,
+    );
+
+void main() {
+  group('pickInitialEpisode requested', () {
+    final eps = [for (var e = 1; e <= 5; e++) _ep(1, e)];
+
+    test('requested episode wins over the resume episode', () {
+      final picked = pickInitialEpisode(
+        allEpisodes: eps,
+        lastProgress: _progressAt(1, 2),
+        watchedEpisodes: const {},
+        showImdbId: 'tt0000001',
+        nowUnixSecs: _now,
+        requested: (season: 1, episode: 4),
+      );
+      expect(picked, (season: 1, episode: 4));
+    });
+
+    test('missing requested episode falls back', () {
+      ({int season, int? episode}) pick(({int season, int episode})? requested) => pickInitialEpisode(
+            allEpisodes: eps,
+            lastProgress: _progressAt(1, 2),
+            watchedEpisodes: const {},
+            showImdbId: 'tt0000001',
+            nowUnixSecs: _now,
+            requested: requested,
+          );
+      expect(pick((season: 9, episode: 1)), pick(null));
+      expect(pick(null), (season: 1, episode: 2));
+    });
+  });
+}

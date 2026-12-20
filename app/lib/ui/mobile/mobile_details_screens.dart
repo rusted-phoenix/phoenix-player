@@ -272,9 +272,12 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
 /// Tapping an episode opens a sources sheet with the same live
 /// multi-provider lookup, resume and selection rules as desktop.
 class MobileShowDetailsScreen extends ConsumerStatefulWidget {
-  const MobileShowDetailsScreen({super.key, required this.show});
+  const MobileShowDetailsScreen({super.key, required this.show, this.requested});
 
   final ShowItem show;
+
+  /// Episode to open first (Home "New episodes"), when the show lists it.
+  final ({int season, int episode})? requested;
 
   @override
   ConsumerState<MobileShowDetailsScreen> createState() => _MobileShowDetailsScreenState();
@@ -317,6 +320,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
       lastProgress: lastProgress,
       watchedEpisodes: library.watchedEpisodes,
       showImdbId: show.imdbId,
+      requested: widget.requested,
     );
     final season = _season ?? initial.season;
     final episodes = bySeason[season] ?? const <EpisodeItem>[];

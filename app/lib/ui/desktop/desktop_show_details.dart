@@ -40,14 +40,22 @@ String? formatAirDate(int? unixSecs) {
 ///    have no sources, so they are never picked here.
 /// 3. Otherwise, the first regular episode (S01E01; specials are skipped).
 /// 4. With only specials, the last special season.
+///
+/// A [requested] episode (opened from Home "New episodes") comes before all of
+/// these when the show lists it.
 ({int season, int? episode}) pickInitialEpisode({
   required List<EpisodeItem> allEpisodes,
   required WatchProgressItem? lastProgress,
   required Set<String> watchedEpisodes,
   required String showImdbId,
   int? nowUnixSecs,
+  ({int season, int episode})? requested,
 }) {
   if (allEpisodes.isEmpty) return (season: 1, episode: null);
+  if (requested != null &&
+      allEpisodes.any((e) => e.season == requested.season && e.episode == requested.episode)) {
+    return (season: requested.season, episode: requested.episode);
+  }
   final now = nowUnixSecs ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
   bool aired(EpisodeItem e) => e.firstAired == null || e.firstAired! <= now;
   final seasons = {for (final e in allEpisodes) e.season}.toList()..sort();
@@ -101,9 +109,12 @@ String? formatAirDate(int? unixSecs) {
 /// - Episodes: season chips, episode list and episode synopsis
 /// - The same Available Sources section (quality chips + torrent list)
 class DesktopShowDetailsScreen extends ConsumerStatefulWidget {
-  const DesktopShowDetailsScreen({super.key, required this.show});
+  const DesktopShowDetailsScreen({super.key, required this.show, this.requested});
 
   final ShowItem show;
+
+  /// Episode to open first (Home "New episodes"), when the show lists it.
+  final ({int season, int episode})? requested;
 
   @override
   ConsumerState<DesktopShowDetailsScreen> createState() => _DesktopShowDetailsScreenState();
@@ -170,6 +181,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
       lastProgress: lastProgress,
       watchedEpisodes: library.watchedEpisodes,
       showImdbId: show.imdbId,
+      requested: widget.requested,
     );
     final season = _season ?? initial.season;
     final episodes = List<EpisodeItem>.of(episodesBySeason[season] ?? const <EpisodeItem>[])

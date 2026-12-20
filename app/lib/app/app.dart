@@ -13,6 +13,7 @@ import '../features/player/presentation/player_screen.dart';
 import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
+import '../features/details/application/show_route.dart';
 import '../src/rust/api/types.dart';
 import '../ui/desktop/desktop_browse_screen.dart';
 import '../ui/desktop/desktop_downloads_screen.dart';
@@ -191,14 +192,17 @@ GoRouter createPhoenixRouter(UiMode mode) {
       GoRoute(
         path: '/show',
         pageBuilder: (_, state) {
-          final show = state.extra! as ShowItem;
+          final extra = state.extra!;
+          final route = extra is ShowRoute ? extra : ShowRoute(extra as ShowItem);
+          final show = route.show;
+          final requested = route.requested;
           return _cinemaTransition(
             state.pageKey,
             isTv
-                ? TvShowScreen(show: show)
+                ? TvShowScreen(show: show, requested: requested)
                 : isDesktop
-                ? DesktopShowDetailsScreen(show: show)
-                : MobileShowDetailsScreen(show: show),
+                ? DesktopShowDetailsScreen(show: show, requested: requested)
+                : MobileShowDetailsScreen(show: show, requested: requested),
           );
         },
       ),

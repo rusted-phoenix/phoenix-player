@@ -31,9 +31,12 @@ const double _episodeCaption = 72;
 /// OK on an episode plays it (once its streams are found); holding OK opens
 /// its quick actions (play, pick a source, mark watched, mark the season).
 class TvShowScreen extends ConsumerStatefulWidget {
-  const TvShowScreen({super.key, required this.show});
+  const TvShowScreen({super.key, required this.show, this.requested});
 
   final ShowItem show;
+
+  /// Episode to open first (Home "New episodes"), when the show lists it.
+  final ({int season, int episode})? requested;
 
   @override
   ConsumerState<TvShowScreen> createState() => _TvShowScreenState();
@@ -109,6 +112,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
       lastProgress: lastProgress,
       watchedEpisodes: library.watchedEpisodes,
       showImdbId: show.imdbId,
+      requested: widget.requested,
     );
     final season = _season ?? initial.season;
     final episodes = List<EpisodeItem>.of(bySeason[season] ?? const <EpisodeItem>[])
