@@ -1084,7 +1084,9 @@ final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) 
   if (!RustLib.instance.initialized) return const [];
   try {
     return await discover.newEpisodes();
-  } catch (_) {
+  } catch (e) {
+    // The row just stays hidden, but the error log records why.
+    logError('home', e);
     return const [];
   }
 });
