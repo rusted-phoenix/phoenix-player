@@ -8,13 +8,16 @@
 //! Relevance judgments are written by hand per history (2 = what the user
 //! actually watched next, 1 = a plausible good pick), never derived from the
 //! scoring formula. Unjudged titles are unknown, not negative.
+#![allow(dead_code)]
 
 use phoenix_catalog::TitleProfile;
 use phoenix_catalog::plot::Plot;
 use phoenix_core::ContentKind;
 use phoenix_recommend::{HistoryEntry, Signals};
 
+pub mod fresh;
 pub mod server;
+pub mod tmdb_server;
 
 /// The fixed UTC cutoff every history is replayed at (2026-11-27 00:00 UTC).
 pub const NOW: i64 = 1_795_737_600;

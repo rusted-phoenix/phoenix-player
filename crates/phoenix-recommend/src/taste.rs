@@ -372,10 +372,11 @@ pub struct LikedTitle {
 pub struct Interest {
     pub(crate) genres: HashMap<String, f32>,
     pub(crate) themes: HashMap<String, f32>,
+    pub(crate) makers: HashMap<String, f32>,
     pub(crate) weight: f32,
 }
 
-const MAX_INTERESTS: usize = 4;
+const MAX_INTERESTS: usize = 6;
 /// Bounded engagement multiplier for a user-pinned eligible positive title.
 const PIN_WEIGHT_BOOST: f32 = 1.35;
 
@@ -422,6 +423,17 @@ fn group_interests(liked: &mut Vec<LikedTitle>) -> (Vec<Interest>, Vec<LikedTitl
             }
             for t in &l.profile.themes {
                 *interest.themes.entry(t.clone()).or_default() += l.weight;
+            }
+            let makers = if l.profile.directors.is_empty() {
+                &l.profile.writers
+            } else {
+                &l.profile.directors
+            };
+            for m in makers.iter().take(4) {
+                let mk = key(m);
+                if !mk.is_empty() {
+                    *interest.makers.entry(mk).or_default() += l.weight;
+                }
             }
         }
         interests.push(interest);
@@ -815,8 +827,22 @@ impl TasteProfile {
                     0.6
                 };
                 let share = m / positive_total;
-                if share >= MIN_THEME_SHARE && (n >= 2 || share >= SOLO_THEME_SHARE) {
-                    t.themes.insert(th, share * factor);
+                // Keep recurring themes even in large libraries where a genuine
+                // multi-title niche (2+ titles, meaningful mass) naturally has a
+                // small fraction of total watch history.
+                let recurring = n >= 2 && (share >= MIN_THEME_SHARE || m >= 0.85);
+                let solo = n == 1 && share >= SOLO_THEME_SHARE;
+                if recurring || solo {
+                    let effective = if n >= 2 {
+                        // Only floor recurring themes that would otherwise be
+                        // diluted near zero in large libraries; small/medium
+                        // libraries keep their exact `share`.
+                        let support = (m / (m + 10.0)).min(0.25);
+                        share.max(support)
+                    } else {
+                        share
+                    };
+                    t.themes.insert(th, effective * factor);
                 }
             }
             t.animation_share = anim / positive_total;
@@ -879,6 +905,63 @@ impl TasteProfile {
         let mut v: Vec<(&String, &f32)> = map.iter().filter(|(_, w)| **w >= min).collect();
         v.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
         v.into_iter().take(n).map(|(k, _)| k.clone()).collect()
+    }
+
+    /// Selects up to `n` maker keys for candidate retrieval, giving a distinct
+    /// secondary interest cluster a fair slot within the same request budget
+    /// instead of spending every maker search on one dominant burst.
+    pub(crate) fn discovery_makers(&self, n: usize, min: f32) -> Vec<String> {
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut result = Self::top_people(&self.makers, 1, min);
+        if self.interests.len() > 1 && result.len() < n {
+            // Check clusters in descending weight order, skipping the cluster
+            // already represented by `result[0]`.
+            let mut order: Vec<usize> = (0..self.interests.len()).collect();
+            order.sort_by(|&a, &b| {
+                self.interests[b]
+                    .weight
+                    .total_cmp(&self.interests[a].weight)
+            });
+            let first_maker = result.first().cloned();
+            let secondary_min = (min * 0.65).max(0.5);
+            for idx in order {
+                if result.len() >= n {
+                    break;
+                }
+                let group = &self.interests[idx];
+                if group.weight < 0.75 {
+                    continue;
+                }
+                if first_maker
+                    .as_ref()
+                    .is_some_and(|m| group.makers.contains_key(m))
+                {
+                    continue;
+                }
+                if let Some((mk, _)) = group
+                    .makers
+                    .iter()
+                    .filter(|(k, _)| {
+                        !result.contains(k)
+                            && self.makers.get(*k).is_some_and(|w| *w >= secondary_min)
+                    })
+                    .max_by(|(a, wa), (b, wb)| wa.total_cmp(wb).then_with(|| b.cmp(a)))
+                {
+                    result.push(mk.clone());
+                }
+            }
+        }
+        for mk in Self::top_people(&self.makers, n, min) {
+            if result.len() >= n {
+                break;
+            }
+            if !result.contains(&mk) {
+                result.push(mk);
+            }
+        }
+        result
     }
 
     /// Positively preferred genres, best first.
@@ -1474,5 +1557,60 @@ mod tests {
         let no_cross = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, 0.0, 0.0);
         assert!(!no_cross.genres.contains_key("war"));
         assert!(no_cross.seen.contains("show"));
+    }
+
+    #[test]
+    fn r6_recurring_themes_survive_large_library_and_secondary_interest_gets_maker_slot() {
+        let mut history = Vec::new();
+        for i in 0..55 {
+            let id = format!("fill{i}");
+            let mut p = prof(&id, &["Drama", "Comedy"]);
+            p.directors = vec![format!("Filler Dir {i}")];
+            history.push((entry(&id, ContentKind::Movie, sig(false, true, 10 + i)), p));
+        }
+        for (i, id) in ["war1", "war2"].iter().enumerate() {
+            let mut p = prof(id, &["War", "History"]);
+            p.directors = vec!["Soren Holm".into()];
+            p.themes = vec!["survival".into()];
+            history.push((
+                entry(
+                    id,
+                    ContentKind::Movie,
+                    sig(false, true, 220 + i as i64 * 30),
+                ),
+                p,
+            ));
+        }
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert!(
+            taste.themes.get("survival").copied().unwrap_or(0.0) > 0.05,
+            "recurring 2-title theme must survive a 57-title library: {:?}",
+            taste.themes
+        );
+
+        // Secondary interest cluster gets a maker slot within the same n=2 budget.
+        let mut burst = Vec::new();
+        for (id, dir, days) in [
+            ("b1", "Max Rourke", 2),
+            ("b2", "Max Rourke", 4),
+            ("b3", "Dana Vey", 6),
+            ("b4", "Dana Vey", 8),
+        ] {
+            let mut p = prof(id, &["Action", "Adventure"]);
+            p.directors = vec![dir.into()];
+            burst.push((entry(id, ContentKind::Movie, sig(false, true, days)), p));
+        }
+        for (id, dir, days) in [("k1", "Park Ji-ho", 140), ("k2", "Park Ji-ho", 180)] {
+            let mut p = prof(id, &["Crime", "Mystery"]);
+            p.directors = vec![dir.into()];
+            burst.push((entry(id, ContentKind::Movie, sig(false, true, days)), p));
+        }
+        let burst_taste = TasteProfile::learn(&burst, ContentKind::Movie, NOW);
+        let makers = burst_taste.discovery_makers(2, 0.8);
+        assert_eq!(makers.len(), 2);
+        assert!(
+            makers.contains(&"park ji-ho".to_owned()),
+            "secondary interest maker should receive a retrieval slot: {makers:?}"
+        );
     }
 }

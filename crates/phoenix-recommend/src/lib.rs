@@ -1288,7 +1288,7 @@ impl Recommender {
             }
         }
         let maker_keys = if settings.weights.makers > 0.0 {
-            let mut k = TasteProfile::top_people(&taste.makers, 2, 0.8);
+            let mut k = taste.discovery_makers(2, 0.8);
             if k.is_empty() {
                 k = TasteProfile::top_people(&taste.makers, 1, 0.45);
             }

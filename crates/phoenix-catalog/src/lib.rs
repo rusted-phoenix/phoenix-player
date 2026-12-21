@@ -354,6 +354,17 @@ impl CatalogClient {
         Self::build(catalog_base_url, disk_cache_dir, tmdb_token, None)
     }
 
+    /// Test-only constructor pointing the TMDB provider at a local canned HTTP
+    /// server (used by offline end-to-end retrieval replay tests).
+    #[doc(hidden)]
+    pub fn with_tmdb_base(
+        tmdb_token: &str,
+        tmdb_base: &str,
+        disk_cache_dir: Option<PathBuf>,
+    ) -> Result<Self, CatalogError> {
+        Self::build(None, disk_cache_dir, Some(tmdb_token), Some(tmdb_base))
+    }
+
     fn build(
         catalog_base_url: Option<&str>,
         disk_cache_dir: Option<PathBuf>,

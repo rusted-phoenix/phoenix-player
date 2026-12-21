@@ -3,6 +3,7 @@
 //! Listings are rich (genres, people, rating), searches are thin (id, name,
 //! year) like the public catalog, and every request and every id it hands
 //! out is recorded.
+#![allow(dead_code)]
 
 use super::{Shape, Title, catalog};
 use phoenix_core::ContentKind;

@@ -110,7 +110,7 @@ legacy movie mixed-space-romance: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.
    8. tt9100304 Because you watched Paper Hearts
    9. tt9300007 Drama
   10. tt9300026 Romance
-legacy movie niche-amid-blockbusters: pool-recall 0.000 hit10 0 recall20 0.000 rr 0.000 ndcg10 0.093 negatives10 0 picks 30 requests 18
+legacy movie niche-amid-blockbusters: pool-recall 0.500 hit10 0 recall20 0.500 rr 0.091 ndcg10 0.093 negatives10 0 picks 30 requests 19
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
    3. tt9100704 From Max Rourke
@@ -166,4 +166,4 @@ legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000
    9. tt9100004 Sci-Fi
   10. tt9100801 Mystery
 
-macro (Dev, legacy retrieval) n 16 pool-recall 0.938 ndcg10 0.801 requests total 215 max 18
+macro (Dev, legacy retrieval) n 16 pool-recall 0.969 ndcg10 0.801 requests total 216 max 19
