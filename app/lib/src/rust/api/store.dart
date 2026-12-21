@@ -111,6 +111,26 @@ Future<void> saveWatchProgress({required WatchProgressItem progress}) =>
 Future<void> clearWatchProgress({required String key}) =>
     RustLib.instance.api.crateApiStoreClearWatchProgress(key: key);
 
+/// Records one credible playback completion for `scope_key` (movie IMDb id or
+/// `tt...:S01E02` episode key) under an idempotent `session_key`.
+/// Returns `true` when the completion counter advanced.
+Future<bool> recordPlaybackCompletion({
+  required String scopeKey,
+  required String sessionKey,
+  required BigInt watchedSecs,
+  required BigInt durationSecs,
+}) => RustLib.instance.api.crateApiStoreRecordPlaybackCompletion(
+  scopeKey: scopeKey,
+  sessionKey: sessionKey,
+  watchedSecs: watchedSecs,
+  durationSecs: durationSecs,
+);
+
+/// Monotonic revision bumped whenever watch history, dates, play counts, or
+/// recommendation exclusions change (not bumped on ordinary progress ticks).
+PlatformInt64 historyRevision() =>
+    RustLib.instance.api.crateApiStoreHistoryRevision();
+
 /// Returns the torrent cache directory path and current disk usage in bytes.
 Future<CacheStatsItem> getCacheStats() =>
     RustLib.instance.api.crateApiStoreGetCacheStats();

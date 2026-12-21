@@ -156,10 +156,15 @@ pub(crate) fn engine_settings(
     prefs: &RecommendationPreferences,
     kind: ContentKind,
 ) -> RecommendSettings {
-    let w = prefs.weights_for(match kind {
+    let media_kind = match kind {
         ContentKind::Movie => phoenix_store::MediaKind::Movie,
         ContentKind::Show => phoenix_store::MediaKind::Show,
-    });
+    };
+    let w = prefs.weights_for(media_kind);
+    let cross_kind = match media_kind {
+        phoenix_store::MediaKind::Movie => prefs.cross_kind.into_movies.factor(),
+        phoenix_store::MediaKind::Show => prefs.cross_kind.into_shows.factor(),
+    };
     RecommendSettings {
         weights: SignalWeights {
             themes: w.themes.factor(),
@@ -171,6 +176,13 @@ pub(crate) fn engine_settings(
             familiarity: f32::from(w.familiarity.step()) / f32::from(Shift::MAX),
             recency: f32::from(w.recency.step()) / f32::from(Shift::MAX),
         },
+        cross_kind,
+        pinned: prefs
+            .actions
+            .iter()
+            .filter(|(_, a)| **a == HistoryAction::Pin)
+            .map(|(id, _)| id.clone())
+            .collect(),
         ignored: prefs
             .actions
             .iter()

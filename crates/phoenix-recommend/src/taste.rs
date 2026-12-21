@@ -56,10 +56,20 @@ pub struct Signals {
     pub progress: Option<f32>,
     /// Unix seconds of the latest activity on the title; `0` = unknown (e.g.
     /// legacy watched-episode keys without a date), treated as ~90 days old.
+    /// Used as fallback for any per-signal timestamp left `None`.
     pub last_activity: i64,
+    /// When the title was favorited (`None` falls back to `last_activity`; `Some(0)` = unknown).
+    pub favorite_at: Option<i64>,
+    /// When the title was marked watched (`None` falls back to `last_activity`; `Some(0)` = unknown).
+    pub watched_at: Option<i64>,
+    /// Latest watched-episode date (`None` falls back to `last_activity`; `Some(0)` = unknown).
+    pub episodes_at: Option<i64>,
+    /// When playback progress was saved (`None` falls back to `last_activity`; `Some(0)` = unknown).
+    pub progress_at: Option<i64>,
+    /// Verified repeat completions beyond the first watch (`0` = single watch or unknown).
+    pub replays: u32,
     /// Known to be seen but not to shape taste: excluded from candidates
-    /// (`seen`) with zero weight in the taste profile. The app sets it for
-    /// nothing today; kept for callers that want to hide a title only.
+    /// (`seen`) with zero weight in the taste profile.
     pub seen_only: bool,
 }
 
@@ -98,6 +108,31 @@ impl Signals {
         }
     }
 
+    /// Latest known Unix timestamp among positive signals only (`0` = unknown).
+    /// A brief `< 10 %` sample never refreshes an old favorite or completion.
+    pub fn positive_activity_at(&self) -> i64 {
+        if self.seen_only {
+            return 0;
+        }
+        let mut best = 0_i64;
+        if self.favorite {
+            best = best.max(self.favorite_at.unwrap_or(self.last_activity));
+        }
+        if self.watched {
+            best = best.max(self.watched_at.unwrap_or(self.last_activity));
+        }
+        if self.episodes_watched > 0 {
+            best = best.max(self.episodes_at.unwrap_or(self.last_activity));
+        }
+        if self
+            .progress
+            .is_some_and(|f| f.is_finite() && f >= MIN_POSITIVE_PROGRESS)
+        {
+            best = best.max(self.progress_at.unwrap_or(self.last_activity));
+        }
+        best
+    }
+
     /// Whether this title should be excluded from recommendations as already
     /// watched, in progress, or favorited. Opening a details page does *not*
     /// mark a title as seen.
@@ -123,63 +158,174 @@ pub struct HistoryEntry {
     pub signals: Signals,
 }
 
+#[allow(clippy::cast_precision_loss)] // timestamps / counts: precision irrelevant
+fn age_days_of(ts: i64, now_unix: i64) -> f32 {
+    if ts <= 0 {
+        UNKNOWN_AGE_DAYS
+    } else {
+        (now_unix.saturating_sub(ts).max(0) as f32) / DAY
+    }
+}
+
+/// Single parameterized recency decay curve (`recency_shift` in `[-1, 1]`).
+/// At `0.0` this is identical to `0.35 + 0.65 · 0.5^(age / 120)`.
+fn recency_decay(age_days: f32, recency_shift: f32) -> f32 {
+    let r = recency_shift.clamp(-1.0, 1.0);
+    if r == 0.0 {
+        return 0.35 + 0.65 * 0.5_f32.powf(age_days / 120.0);
+    }
+    let (floor, half_life) = if r < 0.0 {
+        (0.35 + 0.50 * (-r), 120.0 + 240.0 * (-r))
+    } else {
+        (0.35 - 0.25 * r, 120.0 - 80.0 * r)
+    };
+    floor + (1.0 - floor) * 0.5_f32.powf(age_days / half_life)
+}
+
+/// Small, capped diminishing boost for verified repeat watches, separate from
+/// favorites and episode counts.
+fn replay_boost(replays: u32) -> f32 {
+    if replays == 0 {
+        return 0.0;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    (0.45 * (replays as f32).ln_1p()).min(1.0)
+}
+
 /// How much the user liked a title, recency-weighted (negative = disliked).
 pub fn engagement(s: &Signals, now_unix: i64) -> f32 {
+    engagement_with_recency(s, now_unix, 0.0)
+}
+
+/// [`engagement`] parameterized once by `recency_shift` (`-1` long-term … `+1` recent).
+/// Per-signal dates keep a recent abandoned sample from refreshing an older
+/// favorite or completion.
+pub fn engagement_with_recency(s: &Signals, now_unix: i64, recency_shift: f32) -> f32 {
     if s.seen_only {
         return 0.0;
     }
-    // Unknown date: neutral age, neither "this week" nor "decades ago".
-    #[allow(clippy::cast_precision_loss)] // timestamps / counts: precision irrelevant
-    let age_days = if s.last_activity <= 0 {
-        UNKNOWN_AGE_DAYS
-    } else {
-        (now_unix.saturating_sub(s.last_activity).max(0) as f32) / DAY
-    };
-    let mut w = 0.0_f32;
-    if s.favorite {
-        w += 3.0;
+    let has_per_signal_dates = s.favorite_at.is_some()
+        || s.watched_at.is_some()
+        || s.episodes_at.is_some()
+        || s.progress_at.is_some();
+    if !has_per_signal_dates {
+        let age_days = age_days_of(s.last_activity, now_unix);
+        let mut w = 0.0_f32;
+        if s.favorite {
+            w += 3.0;
+        }
+        let mut watch_w = 0.0_f32;
+        if s.watched {
+            watch_w = watch_w.max(2.0);
+        }
+        if s.episodes_watched > 0 {
+            #[allow(clippy::cast_precision_loss)]
+            let eps = s.episodes_watched as f32;
+            watch_w = watch_w.max((1.0 + 0.6 * eps.ln_1p()).min(3.5));
+        }
+        if let Some(f) = s.progress.filter(|f| f.is_finite()) {
+            let f = f.clamp(0.0, 1.0);
+            let nothing_else = !s.favorite && !s.watched && s.episodes_watched == 0;
+            if f >= 0.9 {
+                watch_w = watch_w.max(2.0);
+            } else if f < MIN_POSITIVE_PROGRESS {
+                if age_days >= 14.0 && nothing_else {
+                    w -= 0.8;
+                }
+            } else {
+                watch_w = watch_w.max(0.6 + 1.4 * f);
+            }
+        }
+        if s.watched || s.episodes_watched > 0 {
+            w += replay_boost(s.replays);
+        }
+        w += watch_w;
+        return w * recency_decay(age_days, recency_shift);
     }
-    // Watch signals take their max so marked-watched + leftover progress never
-    // double-counts the same watch.
-    let mut watch_w = 0.0_f32;
+
+    let ts = |opt: Option<i64>| opt.unwrap_or(s.last_activity);
+    let mut total = 0.0_f32;
+    if s.favorite {
+        let d = recency_decay(age_days_of(ts(s.favorite_at), now_unix), recency_shift);
+        total += 3.0 * d;
+    }
+    // Watch signals take their max decayed contribution so marked-watched +
+    // leftover progress never double-counts, and an old watch keeps its own date.
+    let mut watch_decayed = 0.0_f32;
+    let mut watch_ts_for_replay = 0_i64;
     if s.watched {
-        watch_w = watch_w.max(2.0);
+        let t = ts(s.watched_at);
+        let v = 2.0 * recency_decay(age_days_of(t, now_unix), recency_shift);
+        if v >= watch_decayed {
+            watch_decayed = v;
+            watch_ts_for_replay = t;
+        }
     }
     if s.episodes_watched > 0 {
+        let t = ts(s.episodes_at);
         #[allow(clippy::cast_precision_loss)]
         let eps = s.episodes_watched as f32;
-        watch_w = watch_w.max((1.0 + 0.6 * eps.ln_1p()).min(3.5));
+        let base = (1.0 + 0.6 * eps.ln_1p()).min(3.5);
+        let v = base * recency_decay(age_days_of(t, now_unix), recency_shift);
+        if v >= watch_decayed {
+            watch_decayed = v;
+            watch_ts_for_replay = t;
+        }
     }
     if let Some(f) = s.progress.filter(|f| f.is_finite()) {
         let f = f.clamp(0.0, 1.0);
+        let p_age = age_days_of(ts(s.progress_at), now_unix);
         let nothing_else = !s.favorite && !s.watched && s.episodes_watched == 0;
         if f >= 0.9 {
-            watch_w = watch_w.max(2.0);
+            let v = 2.0 * recency_decay(p_age, recency_shift);
+            watch_decayed = watch_decayed.max(v);
         } else if f < MIN_POSITIVE_PROGRESS {
-            if age_days >= 14.0 && nothing_else {
-                w -= 0.8;
+            if p_age >= 14.0 && nothing_else {
+                total -= 0.8 * recency_decay(p_age, recency_shift);
             }
         } else {
-            watch_w = watch_w.max(0.6 + 1.4 * f);
+            let v = (0.6 + 1.4 * f) * recency_decay(p_age, recency_shift);
+            watch_decayed = watch_decayed.max(v);
         }
     }
-    w += watch_w;
-    w * (0.35 + 0.65 * 0.5_f32.powf(age_days / 120.0))
+    total += watch_decayed;
+    if s.replays > 0 && (s.watched || s.episodes_watched > 0) {
+        total += replay_boost(s.replays)
+            * recency_decay(age_days_of(watch_ts_for_replay, now_unix), recency_shift);
+    }
+    total
 }
 
-/// Blend a two-week trend with long-term engagement. Keep cross-kind evidence
-/// useful for cold starts but weaker than comparable same-kind activity.
-pub(crate) fn target_weight(e: &HistoryEntry, target: ContentKind, now: i64) -> f32 {
+/// Blend a two-week trend with long-term engagement, parameterized by
+/// `recency_shift` (`[-1, 1]`) and `cross_kind` (`0` = Off, `1` = Standard, `2` = Most).
+pub(crate) fn target_weight_with(
+    e: &HistoryEntry,
+    target: ContentKind,
+    now: i64,
+    recency_shift: f32,
+    cross_kind: f32,
+) -> f32 {
     let s = &e.signals;
-    #[allow(clippy::cast_precision_loss)]
-    let days = if s.last_activity > 0 {
-        now.saturating_sub(s.last_activity).max(0) as f32 / DAY
+    let kind = if e.kind == target {
+        1.0
     } else {
-        UNKNOWN_AGE_DAYS
+        0.4 * cross_kind.clamp(0.0, 2.0)
+    };
+    if kind == 0.0 {
+        return 0.0;
+    }
+    let pos_ts = s.positive_activity_at();
+    let ts = if pos_ts > 0 { pos_ts } else { s.last_activity };
+    let days = age_days_of(ts, now);
+    let r = recency_shift.clamp(-1.0, 1.0);
+    let trend_amp = if r < 0.0 {
+        0.2 * (1.0 + r)
+    } else {
+        0.2 + 0.3 * r
     };
     let recent = 0.5_f32.powf(days / 14.0);
-    let kind = if e.kind == target { 1.0 } else { 0.4 };
-    engagement(s, now) * kind * (0.8 + 0.2 * recent)
+    let trend = (1.0 - trend_amp) + trend_amp * recent;
+    engagement_with_recency(s, now, r) * kind * trend
 }
 
 /// Rough share of catalog titles in each genre: liking Drama says less than
@@ -315,7 +461,7 @@ pub struct SignalWeights {
     pub rating: f32,
     /// Lesser-known (−1) ↔ popular (+1).
     pub familiarity: f32,
-    /// Long-term (−1) ↔ recent (+1) taste. Not applied yet.
+    /// Long-term (−1) ↔ recent (+1) taste.
     pub recency: f32,
 }
 
@@ -390,6 +536,18 @@ impl TasteProfile {
         target: ContentKind,
         now_unix: i64,
     ) -> Self {
+        Self::learn_with(history, target, now_unix, 0.0, 1.0)
+    }
+
+    /// [`Self::learn`] parameterized by `recency_shift` (`[-1, 1]`) and
+    /// `cross_kind` (`0` = Off, `1` = Standard, `2` = Most).
+    pub fn learn_with(
+        history: &[(HistoryEntry, TitleProfile)],
+        target: ContentKind,
+        now_unix: i64,
+        recency_shift: f32,
+        cross_kind: f32,
+    ) -> Self {
         let mut t = Self {
             day: now_unix.div_euclid(86_400),
             year_std: 15.0,
@@ -408,11 +566,13 @@ impl TasteProfile {
         let (mut year_w, mut year_sum, mut year_sq) = (0.0_f64, 0.0_f64, 0.0_f64);
         let (mut rating_w, mut rating_sum) = (0.0_f32, 0.0_f32);
 
+        let ck = cross_kind.clamp(0.0, 2.0);
         // When this kind has real history, even a very large library of the
-        // other kind gets at most one third of the combined positive mass.
+        // other kind gets at most one third of the combined positive mass at
+        // standard cross-kind weight (scaled proportionally by `ck`).
         let weights: Vec<_> = history
             .iter()
-            .map(|(e, _)| target_weight(e, target, now_unix))
+            .map(|(e, _)| target_weight_with(e, target, now_unix, recency_shift, ck))
             .collect();
         let mut own = 0.0;
         let mut other = 0.0;
@@ -423,8 +583,10 @@ impl TasteProfile {
                 other += weight.max(0.0);
             }
         }
-        let transfer = if own > 0.0 && other > 0.0 {
-            (0.5 * own / other).min(1.0)
+        let transfer = if ck <= 0.0 {
+            0.0
+        } else if own > 0.0 && other > 0.0 {
+            (0.5 * ck * own / other).min(1.0)
         } else {
             1.0
         };
@@ -453,12 +615,9 @@ impl TasteProfile {
             if !genres.is_empty() {
                 #[allow(clippy::cast_precision_loss)]
                 let per = w / genres.len() as f32;
-                let age = now_unix.saturating_sub(entry.signals.last_activity).max(0);
-                let trend = if w > 0.0
-                    && entry.kind == target
-                    && entry.signals.last_activity > 0
-                    && age < 14 * 86400
-                {
+                let pos_ts = entry.signals.positive_activity_at();
+                let age = now_unix.saturating_sub(pos_ts).max(0);
+                let trend = if w > 0.0 && entry.kind == target && pos_ts > 0 && age < 14 * 86400 {
                     #[allow(clippy::cast_precision_loss)]
                     let strength = 1.0 - age as f32 / (14.0 * DAY);
                     recent_mass += strength;
@@ -586,9 +745,15 @@ impl TasteProfile {
         }
         if recent_mass > 0.0 {
             normalize_clamped(&mut t.recent_genres);
-            // At full confidence, two parts established taste to one part recent.
+            // At standard recency (0.0): two parts established taste to one part recent.
             // A single detour gets at most 1/9 of the genre vote.
-            t.recent_share = recent_mass.min(3.0) / 9.0;
+            let base = recent_mass.min(3.0) / 9.0;
+            let r = recency_shift.clamp(-1.0, 1.0);
+            t.recent_share = if r < 0.0 {
+                base * (1.0 + r)
+            } else {
+                (base * (1.0 + 0.5 * r)).min(0.5)
+            };
         }
         if pair_mass.values().any(|v| *v > 0.0) {
             t.genre_pairs = pair_mass;
@@ -1085,5 +1250,177 @@ mod tests {
         let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
         assert_eq!(taste.liked.len(), 20);
         assert!(taste.liked.iter().any(|e| e.title == "m"));
+    }
+
+    #[test]
+    fn brief_sample_never_erases_completion_or_refreshes_old_favorite_date() {
+        let old = NOW - 400 * D;
+        let old_fav = Signals {
+            favorite: true,
+            favorite_at: Some(old),
+            last_activity: old,
+            ..Signals::default()
+        };
+        let old_fav_with_sample = Signals {
+            favorite: true,
+            favorite_at: Some(old),
+            progress: Some(0.01),
+            progress_at: Some(NOW),
+            last_activity: old,
+            ..Signals::default()
+        };
+        let a = engagement(&old_fav, NOW);
+        let b = engagement(&old_fav_with_sample, NOW);
+        assert!(
+            (a - b).abs() < 1e-6,
+            "sample refreshed favorite: {a} vs {b}"
+        );
+        assert_eq!(old_fav_with_sample.positive_activity_at(), old);
+
+        let old_watched_with_sample = Signals {
+            watched: true,
+            watched_at: Some(old),
+            progress: Some(0.01),
+            progress_at: Some(NOW),
+            last_activity: old,
+            ..Signals::default()
+        };
+        assert!(
+            (engagement(&old_watched_with_sample, NOW) - engagement(&sig(false, true, 400), NOW))
+                .abs()
+                < 1e-5
+        );
+        assert!(old_watched_with_sample.is_watched_signal());
+        assert_eq!(
+            old_watched_with_sample.like_origin(),
+            Some(LikeOrigin::Watched)
+        );
+
+        // Recent sample on an old favorite must not inject it into recent_genres.
+        let history = vec![(
+            entry("old_fav", ContentKind::Movie, old_fav_with_sample),
+            prof("old_fav", &["Horror"]),
+        )];
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        assert_eq!(taste.recent_share, 0.0);
+        assert!(taste.recent_genres.is_empty());
+    }
+
+    #[test]
+    fn future_timestamps_and_clock_rollback_stay_finite_and_valid() {
+        let future = Signals {
+            watched: true,
+            watched_at: Some(NOW + 30 * D),
+            last_activity: NOW + 30 * D,
+            ..Signals::default()
+        };
+        let w = engagement(&future, NOW);
+        assert!(w.is_finite() && w > 0.0);
+        assert!((w - engagement(&sig(false, true, 0), NOW)).abs() < 1e-5);
+
+        // A brief sample from the "future" (clock moved backward) must not count as abandoned.
+        let future_sample = Signals {
+            progress: Some(0.03),
+            progress_at: Some(NOW + 20 * D),
+            last_activity: NOW + 20 * D,
+            ..Signals::default()
+        };
+        assert_eq!(engagement(&future_sample, NOW), 0.0);
+    }
+
+    #[test]
+    fn progress_boundaries_match_policy() {
+        let at = |f: f32, days: i64| Signals {
+            progress: Some(f),
+            progress_at: Some(NOW - days * D),
+            last_activity: NOW - days * D,
+            ..Signals::default()
+        };
+        assert_eq!(engagement(&at(0.0, 1), NOW), 0.0);
+        assert!(!at(0.0, 1).is_seen());
+        assert_eq!(engagement(&at(0.09, 1), NOW), 0.0);
+        assert!(engagement(&at(0.09, 20), NOW) < 0.0);
+        // 10-19% influences taste positively but cannot support "Because you watched".
+        assert!(engagement(&at(0.10, 1), NOW) > 0.0);
+        assert!(!at(0.10, 1).is_watched_signal());
+        assert_eq!(at(0.19, 1).like_origin(), None);
+        assert!(engagement(&at(0.19, 1), NOW) > 0.0);
+        // 20%+ supports "Because you watched".
+        assert!(at(0.20, 1).is_watched_signal());
+        assert_eq!(at(0.20, 1).like_origin(), Some(LikeOrigin::Watched));
+        assert!(engagement(&at(0.89, 1), NOW) < engagement(&at(0.90, 1), NOW));
+        assert!(
+            (engagement(&at(0.90, 1), NOW) - engagement(&sig(false, true, 1), NOW)).abs() < 1e-5
+        );
+    }
+
+    #[test]
+    fn replays_add_small_capped_diminishing_boost_separate_from_favorites() {
+        let once = Signals {
+            watched: true,
+            last_activity: NOW - D,
+            replays: 0,
+            ..Signals::default()
+        };
+        let twice = Signals {
+            replays: 1,
+            ..once.clone()
+        };
+        let five = Signals {
+            replays: 4,
+            ..once.clone()
+        };
+        let fifty = Signals {
+            replays: 49,
+            ..once.clone()
+        };
+        let fav = sig(true, true, 1);
+
+        let w1 = engagement(&once, NOW);
+        let w2 = engagement(&twice, NOW);
+        let w5 = engagement(&five, NOW);
+        let w50 = engagement(&fifty, NOW);
+        let wf = engagement(&fav, NOW);
+
+        assert!(w2 > w1);
+        assert!(w5 > w2);
+        // Diminishing & capped well below a favorite boost.
+        assert!(w5 - w2 < (w2 - w1) * 3.0);
+        assert!(w50 < wf);
+        // Unwatched title gets no replay boost.
+        let unwatched = Signals {
+            replays: 5,
+            last_activity: NOW - D,
+            ..Signals::default()
+        };
+        assert_eq!(engagement(&unwatched, NOW), 0.0);
+    }
+
+    #[test]
+    fn recency_and_cross_kind_settings_shape_learning_without_unseeing() {
+        let history = vec![
+            (
+                entry("old_movie", ContentKind::Movie, sig(false, true, 365)),
+                prof("old_movie", &["Western"]),
+            ),
+            (
+                entry("new_movie", ContentKind::Movie, sig(false, true, 1)),
+                prof("new_movie", &["Horror"]),
+            ),
+            (
+                entry("show", ContentKind::Show, sig(true, true, 1)),
+                prof("show", &["War"]),
+            ),
+        ];
+        let long_term = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, -1.0, 1.0);
+        let recent = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, 1.0, 1.0);
+        assert_eq!(long_term.recent_share, 0.0);
+        assert!(recent.recent_share > 0.0);
+        assert!(long_term.genres["western"] > recent.genres["western"]);
+
+        // Cross-kind Off drops other-kind taste influence while keeping it seen.
+        let no_cross = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, 0.0, 0.0);
+        assert!(!no_cross.genres.contains_key("war"));
+        assert!(no_cross.seen.contains("show"));
     }
 }

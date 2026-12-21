@@ -570,6 +570,10 @@ pub(crate) fn trakt_drop_phone_auth() {
 /// Signs out of Trakt (revokes the token, removes it from the keychain).
 pub async fn trakt_disconnect() -> Result<()> {
     let acct = trakt()?;
+    if let Ok(st) = state() {
+        st.recommender.clear_cache();
+        crate::previews::clear();
+    }
     run(async move { Ok(acct.disconnect().await?) }).await
 }
 
@@ -584,6 +588,7 @@ fn to_trakt(m: &StoredMedia) -> TraktMedia {
         title: m.title.clone(),
         year: m.year,
         at: None,
+        plays: None,
     }
 }
 
@@ -929,6 +934,44 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     };
     store.redate_favorites(&fav_dates)?;
     store.redate_watched(&watched_dates)?;
+    let ep_redates: Vec<(String, i64)> = remote_shows
+        .episode_dates
+        .iter()
+        .filter(|(e, _)| !recent.contains(&episode_change_key(e)))
+        .map(|(e, &ts)| (episode_key(e), ts))
+        .collect();
+    store.redate_watched_episodes(&ep_redates)?;
+    let mut play_updates: Vec<(String, u16)> = remote_watched
+        .iter()
+        .filter_map(|m| {
+            let p = m.plays.filter(|&n| n >= 1)?;
+            Some((
+                m.imdb_id.trim().to_owned(),
+                u16::try_from(p).unwrap_or(u16::MAX),
+            ))
+        })
+        .collect();
+    play_updates.extend(
+        remote_shows
+            .episode_plays
+            .iter()
+            .filter(|&(_, &p)| p >= 1)
+            .map(|(e, &p)| (episode_key(e), u16::try_from(p).unwrap_or(u16::MAX))),
+    );
+    let merged_plays = store.merge_play_counts(&play_updates)?;
+    let account_changed = store
+        .synced_sets()
+        .is_some_and(|s| !account.is_empty() && s.account != account);
+    if account_changed
+        || merged_plays > 0
+        || report.imported_bookmarks > 0
+        || report.imported_watched > 0
+        || report.imported_episodes > 0
+        || report.imported_shows > 0
+        || report.removed_here > 0
+    {
+        crate::previews::clear();
+    }
 
     // Send all local changes. Each runs to the end even when another fails (a
     // half-sent list is simply completed next time); the first error is
@@ -1503,6 +1546,7 @@ mod tests {
             title: "Demo".into(),
             year: None,
             at: None,
+            plays: None,
         };
         let local = [(show.clone(), 100_000)];
         let eps = [1, 2].map(|episode| TraktEpisode {

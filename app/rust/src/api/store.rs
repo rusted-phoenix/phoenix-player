@@ -260,6 +260,30 @@ pub fn clear_watch_progress(key: String) -> Result<()> {
     Ok(state()?.store.clear_progress(&key)?)
 }
 
+/// Records one credible playback completion for `scope_key` (movie IMDb id or
+/// `tt...:S01E02` episode key) under an idempotent `session_key`.
+/// Returns `true` when the completion counter advanced.
+pub fn record_playback_completion(
+    scope_key: String,
+    session_key: String,
+    watched_secs: u64,
+    duration_secs: u64,
+) -> Result<bool> {
+    Ok(state()?.store.record_playback_completion(
+        &scope_key,
+        &session_key,
+        watched_secs,
+        duration_secs,
+    )?)
+}
+
+/// Monotonic revision bumped whenever watch history, dates, play counts, or
+/// recommendation exclusions change (not bumped on ordinary progress ticks).
+#[flutter_rust_bridge::frb(sync)]
+pub fn history_revision() -> Result<i64> {
+    Ok(i64::try_from(state()?.store.history_revision()).unwrap_or(i64::MAX))
+}
+
 /// Returns the torrent cache directory path and current disk usage in bytes.
 pub async fn get_cache_stats() -> Result<CacheStatsItem> {
     let dir = state()?.torrent_cache_dir.clone();

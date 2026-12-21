@@ -82,9 +82,11 @@ fn taste_titles(history: &[HistoryEntry], now: i64) -> Vec<TasteTitle> {
             imdb_id: e.imdb_id.clone(),
             kind: e.kind,
             finished: !e.signals.seen_only
-                && (e.signals.watched || e.signals.progress.is_some_and(|f| f >= 0.9)),
+                && (e.signals.watched
+                    || (e.kind == ContentKind::Movie
+                        && e.signals.progress.is_some_and(|f| f >= 0.9))),
             weight: phoenix_recommend::engagement(&e.signals, now).max(0.0),
-            last_activity: e.signals.last_activity,
+            last_activity: e.signals.positive_activity_at(),
         })
         .collect()
 }
@@ -136,6 +138,7 @@ fn merge_history(
     episode_keys: Vec<String>,
     episode_dates: BTreeMap<String, i64>,
     progress: Vec<WatchProgress>,
+    play_counts: BTreeMap<String, u16>,
 ) -> Vec<HistoryEntry> {
     let mut by_id: HashMap<String, HistoryEntry> = HashMap::new();
 
@@ -160,12 +163,25 @@ fn merge_history(
     for m in favorites {
         let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
         e.signals.favorite = true;
-        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        e.signals.favorite_at = Some(
+            e.signals
+                .favorite_at
+                .map_or(m.added_at, |a| a.max(m.added_at)),
+        );
     }
     for m in watched {
         let e = slot(&mut by_id, &m.imdb_id, kind_of(m.kind), &m.title);
         e.signals.watched = true;
-        e.signals.last_activity = e.signals.last_activity.max(m.added_at);
+        e.signals.watched_at = Some(
+            e.signals
+                .watched_at
+                .map_or(m.added_at, |a| a.max(m.added_at)),
+        );
+        if m.kind == MediaKind::Movie {
+            if let Some(&plays) = play_counts.get(&m.imdb_id) {
+                e.signals.replays = e.signals.replays.max(u32::from(plays.saturating_sub(1)));
+            }
+        }
     }
     for p in progress {
         #[allow(clippy::cast_possible_truncation)]
@@ -176,18 +192,36 @@ fn merge_history(
             kind_of(p.media.kind),
             &p.media.title,
         );
+        let stronger = e.signals.progress.is_none_or(|old| f >= old);
         e.signals.progress = Some(e.signals.progress.map_or(f, |old| old.max(f)));
-        e.signals.last_activity = e.signals.last_activity.max(p.updated_at);
+        if stronger || e.signals.progress_at.is_none() {
+            e.signals.progress_at = Some(p.updated_at);
+        }
     }
     for key in episode_keys {
         if let Some((show_id, _, _)) = parse_episode_watched_key(&key) {
             let e = slot(&mut by_id, &show_id, ContentKind::Show, "");
             e.kind = ContentKind::Show;
             e.signals.episodes_watched = e.signals.episodes_watched.saturating_add(1);
-            if let Some(&ts) = episode_dates.get(&key) {
-                e.signals.last_activity = e.signals.last_activity.max(ts);
+            let ep_ts = episode_dates.get(&key).copied().unwrap_or(0);
+            e.signals.episodes_at = Some(e.signals.episodes_at.map_or(ep_ts, |a| a.max(ep_ts)));
+            if let Some(&plays) = play_counts.get(&key) {
+                e.signals.replays = e
+                    .signals
+                    .replays
+                    .saturating_add(u32::from(plays.saturating_sub(1)));
             }
         }
+    }
+    for e in by_id.values_mut() {
+        let pos = e.signals.positive_activity_at();
+        e.signals.last_activity = if pos > 0 {
+            pos
+        } else if !e.signals.favorite && !e.signals.watched && e.signals.episodes_watched == 0 {
+            e.signals.progress_at.unwrap_or(0)
+        } else {
+            0
+        };
     }
     by_id.into_values().collect()
 }
@@ -200,6 +234,7 @@ pub(crate) fn history() -> Result<Vec<HistoryEntry>> {
         store.list_watched_episodes(None),
         store.list_watched_episode_dates(),
         store.list_all_progress(),
+        store.list_play_counts(),
     );
     apply_hidden(&mut entries, store.hidden_recommendations());
     Ok(entries)
@@ -905,16 +940,77 @@ mod tests {
             ],
             ep_dates,
             vec![progress],
+            BTreeMap::from([
+                ("tt1".into(), 3),
+                ("tt2:S01E01".into(), 2),
+                ("tt999".into(), 5),
+            ]),
         );
         merged.sort_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
         let ids: Vec<&str> = merged.iter().map(|e| e.imdb_id.as_str()).collect();
         assert_eq!(ids, ["tt1", "tt2", "tt9"]);
         assert!(merged[0].signals.favorite && merged[0].signals.watched);
+        assert_eq!(merged[0].signals.favorite_at, Some(100));
+        assert_eq!(merged[0].signals.watched_at, Some(200));
+        assert_eq!(merged[0].signals.progress_at, Some(500));
         assert_eq!(merged[0].signals.last_activity, 500);
+        assert_eq!(merged[0].signals.replays, 2);
         assert!((merged[0].signals.progress.unwrap_or(0.0) - 0.3).abs() < 1e-6);
         assert_eq!(merged[1].signals.episodes_watched, 2);
+        assert_eq!(merged[1].signals.replays, 1);
         assert_eq!(merged[2].kind, ContentKind::Show);
         assert_eq!(merged[2].signals.last_activity, 900);
+    }
+
+    #[test]
+    fn merge_history_keeps_old_favorite_date_against_brief_sample_and_episode_never_finishes_show()
+    {
+        let now = 1_800_000_000;
+        let old = now - 365 * 86_400;
+        let sample = WatchProgress {
+            key: "tt1#abc".into(),
+            media: media("tt1", MediaKind::Movie, 0),
+            season: None,
+            episode: None,
+            info_hash: None,
+            magnet: None,
+            file_index: None,
+            source_label: None,
+            position_secs: 5,
+            duration_secs: 3600,
+            updated_at: now,
+        };
+        let ep95 = WatchProgress {
+            key: "tt2:S01E01#def".into(),
+            media: media("tt2", MediaKind::Show, 0),
+            season: Some(1),
+            episode: Some(1),
+            info_hash: None,
+            magnet: None,
+            file_index: None,
+            source_label: None,
+            position_secs: 95,
+            duration_secs: 100,
+            updated_at: now,
+        };
+        let merged = merge_history(
+            vec![media("tt1", MediaKind::Movie, old)],
+            vec![],
+            vec![],
+            BTreeMap::new(),
+            vec![sample, ep95],
+            BTreeMap::new(),
+        );
+        let by_id: HashMap<&str, &HistoryEntry> =
+            merged.iter().map(|e| (e.imdb_id.as_str(), e)).collect();
+        // Brief sample must not refresh the old favorite to today.
+        assert_eq!(by_id["tt1"].signals.last_activity, old);
+        assert_eq!(by_id["tt1"].signals.positive_activity_at(), old);
+        // One 95%-complete episode is evidence for the show, never proof the whole show is finished.
+        let taste = taste_titles(&merged, now);
+        let show = taste.iter().find(|t| t.imdb_id == "tt2").unwrap();
+        assert!(!show.finished);
+        assert!(show.weight > 0.0);
     }
 
     #[test]
@@ -928,6 +1024,7 @@ mod tests {
             vec!["tt_old_show:S01E01".into(), "tt_legacy_show:S01E01".into()],
             ep_dates,
             vec![],
+            BTreeMap::new(),
         );
         let by_id: HashMap<&str, &HistoryEntry> =
             merged.iter().map(|e| (e.imdb_id.as_str(), e)).collect();

@@ -19,9 +19,11 @@ import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/diagnostics.dart' as diagnostics;
+import '../../../src/rust/api/store.dart' as store_api;
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
+import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/desktop/mini_player_window.dart';
@@ -43,6 +45,7 @@ import '../application/backup_source.dart';
 import '../application/bandwidth_priority.dart';
 import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
+import '../application/playback_completion.dart';
 import '../application/trakt_scrobble.dart';
 import '../application/device_decoders.dart';
 import '../application/dialogue_boost.dart';
@@ -295,6 +298,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Progress key the library was last reloaded for after passing 90 %.
   String? _libraryReloadedFor;
+  /// Credible viewing tracker for idempotent repeat-completion counting.
+  final _completion = PlaybackCompletionTracker();
+  DateTime? _lastExternalSampleAt;
   double _lastNonZeroVolume = 100;
   double _playbackRate = 1.0;
   bool _cropToFill = false;
@@ -647,8 +653,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _savedExternalOnce = false;
     _externalPositionSecs = null;
     _externalDurationSecs = null;
+    _lastExternalSampleAt = null;
     _pendingLocalSeekSecs = null;
     _ticks = 0;
+    _completion.beginOrContinue(_scopeKey);
     _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
     _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
     _trackFacts = const MpvTrackFacts();
@@ -1735,7 +1743,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Applies a fresh external player snapshot from Rust without wiping valid cached values.
   void _absorbExternalSnapshot(CastSessionItem? snap) {
     if (snap == null) return;
-    if (snap.positionSecs != null) _externalPositionSecs = snap.positionSecs;
+    final now = DateTime.now();
+    if (snap.positionSecs != null) {
+      final wallDelta = _lastExternalSampleAt == null
+          ? 0
+          : now.difference(_lastExternalSampleAt!).inSeconds;
+      _completion.onExternalSample(
+        positionSecs: snap.positionSecs!,
+        wallDeltaSecs: wallDelta,
+        playing: snap.playing,
+      );
+      _lastExternalSampleAt = now;
+      _externalPositionSecs = snap.positionSecs;
+    }
     if (snap.durationSecs != null && snap.durationSecs! > 0) {
       _externalDurationSecs = snap.durationSecs;
     }
@@ -2206,6 +2226,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() => _nextCountdownSecs = null);
       }
     }
+    if (_networkCasting) {
+      _completion.onPositionSample(
+        positionSecs: _castClock.positionSecs.round(),
+        playing: _castSession?.playing ?? false,
+      );
+    } else if (!_lastPlaybackWasExternal) {
+      final st = _player.state;
+      _completion.onPositionSample(
+        positionSecs: st.position.inSeconds,
+        playing: st.playing && !st.buffering && st.duration > Duration.zero,
+      );
+    }
     if (_ticks % 5 == 0) {
       unawaited(_persistProgress());
     }
@@ -2226,6 +2258,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // skip the store write and the Continue Watching reload.
     final signature = '$key|$pos|$dur|$fileIndex|${_active.source.magnet}';
     if (signature == _lastSavedProgress) return;
+    final completion = _completion.readyToRecord(
+      positionSecs: pos,
+      durationSecs: dur,
+      forceCompleted: forceCompleted,
+    );
+    var recordedCompletion = false;
+    if (completion != null && RustLib.instance.initialized) {
+      _completion.markRecorded();
+      try {
+        recordedCompletion = await store_api.recordPlaybackCompletion(
+          scopeKey: completion.scopeKey,
+          sessionKey: completion.sessionKey,
+          watchedSecs: BigInt.from(completion.watchedSecs),
+          durationSecs: BigInt.from(dur),
+        );
+      } catch (_) {}
+    }
     try {
       final saved = await ref.read(continueWatchingProvider.notifier).save(
             WatchProgressItem(
@@ -2245,8 +2294,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (!saved || _disposed || !mounted) return;
       if (request == _active) _lastSavedProgress = signature;
       // Past 90 % the store marks the title / episode watched: reload the
-      // library once for it, not on every later save.
-      if (pos / dur >= 0.90 && _libraryReloadedFor != key) {
+      // library once for it (or after a recorded replay), not on every later save.
+      if ((pos / dur >= 0.90 && _libraryReloadedFor != key) || recordedCompletion) {
         _libraryReloadedFor = key;
         final library = ref.read(libraryProvider.notifier)..reload();
         // An episode played to the end may finish the whole show.

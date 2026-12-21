@@ -306,7 +306,8 @@ final _librarySignatureProvider = Provider<String>((ref) {
   final favs = [for (final e in lib.favorites.values) '${e.id}@${e.stored.addedAt}']..sort();
   final watched = [for (final e in lib.watched.values) '${e.id}@${e.stored.addedAt}']..sort();
   final episodes = lib.watchedEpisodes.toList()..sort();
-  return '${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
+  final rev = RustLib.instance.initialized ? store.historyRevision() : 0;
+  return '$rev|${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
 });
 
 /// Continue Watching bucketed to 10 % steps.

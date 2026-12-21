@@ -21,13 +21,17 @@ pub mod rank;
 pub mod taste;
 
 pub use rank::Reason;
-pub use taste::{HistoryEntry, LikeOrigin, SignalWeights, Signals, TasteProfile, engagement};
+pub use taste::{
+    HistoryEntry, LikeOrigin, SignalWeights, Signals, TasteProfile, engagement,
+    engagement_with_recency,
+};
 
 use phoenix_catalog::{
     CatalogClient, DiscoverSource, ProfiledTitle, Title, TitleProfile, franchise_stem,
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -85,6 +89,9 @@ type ProfileMap = HashMap<(ContentKind, String), ProfileSlot>;
 /// Personal recommender (cheap to share; keep one per app).
 pub struct Recommender {
     catalog: Arc<CatalogClient>,
+    /// Catalog generation the in-memory caches belong to; advances on provider
+    /// switch or automatic TMDB fallback so stale results can never populate it.
+    cached_generation: AtomicU64,
     /// Full metadata per title (history and hydrated search hits), TTL-bounded.
     profiles: Mutex<ProfileMap>,
     // Shared across rails. Only the first caller for a missing ID takes a permit.
@@ -140,21 +147,36 @@ fn evict_profiles_if_needed(cache: &mut ProfileMap, incoming: usize) {
 /// Select after kind adjustment. Protect recent plays and established interests
 /// even when the opposite kind has many high-weight favorites or binges.
 fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Vec<&HistoryEntry> {
+    select_history_with(history, target, now, &RecommendSettings::default())
+}
+
+fn select_history_with<'a>(
+    history: &'a [HistoryEntry],
+    target: ContentKind,
+    now: i64,
+    settings: &RecommendSettings,
+) -> Vec<&'a HistoryEntry> {
     let mut ranked: Vec<_> = history
         .iter()
         .filter_map(|e| {
-            let w = taste::target_weight(e, target, now);
+            let w = taste::target_weight_with(
+                e,
+                target,
+                now,
+                settings.weights.recency,
+                settings.cross_kind,
+            );
             (w.is_finite() && w.abs() >= 1e-3).then_some((e, w))
         })
         .collect();
     let mut recent: Vec<_> = ranked
         .iter()
-        .filter(|(e, w)| e.kind == target && *w > 0.0 && e.signals.last_activity > 0)
+        .filter(|(e, w)| e.kind == target && *w > 0.0 && e.signals.positive_activity_at() > 0)
         .collect();
     recent.sort_unstable_by(|a, b| {
         b.0.signals
-            .last_activity
-            .cmp(&a.0.signals.last_activity)
+            .positive_activity_at()
+            .cmp(&a.0.signals.positive_activity_at())
             .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
     });
     let mut selected: HashSet<_> = recent
@@ -193,12 +215,27 @@ fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Ve
 
 /// The user's recommendation preferences, in engine terms (the app converts
 /// its saved preferences into this). The default is today's behaviour.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RecommendSettings {
     /// Signal weights for this target kind.
     pub weights: SignalWeights,
+    /// Other-kind influence multiplier (`0.0` = Off, `1.0` = Standard, `2.0` = Most).
+    pub cross_kind: f32,
+    /// Pinned IMDb ids (eligible positive entries receive priority in C2).
+    pub pinned: HashSet<String>,
     /// Titles left out of taste entirely (still never recommended back when seen).
     pub ignored: HashSet<String>,
+}
+
+impl Default for RecommendSettings {
+    fn default() -> Self {
+        Self {
+            weights: SignalWeights::default(),
+            cross_kind: 1.0,
+            pinned: HashSet::new(),
+            ignored: HashSet::new(),
+        }
+    }
 }
 
 impl RecommendSettings {
@@ -223,7 +260,13 @@ fn personal_taste(
     activity: Vec<(String, u32, u32)>,
     settings: &RecommendSettings,
 ) -> TasteProfile {
-    let mut taste = TasteProfile::learn(profiled, kind, now_unix);
+    let mut taste = TasteProfile::learn_with(
+        profiled,
+        kind,
+        now_unix,
+        settings.weights.recency,
+        settings.cross_kind,
+    );
     taste.weights = settings.weights;
     taste.apply_pick_activity(activity);
     taste.add_seen(
@@ -252,7 +295,7 @@ pub fn rank_offline<T>(
     limit: usize,
 ) -> Vec<rank::Scored<T>> {
     let taste_history = settings.taste_history(history);
-    let profiled: Vec<_> = select_history(&taste_history, kind, now_unix)
+    let profiled: Vec<_> = select_history_with(&taste_history, kind, now_unix, settings)
         .into_iter()
         .filter_map(|e| Some((e.clone(), profiles.get(&e.imdb_id)?.clone())))
         .collect();
@@ -268,6 +311,7 @@ pub fn rank_offline<T>(
 #[derive(Debug, Clone)]
 pub struct PreviewSnapshot {
     kind: ContentKind,
+    generation: u64,
     now_unix: i64,
     history: Vec<HistoryEntry>,
     activity: Vec<(String, u32, u32)>,
@@ -296,11 +340,16 @@ impl PreviewSnapshot {
         self.kind
     }
 
+    /// Catalog provider generation this snapshot was captured under.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Re-ranks the frozen candidates for `settings`, exactly as Home would
     /// with the same inputs. No I/O, nothing recorded.
     pub fn rank(&self, settings: &RecommendSettings, limit: usize) -> PreviewResult {
         let taste_history = settings.taste_history(&self.history);
-        let selected = select_history(&taste_history, self.kind, self.now_unix);
+        let selected = select_history_with(&taste_history, self.kind, self.now_unix, settings);
         let selected_n = selected.len();
         let profiled: Vec<_> = selected
             .into_iter()
@@ -410,13 +459,27 @@ fn enrich(profile: &mut TitleProfile, keys: HashSet<String>) {
 impl Recommender {
     /// Recommender over `catalog`.
     pub fn new(catalog: Arc<CatalogClient>) -> Self {
+        let generation = catalog.generation();
         Self {
             catalog,
+            cached_generation: AtomicU64::new(generation),
             profiles: Mutex::new(HashMap::new()),
             hydration: Arc::new(tokio::sync::Semaphore::new(12)),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Drops cached entries if the catalog provider generation changed (e.g.
+    /// automatic TMDB 401 fallback or manual source switch) and returns the
+    /// active generation.
+    fn sync_generation(&self) -> u64 {
+        let current = self.catalog.generation();
+        let prev = self.cached_generation.swap(current, Ordering::AcqRel);
+        if prev != current {
+            self.clear_cache();
+        }
+        current
     }
 
     /// Clears cached title profiles, listings, and similar-title results
@@ -441,8 +504,9 @@ impl Recommender {
         history: &[HistoryEntry],
         target: ContentKind,
         now_unix: i64,
+        settings: &RecommendSettings,
     ) -> Vec<(HistoryEntry, TitleProfile)> {
-        let ordered = select_history(history, target, now_unix);
+        let ordered = select_history_with(history, target, now_unix, settings);
         let ids_for = |kind| {
             ordered
                 .iter()
@@ -485,6 +549,7 @@ impl Recommender {
         if ids.is_empty() {
             return Vec::new();
         }
+        let generation = self.sync_generation();
         let deadline = optional.then(|| tokio::time::Instant::now() + OPTIONAL_WAIT);
         let slots: Vec<_> = {
             let Ok(mut cache) = self.profiles.lock() else {
@@ -542,6 +607,10 @@ impl Recommender {
         } else {
             wait.await;
         }
+        if self.catalog.generation() != generation {
+            self.sync_generation();
+            return Vec::new();
+        }
         slots
             .iter()
             .filter_map(|slot| slot.get()?.2.clone())
@@ -558,6 +627,7 @@ impl Recommender {
         seen: &HashSet<String>,
         limit: usize,
     ) -> Vec<Arc<Vec<ProfiledTitle>>> {
+        let generation = self.sync_generation();
         let mut unique: Vec<DiscoverSource> = Vec::with_capacity(sources.len());
         let mut seen_src: HashSet<DiscoverSource> = HashSet::with_capacity(sources.len());
         for src in sources {
@@ -568,7 +638,7 @@ impl Recommender {
         let mut out: Vec<Option<Arc<Vec<ProfiledTitle>>>> = vec![None; unique.len()];
         let mut set = tokio::task::JoinSet::new();
         for (idx, src) in unique.into_iter().enumerate() {
-            let key = format!("{kind:?}:{src:?}");
+            let key = format!("{generation}:{kind:?}:{src:?}");
             if let Some(hit) = cache_get(&self.listings, &key) {
                 out[idx] = Some(hit);
                 continue;
@@ -614,6 +684,11 @@ impl Recommender {
                 break;
             };
             if let Ok((idx, key, items)) = joined {
+                // Never publish a late completion from an older provider generation.
+                if self.catalog.generation() != generation {
+                    self.sync_generation();
+                    continue;
+                }
                 let ttl = if items.is_empty() {
                     NEGATIVE_TTL
                 } else {
@@ -642,6 +717,7 @@ impl Recommender {
         kind: ContentKind,
         now: i64,
     ) -> phoenix_catalog::SimilarPreferences {
+        let _ = self.sync_generation();
         let selected = select_history(history, kind, now);
         let profiles: Vec<_> = {
             let Ok(cache) = self.profiles.lock() else {
@@ -732,8 +808,10 @@ impl Recommender {
         let (picks, snapshot) = self
             .for_you_inner(kind, history, now_unix, limit, activity, settings, true)
             .await;
+        let generation = self.sync_generation();
         let mut snapshot = snapshot.unwrap_or_else(|| PreviewSnapshot {
             kind,
+            generation,
             now_unix,
             history: history.to_vec(),
             activity: Vec::new(),
@@ -754,6 +832,7 @@ impl Recommender {
 
     /// A still-valid cached profile, without any I/O.
     fn cached_profile(&self, kind: ContentKind, id: &str) -> Option<TitleProfile> {
+        let _ = self.sync_generation();
         let cache = self.profiles.lock().ok()?;
         let (at, ttl, p) = cache.get(&(kind, id.to_owned()))?.get()?;
         if at.elapsed() >= *ttl {
@@ -773,8 +852,11 @@ impl Recommender {
         settings: &RecommendSettings,
         capture: bool,
     ) -> (Vec<Recommendation>, Option<PreviewSnapshot>) {
+        let generation = self.sync_generation();
         let taste_history = settings.taste_history(history);
-        let profiled = self.history_profiles(&taste_history, kind, now_unix).await;
+        let profiled = self
+            .history_profiles(&taste_history, kind, now_unix, settings)
+            .await;
         let captured_activity = if capture {
             activity.clone()
         } else {
@@ -784,6 +866,7 @@ impl Recommender {
         if taste.is_empty() {
             let snapshot = capture.then(|| PreviewSnapshot {
                 kind,
+                generation,
                 now_unix,
                 history: history.to_vec(),
                 activity: captured_activity,
@@ -928,6 +1011,7 @@ impl Recommender {
         );
         let snapshot = capture.then(|| PreviewSnapshot {
             kind,
+            generation,
             now_unix,
             history: history.to_vec(),
             activity: captured_activity,
@@ -972,7 +1056,8 @@ impl Recommender {
             .filter(|e| e.signals.is_seen())
             .map(|e| e.imdb_id.as_str())
             .collect();
-        let key = format!("{:?}:{}", anchor.kind, anchor.imdb_id);
+        let generation = self.sync_generation();
+        let key = format!("{generation}:{:?}:{}", anchor.kind, anchor.imdb_id);
         let titles = match cache_get(&self.similar, &key) {
             Some(hit) => hit,
             None => {
@@ -995,13 +1080,15 @@ impl Recommender {
                         .collect(),
                 };
                 let arc = Arc::new(fetched);
-                cache_put(
-                    &self.similar,
-                    key,
-                    Arc::clone(&arc),
-                    LISTING_TTL,
-                    MAX_CACHED_SIMILAR,
-                );
+                if self.catalog.generation() == generation {
+                    cache_put(
+                        &self.similar,
+                        key,
+                        Arc::clone(&arc),
+                        LISTING_TTL,
+                        MAX_CACHED_SIMILAR,
+                    );
+                }
                 arc
             }
         };
@@ -1238,5 +1325,53 @@ mod tests {
         enrich(&mut refreshed, tags.remove("rich").unwrap());
         assert!(cached.profile.themes.is_empty());
         assert_eq!(refreshed.themes, ["heist", "space"]);
+    }
+
+    #[tokio::test]
+    async fn late_listing_from_old_generation_cannot_repopulate_cache_after_source_switch() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::time::timeout;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Arc::new(CatalogClient::new().unwrap());
+        client
+            .configure(Some(&format!("http://{}", server.local_addr().unwrap())))
+            .unwrap();
+        let rec = Arc::new(Recommender::new(Arc::clone(&client)));
+        let src = DiscoverSource::Popular {
+            genre: None,
+            page: 1,
+        };
+        let rec_task = Arc::clone(&rec);
+        let src_task = src.clone();
+        let slow = tokio::spawn(async move {
+            rec_task
+                .listings(ContentKind::Movie, vec![src_task], &HashSet::new(), 10)
+                .await
+        });
+        let (mut socket, _) = timeout(Duration::from_secs(3), server.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0; 2048];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        // Simulate a provider switch (bumps catalog generation) while the slow fetch is in flight.
+        client.set_tmdb_token(None);
+        let body =
+            r#"{"metas":[{"id":"tt0000777","name":"Stale","type":"movie","genres":["Drama"]}]}"#;
+        socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let _ = slow.await.unwrap();
+        assert!(
+            rec.listings.lock().unwrap().is_empty(),
+            "stale generation listing must not remain in cache"
+        );
     }
 }

@@ -136,6 +136,9 @@ pub struct TraktMedia {
     /// When Trakt last saw it watched (`last_watched_at`) or put it on the
     /// watchlist (`listed_at`), Unix seconds; `None` for titles from here.
     pub at: Option<i64>,
+    /// Verified play count from `/sync/watched/movies`; `None` for watchlist
+    /// entries, shows (where Trakt's show total sums episodes) or local items.
+    pub plays: Option<u32>,
 }
 
 /// One watched episode of a TV series (identified by show IMDb id + S/E).
@@ -1330,6 +1333,9 @@ pub struct TraktWatchedShows {
     pub episodes: Vec<TraktEpisode>,
     /// Only timestamps actually supplied by Trakt.
     pub episode_dates: HashMap<TraktEpisode, i64>,
+    /// Per-episode play counts actually supplied by Trakt (`>= 1`).
+    /// Never populated from a show's top-level `plays` total.
+    pub episode_plays: HashMap<TraktEpisode, u32>,
     /// Every show with at least one watched episode.
     pub shows: Vec<TraktWatchedShow>,
     /// Shows asked about (IMDb ids) that are not in the list by IMDb id and could
@@ -1393,6 +1399,13 @@ pub fn parse_watched_shows_full(
                     if let Some(ts) = e["last_watched_at"].as_str().and_then(parse_trakt_time) {
                         out.episode_dates.insert(key.clone(), ts);
                     }
+                    if let Some(plays) = e["plays"]
+                        .as_u64()
+                        .filter(|&n| n >= 1)
+                        .and_then(|n| u32::try_from(n).ok())
+                    {
+                        out.episode_plays.insert(key.clone(), plays);
+                    }
                     out.episodes.push(key);
                     if season > 0 {
                         regular.insert((season, episode));
@@ -1408,6 +1421,7 @@ pub fn parse_watched_shows_full(
                 title: show["title"].as_str().unwrap_or_default().to_owned(),
                 year: show["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
                 at: None,
+                plays: None,
             },
             fully_watched: aired > 0 && regular.len() as u64 >= aired,
             last_watched_at: entry["last_watched_at"].as_str().and_then(parse_trakt_time),
@@ -1558,6 +1572,14 @@ pub fn parse_media_list(v: &Value, kind: TraktKind) -> Vec<TraktMedia> {
                             .as_str()
                             .or_else(|| e["listed_at"].as_str())
                             .and_then(parse_trakt_time),
+                        plays: (kind == TraktKind::Movie)
+                            .then(|| {
+                                e["plays"]
+                                    .as_u64()
+                                    .filter(|&n| n >= 1)
+                                    .and_then(|n| u32::try_from(n).ok())
+                            })
+                            .flatten(),
                     })
                 })
                 .collect()

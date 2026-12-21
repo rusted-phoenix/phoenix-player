@@ -587,6 +587,7 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
         title: String::new(),
         year: None,
         at: None,
+        plays: None,
     };
     let sent = [movie("tt1727587"), movie("tt0000111")];
     let added = client.add_to_history("tok", &sent).await.unwrap();
@@ -828,6 +829,7 @@ fn titles(ids: &[&str]) -> Vec<TraktMedia> {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         })
         .collect()
 }
@@ -930,6 +932,7 @@ fn two_way_plan_is_additive_by_kind_and_id() {
         title: id.into(),
         year: None,
         at: None,
+        plays: None,
     };
     let local = [m(TraktKind::Movie, "tt1"), m(TraktKind::Show, "tt2")];
     let remote = [
@@ -955,6 +958,7 @@ fn items_body_splits_movies_and_shows() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         },
         TraktMedia {
             kind: TraktKind::Show,
@@ -962,6 +966,7 @@ fn items_body_splits_movies_and_shows() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         },
     ]);
     assert_eq!(b["movies"][0]["ids"]["imdb"], "tt1");
@@ -1183,6 +1188,7 @@ fn watched_shows_plan_imports_finished_shows_and_never_marks_new_seasons() {
         title: id.into(),
         year: None,
         at: None,
+        plays: None,
     };
     let remote = |id: &str, full: bool, last: i64| TraktWatchedShow {
         media: show(id),
@@ -1223,6 +1229,7 @@ async fn marking_a_show_watched_adds_only_its_unwatched_aired_episodes() {
         title: String::new(),
         year: None,
         at: None,
+        plays: None,
     };
     let added = client
         .add_show_to_history("tok", &show("tt0000666"))
@@ -1276,6 +1283,7 @@ async fn large_history_adds_are_sent_in_chunks_and_counted_together() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         })
         .collect();
     let added = client.add_to_history("tok", &movies).await.unwrap();
@@ -1352,4 +1360,49 @@ fn unwatched_progress_skips_completed_episodes_and_specials() {
     let eps = parse_unwatched_progress(&v, "tt0000666");
     let pairs: Vec<(u32, u32)> = eps.iter().map(|e| (e.season, e.episode)).collect();
     assert_eq!(pairs, [(1, 2), (2, 1), (2, 2)]);
+}
+
+#[test]
+fn parses_movie_and_episode_plays_without_treating_show_totals_as_rewatches() {
+    let movies = parse_media_list(
+        &json!([
+            { "plays": 3, "last_watched_at": "2026-12-01T10:00:00.000Z", "movie": { "title": "Dune", "year": 2021, "ids": { "imdb": "tt1160419" } } },
+            { "listed_at": "2026-12-01T10:00:00.000Z", "movie": { "title": "Alien", "year": 1979, "ids": { "imdb": "tt0078748" } } }
+        ]),
+        TraktKind::Movie,
+    );
+    assert_eq!(movies[0].plays, Some(3));
+    assert_eq!(movies[1].plays, None);
+
+    let shows = parse_watched_shows_full(
+        &json!([
+            {
+                "plays": 25,
+                "last_watched_at": "2026-12-10T10:00:00.000Z",
+                "show": { "title": "Demo", "year": 2020, "aired_episodes": 2, "ids": { "imdb": "tt9990001" } },
+                "seasons": [{
+                    "number": 1,
+                    "episodes": [
+                        { "number": 1, "plays": 1, "last_watched_at": "2026-12-09T10:00:00.000Z" },
+                        { "number": 2, "plays": 3, "last_watched_at": "2026-12-10T10:00:00.000Z" }
+                    ]
+                }]
+            }
+        ]),
+        &HashMap::new(),
+    );
+    // Show-level plays (25) must NOT be copied to show media or episodes.
+    assert_eq!(shows.shows[0].media.plays, None);
+    let ep1 = TraktEpisode {
+        show_imdb_id: "tt9990001".into(),
+        season: 1,
+        episode: 1,
+    };
+    let ep2 = TraktEpisode {
+        show_imdb_id: "tt9990001".into(),
+        season: 1,
+        episode: 2,
+    };
+    assert_eq!(shows.episode_plays.get(&ep1), Some(&1));
+    assert_eq!(shows.episode_plays.get(&ep2), Some(&3));
 }
