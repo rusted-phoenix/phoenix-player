@@ -31,7 +31,7 @@ use phoenix_catalog::{
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -49,8 +49,18 @@ const MAX_CACHED_PROFILES: usize = 512;
 const MAX_CACHED_LISTINGS: usize = 128;
 /// Upper bound on cached "Because you watched" similar lists.
 const MAX_CACHED_SIMILAR: usize = 64;
-/// History titles (by engagement) whose metadata is used to learn the taste.
+/// History titles (by engagement) fetched in the foreground per refresh.
 const MAX_HISTORY: usize = 40;
+/// Active pins given deterministic priority slots per target kind.
+const MAX_PIN_SLOTS: usize = 8;
+/// Additional unresolved long-tail history titles fetched per refresh when
+/// foreground hydration leaves room in the existing budget.
+const LONG_TAIL_BATCH: usize = 4;
+/// Compact in-memory per-generation history profiles retained across refreshes
+/// so large libraries (up to 5,000 titles) contribute beyond the 40-title cap.
+const MAX_LONG_TAIL_PROFILES: usize = 5_000;
+/// Maximum disk-cache peeks for uncached long-tail titles per refresh.
+const MAX_DISK_PEEKS: usize = 120;
 /// Thin people/franchise search hits hydrated per request.
 const MAX_HYDRATE: usize = 16;
 /// Favourite themes whose best-known titles join the candidates.
@@ -94,6 +104,11 @@ pub struct Recommender {
     cached_generation: AtomicU64,
     /// Full metadata per title (history and hydrated search hits), TTL-bounded.
     profiles: Mutex<ProfileMap>,
+    /// Compact long-tail profiles (per generation) accumulated from ordinary
+    /// catalog reads and disk peeks so old history beyond 40 contributes immediately.
+    known_profiles: Mutex<HashMap<(ContentKind, String), Arc<TitleProfile>>>,
+    /// Stable rotation cursor over unresolved long-tail history IDs.
+    tail_cursor: AtomicUsize,
     // Shared across rails. Only the first caller for a missing ID takes a permit.
     hydration: Arc<tokio::sync::Semaphore>,
     listings: Cached<Vec<ProfiledTitle>>,
@@ -169,6 +184,30 @@ fn select_history_with<'a>(
             (w.is_finite() && w.abs() >= 1e-3).then_some((e, w))
         })
         .collect();
+    ranked.sort_unstable_by(|a, b| {
+        b.1.abs()
+            .total_cmp(&a.1.abs())
+            .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
+    });
+    // Eligible active pins get deterministic slots first (up to MAX_PIN_SLOTS
+    // per kind), guaranteeing a pinned title beyond 40 is hydrated and considered.
+    let mut selected: HashSet<&str> = HashSet::new();
+    let mut pinned_same = 0usize;
+    let mut pinned_other = 0usize;
+    for (e, w) in &ranked {
+        if *w <= 0.0 || !settings.pinned.contains(&e.imdb_id) {
+            continue;
+        }
+        let counter = if e.kind == target {
+            &mut pinned_same
+        } else {
+            &mut pinned_other
+        };
+        if *counter < MAX_PIN_SLOTS && selected.len() < MAX_HISTORY {
+            *counter += 1;
+            selected.insert(e.imdb_id.as_str());
+        }
+    }
     let mut recent: Vec<_> = ranked
         .iter()
         .filter(|(e, w)| e.kind == target && *w > 0.0 && e.signals.positive_activity_at() > 0)
@@ -179,25 +218,20 @@ fn select_history_with<'a>(
             .cmp(&a.0.signals.positive_activity_at())
             .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
     });
-    let mut selected: HashSet<_> = recent
-        .into_iter()
-        .take(8)
-        .map(|(e, _)| e.imdb_id.as_str())
-        .collect();
-    ranked.sort_unstable_by(|a, b| {
-        b.1.abs()
-            .total_cmp(&a.1.abs())
-            .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
-    });
+    for (e, _) in recent.into_iter().take(8) {
+        if selected.len() < MAX_HISTORY {
+            selected.insert(e.imdb_id.as_str());
+        }
+    }
     for (e, w) in &ranked {
-        if selected.len() >= 24 {
+        if selected.len() >= 24.max(pinned_same + pinned_other) {
             break;
         }
         if e.kind == target && *w > 0.0 {
-            selected.insert(&e.imdb_id);
+            selected.insert(e.imdb_id.as_str());
         }
     }
-    let mut remaining = MAX_HISTORY - selected.len();
+    let mut remaining = MAX_HISTORY.saturating_sub(selected.len());
     ranked
         .into_iter()
         .filter_map(|(e, _)| {
@@ -260,12 +294,13 @@ fn personal_taste(
     activity: Vec<(String, u32, u32)>,
     settings: &RecommendSettings,
 ) -> TasteProfile {
-    let mut taste = TasteProfile::learn_with(
+    let mut taste = TasteProfile::learn_with_pins(
         profiled,
         kind,
         now_unix,
         settings.weights.recency,
         settings.cross_kind,
+        &settings.pinned,
     );
     taste.weights = settings.weights;
     taste.apply_pick_activity(activity);
@@ -278,10 +313,39 @@ fn personal_taste(
     taste
 }
 
-/// Home's personal ranking without any I/O: the same history selection,
-/// learning, exclusions and ranking as [`Recommender::for_you_with_activity`],
-/// with history metadata taken from `profiles` (a missing id counts as not
-/// profiled) and a caller-supplied candidate pool instead of catalog retrieval.
+/// All eligible entries in `history` (non-zero target weight, respecting
+/// recency and cross-kind), deterministically ordered by `|weight|` desc then id.
+fn eligible_history<'a>(
+    history: &'a [HistoryEntry],
+    target: ContentKind,
+    now: i64,
+    settings: &RecommendSettings,
+) -> Vec<&'a HistoryEntry> {
+    let mut items: Vec<_> = history
+        .iter()
+        .filter_map(|e| {
+            let w = taste::target_weight_with(
+                e,
+                target,
+                now,
+                settings.weights.recency,
+                settings.cross_kind,
+            );
+            (w.is_finite() && w.abs() >= 1e-3).then_some((e, w))
+        })
+        .collect();
+    items.sort_unstable_by(|a, b| {
+        b.1.abs()
+            .total_cmp(&a.1.abs())
+            .then_with(|| a.0.imdb_id.cmp(&b.0.imdb_id))
+    });
+    items.into_iter().map(|(e, _)| e).collect()
+}
+
+/// Home's personal ranking without any I/O: the same learning, exclusions and
+/// ranking as [`Recommender::for_you_with_activity`], using every eligible
+/// history entry whose metadata is available in `profiles` (no 40-title cutoff)
+/// and a caller-supplied candidate pool instead of catalog retrieval.
 /// Used by the offline evaluation; returns scores for inspection.
 #[allow(clippy::too_many_arguments)]
 pub fn rank_offline<T>(
@@ -295,7 +359,7 @@ pub fn rank_offline<T>(
     limit: usize,
 ) -> Vec<rank::Scored<T>> {
     let taste_history = settings.taste_history(history);
-    let profiled: Vec<_> = select_history_with(&taste_history, kind, now_unix, settings)
+    let profiled: Vec<_> = eligible_history(&taste_history, kind, now_unix, settings)
         .into_iter()
         .filter_map(|e| Some((e.clone(), profiles.get(&e.imdb_id)?.clone())))
         .collect();
@@ -304,6 +368,21 @@ pub fn rank_offline<T>(
         return Vec::new();
     }
     rank::rank(&taste, candidates, limit)
+}
+
+/// How much of the user's library contributed to a ranking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HistoryCoverage {
+    /// Non-ignored, non-hidden history titles examined.
+    pub considered: usize,
+    /// Titles with non-zero weight for this target kind.
+    pub eligible: usize,
+    /// Eligible titles with local metadata available.
+    pub profiled: usize,
+    /// Eligible titles whose last metadata lookup failed (cooling down).
+    pub unavailable: usize,
+    /// Eligible titles not yet fetched.
+    pub pending: usize,
 }
 
 /// Everything one Home ranking used, frozen, so drafts of the preferences
@@ -318,6 +397,8 @@ pub struct PreviewSnapshot {
     /// History profiles by IMDb id: the ones Home used (with their known
     /// themes) plus any other cached ones.
     profiles: HashMap<String, TitleProfile>,
+    /// History ids known to be unavailable (negative-cached) at snapshot time.
+    unavailable: HashSet<String>,
     candidates: Vec<(TitleProfile, Title)>,
 }
 
@@ -326,10 +407,12 @@ pub struct PreviewSnapshot {
 pub struct PreviewResult {
     /// Picks in Home's order.
     pub picks: Vec<Recommendation>,
-    /// History titles the draft would learn from.
+    /// Eligible history titles the draft would learn from.
     pub selected: usize,
     /// Of those, how many had metadata on this device.
     pub profiled: usize,
+    /// Detailed history coverage counts.
+    pub coverage: HistoryCoverage,
     /// Candidates the snapshot holds.
     pub candidates: usize,
 }
@@ -349,13 +432,23 @@ impl PreviewSnapshot {
     /// with the same inputs. No I/O, nothing recorded.
     pub fn rank(&self, settings: &RecommendSettings, limit: usize) -> PreviewResult {
         let taste_history = settings.taste_history(&self.history);
-        let selected = select_history_with(&taste_history, self.kind, self.now_unix, settings);
-        let selected_n = selected.len();
-        let profiled: Vec<_> = selected
-            .into_iter()
-            .filter_map(|e| Some((e.clone(), self.profiles.get(&e.imdb_id)?.clone())))
-            .collect();
+        let considered = taste_history
+            .iter()
+            .filter(|e| !e.signals.seen_only)
+            .count();
+        let eligible = eligible_history(&taste_history, self.kind, self.now_unix, settings);
+        let eligible_n = eligible.len();
+        let mut unavailable_n = 0usize;
+        let mut profiled = Vec::new();
+        for e in eligible {
+            if let Some(p) = self.profiles.get(&e.imdb_id) {
+                profiled.push((e.clone(), p.clone()));
+            } else if self.unavailable.contains(&e.imdb_id) {
+                unavailable_n += 1;
+            }
+        }
         let profiled_n = profiled.len();
+        let pending_n = eligible_n.saturating_sub(profiled_n + unavailable_n);
         let taste = personal_taste(
             &profiled,
             &self.history,
@@ -381,8 +474,15 @@ impl PreviewSnapshot {
         };
         PreviewResult {
             picks,
-            selected: selected_n,
+            selected: eligible_n,
             profiled: profiled_n,
+            coverage: HistoryCoverage {
+                considered,
+                eligible: eligible_n,
+                profiled: profiled_n,
+                unavailable: unavailable_n,
+                pending: pending_n,
+            },
             candidates: self.candidates.len(),
         }
     }
@@ -464,6 +564,8 @@ impl Recommender {
             catalog,
             cached_generation: AtomicU64::new(generation),
             profiles: Mutex::new(HashMap::new()),
+            known_profiles: Mutex::new(HashMap::new()),
+            tail_cursor: AtomicUsize::new(0),
             hydration: Arc::new(tokio::sync::Semaphore::new(12)),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
@@ -488,6 +590,10 @@ impl Recommender {
         if let Ok(mut g) = self.profiles.lock() {
             g.clear();
         }
+        if let Ok(mut g) = self.known_profiles.lock() {
+            g.clear();
+        }
+        self.tail_cursor.store(0, Ordering::Release);
         if let Ok(mut g) = self.listings.lock() {
             g.clear();
         }
@@ -496,9 +602,32 @@ impl Recommender {
         }
     }
 
-    /// Catalog metadata for the most engaged history titles (cached with TTL).
-    /// Zero-engagement entries (e.g. `seen_only`) are
-    /// skipped so they never consume hydration slots.
+    /// Stores a lightweight profile copy in the per-generation long-tail cache.
+    fn remember_profile(&self, kind: ContentKind, profile: &TitleProfile) {
+        if let Ok(mut map) = self.known_profiles.lock() {
+            let key = (kind, profile.imdb_id.clone());
+            if map.contains_key(&key) || map.len() < MAX_LONG_TAIL_PROFILES {
+                map.insert(key, Arc::new(profile.clone()));
+            }
+        }
+    }
+
+    /// True if `(kind, id)` currently has a live negative-cache entry (failed
+    /// lookup still within `NEGATIVE_TTL`).
+    fn is_negatively_cached(&self, kind: ContentKind, id: &str) -> bool {
+        let Ok(cache) = self.profiles.lock() else {
+            return false;
+        };
+        cache
+            .get(&(kind, id.to_owned()))
+            .and_then(|slot| slot.get())
+            .is_some_and(|(at, ttl, p)| at.elapsed() < *ttl && p.is_none())
+    }
+
+    /// Catalog metadata for the history titles: fetches up to `MAX_HISTORY`
+    /// foreground titles plus up to `LONG_TAIL_BATCH` rotating unresolved
+    /// long-tail titles within the same budget, and folds in every locally
+    /// cached profile beyond 40 immediately without extra network traffic.
     async fn history_profiles(
         &self,
         history: &[HistoryEntry],
@@ -506,9 +635,58 @@ impl Recommender {
         now_unix: i64,
         settings: &RecommendSettings,
     ) -> Vec<(HistoryEntry, TitleProfile)> {
-        let ordered = select_history_with(history, target, now_unix, settings);
+        let _ = self.sync_generation();
+        let foreground = select_history_with(history, target, now_unix, settings);
+        let fg_ids: HashSet<&str> = foreground.iter().map(|e| e.imdb_id.as_str()).collect();
+        let all_eligible = eligible_history(history, target, now_unix, settings);
+
+        // Reuse every locally available long-tail profile immediately (memory, then disk peek).
+        let mut local_tail: HashMap<String, TitleProfile> = HashMap::new();
+        let mut unresolved_tail: Vec<&HistoryEntry> = Vec::new();
+        let mut disk_peeks = 0usize;
+        for e in &all_eligible {
+            if fg_ids.contains(e.imdb_id.as_str()) {
+                continue;
+            }
+            if let Some(p) = self.cached_profile(e.kind, &e.imdb_id) {
+                local_tail.insert(e.imdb_id.clone(), p);
+                continue;
+            }
+            if disk_peeks < MAX_DISK_PEEKS && !self.is_negatively_cached(e.kind, &e.imdb_id) {
+                disk_peeks += 1;
+                if let Some(p) = self.catalog.cached_profiled_title(e.kind, &e.imdb_id).await {
+                    self.remember_profile(e.kind, &p.profile);
+                    local_tail.insert(e.imdb_id.clone(), p.profile);
+                    continue;
+                }
+            }
+            if !self.is_negatively_cached(e.kind, &e.imdb_id) {
+                unresolved_tail.push(e);
+            }
+        }
+
+        // Count foreground misses so long-tail incremental fetches stay within MAX_HISTORY.
+        let fg_uncached = foreground
+            .iter()
+            .filter(|e| self.cached_profile(e.kind, &e.imdb_id).is_none())
+            .count();
+        let tail_slots = if fg_uncached + LONG_TAIL_BATCH <= MAX_HISTORY {
+            LONG_TAIL_BATCH.min(unresolved_tail.len())
+        } else {
+            0
+        };
+        let mut fetch_list: Vec<&HistoryEntry> = foreground;
+        if tail_slots > 0 {
+            unresolved_tail.sort_unstable_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
+            let n = unresolved_tail.len();
+            let start = self.tail_cursor.fetch_add(tail_slots, Ordering::AcqRel) % n;
+            for offset in 0..tail_slots {
+                fetch_list.push(unresolved_tail[(start + offset) % n]);
+            }
+        }
+
         let ids_for = |kind| {
-            ordered
+            fetch_list
                 .iter()
                 .filter(|e| e.kind == kind)
                 .map(|e| e.imdb_id.clone())
@@ -516,21 +694,21 @@ impl Recommender {
         };
         let movies = ids_for(ContentKind::Movie);
         let shows = ids_for(ContentKind::Show);
-        let ids: Vec<_> = movies.iter().chain(&shows).cloned().collect();
+        let theme_ids: Vec<String> = all_eligible.iter().map(|e| e.imdb_id.clone()).collect();
         let (movies, shows, mut known) = tokio::join!(
             self.hydrate(ContentKind::Movie, &movies, false),
             self.hydrate(ContentKind::Show, &shows, false),
-            self.catalog.local_theme_keys(&ids)
+            self.catalog.local_theme_keys(&theme_ids)
         );
-        let loaded: HashMap<_, _> = movies
-            .iter()
-            .chain(&shows)
-            .map(|p| (p.profile.imdb_id.as_str(), &p.profile))
-            .collect();
-        ordered
+        let mut loaded: HashMap<String, TitleProfile> = local_tail;
+        for p in movies.iter().chain(&shows) {
+            self.remember_profile(p.title.kind(), &p.profile);
+            loaded.insert(p.profile.imdb_id.clone(), p.profile.clone());
+        }
+        all_eligible
             .into_iter()
             .filter_map(|e| {
-                let mut profile = (*loaded.get(e.imdb_id.as_str())?).clone();
+                let mut profile = loaded.remove(&e.imdb_id)?;
                 if let Some(keys) = known.remove(&e.imdb_id) {
                     enrich(&mut profile, keys);
                 }
@@ -816,29 +994,36 @@ impl Recommender {
             history: history.to_vec(),
             activity: Vec::new(),
             profiles: HashMap::new(),
+            unavailable: HashSet::new(),
             candidates: Vec::new(),
         });
         // Profiles of every other history title this device has cached, so a
         // draft that stops ignoring a title can still use it (never fetched).
         for e in history {
-            if !snapshot.profiles.contains_key(&e.imdb_id)
-                && let Some(p) = self.cached_profile(e.kind, &e.imdb_id)
-            {
-                snapshot.profiles.insert(e.imdb_id.clone(), p);
+            if !snapshot.profiles.contains_key(&e.imdb_id) {
+                if let Some(p) = self.cached_profile(e.kind, &e.imdb_id) {
+                    snapshot.profiles.insert(e.imdb_id.clone(), p);
+                } else if self.is_negatively_cached(e.kind, &e.imdb_id) {
+                    snapshot.unavailable.insert(e.imdb_id.clone());
+                }
             }
         }
         (picks, snapshot)
     }
 
-    /// A still-valid cached profile, without any I/O.
+    /// A still-valid cached profile (from the full cache or compact long-tail
+    /// store), without any I/O.
     fn cached_profile(&self, kind: ContentKind, id: &str) -> Option<TitleProfile> {
         let _ = self.sync_generation();
-        let cache = self.profiles.lock().ok()?;
-        let (at, ttl, p) = cache.get(&(kind, id.to_owned()))?.get()?;
-        if at.elapsed() >= *ttl {
-            return None;
+        if let Ok(cache) = self.profiles.lock()
+            && let Some((at, ttl, p)) = cache.get(&(kind, id.to_owned())).and_then(|s| s.get())
+            && at.elapsed() < *ttl
+            && let Some(profiled) = p.as_ref()
+        {
+            return Some(profiled.profile.clone());
         }
-        Some(p.as_ref()?.profile.clone())
+        let known = self.known_profiles.lock().ok()?;
+        known.get(&(kind, id.to_owned())).map(|p| (**p).clone())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -874,6 +1059,7 @@ impl Recommender {
                     .iter()
                     .map(|(e, p)| (e.imdb_id.clone(), p.clone()))
                     .collect(),
+                unavailable: HashSet::new(),
                 candidates: Vec::new(),
             });
             return (Vec::new(), snapshot);
@@ -1019,6 +1205,7 @@ impl Recommender {
                 .iter()
                 .map(|(e, p)| (e.imdb_id.clone(), p.clone()))
                 .collect(),
+            unavailable: HashSet::new(),
             candidates: candidates
                 .iter()
                 .map(|(p, t)| ((*p).clone(), (*t).clone()))
@@ -1373,5 +1560,125 @@ mod tests {
             rec.listings.lock().unwrap().is_empty(),
             "stale generation listing must not remain in cache"
         );
+    }
+
+    #[test]
+    fn pins_get_deterministic_foreground_slots_while_hidden_and_ignored_never_do() {
+        let now = 1_800_000_000;
+        let mut history: Vec<HistoryEntry> = (0..60)
+            .map(|i| HistoryEntry {
+                imdb_id: format!("tt{i:07}"),
+                kind: ContentKind::Movie,
+                title: format!("Movie {i}"),
+                signals: Signals {
+                    favorite: i < 50,
+                    watched: true,
+                    last_activity: now - i64::from(i) * 86_400,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        // Title #59 is the oldest non-favorite: excluded without a pin.
+        let mut settings = RecommendSettings::default();
+        let baseline = select_history_with(&history, ContentKind::Movie, now, &settings);
+        assert_eq!(baseline.len(), MAX_HISTORY);
+        assert!(!baseline.iter().any(|e| e.imdb_id == "tt0000059"));
+
+        // Pinning #59 guarantees it a foreground slot.
+        settings.pinned.insert("tt0000059".into());
+        let with_pin = select_history_with(&history, ContentKind::Movie, now, &settings);
+        assert_eq!(with_pin.len(), MAX_HISTORY);
+        assert!(with_pin.iter().any(|e| e.imdb_id == "tt0000059"));
+
+        // Hidden (`seen_only`) or ignored pin never gets a slot.
+        history[59].signals.seen_only = true;
+        let hidden_pin = select_history_with(&history, ContentKind::Movie, now, &settings);
+        assert!(!hidden_pin.iter().any(|e| e.imdb_id == "tt0000059"));
+        history[59].signals.seen_only = false;
+        settings.ignored.insert("tt0000059".into());
+        let taste_hist = settings.taste_history(&history);
+        let ignored_pin = select_history_with(&taste_hist, ContentKind::Movie, now, &settings);
+        assert!(!ignored_pin.iter().any(|e| e.imdb_id == "tt0000059"));
+    }
+
+    #[tokio::test]
+    async fn incremental_long_tail_cursor_bounds_requests_and_reuses_cached_beyond_40() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let requested: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let req_bg = Arc::clone(&requested);
+        let bg = tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let line = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
+                req_bg.lock().unwrap().push(path.clone());
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|f| f.strip_suffix(".json"))
+                    .unwrap_or("tt0000000");
+                let body = format!(
+                    r#"{{"meta":{{"id":"{id}","name":"Film {id}","type":"movie","genres":["Drama"]}}}}"#
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client =
+            Arc::new(CatalogClient::with_options(Some(&format!("http://{addr}")), None).unwrap());
+        let rec = Recommender::new(Arc::clone(&client));
+        let now = 1_800_000_000;
+        let history: Vec<HistoryEntry> = (0..50)
+            .map(|i| HistoryEntry {
+                imdb_id: format!("tt10000{i:02}"),
+                kind: ContentKind::Movie,
+                title: format!("Film {i}"),
+                signals: Signals {
+                    watched: true,
+                    last_activity: now - i64::from(i) * 86_400,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        let settings = RecommendSettings::default();
+
+        // Cold refresh 1: fetches only the 40 foreground titles (never sweeps all 50).
+        let p1 = rec
+            .history_profiles(&history, ContentKind::Movie, now, &settings)
+            .await;
+        assert_eq!(p1.len(), MAX_HISTORY);
+        assert_eq!(requested.lock().unwrap().len(), MAX_HISTORY);
+
+        // Refresh 2: foreground is warm, so cursor incrementally fetches LONG_TAIL_BATCH (4) more.
+        let p2 = rec
+            .history_profiles(&history, ContentKind::Movie, now, &settings)
+            .await;
+        assert_eq!(p2.len(), MAX_HISTORY + LONG_TAIL_BATCH);
+        assert_eq!(
+            requested.lock().unwrap().len(),
+            MAX_HISTORY + LONG_TAIL_BATCH
+        );
+
+        // Refresh 3: next 4 long-tail titles fetched, all 48 contribute immediately.
+        let p3 = rec
+            .history_profiles(&history, ContentKind::Movie, now, &settings)
+            .await;
+        assert_eq!(p3.len(), MAX_HISTORY + LONG_TAIL_BATCH * 2);
+        assert_eq!(
+            requested.lock().unwrap().len(),
+            MAX_HISTORY + LONG_TAIL_BATCH * 2
+        );
+        bg.abort();
     }
 }

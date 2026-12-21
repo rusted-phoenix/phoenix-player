@@ -855,6 +855,19 @@ pub(crate) async fn get_meta(
     parsed.meta.ok_or(CatalogError::NotFound)
 }
 
+/// Cache-only read of a title's Cinemeta metadata (memory + disk; zero network I/O).
+pub(crate) async fn peek_meta(
+    cache: &ResponseCache,
+    base: &str,
+    kind: &str,
+    imdb_id: &str,
+) -> Option<CinemetaMeta> {
+    let url = format!("{base}/meta/{kind}/{imdb_id}.json");
+    let body = cache.peek(&url, meta_ttl(kind)).await?;
+    let parsed: MetaResponse = serde_json::from_slice(&body).ok()?;
+    parsed.meta
+}
+
 pub(crate) fn search_url(base: &str, kind: &str, query: &str) -> String {
     format!(
         "{base}/catalog/{kind}/top/search={}.json",

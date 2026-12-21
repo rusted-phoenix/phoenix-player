@@ -349,7 +349,6 @@ fn watched(p: &TitleProfile, days: i64) -> HistoryEntry {
 /// Improvement target (C2): an old title beyond the 40-title profile budget
 /// still shapes picks when its metadata is available locally.
 #[test]
-#[ignore = "improvement target C2: fails on the baseline (40-title cutoff)"]
 fn target_a_decisive_title_beyond_the_old_cutoff_contributes() {
     let words = [
         "Lark", "Mesa", "Nook", "Opal", "Pike", "Quay", "Reef", "Sage",

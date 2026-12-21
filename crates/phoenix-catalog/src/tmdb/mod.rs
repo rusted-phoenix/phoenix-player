@@ -432,6 +432,51 @@ impl TmdbProvider {
         map::profiled(&d).ok_or(CatalogError::NotFound)
     }
 
+    /// Cache-only read of a title's ranking metadata by IMDb id (zero network I/O).
+    pub(crate) async fn cached_profiled_title(
+        &self,
+        kind: ContentKind,
+        imdb: &str,
+    ) -> Option<crate::ProfiledTitle> {
+        let imdb = imdb.trim();
+        if !crate::is_valid_imdb_id(imdb) || self.is_rejected() {
+            return None;
+        }
+        let k = kind_of(kind);
+        let id = if let Some((cached_k, id)) =
+            self.ids.lock().ok().and_then(|g| g.get(imdb).copied())
+            && cached_k == k
+        {
+            id
+        } else {
+            let find_url = self.at(&urls::find_imdb(imdb));
+            let body = self.cache.peek(&find_url, STABLE_TTL).await?;
+            let found: api::FindResult = serde_json::from_slice(&body).ok()?;
+            let rows = match k {
+                Kind::Movie => found.movie_results,
+                Kind::Tv => found.tv_results,
+            };
+            let id = rows.first()?.id;
+            self.remember_id(imdb, k, id);
+            id
+        };
+        let details = match k {
+            Kind::Movie => {
+                let url = self.at(&urls::movie_details(id));
+                let body = self.cache.peek(&url, MOVIE_TTL).await?;
+                let d: MovieDetails = serde_json::from_slice(&body).ok()?;
+                Details::Movie(Box::new(d))
+            }
+            Kind::Tv => {
+                let url = self.at(&urls::tv_details(id));
+                let body = self.cache.peek(&url, TV_TTL).await?;
+                let d = api::parse_tv(&body).ok()?;
+                Details::Tv(Box::new(d))
+            }
+        };
+        map::profiled(&details)
+    }
+
     /// Full ranking metadata for many IMDb ids (failures skipped, order kept).
     pub(crate) async fn profiled_titles(
         self: &Arc<Self>,

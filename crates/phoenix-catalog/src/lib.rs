@@ -934,6 +934,24 @@ impl CatalogClient {
         .await
     }
 
+    /// Cache-only read of a title's full metadata (memory and disk cache; never
+    /// touches the network or host cooldowns).
+    pub async fn cached_profiled_title(
+        &self,
+        kind: ContentKind,
+        imdb_id: &str,
+    ) -> Option<ProfiledTitle> {
+        let imdb_id = imdb_id.trim();
+        if !is_valid_imdb_id(imdb_id) {
+            return None;
+        }
+        if let Some(t) = self.active_tmdb() {
+            return t.cached_profiled_title(kind, imdb_id).await;
+        }
+        let base = self.stremio_base();
+        discover::cached_profiled_title(&self.cache, &base, kind, imdb_id).await
+    }
+
     /// Full metadata for many titles (at most 6 requests in flight); titles
     /// that fail are skipped, order follows `ids`.
     pub async fn profiled_titles(&self, kind: ContentKind, ids: &[String]) -> Vec<ProfiledTitle> {
@@ -1639,6 +1657,52 @@ mod tests {
             }
         }
         assert!(asked);
+    }
+
+    #[tokio::test]
+    async fn cached_profiled_title_reads_cache_only_without_network() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let hits = Arc::new(AtomicUsize::new(0));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let hits_bg = Arc::clone(&hits);
+        let bg = tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                hits_bg.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"meta":{"id":"tt0000777","name":"Cached Film","type":"movie","genres":["Drama"]}}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let client = CatalogClient::with_options(Some(&format!("http://{addr}")), None).unwrap();
+        // Miss returns None with zero HTTP requests.
+        assert!(
+            client
+                .cached_profiled_title(ContentKind::Movie, "tt0000777")
+                .await
+                .is_none()
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+        // Fetch once, then cache-only read hits without another request.
+        let fetched = client
+            .profiled_title(ContentKind::Movie, "tt0000777")
+            .await
+            .unwrap();
+        assert_eq!(fetched.profile.title, "Cached Film");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        let peeked = client
+            .cached_profiled_title(ContentKind::Movie, "tt0000777")
+            .await
+            .unwrap();
+        assert_eq!(peeked.profile.imdb_id, "tt0000777");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        bg.abort();
     }
 }
 

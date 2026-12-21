@@ -182,6 +182,17 @@ pub(crate) async fn profiled_title(
     to_profiled(kind, meta).ok_or(CatalogError::NotFound)
 }
 
+/// Cache-only read of a title's full metadata (zero network I/O).
+pub(crate) async fn cached_profiled_title(
+    cache: &ResponseCache,
+    base: &str,
+    kind: ContentKind,
+    imdb_id: &str,
+) -> Option<ProfiledTitle> {
+    let meta = cinemeta::peek_meta(cache, base, kind_path(kind), imdb_id).await?;
+    to_profiled(kind, meta)
+}
+
 /// Full metadata for many titles, at most `HYDRATE_CONCURRENCY` requests in flight via
 /// a sliding-window semaphore (so one slow response never stalls the next batch);
 /// titles that fail are skipped. Order follows `ids`.

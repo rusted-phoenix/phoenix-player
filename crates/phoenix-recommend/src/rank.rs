@@ -105,23 +105,86 @@ fn makers(p: &TitleProfile) -> &[String] {
     }
 }
 
+fn fnv64(s: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
 /// Small, sorted and deduplicated lists. Most profiles have 1–4 credits per
-/// field, so this avoids thousands of hash lookups and unstable sum order.
+/// field, so precomputed hashes + weights avoid thousands of string comparisons
+/// and unstable sum order.
 struct NormalizedProfile {
     genres: Vec<String>,
+    genre_hashes: Vec<(u64, f32)>,
     genre_mass: f32,
     makers: Vec<String>,
+    maker_hashes: Vec<u64>,
     writers: Vec<String>,
+    writer_hashes: Vec<u64>,
     cast: Vec<String>,
+    cast_hashes: Vec<u64>,
     stem: String,
     themes: Vec<String>,
+    theme_hashes: Vec<(u64, f32)>,
     is_animation: bool,
     is_documentary: bool,
 }
 
-fn shared<'a>(a: &'a [String], b: &'a [String]) -> impl Iterator<Item = &'a String> {
-    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    short.iter().filter(|k| long.binary_search(k).is_ok())
+fn shared_count_u64(a: &[u64], b: &[u64]) -> usize {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    let (mut i, mut j, mut n) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                n += 1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    n
+}
+
+fn has_shared_u64(a: &[u64], b: &[u64]) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => return true,
+        }
+    }
+    false
+}
+
+fn shared_weighted_u64(a: &[(u64, f32)], b: &[(u64, f32)]) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let (mut i, mut j, mut sum) = (0, 0, 0.0_f32);
+    while i < a.len() && j < b.len() {
+        match a[i].0.cmp(&b[j].0) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                sum += a[i].1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    sum
 }
 
 impl NormalizedProfile {
@@ -132,21 +195,42 @@ impl NormalizedProfile {
             items.dedup();
             items
         }
+        fn hashes(items: &[String]) -> Vec<u64> {
+            let mut h: Vec<u64> = items.iter().map(|s| fnv64(s)).collect();
+            h.sort_unstable();
+            h.dedup();
+            h
+        }
         let norm_set = |items: &[String]| unique(items.iter().map(|s| key(s)).collect());
         let genres = norm_set(&p.genres);
+        let mut genre_hashes: Vec<(u64, f32)> =
+            genres.iter().map(|g| (fnv64(g), genre_weight(g))).collect();
+        genre_hashes.sort_unstable_by_key(|(h, _)| *h);
         let maker_set = norm_set(makers(p));
         let mut writers = norm_set(&p.writers);
         writers.retain(|w| maker_set.binary_search(w).is_err());
+        let cast = norm_set(&p.cast);
+        let themes = unique(p.themes.clone());
+        let mut theme_hashes: Vec<(u64, f32)> = themes
+            .iter()
+            .map(|t| (fnv64(t), if is_concept_key(t) { 1.0 } else { 0.5 }))
+            .collect();
+        theme_hashes.sort_unstable_by_key(|(h, _)| *h);
         Self {
             is_animation: genres.iter().any(|g| g == "animation"),
             is_documentary: genres.iter().any(|g| g == "documentary"),
-            genre_mass: genres.iter().map(|g| genre_weight(g)).sum(),
+            genre_mass: genre_hashes.iter().map(|(_, w)| *w).sum(),
+            genre_hashes,
             genres,
+            maker_hashes: hashes(&maker_set),
             makers: maker_set,
+            writer_hashes: hashes(&writers),
             writers,
-            cast: norm_set(&p.cast),
+            cast_hashes: hashes(&cast),
+            cast,
             stem: franchise_stem(&p.title),
-            themes: unique(p.themes.clone()),
+            theme_hashes,
+            themes,
         }
     }
 }
@@ -162,23 +246,23 @@ struct ItemSim {
 /// Content similarity of two pre-normalized titles: genres, same maker,
 /// shared cast/writer, franchise, with format-mismatch damping.
 fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim {
-    let overlap: f32 = shared(&a.genres, &b.genres).map(|g| genre_weight(g)).sum();
+    let overlap = shared_weighted_u64(&a.genre_hashes, &b.genre_hashes);
     let genre = if overlap > 0.0 {
         overlap / (a.genre_mass + b.genre_mass - overlap)
     } else {
         0.0
     };
     let mut s = 0.52 * genre;
-    let same_maker = shared(&a.makers, &b.makers).next().is_some();
+    let same_maker = has_shared_u64(&a.maker_hashes, &b.maker_hashes);
     if same_maker {
         s += 0.28;
     }
-    let shared_cast = shared(&a.cast, &b.cast).take(3).count();
+    let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes).min(3);
     #[allow(clippy::cast_precision_loss)]
     {
         s += 0.09 * shared_cast as f32;
     }
-    let shared_writer = shared(&a.writers, &b.writers).next().is_some();
+    let shared_writer = has_shared_u64(&a.writer_hashes, &b.writer_hashes);
     if shared_writer {
         s += 0.10;
     }
@@ -187,10 +271,7 @@ fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim
         s += 0.25;
     }
     // Shared themes: a curated concept counts 1, a niche Wikidata id ½.
-    let shared_theme: f32 = shared(&a.themes, &b.themes)
-        .map(|t| if is_concept_key(t) { 1.0 } else { 0.5 })
-        .sum::<f32>()
-        .min(2.0);
+    let shared_theme = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes).min(2.0);
     s += 0.36 * shared_theme.min(1.0) + 0.18 * (shared_theme - 1.0).max(0.0);
     let theme_link = shared_theme >= 1.0;
     if a.is_animation != b.is_animation {
@@ -276,10 +357,137 @@ struct RankedCandidate<P, T> {
     same_franchise: u32,
 }
 
+/// Sparse per-feature inverted index over positive anchors beyond the 20
+/// lexical-plot anchors (`taste.extra_anchors`). Borrows normalized keys
+/// directly from `norms` (zero String clones) and evaluates exact item-to-item
+/// similarity only against anchors that share a specific link (maker, cast,
+/// writer, theme, franchise) or a rare genre with the candidate.
+struct ExtraAnchorIndex<'a> {
+    anchors: &'a [LikedTitle],
+    norms: &'a [NormalizedProfile],
+    by_maker: HashMap<&'a str, Vec<usize>>,
+    by_cast: HashMap<&'a str, Vec<usize>>,
+    by_writer: HashMap<&'a str, Vec<usize>>,
+    by_theme: HashMap<&'a str, Vec<usize>>,
+    by_stem_prefix: HashMap<&'a str, Vec<usize>>,
+    by_rare_genre: HashMap<&'a str, Vec<usize>>,
+}
+
+/// Cap per-genre posting lists in the extra index; makers, cast, writers,
+/// themes and franchise stems are naturally sparse and stay uncapped.
+const MAX_EXTRA_GENRE_POSTINGS: usize = 6;
+/// Cap per-theme posting lists to the strongest anchors so a ubiquitous theme
+/// in a 5,000-title library never degrades into a full scan.
+const MAX_EXTRA_THEME_POSTINGS: usize = 12;
+
+fn stem_bucket(stem: &str) -> Option<&str> {
+    if stem.len() < 4 {
+        return None;
+    }
+    Some(stem.split_whitespace().next().unwrap_or(stem))
+}
+
+impl<'a> ExtraAnchorIndex<'a> {
+    fn build(anchors: &'a [LikedTitle], norms: &'a [NormalizedProfile]) -> Self {
+        let mut by_maker: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        let mut by_cast: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        let mut by_writer: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        let mut by_theme: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        let mut by_stem_prefix: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        let mut by_rare_genre: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        for (idx, n) in norms.iter().enumerate() {
+            for k in &n.makers {
+                by_maker.entry(k.as_str()).or_default().push(idx);
+            }
+            for k in &n.cast {
+                by_cast.entry(k.as_str()).or_default().push(idx);
+            }
+            for k in &n.writers {
+                by_writer.entry(k.as_str()).or_default().push(idx);
+            }
+            for k in &n.themes {
+                let list = by_theme.entry(k.as_str()).or_default();
+                if list.len() < MAX_EXTRA_THEME_POSTINGS {
+                    list.push(idx);
+                }
+            }
+            if let Some(bucket) = stem_bucket(&n.stem) {
+                by_stem_prefix.entry(bucket).or_default().push(idx);
+            }
+            for g in &n.genres {
+                if genre_weight(g) >= 1.15 {
+                    let list = by_rare_genre.entry(g.as_str()).or_default();
+                    if list.len() < MAX_EXTRA_GENRE_POSTINGS {
+                        list.push(idx);
+                    }
+                }
+            }
+        }
+        Self {
+            anchors,
+            norms,
+            by_maker,
+            by_cast,
+            by_writer,
+            by_theme,
+            by_stem_prefix,
+            by_rare_genre,
+        }
+    }
+
+    fn collect_hits(
+        &self,
+        norm: &NormalizedProfile,
+        seen_mark: &mut [u32],
+        epoch: u32,
+        hits: &mut Vec<usize>,
+    ) {
+        hits.clear();
+        if self.anchors.is_empty() {
+            return;
+        }
+        let mut push_list = |list: Option<&Vec<usize>>| {
+            if let Some(indices) = list {
+                for &idx in indices {
+                    if seen_mark[idx] != epoch {
+                        seen_mark[idx] = epoch;
+                        hits.push(idx);
+                    }
+                }
+            }
+        };
+        for k in &norm.makers {
+            push_list(self.by_maker.get(k.as_str()));
+        }
+        for k in &norm.cast {
+            push_list(self.by_cast.get(k.as_str()));
+        }
+        for k in &norm.writers {
+            push_list(self.by_writer.get(k.as_str()));
+        }
+        for k in &norm.themes {
+            push_list(self.by_theme.get(k.as_str()));
+        }
+        if let Some(bucket) = stem_bucket(&norm.stem) {
+            push_list(self.by_stem_prefix.get(bucket));
+        }
+        for g in &norm.genres {
+            if genre_weight(g) >= 1.15 {
+                push_list(self.by_rare_genre.get(g.as_str()));
+            }
+        }
+    }
+}
+
 /// Scores one candidate; `None` if it must not be recommended.
+#[allow(clippy::too_many_arguments)]
 fn score_one<P: Borrow<TitleProfile>, T>(
     taste: &TasteProfile,
     liked_norms: &[NormalizedProfile],
+    extra: &ExtraAnchorIndex<'_>,
+    seen_mark: &mut [u32],
+    epoch: u32,
+    hit_buf: &mut Vec<usize>,
     plots: &PlotIndex,
     profile: P,
     item: T,
@@ -369,10 +577,22 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let cast_fit = w.cast * saturate(cast_sum, 2.0);
     let writer_fit = w.makers * saturate(writer_sum, 2.0);
 
-    let max_liked = taste.liked.first().map_or(1.0, |l| l.weight.max(1e-3));
+    let max_liked = taste
+        .liked
+        .first()
+        .into_iter()
+        .chain(taste.extra_anchors.first())
+        .map(|l| l.weight)
+        .fold(0.0_f32, f32::max)
+        .max(1e-3);
     let plot_scores = plots.scores(&p.plot);
     let mut nearest: Option<(f32, ItemSim, &LikedTitle)> = None;
-    let mut runner_up = None;
+    let mut runner_up: Option<(f32, ItemSim, &LikedTitle)> = None;
+    let better = |fit: f32, l: &LikedTitle, cur: &(f32, ItemSim, &LikedTitle)| -> bool {
+        fit.total_cmp(&cur.0)
+            .then_with(|| cur.2.profile.imdb_id.cmp(&l.profile.imdb_id))
+            .is_gt()
+    };
     for ((l, l_norm), plot) in taste.liked.iter().zip(liked_norms).zip(plot_scores) {
         let mut sim = item_similarity_norm(l_norm, &norm);
         if norm.is_animation == l_norm.is_animation && norm.is_documentary == l_norm.is_documentary
@@ -381,11 +601,26 @@ fn score_one<P: Borrow<TitleProfile>, T>(
             sim.has_link |= plot >= 0.45;
         }
         let fit = sim.total * (l.weight / max_liked).sqrt();
-        if nearest.is_none_or(|n| fit > n.0) {
+        if nearest.is_none_or(|n| better(fit, l, &n)) {
             runner_up = nearest;
             nearest = Some((fit, sim, l));
-        } else if runner_up.is_none_or(|n| fit > n.0) {
+        } else if runner_up.is_none_or(|n| better(fit, l, &n)) {
             runner_up = Some((fit, sim, l));
+        }
+    }
+    if !extra.anchors.is_empty() {
+        extra.collect_hits(&norm, seen_mark, epoch, hit_buf);
+        for &idx in hit_buf.iter() {
+            let l = &extra.anchors[idx];
+            let l_norm = &extra.norms[idx];
+            let sim = item_similarity_norm(l_norm, &norm);
+            let fit = sim.total * (l.weight / max_liked).sqrt();
+            if nearest.is_none_or(|n| better(fit, l, &n)) {
+                runner_up = nearest;
+                nearest = Some((fit, sim, l));
+            } else if runner_up.is_none_or(|n| better(fit, l, &n)) {
+                runner_up = Some((fit, sim, l));
+            }
         }
     }
     let neighbor_fit = nearest.as_ref().map_or(0.0, |n| n.0);
@@ -664,13 +899,39 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         .iter()
         .map(|l| NormalizedProfile::from_profile(&l.profile))
         .collect();
+    let extra_norms: Vec<NormalizedProfile> = taste
+        .extra_anchors
+        .iter()
+        .map(|l| NormalizedProfile::from_profile(&l.profile))
+        .collect();
+    let extra = ExtraAnchorIndex::build(&taste.extra_anchors, &extra_norms);
+    let mut seen_mark = vec![0u32; extra.anchors.len()];
+    let mut hit_buf: Vec<usize> = Vec::new();
+    let mut epoch = 0u32;
 
     let mut seen_ids: HashSet<String> = HashSet::with_capacity(candidates.len());
     let mut pool: Vec<RankedCandidate<P, T>> = candidates
         .into_iter()
         .filter(|(p, _)| seen_ids.insert(p.borrow().imdb_id.clone()))
         .filter_map(|(p, item)| {
-            score_one(taste, &liked_norms, &plots, p, item, max_pop, log_max_pop)
+            epoch = epoch.wrapping_add(1);
+            if epoch == 0 {
+                seen_mark.fill(0);
+                epoch = 1;
+            }
+            score_one(
+                taste,
+                &liked_norms,
+                &extra,
+                &mut seen_mark,
+                epoch,
+                &mut hit_buf,
+                &plots,
+                p,
+                item,
+                max_pop,
+                log_max_pop,
+            )
         })
         .collect();
     pool.sort_by(|a, b| {
@@ -845,7 +1106,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 if sim > c.max_sim {
                     c.max_sim = sim;
                 }
-                if shared(&chosen.norm.makers, &c.norm.makers).next().is_some() {
+                if has_shared_u64(&chosen.norm.maker_hashes, &c.norm.maker_hashes) {
                     c.same_maker += 1;
                 }
                 if same_franchise(&chosen.norm.stem, &c.norm.stem) {
@@ -1401,6 +1662,64 @@ mod tests {
         assert_eq!(
             ids(&rank(&taste, vec![(far, ()), (close, ())], 2)),
             ["z", "a"]
+        );
+    }
+
+    #[test]
+    fn extra_anchor_index_finds_41st_anchor_and_scales_to_5000_titles() {
+        // 5,000-title library: 4,999 Comedy films + 1 older Western at index #4,999
+        // sharing a unique director and subject with the target candidate.
+        let mut history: Vec<(HistoryEntry, TitleProfile)> = (0..4_999usize)
+            .map(|i| {
+                let id = format!("tt7{i:06}");
+                let mut p = prof(&id, &["Comedy"], 7.2);
+                p.directors = vec![format!("Comic {}", i % 40)];
+                (watched(&id, &id), p)
+            })
+            .collect();
+        let mut decisive = prof("tt8880001", &["Western"], 8.1);
+        decisive.directors = vec!["Rare Auteur".into()];
+        decisive.themes = vec!["frontier".into()];
+        history.push((
+            HistoryEntry {
+                imdb_id: decisive.imdb_id.clone(),
+                kind: ContentKind::Movie,
+                title: "Dust Creek".into(),
+                signals: Signals {
+                    watched: true,
+                    last_activity: NOW - 400 * 86_400,
+                    ..Signals::default()
+                },
+            },
+            decisive,
+        ));
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        // Lexical plot anchors stay bounded at 20 while every remaining positive title stays indexed.
+        assert_eq!(taste.liked.len(), phoenix_catalog::plot::MAX_ANCHORS);
+        assert_eq!(
+            taste.extra_anchors.len(),
+            5_000 - phoenix_catalog::plot::MAX_ANCHORS
+        );
+
+        let mut target = prof("tt8880002", &["Western"], 8.0);
+        target.directors = vec!["Rare Auteur".into()];
+        target.themes = vec!["frontier".into()];
+        let mut candidates = vec![(target, ())];
+        // Include a seen title from #4,998 and 100 plain comedies.
+        candidates.push((prof("tt7004998", &["Comedy"], 8.5), ()));
+        for i in 0..100usize {
+            let mut c = prof(&format!("tt99{i:05}"), &["Comedy"], 7.0);
+            c.directors = vec!["Stranger".into()];
+            candidates.push((c, ()));
+        }
+        let picks = rank(&taste, candidates, 30);
+        assert!(
+            !picks.iter().any(|s| s.profile.imdb_id == "tt7004998"),
+            "seen title from deep history must never leak"
+        );
+        assert!(
+            picks.iter().any(|s| s.profile.imdb_id == "tt8880002"),
+            "decisive 5000th anchor must surface its matching candidate"
         );
     }
 

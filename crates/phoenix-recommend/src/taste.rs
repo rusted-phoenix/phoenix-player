@@ -376,10 +376,13 @@ pub struct Interest {
 }
 
 const MAX_INTERESTS: usize = 4;
+/// Bounded engagement multiplier for a user-pinned eligible positive title.
+const PIN_WEIGHT_BOOST: f32 = 1.35;
 
-/// Group before trimming the anchor list so a smaller interest can survive
-/// twenty stronger titles in a different genre.
-fn group_interests(liked: &mut Vec<LikedTitle>) -> Vec<Interest> {
+/// Group before trimming the plot-anchor list so a smaller interest can survive
+/// twenty stronger titles in a different genre. Returns `(interests, extra_anchors)`
+/// so titles beyond `plot::MAX_ANCHORS` remain available to the sparse anchor index.
+fn group_interests(liked: &mut Vec<LikedTitle>) -> (Vec<Interest>, Vec<LikedTitle>) {
     let mut groups: Vec<Vec<LikedTitle>> = Vec::new();
     for l in liked.drain(..) {
         let best = groups
@@ -438,8 +441,18 @@ fn group_interests(liked: &mut Vec<LikedTitle>) -> Vec<Interest> {
             break;
         }
     }
-    liked.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-    interests
+    liked.sort_by(|a, b| {
+        b.weight
+            .total_cmp(&a.weight)
+            .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
+    });
+    let mut extra: Vec<LikedTitle> = groups.into_iter().flatten().collect();
+    extra.sort_by(|a, b| {
+        b.weight
+            .total_cmp(&a.weight)
+            .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
+    });
+    (interests, extra)
 }
 
 /// How much each kind of evidence counts when ranking: `1.0` is the
@@ -512,8 +525,12 @@ pub struct TasteProfile {
     pub animation_share: f32,
     /// Share of positive engagement on documentaries (0–1).
     pub documentary_share: f32,
-    /// Watched/favorited titles, strongest first (at most 20).
+    /// Watched/favorited titles used for lexical plot matching (at most 20,
+    /// round-robin across interests, strongest first).
     pub liked: Vec<LikedTitle>,
+    /// All remaining positive watched/favorited titles beyond the 20 plot
+    /// anchors, strongest first, indexed sparsely by feature during ranking.
+    pub extra_anchors: Vec<LikedTitle>,
     /// Separate subject and genre distributions for up to four interests.
     pub interests: Vec<Interest>,
     /// Short-lived adjustments to individual items, never genre or creator signals.
@@ -548,6 +565,26 @@ impl TasteProfile {
         recency_shift: f32,
         cross_kind: f32,
     ) -> Self {
+        Self::learn_with_pins(
+            history,
+            target,
+            now_unix,
+            recency_shift,
+            cross_kind,
+            &HashSet::new(),
+        )
+    }
+
+    /// [`Self::learn_with`] also giving eligible positive `pinned` titles a
+    /// bounded boost.
+    pub fn learn_with_pins(
+        history: &[(HistoryEntry, TitleProfile)],
+        target: ContentKind,
+        now_unix: i64,
+        recency_shift: f32,
+        cross_kind: f32,
+        pinned: &HashSet<String>,
+    ) -> Self {
         let mut t = Self {
             day: now_unix.div_euclid(86_400),
             year_std: 15.0,
@@ -572,7 +609,14 @@ impl TasteProfile {
         // standard cross-kind weight (scaled proportionally by `ck`).
         let weights: Vec<_> = history
             .iter()
-            .map(|(e, _)| target_weight_with(e, target, now_unix, recency_shift, ck))
+            .map(|(e, _)| {
+                let w = target_weight_with(e, target, now_unix, recency_shift, ck);
+                if w > 0.0 && pinned.contains(&e.imdb_id) {
+                    w * PIN_WEIGHT_BOOST
+                } else {
+                    w
+                }
+            })
             .collect();
         let mut own = 0.0;
         let mut other = 0.0;
@@ -790,8 +834,14 @@ impl TasteProfile {
         if rating_w > 0.0 {
             t.quality_bar = Some(rating_sum / rating_w);
         }
-        t.liked.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-        t.interests = group_interests(&mut t.liked);
+        t.liked.sort_by(|a, b| {
+            b.weight
+                .total_cmp(&a.weight)
+                .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
+        });
+        let (interests, extra) = group_interests(&mut t.liked);
+        t.interests = interests;
+        t.extra_anchors = extra;
         t
     }
 
@@ -819,7 +869,9 @@ impl TasteProfile {
 
     /// Whether there is anything positive to personalize from.
     pub fn is_empty(&self) -> bool {
-        self.liked.is_empty() && !self.genres.values().any(|w| *w > 0.0)
+        self.liked.is_empty()
+            && self.extra_anchors.is_empty()
+            && !self.genres.values().any(|w| *w > 0.0)
     }
 
     /// Strongest people of a role with at least `min` affinity, best first.
