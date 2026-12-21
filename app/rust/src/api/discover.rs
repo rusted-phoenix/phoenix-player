@@ -5,7 +5,9 @@ use super::app::{run, state};
 use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
 use phoenix_catalog::new_episodes::{new_episode, NewEpisode, ShowProgress, FOLLOW_WINDOW_SECS};
-use phoenix_catalog::{TasteTitle, Title};
+#[cfg(test)]
+use phoenix_catalog::TasteTitle;
+use phoenix_catalog::Title;
 use phoenix_core::{ContentKind, ShowSummary};
 use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
@@ -75,6 +77,7 @@ pub(crate) fn reason_values(r: Reason) -> Vec<String> {
 }
 
 /// The user's history as the TMDB Home rows read it (ADR 0055).
+#[cfg(test)]
 fn taste_titles(history: &[HistoryEntry], now: i64) -> Vec<TasteTitle> {
     history
         .iter()
@@ -91,14 +94,23 @@ fn taste_titles(history: &[HistoryEntry], now: i64) -> Vec<TasteTitle> {
         .collect()
 }
 
-/// Home "Hidden gems" (TMDB mode; empty in Legacy mode).
+/// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
+/// recommender history/preferences snapshot, rotates deterministically over up
+/// to 14 full pages, ranks with the shared scorer, and softly deprioritizes
+/// titles already shown in Top Picks.
 pub async fn hidden_gem_movies() -> Result<Vec<MovieItem>> {
-    let catalog = state()?.catalog.clone();
+    let st = state()?;
+    let rec = st.recommender.clone();
+    let history = history()?;
     let now = now_unix();
-    let taste = taste_titles(&history()?, now);
+    let settings = super::recommendations::engine_settings(
+        &st.store.recommendation_preferences(),
+        ContentKind::Movie,
+    );
+    let soft_avoid = rec.cached_top_pick_ids(ContentKind::Movie);
     run(async move {
-        let movies = catalog
-            .hidden_gems(&taste, &Default::default(), now, RAIL_LIMIT)
+        let movies = rec
+            .hidden_gems(&history, now, RAIL_LIMIT, &settings, &soft_avoid)
             .await;
         Ok(movies.into_iter().map(MovieItem::from).collect())
     })

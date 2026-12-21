@@ -365,6 +365,7 @@ final hiddenGemsProvider = FutureProvider<List<MovieItem>>((ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
+  ref.watch(recommendationPreferencesRevisionProvider);
   try {
     return _withThemes(await discover.hiddenGemMovies());
   } catch (_) {

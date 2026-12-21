@@ -1009,6 +1009,24 @@ impl CatalogClient {
         self.tmdb_answer(&t, r).unwrap_or_default()
     }
 
+    /// Qualified Home "Hidden gems" candidates with full profiles for ranking
+    /// by `phoenix-recommend` (TMDB only; empty with zero requests in Legacy).
+    pub async fn hidden_gem_candidates(
+        &self,
+        top_genres: &[String],
+        exclude: &HashSet<String>,
+        now_unix: i64,
+        limit: usize,
+    ) -> Vec<(TitleProfile, Movie)> {
+        let Some(t) = self.active_tmdb() else {
+            return Vec::new();
+        };
+        let r = t
+            .hidden_gem_candidates(top_genres, exclude, now_unix, limit)
+            .await;
+        self.tmdb_answer(&t, r).unwrap_or_default()
+    }
+
     /// Home "New Releases": popular titles released in the last ~5 months
     /// (never upcoming ones), freshest hits first. `now_unix` = current time.
     pub async fn new_releases(&self, kind: ContentKind, now_unix: i64, limit: usize) -> Vec<Title> {

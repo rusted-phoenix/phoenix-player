@@ -113,6 +113,9 @@ pub struct Recommender {
     hydration: Arc<tokio::sync::Semaphore>,
     listings: Cached<Vec<ProfiledTitle>>,
     similar: Cached<Vec<Title>>,
+    /// Most recent Top Picks IMDb IDs per kind (for soft cross-row overlap
+    /// deprioritization in Hidden gems without extra network requests).
+    last_picks: Mutex<HashMap<ContentKind, Vec<String>>>,
 }
 
 fn cache_get<T>(cache: &Cached<T>, key: &str) -> Option<Arc<T>> {
@@ -570,6 +573,7 @@ impl Recommender {
             hydration: Arc::new(tokio::sync::Semaphore::new(12)),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
+            last_picks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -601,6 +605,22 @@ impl Recommender {
         if let Ok(mut g) = self.similar.lock() {
             g.clear();
         }
+        if let Ok(mut g) = self.last_picks.lock() {
+            g.clear();
+        }
+    }
+
+    /// Returns the most recently ranked Top Picks IMDb IDs for `kind` (zero
+    /// I/O), used by Hidden gems for deterministic soft cross-row overlap
+    /// deprioritization.
+    pub fn cached_top_pick_ids(&self, kind: ContentKind) -> HashSet<String> {
+        let _ = self.sync_generation();
+        self.last_picks
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&kind).cloned())
+            .map(|ids| ids.into_iter().collect())
+            .unwrap_or_default()
     }
 
     /// Stores a lightweight profile copy in the per-generation long-tail cache.
@@ -1272,14 +1292,125 @@ impl Recommender {
                 .map(|(p, t)| ((*p).clone(), (*t).clone()))
                 .collect(),
         });
-        let picks = rank::rank_borrowed(&taste, candidates, limit)
+        let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()
             .map(|(reason, title)| Recommendation {
                 title: title.clone(),
                 reason,
             })
             .collect();
+        if !capture && let Ok(mut lp) = self.last_picks.lock() {
+            lp.insert(
+                kind,
+                picks.iter().map(|r| r.title.imdb_id().to_owned()).collect(),
+            );
+        }
         (picks, snapshot)
+    }
+
+    /// Pure Hidden gems ordering: ranks qualified gem candidates against
+    /// `taste` when available (preserving general TMDB order on cold start),
+    /// backfills deterministically from remaining qualified gems, and softly
+    /// moves titles already in `soft_avoid` (e.g. Top Picks) behind
+    /// non-overlapping qualified gems without unrelated padding.
+    pub fn rank_hidden_gems(
+        taste: &TasteProfile,
+        candidates: Vec<(TitleProfile, phoenix_core::Movie)>,
+        limit: usize,
+        soft_avoid: &HashSet<String>,
+    ) -> Vec<phoenix_core::Movie> {
+        if limit == 0 || candidates.is_empty() {
+            return Vec::new();
+        }
+        let ordered: Vec<phoenix_core::Movie> = if taste.is_empty() {
+            candidates.into_iter().map(|(_, m)| m).collect()
+        } else {
+            let mut by_id: HashMap<String, phoenix_core::Movie> = HashMap::new();
+            let mut order_ids: Vec<String> = Vec::with_capacity(candidates.len());
+            let mut pairs: Vec<(TitleProfile, String)> = Vec::with_capacity(candidates.len());
+            for (p, m) in candidates {
+                let id = p.imdb_id.clone();
+                if by_id.contains_key(&id) {
+                    continue;
+                }
+                order_ids.push(id.clone());
+                by_id.insert(id.clone(), m);
+                pairs.push((p, id));
+            }
+            let ranked = rank::rank(taste, pairs, order_ids.len());
+            let mut out = Vec::with_capacity(order_ids.len());
+            for s in ranked {
+                if let Some(m) = by_id.remove(&s.item) {
+                    out.push(m);
+                }
+            }
+            // Backfill remaining qualified gems deterministically so strict
+            // weights never leave an otherwise valid gem page empty.
+            for id in order_ids {
+                if let Some(m) = by_id.remove(&id) {
+                    out.push(m);
+                }
+            }
+            out
+        };
+        // Soft cross-row overlap deprioritization: keep non-overlapping gems
+        // ahead of titles already shown in Top Picks, then backfill if needed.
+        if soft_avoid.is_empty() {
+            return ordered.into_iter().take(limit).collect();
+        }
+        let mut fresh = Vec::with_capacity(ordered.len());
+        let mut overlap = Vec::new();
+        for m in ordered {
+            if soft_avoid.contains(&m.imdb_id) {
+                overlap.push(m);
+            } else {
+                fresh.push(m);
+            }
+        }
+        fresh.into_iter().chain(overlap).take(limit).collect()
+    }
+
+    /// Home "Hidden gems" (TMDB only; empty with zero requests in Legacy):
+    /// reuses shared history & saved preferences, rotates over up to 14 full
+    /// pages, ranks with the shared scorer, and softly avoids `soft_avoid`.
+    pub async fn hidden_gems(
+        &self,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        settings: &RecommendSettings,
+        soft_avoid: &HashSet<String>,
+    ) -> Vec<phoenix_core::Movie> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let taste_history = settings.taste_history(history);
+        let profiled = self
+            .history_profiles(&taste_history, ContentKind::Movie, now_unix, settings)
+            .await;
+        let taste = personal_taste(
+            &profiled,
+            history,
+            ContentKind::Movie,
+            now_unix,
+            Vec::new(),
+            settings,
+        );
+        let top_genres = if settings.weights.genres > 0.0 && !taste.is_empty() {
+            taste.top_genres(3)
+        } else {
+            Vec::new()
+        };
+        let exclude: HashSet<String> = history
+            .iter()
+            .filter(|e| e.signals.is_seen())
+            .map(|e| e.imdb_id.clone())
+            .collect();
+        let candidates = self
+            .catalog
+            .hidden_gem_candidates(&top_genres, &exclude, now_unix, limit)
+            .await;
+        Self::rank_hidden_gems(&taste, candidates, limit, soft_avoid)
     }
 
     /// "Because you watched X": titles similar to the user's most engaging
@@ -1848,5 +1979,102 @@ mod tests {
         assert!(disabled.genres.is_empty());
         assert_eq!(disabled.genre_weight, 0.0);
         bg.abort();
+    }
+
+    #[test]
+    fn hidden_gems_personalize_identical_genre_fans_and_softly_avoid_top_picks() {
+        let now = 1_800_000_000i64;
+        let movie = |id: &str, title: &str, dir: &str, theme: &str| {
+            let prof = TitleProfile {
+                imdb_id: id.into(),
+                title: title.into(),
+                year: Some(2016),
+                genres: vec!["Drama".into()],
+                rating: Some(8.0),
+                popularity: Some(400.0),
+                directors: vec![dir.into()],
+                themes: vec![theme.into()],
+                ..TitleProfile::default()
+            };
+            let m = phoenix_core::Movie {
+                imdb_id: id.into(),
+                tmdb_id: None,
+                title: title.into(),
+                year: Some(2016),
+                synopsis: String::new(),
+                runtime_minutes: Some(110),
+                rating: Some(8.0),
+                certification: None,
+                genres: vec!["Drama".into()],
+                directors: vec![dir.into()],
+                cast: Vec::new(),
+                images: phoenix_core::Images::default(),
+                trailer: None,
+                torrents: Vec::new(),
+            };
+            (prof, m)
+        };
+        let watched = |id: &str, title: &str| HistoryEntry {
+            imdb_id: id.into(),
+            kind: ContentKind::Movie,
+            title: title.into(),
+            signals: Signals {
+                watched: true,
+                last_activity: now - 86_400,
+                ..Default::default()
+            },
+        };
+
+        // Two Drama fans with identical genres but different directors/themes.
+        let (h_a_prof, _) = movie("tt0000001", "Lighthouse Watch", "Dir Sea", "lighthouse");
+        let (h_b_prof, _) = movie("tt0000002", "Final Move", "Dir Board", "chess");
+        let taste_a = TasteProfile::learn(
+            &[(watched("tt0000001", "Lighthouse Watch"), h_a_prof)],
+            ContentKind::Movie,
+            now,
+        );
+        let taste_b = TasteProfile::learn(
+            &[(watched("tt0000002", "Final Move"), h_b_prof)],
+            ContentKind::Movie,
+            now,
+        );
+
+        let pool = || {
+            vec![
+                movie("tt0000010", "Sea Beacon", "Dir Sea", "lighthouse"),
+                movie("tt0000011", "Endgame Study", "Dir Board", "chess"),
+                movie("tt0000012", "Plain Drama", "Dir Other", "road"),
+            ]
+        };
+        let picks_a: Vec<String> =
+            Recommender::rank_hidden_gems(&taste_a, pool(), 3, &HashSet::new())
+                .into_iter()
+                .map(|m| m.imdb_id)
+                .collect();
+        let picks_b: Vec<String> =
+            Recommender::rank_hidden_gems(&taste_b, pool(), 3, &HashSet::new())
+                .into_iter()
+                .map(|m| m.imdb_id)
+                .collect();
+        assert_eq!(picks_a[0], "tt0000010");
+        assert_eq!(picks_b[0], "tt0000011");
+
+        // Soft cross-row overlap moves tt0000010 behind non-overlapping gems
+        // without dropping it when needed to fill qualified slots.
+        let avoid = HashSet::from(["tt0000010".to_owned()]);
+        let deduped: Vec<String> = Recommender::rank_hidden_gems(&taste_a, pool(), 3, &avoid)
+            .into_iter()
+            .map(|m| m.imdb_id)
+            .collect();
+        assert_eq!(deduped.last().map(String::as_str), Some("tt0000010"));
+        assert_eq!(deduped.len(), 3);
+
+        // Cold start (empty taste) preserves general qualified gems in order.
+        let cold: Vec<String> =
+            Recommender::rank_hidden_gems(&TasteProfile::default(), pool(), 3, &HashSet::new())
+                .into_iter()
+                .map(|m| m.imdb_id)
+                .collect();
+        assert_eq!(cold, ["tt0000010", "tt0000011", "tt0000012"]);
     }
 }

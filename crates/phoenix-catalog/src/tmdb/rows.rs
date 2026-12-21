@@ -3,9 +3,9 @@
 
 use super::lists::ymd;
 use super::{CONCURRENCY, Details, LIST_TTL, TmdbProvider, map};
-use crate::{TasteTitle, Title};
+use crate::{TasteTitle, TitleProfile};
 use phoenix_core::{ContentKind, Movie};
-use phoenix_tmdb::{Kind, ListItem, Page, urls};
+use phoenix_tmdb::{Kind, ListItem, Page, genres, urls};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -18,8 +18,8 @@ pub(super) const GEM_SCORE_TENTHS: u8 = 75;
 pub(super) const GEM_MIN_VOTES: u32 = 100;
 /// See [`GEM_MIN_VOTES`].
 pub(super) const GEM_MAX_VOTES: u32 = 1500;
-/// Hidden gems rotate over this many pages, one a day.
-const GEM_PAGES: u32 = 5;
+/// Hidden gems rotate over up to this many full pages, one a day.
+const GEM_PAGES: u32 = 14;
 /// The user's top movie genres hidden gems lean on.
 const GEM_GENRES: usize = 3;
 /// Genres hidden gems leave out unless the user's top genres include them
@@ -74,44 +74,71 @@ impl TmdbProvider {
         done.into_iter().map(|(i, d)| (picked[i], d)).collect()
     }
 
-    /// Titles of a list page, hydrated, as Home cards (failures dropped).
-    async fn row_titles(self: &Arc<Self>, kind: Kind, rows: &[ListItem]) -> Vec<Title> {
-        let (details, _) = self.hydrate(&map::row_ids(rows, kind), None).await;
+    /// Hydrates a list page into `(TitleProfile, Movie)` pairs (failures dropped).
+    async fn gem_page_profiles(
+        self: &Arc<Self>,
+        rows: &[ListItem],
+        skip: &HashSet<&str>,
+        seen_ids: &mut HashSet<String>,
+    ) -> Vec<(TitleProfile, Movie)> {
+        let (details, _) = self.hydrate(&map::row_ids(rows, Kind::Movie), None).await;
         details
             .iter()
             .filter_map(|d| match d {
-                Details::Movie(m) => map::movie(m).map(Title::Movie),
-                Details::Tv(s) => map::show_summary(s).map(Title::Show),
+                Details::Movie(m) => {
+                    let profile = map::movie_profile(m)?;
+                    if skip.contains(profile.imdb_id.as_str())
+                        || !seen_ids.insert(profile.imdb_id.clone())
+                    {
+                        return None;
+                    }
+                    let movie = map::movie(m)?;
+                    Some((profile, movie))
+                }
+                Details::Tv(_) => None,
             })
             .collect()
     }
 
-    /// "Hidden gems": well-rated movies few people voted on, at least a year
-    /// old, in both of the user's top two genres (any of the top three when
-    /// that finds too few); a different page each day.
-    pub(crate) async fn hidden_gems(
+    /// Qualified Hidden gem movie candidates for `top_genres` (normalized Phoenix
+    /// genre names from the shared recommender taste profile; empty = general
+    /// qualified gems). Preserves all ADR 0055 filters (score >= 7.5, 100..=1500
+    /// votes, age >= 365d, runtime >= 60m, skip-genre exceptions) and rotates
+    /// deterministically across up to 14 full pages, hydrating the day's page
+    /// plus at most one extra backfill page if exclusions thin the pool.
+    pub(crate) async fn hidden_gem_candidates(
         self: &Arc<Self>,
-        history: &[TasteTitle],
+        top_genres: &[String],
         exclude: &HashSet<String>,
         now: i64,
         limit: usize,
-    ) -> Vec<Movie> {
-        let seen = self
-            .history_details(history, |t| t.kind == ContentKind::Movie && t.weight > 0.0)
-            .await;
-        let mut genre_weight: HashMap<u32, f32> = HashMap::new();
-        for (t, d) in &seen {
-            if let Details::Movie(m) = d {
-                for g in &m.genres {
-                    if let Ok(id) = u32::try_from(g.id) {
-                        *genre_weight.entry(id).or_default() += t.weight;
-                    }
+    ) -> Vec<(TitleProfile, Movie)> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let mut genre_ids: Vec<u32> = Vec::new();
+        for g in top_genres {
+            for id in genres::tmdb_ids(Kind::Movie, g) {
+                if !genre_ids.contains(&id) {
+                    genre_ids.push(id);
                 }
             }
+            if genre_ids.len() >= GEM_GENRES {
+                break;
+            }
         }
-        let mut top: Vec<(u32, f32)> = genre_weight.into_iter().collect();
-        top.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        let genres: Vec<u32> = top.into_iter().take(GEM_GENRES).map(|(g, _)| g).collect();
+        genre_ids.truncate(GEM_GENRES);
+        self.discover_gem_candidates(&genre_ids, exclude, now, limit)
+            .await
+    }
+
+    async fn discover_gem_candidates(
+        self: &Arc<Self>,
+        genres: &[u32],
+        exclude: &HashSet<String>,
+        now: i64,
+        limit: usize,
+    ) -> Vec<(TitleProfile, Movie)> {
         let without: Vec<u32> = GEM_SKIP_GENRES
             .into_iter()
             .filter(|g| !genres.contains(g))
@@ -126,7 +153,7 @@ impl TmdbProvider {
                     genres: if all {
                         genres.iter().copied().take(2).collect()
                     } else {
-                        genres.clone()
+                        genres.to_vec()
                     },
                     all_genres: all,
                     without_genres: without.clone(),
@@ -160,29 +187,75 @@ impl TmdbProvider {
         // Only full pages take turns: a short last page would make a short row.
         let pages = (first.total_results / TMDB_PAGE_SIZE).clamp(1, GEM_PAGES);
         let day = u32::try_from(now.div_euclid(86_400).rem_euclid(i64::from(pages))).unwrap_or(0);
-        let rows = if day == 0 {
-            first.results
+        let primary_rows = if day == 0 {
+            first.results.clone()
         } else {
             match self
                 .get_json::<Page<ListItem>>(&url(day + 1, all), LIST_TTL)
                 .await
             {
                 Ok(p) if !p.results.is_empty() => p.results,
-                _ => first.results,
+                _ => first.results.clone(),
             }
         };
-        let skip: HashSet<&str> = history
-            .iter()
-            .map(|t| t.imdb_id.as_str())
-            .chain(exclude.iter().map(String::as_str))
-            .collect();
-        self.row_titles(Kind::Movie, &rows)
+        let skip: HashSet<&str> = exclude.iter().map(String::as_str).collect();
+        let mut seen_ids: HashSet<String> = HashSet::new();
+        let mut out = self
+            .gem_page_profiles(&primary_rows, &skip, &mut seen_ids)
+            .await;
+
+        // If exclusions thinned the primary page below `limit`, backfill from
+        // at most one adjacent rotating page (never hydrate all 14 pages).
+        if out.len() < limit && pages > 1 {
+            let next_page = ((day + 1) % pages) + 1;
+            let extra_rows = if next_page == 1 {
+                Some(first.results)
+            } else {
+                self.get_json::<Page<ListItem>>(&url(next_page, all), LIST_TTL)
+                    .await
+                    .ok()
+                    .filter(|p| !p.results.is_empty())
+                    .map(|p| p.results)
+            };
+            if let Some(rows) = extra_rows {
+                out.extend(self.gem_page_profiles(&rows, &skip, &mut seen_ids).await);
+            }
+        }
+        out
+    }
+
+    /// "Hidden gems": well-rated movies few people voted on, at least a year
+    /// old, in both of the user's top two genres (any of the top three when
+    /// that finds too few); a different page each day.
+    pub(crate) async fn hidden_gems(
+        self: &Arc<Self>,
+        history: &[TasteTitle],
+        exclude: &HashSet<String>,
+        now: i64,
+        limit: usize,
+    ) -> Vec<Movie> {
+        let seen = self
+            .history_details(history, |t| t.kind == ContentKind::Movie && t.weight > 0.0)
+            .await;
+        let mut genre_weight: HashMap<u32, f32> = HashMap::new();
+        for (t, d) in &seen {
+            if let Details::Movie(m) = d {
+                for g in &m.genres {
+                    if let Ok(id) = u32::try_from(g.id) {
+                        *genre_weight.entry(id).or_default() += t.weight;
+                    }
+                }
+            }
+        }
+        let mut top: Vec<(u32, f32)> = genre_weight.into_iter().collect();
+        top.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let genres: Vec<u32> = top.into_iter().take(GEM_GENRES).map(|(g, _)| g).collect();
+        let mut skip: HashSet<String> = exclude.clone();
+        skip.extend(history.iter().map(|t| t.imdb_id.clone()));
+        self.discover_gem_candidates(&genres, &skip, now, limit)
             .await
             .into_iter()
-            .filter_map(|t| match t {
-                Title::Movie(m) if !skip.contains(m.imdb_id.as_str()) => Some(m),
-                _ => None,
-            })
+            .map(|(_, m)| m)
             .take(limit)
             .collect()
     }
@@ -270,14 +343,21 @@ mod tests {
             .into_iter()
             .map(|m| m.imdb_id)
             .collect();
-        assert_eq!(gems, ["tt0000031"]);
+        assert_eq!(gems[0], "tt0000031");
+        assert!(
+            !gems.iter().any(|id| id == "tt0000001"),
+            "watched title must stay excluded"
+        );
         let next: Vec<String> = p
             .hidden_gems(&history, &HashSet::new(), day0 + 86_400, 20)
             .await
             .into_iter()
             .map(|m| m.imdb_id)
             .collect();
-        assert_eq!(next, ["tt0000032"], "the next day shows the next page");
+        assert_eq!(
+            next[0], "tt0000032",
+            "the next day starts with the next page"
+        );
         let asked = canned.asked.lock().unwrap();
         let first = asked
             .iter()
@@ -327,5 +407,51 @@ mod tests {
         assert_eq!(gems.len(), 1);
         let asked = canned.asked.lock().unwrap();
         assert!(!asked.iter().any(|u| u.contains("with_genres")));
+    }
+
+    #[tokio::test]
+    async fn hidden_gem_candidates_rotate_over_14_pages_without_hydrating_all_and_backfill_once() {
+        let mut routes = vec![
+            // 280 results => 14 full pages (GEM_PAGES = 14).
+            (
+                "~/3/discover/movie page=1&".into(),
+                200,
+                page(&[101, 102], 280),
+            ),
+            ("~/3/discover/movie page=2&".into(), 200, page(&[201], 280)),
+            ("~/3/discover/movie page=6&".into(), 200, page(&[601], 280)),
+            ("~/3/discover/movie page=7&".into(), 200, page(&[701], 280)),
+        ];
+        for id in [101, 102, 201, 601, 701] {
+            routes.push((format!("/3/movie/{id}?"), 200, film(id, "2015-01-01", "")));
+        }
+        let (p, canned) = provider(routes).await;
+        // Day 0 mod 14 => page 1 (and backfills page 2 because limit=3 > 2).
+        let day0 = 14 * 86_400 * 1_500;
+        let g0: Vec<String> = p
+            .hidden_gem_candidates(&["Drama".into()], &HashSet::new(), day0, 3)
+            .await
+            .into_iter()
+            .map(|(prof, _)| prof.imdb_id)
+            .collect();
+        assert_eq!(g0, ["tt0000101", "tt0000102", "tt0000201"]);
+
+        // Day 5 mod 14 (6th day) => page 6 + backfill page 7, never pages 3..5 or 8..14.
+        let day5 = day0 + 5 * 86_400;
+        let g5: Vec<String> = p
+            .hidden_gem_candidates(
+                &["Drama".into()],
+                &HashSet::from(["tt0000601".to_owned()]),
+                day5,
+                2,
+            )
+            .await
+            .into_iter()
+            .map(|(prof, _)| prof.imdb_id)
+            .collect();
+        assert_eq!(g5, ["tt0000701"]);
+        let asked = canned.asked.lock().unwrap();
+        assert!(!asked.iter().any(|u| u.contains("page=10")));
+        assert!(!asked.iter().any(|u| u.contains("page=14")));
     }
 }
