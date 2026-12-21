@@ -304,6 +304,7 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
       build: (d) => _MobilePosterRail(
         title: context.l10n.homeTopPicks,
         items: [for (final r in d) r.movie],
+        trackActivity: true,
         subtitles: [
           for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
@@ -347,6 +348,7 @@ class _MobileForYouShowsSection extends ConsumerWidget {
       build: (d) => _MobileShowRail(
         title: context.l10n.homeSeriesForYou,
         items: [for (final r in d) r.show_],
+        trackActivity: true,
         subtitles: [
           for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
@@ -680,12 +682,14 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.trackActivity = false,
   });
 
   final String title;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
+  final bool trackActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -718,11 +722,11 @@ class _MobilePosterRail extends StatelessWidget {
                   rating: m.rating,
                   imdbId: m.imdbId,
                   onTap: () {
-                    if (hasSubtitles) pickActivity.note(m.imdbId, opened: true);
+                    if (trackActivity) pickActivity.note(m.imdbId, opened: true);
                     onTap(m);
                   },
                 );
-                return hasSubtitles ? VisiblePick(id: m.imdbId, child: card) : card;
+                return trackActivity ? VisiblePick(id: m.imdbId, child: card) : card;
               },
             ),
           ),
@@ -738,12 +742,14 @@ class _MobileShowRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.trackActivity = false,
   });
 
   final String title;
   final List<ShowItem> items;
   final ValueChanged<ShowItem> onTap;
   final List<String>? subtitles;
+  final bool trackActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -776,11 +782,11 @@ class _MobileShowRail extends StatelessWidget {
                   rating: s.rating,
                   imdbId: s.imdbId,
                   onTap: () {
-                    if (hasSubtitles) pickActivity.note(s.imdbId, opened: true);
+                    if (trackActivity) pickActivity.note(s.imdbId, opened: true);
                     onTap(s);
                   },
                 );
-                return hasSubtitles ? VisiblePick(id: s.imdbId, child: card) : card;
+                return trackActivity ? VisiblePick(id: s.imdbId, child: card) : card;
               },
             ),
           ),

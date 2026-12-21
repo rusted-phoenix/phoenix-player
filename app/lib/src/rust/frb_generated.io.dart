@@ -192,6 +192,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<RecHistoryItem> dco_decode_list_rec_history_item(dynamic raw);
+
+  @protected
   List<RecPreviewPick> dco_decode_list_rec_preview_pick(dynamic raw);
 
   @protected
@@ -308,6 +311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateFailure? dco_decode_opt_box_autoadd_update_failure(dynamic raw);
 
   @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -321,6 +327,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecApplyOutcome dco_decode_rec_apply_outcome(dynamic raw);
+
+  @protected
+  RecHistoryItem dco_decode_rec_history_item(dynamic raw);
+
+  @protected
+  RecHistoryPage dco_decode_rec_history_page(dynamic raw);
 
   @protected
   RecPreferences dco_decode_rec_preferences(dynamic raw);
@@ -651,6 +663,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<RecHistoryItem> sse_decode_list_rec_history_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RecPreviewPick> sse_decode_list_rec_preview_pick(
     SseDeserializer deserializer,
   );
@@ -805,6 +822,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -824,6 +844,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecApplyOutcome sse_decode_rec_apply_outcome(SseDeserializer deserializer);
+
+  @protected
+  RecHistoryItem sse_decode_rec_history_item(SseDeserializer deserializer);
+
+  @protected
+  RecHistoryPage sse_decode_rec_history_page(SseDeserializer deserializer);
 
   @protected
   RecPreferences sse_decode_rec_preferences(SseDeserializer deserializer);
@@ -1247,6 +1273,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rec_history_item(
+    List<RecHistoryItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_rec_preview_pick(
     List<RecPreviewPick> self,
     SseSerializer serializer,
@@ -1442,6 +1474,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
@@ -1468,6 +1503,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_rec_apply_outcome(
     RecApplyOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_history_item(
+    RecHistoryItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_history_page(
+    RecHistoryPage self,
     SseSerializer serializer,
   );
 

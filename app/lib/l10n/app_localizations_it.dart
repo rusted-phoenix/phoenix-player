@@ -3366,4 +3366,170 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get recNoticeError => 'Salvataggio non riuscito. Riprova.';
+
+  @override
+  String get recRecency => 'Recenza della visione';
+
+  @override
+  String get recRecencyDesc =>
+      'Privilegia i gusti di sempre o ciò che hai visto di recente.';
+
+  @override
+  String get recRecencyLongTerm2 => 'Soprattutto storico';
+
+  @override
+  String get recRecencyLongTerm1 => 'Più storico';
+
+  @override
+  String get recRecencyRecent1 => 'Più recente';
+
+  @override
+  String get recRecencyRecent2 => 'Soprattutto recente';
+
+  @override
+  String get recIntoMovies => 'Serie che guidano i film';
+
+  @override
+  String get recIntoMoviesDesc =>
+      'Quanto le serie viste influenzano i film consigliati.';
+
+  @override
+  String get recIntoShows => 'Film che guidano le serie';
+
+  @override
+  String get recIntoShowsDesc =>
+      'Quanto i film visti influenzano le serie consigliate.';
+
+  @override
+  String get recHistoryTitle => 'Scelte sulla cronologia';
+
+  @override
+  String get recHistorySubtitle =>
+      'Fissa i preferiti per dar loro più peso o ignora titoli visti per altri.';
+
+  @override
+  String get recHistoryManage => 'Gestisci cronologia';
+
+  @override
+  String get recHistorySearchHint => 'Cerca nella libreria…';
+
+  @override
+  String get recHistoryFilterAll => 'Tutti';
+
+  @override
+  String get recHistoryFilterPinned => 'Fissati';
+
+  @override
+  String get recHistoryFilterIgnored => 'Ignorati';
+
+  @override
+  String get recHistoryActionNormal => 'Normale';
+
+  @override
+  String get recHistoryActionPin => 'Fissa';
+
+  @override
+  String get recHistoryActionIgnore => 'Ignora';
+
+  @override
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  ) {
+    return '$moviePins/$maxPins film fissati · $showPins/$maxPins serie fissate · $ignored ignorati';
+  }
+
+  @override
+  String get recHistoryEmpty => 'Ancora nulla nella tua libreria.';
+
+  @override
+  String get recHistoryNoMatches => 'Nessun titolo corrisponde ai filtri.';
+
+  @override
+  String get recHistoryOriginFavorite => 'Preferito';
+
+  @override
+  String get recHistoryOriginWatched => 'Visto';
+
+  @override
+  String get recHistoryOriginEpisodes => 'Episodi visti';
+
+  @override
+  String get recHistoryOriginProgress => 'In corso';
+
+  @override
+  String get recHistoryOriginStale => 'Non in libreria';
+
+  @override
+  String get recHistoryHiddenBadge => 'Nascosto';
+
+  @override
+  String get recHistoryHiddenNote =>
+      'I titoli nascosti con «Non mi interessa» restano esclusi anche se fissati.';
+
+  @override
+  String get recHistoryLoadMore => 'Mostra altri';
+
+  @override
+  String get recRestoreConfirmTitle =>
+      'Ripristinare le impostazioni predefinite?';
+
+  @override
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores) {
+    return 'Prepara i valori predefiniti e rimuove $weightOverrides modifiche ai pesi, $pins titoli fissati e $ignores ignorati. Applica per salvare.';
+  }
+
+  @override
+  String get recDiscardTitle => 'Scartare le modifiche non salvate?';
+
+  @override
+  String get recDiscardBody =>
+      'Hai impostazioni dei consigli non salvate. Uscire senza applicare?';
+
+  @override
+  String get recDiscardAction => 'Scarta';
+
+  @override
+  String get recKeepEditing => 'Continua a modificare';
+
+  @override
+  String recPreviewMovedUp(int places) {
+    return '+$places';
+  }
+
+  @override
+  String recPreviewMovedDown(int places) {
+    return '−$places';
+  }
+
+  @override
+  String get recPreviewNew => 'Nuovo';
+
+  @override
+  String recPreviewCoverage(int profiled, int eligible) {
+    return 'Usa $profiled di $eligible titoli nella cache locale.';
+  }
+
+  @override
+  String recPreviewCoveragePending(int profiled, int eligible, int pending) {
+    return 'Usa $profiled di $eligible titoli nella cache locale ($pending arriveranno ai prossimi aggiornamenti).';
+  }
+
+  @override
+  String recNoticeTooManyPinsMovies(int maxPins) {
+    return 'Puoi fissare al massimo $maxPins film.';
+  }
+
+  @override
+  String recNoticeTooManyPinsShows(int maxPins) {
+    return 'Puoi fissare al massimo $maxPins serie.';
+  }
+
+  @override
+  String get recNoticeTooManyChoices => 'Troppi titoli fissati o ignorati.';
+
+  @override
+  String get recWhyTitle => 'Perché questo consiglio';
 }

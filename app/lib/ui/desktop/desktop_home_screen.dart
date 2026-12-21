@@ -237,6 +237,7 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeTopPicks,
         movies: [for (final r in d) r.movie],
+        trackActivity: true,
         subtitles: [
           for (final r in d)
             pickReasonShort(
@@ -305,6 +306,7 @@ class _HomeForYouShowsSection extends ConsumerWidget {
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeSeriesForYou,
         shows: [for (final r in d) r.show_],
+        trackActivity: true,
         subtitles: [
           for (final r in d)
             pickReasonShort(
@@ -938,6 +940,7 @@ class _HorizontalMovieRow extends StatefulWidget {
     required this.ref,
     this.subtitles,
     this.subtitleTooltips,
+    this.trackActivity = false,
   });
 
   final String kicker;
@@ -952,6 +955,10 @@ class _HorizontalMovieRow extends StatefulWidget {
 
   /// Per-card hover text for [subtitles] (their long form).
   final List<String>? subtitleTooltips;
+
+  /// Explicit opt-in for impression and open feedback tracking (personal Home
+  /// rows only; never inferred from [subtitles]).
+  final bool trackActivity;
 
   @override
   State<_HorizontalMovieRow> createState() => _HorizontalMovieRowState();
@@ -1020,7 +1027,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
                   onTap: () {
-                    if (custom != null) pickActivity.note(m.imdbId, opened: true);
+                    if (widget.trackActivity) pickActivity.note(m.imdbId, opened: true);
                     context.push('/movie', extra: m);
                   },
                   onToggleFavorite: () => widget.ref
@@ -1031,7 +1038,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                       .toggleWatched(LibraryEntry.movie(m)),
                 ),
               );
-              return custom != null ? VisiblePick(id: m.imdbId, child: card) : card;
+              return widget.trackActivity ? VisiblePick(id: m.imdbId, child: card) : card;
             },
           ),
         ),
@@ -1394,6 +1401,7 @@ class _HorizontalShowRow extends StatefulWidget {
     required this.ref,
     this.subtitles,
     this.subtitleTooltips,
+    this.trackActivity = false,
   });
 
   final String kicker;
@@ -1407,6 +1415,10 @@ class _HorizontalShowRow extends StatefulWidget {
 
   /// Per-card hover text for [subtitles] (their long form).
   final List<String>? subtitleTooltips;
+
+  /// Explicit opt-in for impression and open feedback tracking (personal Home
+  /// rows only; never inferred from [subtitles]).
+  final bool trackActivity;
 
   @override
   State<_HorizontalShowRow> createState() => _HorizontalShowRowState();
@@ -1477,7 +1489,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   isFavorite: widget.library.isFavorite(s.imdbId),
                   isWatched: widget.library.isWatched(s.imdbId),
                   onTap: () {
-                    if (custom != null) pickActivity.note(s.imdbId, opened: true);
+                    if (widget.trackActivity) pickActivity.note(s.imdbId, opened: true);
                     context.push('/show', extra: s);
                   },
                   onToggleFavorite: () => widget.ref
@@ -1488,7 +1500,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                       .toggleWatched(LibraryEntry.show(s)),
                 ),
               );
-              return custom != null ? VisiblePick(id: s.imdbId, child: card) : card;
+              return widget.trackActivity ? VisiblePick(id: s.imdbId, child: card) : card;
             },
           ),
         ),

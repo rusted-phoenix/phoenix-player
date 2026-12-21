@@ -303,8 +303,46 @@ pub struct RecPreview {
     /// History titles the draft learns from, and how many had metadata here.
     pub history_selected: u32,
     pub history_profiled: u32,
+    /// Full history coverage breakdown for honest partial-cache reporting.
+    pub history_considered: u32,
+    pub history_eligible: u32,
+    pub history_unavailable: u32,
+    pub history_pending: u32,
     /// Candidates the frozen pool holds.
     pub candidates: u32,
+}
+
+/// One local history item for Settings → Recommendations → History choices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecHistoryItem {
+    pub imdb_id: String,
+    /// Display title from the local library, or empty when stale / episode-only without title.
+    pub title: String,
+    /// True for series, false for movies (or unknown stale ids when `known_kind` is false).
+    pub is_show: bool,
+    /// False when the id is only present as a stale pin/ignore no longer in the library.
+    pub known_kind: bool,
+    /// Strongest local origin: `favorite`, `watched`, `episodes`, `in_progress`, or `stale`.
+    pub origin: String,
+    /// Most recent known activity timestamp (Unix seconds), if any.
+    pub activity_at: Option<i64>,
+    /// Current recommendation choice: `normal`, `pin`, or `ignore`.
+    pub action: String,
+    /// True when the title is hidden via "Not interested" (separate from Pin/Ignore).
+    pub hidden: bool,
+    /// True when the title exists in the local library (false for stale pin/ignore ids).
+    pub available_locally: bool,
+}
+
+/// One page of local history entries for the History choices editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecHistoryPage {
+    pub items: Vec<RecHistoryItem>,
+    pub total: u32,
+    pub next_cursor: Option<u32>,
+    pub pinned_movies: u32,
+    pub pinned_shows: u32,
+    pub ignored_total: u32,
 }
 
 fn to_u32(n: usize) -> u32 {
@@ -348,6 +386,10 @@ fn preview_out(
         picks,
         history_selected: to_u32(r.selected),
         history_profiled: to_u32(r.profiled),
+        history_considered: to_u32(r.coverage.considered),
+        history_eligible: to_u32(r.coverage.eligible),
+        history_unavailable: to_u32(r.coverage.unavailable),
+        history_pending: to_u32(r.coverage.pending),
         candidates: to_u32(r.candidates),
     }
 }
@@ -361,6 +403,10 @@ fn status_only(handle: i64, request: i64, status: &str, code: Option<&str>) -> R
         picks: Vec::new(),
         history_selected: 0,
         history_profiled: 0,
+        history_considered: 0,
+        history_eligible: 0,
+        history_unavailable: 0,
+        history_pending: 0,
         candidates: 0,
     }
 }
@@ -408,8 +454,19 @@ pub async fn preview_recommendations(
     let Some(prefs) = prefs_in(&draft) else {
         return Ok(status_only(handle, request, "invalid", Some("bad_step")));
     };
-    // Pin limits need the library's kinds; the content-signal rule doesn't.
-    if let Err(e) = prefs.validate(|_| None) {
+    // Validate against actual library kinds so pin limits per kind surface in preview too.
+    let library_kinds: std::collections::HashMap<String, phoenix_store::MediaKind> =
+        super::discover::library_history_from(st.store.as_ref())
+            .into_iter()
+            .map(|e| {
+                let mk = match e.kind {
+                    ContentKind::Movie => phoenix_store::MediaKind::Movie,
+                    ContentKind::Show => phoenix_store::MediaKind::Show,
+                };
+                (e.imdb_id, mk)
+            })
+            .collect();
+    if let Err(e) = prefs.validate(|id| library_kinds.get(id).copied()) {
         return Ok(status_only(
             handle,
             request,
@@ -428,6 +485,212 @@ pub async fn preview_recommendations(
 #[flutter_rust_bridge::frb(sync)]
 pub fn end_recommendation_preview(handle: i64) {
     crate::previews::close(handle);
+}
+
+/// Lists local library history and any stale pinned/ignored ids for the
+/// Recommendations History editor. Purely local (zero network calls), stable
+/// order with IMDb-id tie-break, supports live draft `pinned`/`ignored`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recommendation_history(
+    query: String,
+    kind: String,
+    action: String,
+    cursor: u32,
+    page_size: u32,
+    draft_pinned: Option<Vec<String>>,
+    draft_ignored: Option<Vec<String>>,
+) -> Result<RecHistoryPage> {
+    let store = &state()?.store;
+    Ok(history_page_from(
+        store.as_ref(),
+        &query,
+        &kind,
+        &action,
+        cursor,
+        page_size,
+        draft_pinned.as_deref(),
+        draft_ignored.as_deref(),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn history_page_from(
+    store: &impl AppStore,
+    query: &str,
+    kind_filter: &str,
+    action_filter: &str,
+    cursor: u32,
+    page_size: u32,
+    draft_pinned: Option<&[String]>,
+    draft_ignored: Option<&[String]>,
+) -> RecHistoryPage {
+    use std::collections::{HashMap, HashSet};
+
+    let saved = store.recommendation_preferences();
+    let pinned: HashSet<String> = match draft_pinned {
+        Some(ids) => ids.iter().map(|s| s.trim().to_owned()).collect(),
+        None => saved
+            .actions
+            .iter()
+            .filter(|(_, a)| **a == HistoryAction::Pin)
+            .map(|(id, _)| id.clone())
+            .collect(),
+    };
+    let ignored: HashSet<String> = match draft_ignored {
+        Some(ids) => ids.iter().map(|s| s.trim().to_owned()).collect(),
+        None => saved
+            .actions
+            .iter()
+            .filter(|(_, a)| **a == HistoryAction::Ignore)
+            .map(|(id, _)| id.clone())
+            .collect(),
+    };
+    let hidden: HashSet<String> = store.hidden_recommendations().into_iter().collect();
+
+    let action_of = |id: &str| -> &'static str {
+        if ignored.contains(id) {
+            "ignore"
+        } else if pinned.contains(id) {
+            "pin"
+        } else {
+            "normal"
+        }
+    };
+
+    let entries = super::discover::library_history_from(store);
+    let mut by_id: HashMap<String, RecHistoryItem> = HashMap::with_capacity(entries.len() + 16);
+    let mut pinned_movies = 0usize;
+    let mut pinned_shows = 0usize;
+
+    for e in entries {
+        let act = action_of(&e.imdb_id);
+        let is_show = e.kind == ContentKind::Show;
+        if act == "pin" {
+            if is_show {
+                pinned_shows += 1;
+            } else {
+                pinned_movies += 1;
+            }
+        }
+        let origin = if e.signals.favorite {
+            "favorite"
+        } else if e.signals.watched {
+            "watched"
+        } else if e.signals.episodes_watched > 0 {
+            "episodes"
+        } else {
+            "in_progress"
+        };
+        let activity_at = if e.signals.last_activity > 0 {
+            Some(e.signals.last_activity)
+        } else {
+            None
+        };
+        let is_hidden = hidden.contains(&e.imdb_id);
+        by_id.insert(
+            e.imdb_id.clone(),
+            RecHistoryItem {
+                imdb_id: e.imdb_id,
+                title: e.title,
+                is_show,
+                known_kind: true,
+                origin: origin.to_owned(),
+                activity_at,
+                action: act.to_owned(),
+                hidden: is_hidden,
+                available_locally: true,
+            },
+        );
+    }
+
+    // Surface stale pinned/ignored ids so users can inspect and clear them even
+    // after removing a title from their library.
+    for id in pinned.iter().chain(ignored.iter()) {
+        if id.is_empty() || by_id.contains_key(id) {
+            continue;
+        }
+        let act = action_of(id);
+        let is_hidden = hidden.contains(id);
+        by_id.insert(
+            id.clone(),
+            RecHistoryItem {
+                imdb_id: id.clone(),
+                title: String::new(),
+                is_show: false,
+                known_kind: false,
+                origin: "stale".to_owned(),
+                activity_at: None,
+                action: act.to_owned(),
+                hidden: is_hidden,
+                available_locally: false,
+            },
+        );
+    }
+
+    let q = query.trim().to_lowercase();
+    let kind_norm = kind_filter.trim().to_lowercase();
+    let action_norm = action_filter.trim().to_lowercase();
+
+    let mut items: Vec<RecHistoryItem> = by_id
+        .into_values()
+        .filter(|item| {
+            if !q.is_empty()
+                && !item.title.to_lowercase().contains(&q)
+                && !item.imdb_id.to_lowercase().contains(&q)
+            {
+                return false;
+            }
+            match kind_norm.as_str() {
+                "movie" | "movies" if !item.known_kind || item.is_show => return false,
+                "show" | "shows" | "series" if !item.known_kind || !item.is_show => return false,
+                _ => {}
+            }
+            match action_norm.as_str() {
+                "pin" | "pinned" if item.action != "pin" => return false,
+                "ignore" | "ignored" if item.action != "ignore" => return false,
+                "normal" if item.action != "normal" => return false,
+                _ => {}
+            }
+            true
+        })
+        .collect();
+
+    let action_rank = |a: &str| match a {
+        "pin" => 0u8,
+        "ignore" => 1u8,
+        _ => 2u8,
+    };
+    items.sort_unstable_by(|a, b| {
+        action_rank(&a.action)
+            .cmp(&action_rank(&b.action))
+            .then_with(|| match (b.activity_at, a.activity_at) {
+                (Some(tb), Some(ta)) => tb.cmp(&ta),
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
+            .then_with(|| a.imdb_id.cmp(&b.imdb_id))
+    });
+
+    let total = to_u32(items.len());
+    let start = usize::try_from(cursor).unwrap_or(usize::MAX);
+    let size = usize::try_from(page_size.clamp(1, 100)).unwrap_or(20);
+    let page: Vec<RecHistoryItem> = items.into_iter().skip(start).take(size).collect();
+    let next_offset = start.saturating_add(page.len());
+    let next_cursor = if next_offset < usize::try_from(total).unwrap_or(usize::MAX) {
+        Some(to_u32(next_offset))
+    } else {
+        None
+    };
+
+    RecHistoryPage {
+        items: page,
+        total,
+        next_cursor,
+        pinned_movies: to_u32(pinned_movies),
+        pinned_shows: to_u32(pinned_shows),
+        ignored_total: to_u32(ignored.len()),
+    }
 }
 
 #[cfg(test)]
@@ -493,6 +756,107 @@ mod tests {
         let r = apply_blocking(&store, 1, &off).unwrap();
         assert_eq!(r.code.as_deref(), Some("no_content_signal_movies"));
         assert_eq!(store.recommendation_preferences().revision, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_page_searches_filters_surfaces_stale_pins_and_paginates_deterministically() {
+        let (store, dir) = temp_store("history");
+        let movie_a = phoenix_store::StoredMedia {
+            imdb_id: "tt0000010".into(),
+            kind: phoenix_store::MediaKind::Movie,
+            title: "Starlight".into(),
+            year: Some(2020),
+            poster: None,
+            fanart: None,
+            rating: Some(8.0),
+            num_seasons: 0,
+            added_at: 2_000,
+        };
+        let movie_b = phoenix_store::StoredMedia {
+            imdb_id: "tt0000011".into(),
+            kind: phoenix_store::MediaKind::Movie,
+            title: "Nightfall".into(),
+            year: Some(2021),
+            poster: None,
+            fanart: None,
+            rating: Some(7.5),
+            num_seasons: 0,
+            added_at: 3_000,
+        };
+        let show_a = phoenix_store::StoredMedia {
+            imdb_id: "tt0000020".into(),
+            kind: phoenix_store::MediaKind::Show,
+            title: "Star City".into(),
+            year: Some(2022),
+            poster: None,
+            fanart: None,
+            rating: Some(8.2),
+            num_seasons: 0,
+            added_at: 4_000,
+        };
+        store.toggle_favorite(movie_a).unwrap();
+        store.toggle_watched(movie_b).unwrap();
+        store.toggle_favorite(show_a).unwrap();
+        store.set_recommendation_hidden("tt0000011", true).unwrap();
+
+        let draft_pinned = vec!["tt0000010".into(), "tt9999999".into()];
+        let draft_ignored = vec!["tt0000020".into()];
+
+        let all = history_page_from(
+            &store,
+            "",
+            "all",
+            "all",
+            0,
+            2,
+            Some(&draft_pinned),
+            Some(&draft_ignored),
+        );
+        assert_eq!(all.total, 4);
+        assert_eq!(all.pinned_movies, 1);
+        assert_eq!(all.pinned_shows, 0);
+        assert_eq!(all.ignored_total, 1);
+        assert_eq!(all.items.len(), 2);
+        assert_eq!(all.next_cursor, Some(2));
+        // Pinned items come first (local with activity_at before stale without date).
+        assert_eq!(all.items[0].imdb_id, "tt0000010");
+        assert_eq!(all.items[0].action, "pin");
+        assert!(all.items[0].available_locally);
+        assert_eq!(all.items[1].imdb_id, "tt9999999");
+        assert_eq!(all.items[1].action, "pin");
+        assert_eq!(all.items[1].origin, "stale");
+        assert!(!all.items[1].available_locally);
+
+        let page2 = history_page_from(
+            &store,
+            "",
+            "all",
+            "all",
+            2,
+            2,
+            Some(&draft_pinned),
+            Some(&draft_ignored),
+        );
+        assert_eq!(page2.items.len(), 2);
+        assert_eq!(page2.next_cursor, None);
+        assert_eq!(page2.items[0].imdb_id, "tt0000020");
+        assert_eq!(page2.items[0].action, "ignore");
+        assert_eq!(page2.items[1].imdb_id, "tt0000011");
+        assert!(page2.items[1].hidden);
+
+        let search = history_page_from(
+            &store,
+            "star",
+            "show",
+            "ignore",
+            0,
+            20,
+            Some(&draft_pinned),
+            Some(&draft_ignored),
+        );
+        assert_eq!(search.total, 1);
+        assert_eq!(search.items[0].imdb_id, "tt0000020");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

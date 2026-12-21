@@ -520,7 +520,7 @@ void main() {
 
       // Down past the last row stays in Playback (it used to land on a section
       // in the list and switch to it).
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown);
       }
       expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
@@ -566,7 +566,7 @@ void main() {
       );
       unawaited(router.push('/settings'));
       await tester.pumpAndSettle();
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown);
       }
       await tester.pumpAndSettle();
@@ -659,7 +659,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 7; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown); // Storage & cache
       }
       expect(find.text('Clear cache'), findsOneWidget);

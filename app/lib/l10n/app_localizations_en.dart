@@ -3334,4 +3334,169 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recNoticeError => 'Couldn\'t save. Try again.';
+
+  @override
+  String get recRecency => 'Watching recency';
+
+  @override
+  String get recRecencyDesc =>
+      'Favor long-term favorites or what you watched lately.';
+
+  @override
+  String get recRecencyLongTerm2 => 'Mostly long-term';
+
+  @override
+  String get recRecencyLongTerm1 => 'More long-term';
+
+  @override
+  String get recRecencyRecent1 => 'More recent';
+
+  @override
+  String get recRecencyRecent2 => 'Mostly recent';
+
+  @override
+  String get recIntoMovies => 'Series shaping movie picks';
+
+  @override
+  String get recIntoMoviesDesc =>
+      'How much series you watch influence movie picks.';
+
+  @override
+  String get recIntoShows => 'Movies shaping series picks';
+
+  @override
+  String get recIntoShowsDesc =>
+      'How much movies you watch influence series picks.';
+
+  @override
+  String get recHistoryTitle => 'History choices';
+
+  @override
+  String get recHistorySubtitle =>
+      'Pin favorites to emphasize them, or ignore titles watched for someone else.';
+
+  @override
+  String get recHistoryManage => 'Manage history';
+
+  @override
+  String get recHistorySearchHint => 'Search your library…';
+
+  @override
+  String get recHistoryFilterAll => 'All';
+
+  @override
+  String get recHistoryFilterPinned => 'Pinned';
+
+  @override
+  String get recHistoryFilterIgnored => 'Ignored';
+
+  @override
+  String get recHistoryActionNormal => 'Normal';
+
+  @override
+  String get recHistoryActionPin => 'Pin';
+
+  @override
+  String get recHistoryActionIgnore => 'Ignore';
+
+  @override
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  ) {
+    return '$moviePins/$maxPins movies pinned · $showPins/$maxPins series pinned · $ignored ignored';
+  }
+
+  @override
+  String get recHistoryEmpty => 'Nothing in your library yet.';
+
+  @override
+  String get recHistoryNoMatches => 'No titles match these filters.';
+
+  @override
+  String get recHistoryOriginFavorite => 'Favorite';
+
+  @override
+  String get recHistoryOriginWatched => 'Watched';
+
+  @override
+  String get recHistoryOriginEpisodes => 'Watched episodes';
+
+  @override
+  String get recHistoryOriginProgress => 'In progress';
+
+  @override
+  String get recHistoryOriginStale => 'Not in library';
+
+  @override
+  String get recHistoryHiddenBadge => 'Hidden';
+
+  @override
+  String get recHistoryHiddenNote =>
+      'Titles hidden via Not interested stay out of picks even if pinned.';
+
+  @override
+  String get recHistoryLoadMore => 'Show more';
+
+  @override
+  String get recRestoreConfirmTitle => 'Restore default recommendations?';
+
+  @override
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores) {
+    return 'This stages defaults and clears $weightOverrides weight overrides, $pins pinned titles and $ignores ignored titles. Apply to save.';
+  }
+
+  @override
+  String get recDiscardTitle => 'Discard unsaved changes?';
+
+  @override
+  String get recDiscardBody =>
+      'You have unsaved recommendation settings. Leave without applying?';
+
+  @override
+  String get recDiscardAction => 'Discard';
+
+  @override
+  String get recKeepEditing => 'Keep editing';
+
+  @override
+  String recPreviewMovedUp(int places) {
+    return 'Up $places';
+  }
+
+  @override
+  String recPreviewMovedDown(int places) {
+    return 'Down $places';
+  }
+
+  @override
+  String get recPreviewNew => 'New';
+
+  @override
+  String recPreviewCoverage(int profiled, int eligible) {
+    return 'Using $profiled of $eligible cached library titles.';
+  }
+
+  @override
+  String recPreviewCoveragePending(int profiled, int eligible, int pending) {
+    return 'Using $profiled of $eligible library titles cached locally ($pending will load on later refreshes).';
+  }
+
+  @override
+  String recNoticeTooManyPinsMovies(int maxPins) {
+    return 'At most $maxPins movies can be pinned.';
+  }
+
+  @override
+  String recNoticeTooManyPinsShows(int maxPins) {
+    return 'At most $maxPins series can be pinned.';
+  }
+
+  @override
+  String get recNoticeTooManyChoices => 'Too many pinned or ignored titles.';
+
+  @override
+  String get recWhyTitle => 'Why this pick';
 }

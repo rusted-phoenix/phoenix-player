@@ -3382,4 +3382,169 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get recNoticeError => 'Échec de l\'enregistrement. Réessayez.';
+
+  @override
+  String get recRecency => 'Récence du visionnage';
+
+  @override
+  String get recRecencyDesc =>
+      'Privilégier les goûts durables ou ce que vous avez vu récemment.';
+
+  @override
+  String get recRecencyLongTerm2 => 'Surtout durable';
+
+  @override
+  String get recRecencyLongTerm1 => 'Plutôt durable';
+
+  @override
+  String get recRecencyRecent1 => 'Plutôt récent';
+
+  @override
+  String get recRecencyRecent2 => 'Surtout récent';
+
+  @override
+  String get recIntoMovies => 'Séries influençant les films';
+
+  @override
+  String get recIntoMoviesDesc =>
+      'Poids des séries regardées dans vos suggestions de films.';
+
+  @override
+  String get recIntoShows => 'Films influençant les séries';
+
+  @override
+  String get recIntoShowsDesc =>
+      'Poids des films regardés dans vos suggestions de séries.';
+
+  @override
+  String get recHistoryTitle => 'Choix d\'historique';
+
+  @override
+  String get recHistorySubtitle =>
+      'Épinglez des favoris ou ignorez des titres vus pour quelqu\'un d\'autre.';
+
+  @override
+  String get recHistoryManage => 'Gérer l\'historique';
+
+  @override
+  String get recHistorySearchHint => 'Rechercher dans la bibliothèque…';
+
+  @override
+  String get recHistoryFilterAll => 'Tous';
+
+  @override
+  String get recHistoryFilterPinned => 'Épinglés';
+
+  @override
+  String get recHistoryFilterIgnored => 'Ignorés';
+
+  @override
+  String get recHistoryActionNormal => 'Normal';
+
+  @override
+  String get recHistoryActionPin => 'Épingler';
+
+  @override
+  String get recHistoryActionIgnore => 'Ignorer';
+
+  @override
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  ) {
+    return '$moviePins/$maxPins films épinglés · $showPins/$maxPins séries épinglées · $ignored ignorés';
+  }
+
+  @override
+  String get recHistoryEmpty => 'Rien dans votre bibliothèque pour l\'instant.';
+
+  @override
+  String get recHistoryNoMatches => 'Aucun titre ne correspond à ces filtres.';
+
+  @override
+  String get recHistoryOriginFavorite => 'Favori';
+
+  @override
+  String get recHistoryOriginWatched => 'Vu';
+
+  @override
+  String get recHistoryOriginEpisodes => 'Épisodes vus';
+
+  @override
+  String get recHistoryOriginProgress => 'En cours';
+
+  @override
+  String get recHistoryOriginStale => 'Absent de la bibliothèque';
+
+  @override
+  String get recHistoryHiddenBadge => 'Masqué';
+
+  @override
+  String get recHistoryHiddenNote =>
+      'Les titres masqués via « Pas intéressé » restent exclus même épinglés.';
+
+  @override
+  String get recHistoryLoadMore => 'Afficher plus';
+
+  @override
+  String get recRestoreConfirmTitle => 'Rétablir les réglages par défaut ?';
+
+  @override
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores) {
+    return 'Prépare les valeurs par défaut et efface $weightOverrides réglages modifiés, $pins titres épinglés et $ignores ignorés. Appliquez pour enregistrer.';
+  }
+
+  @override
+  String get recDiscardTitle => 'Abandonner les modifications ?';
+
+  @override
+  String get recDiscardBody =>
+      'Vous avez des réglages non enregistrés. Quitter sans appliquer ?';
+
+  @override
+  String get recDiscardAction => 'Abandonner';
+
+  @override
+  String get recKeepEditing => 'Continuer';
+
+  @override
+  String recPreviewMovedUp(int places) {
+    return '+$places';
+  }
+
+  @override
+  String recPreviewMovedDown(int places) {
+    return '−$places';
+  }
+
+  @override
+  String get recPreviewNew => 'Nouveau';
+
+  @override
+  String recPreviewCoverage(int profiled, int eligible) {
+    return 'Utilise $profiled sur $eligible titres en cache local.';
+  }
+
+  @override
+  String recPreviewCoveragePending(int profiled, int eligible, int pending) {
+    return 'Utilise $profiled sur $eligible titres en cache local ($pending seront chargés plus tard).';
+  }
+
+  @override
+  String recNoticeTooManyPinsMovies(int maxPins) {
+    return 'Vous pouvez épingler au plus $maxPins films.';
+  }
+
+  @override
+  String recNoticeTooManyPinsShows(int maxPins) {
+    return 'Vous pouvez épingler au plus $maxPins séries.';
+  }
+
+  @override
+  String get recNoticeTooManyChoices => 'Trop de titres épinglés ou ignorés.';
+
+  @override
+  String get recWhyTitle => 'Pourquoi ce choix';
 }

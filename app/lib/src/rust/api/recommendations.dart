@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `engine_settings`, `invalid_code`, `prefs_in`, `prefs_out`, `preview_out`, `status_only`, `to_u32`, `weights_in`, `weights_out`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `engine_settings`, `history_page_from`, `invalid_code`, `prefs_in`, `prefs_out`, `preview_out`, `status_only`, `to_u32`, `weights_in`, `weights_out`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Saved preferences, defaults and limits for the editor.
 RecSettingsInfo recommendationSettings() =>
@@ -53,6 +53,27 @@ void endRecommendationPreview({required PlatformInt64 handle}) => RustLib
     .api
     .crateApiRecommendationsEndRecommendationPreview(handle: handle);
 
+/// Lists local library history and any stale pinned/ignored ids for the
+/// Recommendations History editor. Purely local (zero network calls), stable
+/// order with IMDb-id tie-break, supports live draft `pinned`/`ignored`.
+RecHistoryPage recommendationHistory({
+  required String query,
+  required String kind,
+  required String action,
+  required int cursor,
+  required int pageSize,
+  List<String>? draftPinned,
+  List<String>? draftIgnored,
+}) => RustLib.instance.api.crateApiRecommendationsRecommendationHistory(
+  query: query,
+  kind: kind,
+  action: action,
+  cursor: cursor,
+  pageSize: pageSize,
+  draftPinned: draftPinned,
+  draftIgnored: draftIgnored,
+);
+
 /// Result of [`apply_recommendation_preferences`].
 class RecApplyOutcome {
   /// `saved`, `conflict`, `invalid` or `newer`.
@@ -83,6 +104,114 @@ class RecApplyOutcome {
           status == other.status &&
           code == other.code &&
           current == other.current;
+}
+
+/// One local history item for Settings → Recommendations → History choices.
+class RecHistoryItem {
+  final String imdbId;
+
+  /// Display title from the local library, or empty when stale / episode-only without title.
+  final String title;
+
+  /// True for series, false for movies (or unknown stale ids when `known_kind` is false).
+  final bool isShow;
+
+  /// False when the id is only present as a stale pin/ignore no longer in the library.
+  final bool knownKind;
+
+  /// Strongest local origin: `favorite`, `watched`, `episodes`, `in_progress`, or `stale`.
+  final String origin;
+
+  /// Most recent known activity timestamp (Unix seconds), if any.
+  final PlatformInt64? activityAt;
+
+  /// Current recommendation choice: `normal`, `pin`, or `ignore`.
+  final String action;
+
+  /// True when the title is hidden via "Not interested" (separate from Pin/Ignore).
+  final bool hidden;
+
+  /// True when the title exists in the local library (false for stale pin/ignore ids).
+  final bool availableLocally;
+
+  const RecHistoryItem({
+    required this.imdbId,
+    required this.title,
+    required this.isShow,
+    required this.knownKind,
+    required this.origin,
+    this.activityAt,
+    required this.action,
+    required this.hidden,
+    required this.availableLocally,
+  });
+
+  @override
+  int get hashCode =>
+      imdbId.hashCode ^
+      title.hashCode ^
+      isShow.hashCode ^
+      knownKind.hashCode ^
+      origin.hashCode ^
+      activityAt.hashCode ^
+      action.hashCode ^
+      hidden.hashCode ^
+      availableLocally.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecHistoryItem &&
+          runtimeType == other.runtimeType &&
+          imdbId == other.imdbId &&
+          title == other.title &&
+          isShow == other.isShow &&
+          knownKind == other.knownKind &&
+          origin == other.origin &&
+          activityAt == other.activityAt &&
+          action == other.action &&
+          hidden == other.hidden &&
+          availableLocally == other.availableLocally;
+}
+
+/// One page of local history entries for the History choices editor.
+class RecHistoryPage {
+  final List<RecHistoryItem> items;
+  final int total;
+  final int? nextCursor;
+  final int pinnedMovies;
+  final int pinnedShows;
+  final int ignoredTotal;
+
+  const RecHistoryPage({
+    required this.items,
+    required this.total,
+    this.nextCursor,
+    required this.pinnedMovies,
+    required this.pinnedShows,
+    required this.ignoredTotal,
+  });
+
+  @override
+  int get hashCode =>
+      items.hashCode ^
+      total.hashCode ^
+      nextCursor.hashCode ^
+      pinnedMovies.hashCode ^
+      pinnedShows.hashCode ^
+      ignoredTotal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecHistoryPage &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          total == other.total &&
+          nextCursor == other.nextCursor &&
+          pinnedMovies == other.pinnedMovies &&
+          pinnedShows == other.pinnedShows &&
+          ignoredTotal == other.ignoredTotal;
 }
 
 /// The whole preference set, as saved or as a draft.
@@ -168,6 +297,12 @@ class RecPreview {
   final int historySelected;
   final int historyProfiled;
 
+  /// Full history coverage breakdown for honest partial-cache reporting.
+  final int historyConsidered;
+  final int historyEligible;
+  final int historyUnavailable;
+  final int historyPending;
+
   /// Candidates the frozen pool holds.
   final int candidates;
 
@@ -179,6 +314,10 @@ class RecPreview {
     required this.picks,
     required this.historySelected,
     required this.historyProfiled,
+    required this.historyConsidered,
+    required this.historyEligible,
+    required this.historyUnavailable,
+    required this.historyPending,
     required this.candidates,
   });
 
@@ -191,6 +330,10 @@ class RecPreview {
       picks.hashCode ^
       historySelected.hashCode ^
       historyProfiled.hashCode ^
+      historyConsidered.hashCode ^
+      historyEligible.hashCode ^
+      historyUnavailable.hashCode ^
+      historyPending.hashCode ^
       candidates.hashCode;
 
   @override
@@ -205,6 +348,10 @@ class RecPreview {
           picks == other.picks &&
           historySelected == other.historySelected &&
           historyProfiled == other.historyProfiled &&
+          historyConsidered == other.historyConsidered &&
+          historyEligible == other.historyEligible &&
+          historyUnavailable == other.historyUnavailable &&
+          historyPending == other.historyPending &&
           candidates == other.candidates;
 }
 

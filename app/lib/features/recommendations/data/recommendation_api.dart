@@ -20,6 +20,18 @@ abstract class RecommendationApi {
 
   /// Closes a preview (safe to call twice).
   void end(int handle);
+
+  /// Lists local library history (and stale pinned/ignored ids) for the History
+  /// choices editor. Purely local (zero network calls).
+  rust.RecHistoryPage history({
+    String query = '',
+    String kind = 'all',
+    String action = 'all',
+    int cursor = 0,
+    int pageSize = 25,
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  });
 }
 
 /// The real bridge.
@@ -42,6 +54,25 @@ class BridgeRecommendationApi implements RecommendationApi {
 
   @override
   void end(int handle) => rust.endRecommendationPreview(handle: handle);
+
+  @override
+  rust.RecHistoryPage history({
+    String query = '',
+    String kind = 'all',
+    String action = 'all',
+    int cursor = 0,
+    int pageSize = 25,
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  }) => rust.recommendationHistory(
+    query: query,
+    kind: kind,
+    action: action,
+    cursor: cursor,
+    pageSize: pageSize,
+    draftPinned: draftPinned,
+    draftIgnored: draftIgnored,
+  );
 }
 
 final recommendationApiProvider = Provider<RecommendationApi>((ref) => const BridgeRecommendationApi());

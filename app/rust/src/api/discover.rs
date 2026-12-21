@@ -226,16 +226,20 @@ fn merge_history(
     by_id.into_values().collect()
 }
 
-pub(crate) fn history() -> Result<Vec<HistoryEntry>> {
-    let store = state()?.store.clone();
-    let mut entries = merge_history(
+pub(crate) fn library_history_from(store: &impl AppStore) -> Vec<HistoryEntry> {
+    merge_history(
         store.list_favorites(),
         store.list_watched(),
         store.list_watched_episodes(None),
         store.list_watched_episode_dates(),
         store.list_all_progress(),
         store.list_play_counts(),
-    );
+    )
+}
+
+pub(crate) fn history() -> Result<Vec<HistoryEntry>> {
+    let store = state()?.store.clone();
+    let mut entries = library_history_from(store.as_ref());
     apply_hidden(&mut entries, store.hidden_recommendations());
     Ok(entries)
 }

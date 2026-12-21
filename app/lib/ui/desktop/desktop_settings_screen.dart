@@ -11,6 +11,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
+import '../../features/recommendations/application/recommendation_editor.dart' show recEditorDirtyProvider;
 import '../../features/recommendations/presentation/recommendations_section.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/application/update_providers.dart';
@@ -123,10 +124,26 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     super.dispose();
   }
 
-  /// Shows section [i] (desktop two-pane layout), starting at its top.
-  void _select(int i) {
+  bool get _recDraftDirty => ref.read(recEditorDirtyProvider);
+
+  /// Shows section [i] (desktop two-pane layout), asking before discarding an
+  /// unsaved Recommendations draft.
+  Future<void> _select(int i) async {
+    if (i == _activeSection) return;
+    if (_recDraftDirty) {
+      final discard = await confirmDiscardRecommendationDraft(context);
+      if (!discard || !mounted) return;
+    }
     setState(() => _activeSection = i);
     if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _handleBack() async {
+    if (_recDraftDirty) {
+      final discard = await confirmDiscardRecommendationDraft(context);
+      if (!discard || !mounted) return;
+    }
+    if (mounted) context.pop();
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -869,9 +886,14 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     ];
     final description = active < descriptions.length ? descriptions[active] : null;
 
-    return DesktopSubpage(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack());
+      },
+      child: DesktopSubpage(
       title: l.settings,
-      onBack: () => context.pop(),
+      onBack: () => unawaited(_handleBack()),
       overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
       // Desktop: list + pane centred together, so wide windows don't leave
       // them hugging the left edge.
@@ -886,7 +908,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                         _SectionNav(
                           titles: [for (final s in sections) s.title],
                           active: active,
-                          onTap: _select,
+                          onTap: (i) => unawaited(_select(i)),
                         ),
                       Expanded(
                         // Builder: on phones the page scrolls under the top bar, so
@@ -942,6 +964,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                   ),
                     ),
                   ),
+    ),
     );
   }
 }

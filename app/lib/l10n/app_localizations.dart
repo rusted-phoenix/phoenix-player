@@ -5611,6 +5611,287 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t save. Try again.'**
   String get recNoticeError;
+
+  /// No description provided for @recRecency.
+  ///
+  /// In en, this message translates to:
+  /// **'Watching recency'**
+  String get recRecency;
+
+  /// No description provided for @recRecencyDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Favor long-term favorites or what you watched lately.'**
+  String get recRecencyDesc;
+
+  /// No description provided for @recRecencyLongTerm2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly long-term'**
+  String get recRecencyLongTerm2;
+
+  /// No description provided for @recRecencyLongTerm1.
+  ///
+  /// In en, this message translates to:
+  /// **'More long-term'**
+  String get recRecencyLongTerm1;
+
+  /// No description provided for @recRecencyRecent1.
+  ///
+  /// In en, this message translates to:
+  /// **'More recent'**
+  String get recRecencyRecent1;
+
+  /// No description provided for @recRecencyRecent2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly recent'**
+  String get recRecencyRecent2;
+
+  /// No description provided for @recIntoMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Series shaping movie picks'**
+  String get recIntoMovies;
+
+  /// No description provided for @recIntoMoviesDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'How much series you watch influence movie picks.'**
+  String get recIntoMoviesDesc;
+
+  /// No description provided for @recIntoShows.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies shaping series picks'**
+  String get recIntoShows;
+
+  /// No description provided for @recIntoShowsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'How much movies you watch influence series picks.'**
+  String get recIntoShowsDesc;
+
+  /// No description provided for @recHistoryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'History choices'**
+  String get recHistoryTitle;
+
+  /// No description provided for @recHistorySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin favorites to emphasize them, or ignore titles watched for someone else.'**
+  String get recHistorySubtitle;
+
+  /// No description provided for @recHistoryManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage history'**
+  String get recHistoryManage;
+
+  /// No description provided for @recHistorySearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search your library…'**
+  String get recHistorySearchHint;
+
+  /// No description provided for @recHistoryFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get recHistoryFilterAll;
+
+  /// No description provided for @recHistoryFilterPinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get recHistoryFilterPinned;
+
+  /// No description provided for @recHistoryFilterIgnored.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignored'**
+  String get recHistoryFilterIgnored;
+
+  /// No description provided for @recHistoryActionNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get recHistoryActionNormal;
+
+  /// No description provided for @recHistoryActionPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin'**
+  String get recHistoryActionPin;
+
+  /// No description provided for @recHistoryActionIgnore.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore'**
+  String get recHistoryActionIgnore;
+
+  /// No description provided for @recHistoryCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'{moviePins}/{maxPins} movies pinned · {showPins}/{maxPins} series pinned · {ignored} ignored'**
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  );
+
+  /// No description provided for @recHistoryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in your library yet.'**
+  String get recHistoryEmpty;
+
+  /// No description provided for @recHistoryNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No titles match these filters.'**
+  String get recHistoryNoMatches;
+
+  /// No description provided for @recHistoryOriginFavorite.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite'**
+  String get recHistoryOriginFavorite;
+
+  /// No description provided for @recHistoryOriginWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get recHistoryOriginWatched;
+
+  /// No description provided for @recHistoryOriginEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched episodes'**
+  String get recHistoryOriginEpisodes;
+
+  /// No description provided for @recHistoryOriginProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'In progress'**
+  String get recHistoryOriginProgress;
+
+  /// No description provided for @recHistoryOriginStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in library'**
+  String get recHistoryOriginStale;
+
+  /// No description provided for @recHistoryHiddenBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get recHistoryHiddenBadge;
+
+  /// No description provided for @recHistoryHiddenNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles hidden via Not interested stay out of picks even if pinned.'**
+  String get recHistoryHiddenNote;
+
+  /// No description provided for @recHistoryLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get recHistoryLoadMore;
+
+  /// No description provided for @recRestoreConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore default recommendations?'**
+  String get recRestoreConfirmTitle;
+
+  /// No description provided for @recRestoreConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This stages defaults and clears {weightOverrides} weight overrides, {pins} pinned titles and {ignores} ignored titles. Apply to save.'**
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores);
+
+  /// No description provided for @recDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard unsaved changes?'**
+  String get recDiscardTitle;
+
+  /// No description provided for @recDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You have unsaved recommendation settings. Leave without applying?'**
+  String get recDiscardBody;
+
+  /// No description provided for @recDiscardAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get recDiscardAction;
+
+  /// No description provided for @recKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get recKeepEditing;
+
+  /// No description provided for @recPreviewMovedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up {places}'**
+  String recPreviewMovedUp(int places);
+
+  /// No description provided for @recPreviewMovedDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Down {places}'**
+  String recPreviewMovedDown(int places);
+
+  /// No description provided for @recPreviewNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get recPreviewNew;
+
+  /// No description provided for @recPreviewCoverage.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {profiled} of {eligible} cached library titles.'**
+  String recPreviewCoverage(int profiled, int eligible);
+
+  /// No description provided for @recPreviewCoveragePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {profiled} of {eligible} library titles cached locally ({pending} will load on later refreshes).'**
+  String recPreviewCoveragePending(int profiled, int eligible, int pending);
+
+  /// No description provided for @recNoticeTooManyPinsMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {maxPins} movies can be pinned.'**
+  String recNoticeTooManyPinsMovies(int maxPins);
+
+  /// No description provided for @recNoticeTooManyPinsShows.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {maxPins} series can be pinned.'**
+  String recNoticeTooManyPinsShows(int maxPins);
+
+  /// No description provided for @recNoticeTooManyChoices.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many pinned or ignored titles.'**
+  String get recNoticeTooManyChoices;
+
+  /// No description provided for @recWhyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Why this pick'**
+  String get recWhyTitle;
 }
 
 class _AppLocalizationsDelegate

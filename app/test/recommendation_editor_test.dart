@@ -1,14 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart'
+    show RecommendationFeedback, recommendationFeedbackProvider;
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
 import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/recommendations.dart';
+import 'package:phoenix/src/rust/api/types.dart' show MovieItem;
+import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
 
@@ -34,18 +39,56 @@ class _FakeApi implements RecommendationApi {
   /// When set, previews for these request numbers wait on the completer.
   final held = <int, Completer<void>>{};
 
+  List<RecHistoryItem> historyItems = const [
+    RecHistoryItem(
+      imdbId: 'tt0000001',
+      title: 'Starlight',
+      isShow: false,
+      knownKind: true,
+      origin: 'favorite',
+      activityAt: 1000,
+      action: 'normal',
+      hidden: false,
+      availableLocally: true,
+    ),
+    RecHistoryItem(
+      imdbId: 'tt0000002',
+      title: 'Orbit Nine',
+      isShow: true,
+      knownKind: true,
+      origin: 'watched',
+      activityAt: 900,
+      action: 'normal',
+      hidden: true,
+      availableLocally: true,
+    ),
+  ];
+
   RecPreview _preview(int handle, int request, String id) => RecPreview(
     handle: handle,
     request: request,
     status: 'ok',
     picks: [
       RecPreviewPick(
+        movie: MovieItem(
+          imdbId: 'tt9000001',
+          title: 'Alpha $id',
+          synopsis: '',
+          genres: const ['Sci-Fi'],
+          directors: const [],
+          cast: const [],
+          sources: const [],
+        ),
         reasonKind: 'genres',
         reasonValues: [id],
       ),
     ],
     historySelected: 3,
     historyProfiled: 3,
+    historyConsidered: 5,
+    historyEligible: 4,
+    historyUnavailable: 0,
+    historyPending: 1,
     candidates: 10,
   );
 
@@ -93,6 +136,64 @@ class _FakeApi implements RecommendationApi {
 
   @override
   void end(int handle) => ended.add(handle);
+
+  @override
+  RecHistoryPage history({
+    String query = '',
+    String kind = 'all',
+    String action = 'all',
+    int cursor = 0,
+    int pageSize = 25,
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  }) {
+    final pinned = (draftPinned ?? saved.pinned).toSet();
+    final ignored = (draftIgnored ?? saved.ignored).toSet();
+    final items = <RecHistoryItem>[];
+    var pinnedMovies = 0;
+    var pinnedShows = 0;
+    for (final h in historyItems) {
+      final act = ignored.contains(h.imdbId)
+          ? 'ignore'
+          : pinned.contains(h.imdbId)
+          ? 'pin'
+          : 'normal';
+      if (act == 'pin') {
+        if (h.isShow) {
+          pinnedShows++;
+        } else {
+          pinnedMovies++;
+        }
+      }
+      final updated = RecHistoryItem(
+        imdbId: h.imdbId,
+        title: h.title,
+        isShow: h.isShow,
+        knownKind: h.knownKind,
+        origin: h.origin,
+        activityAt: h.activityAt,
+        action: act,
+        hidden: h.hidden,
+        availableLocally: h.availableLocally,
+      );
+      if (query.isNotEmpty &&
+          !updated.title.toLowerCase().contains(query.toLowerCase()) &&
+          !updated.imdbId.toLowerCase().contains(query.toLowerCase())) {
+        continue;
+      }
+      if (kind == 'movie' && updated.isShow) continue;
+      if (kind == 'show' && !updated.isShow) continue;
+      if (action != 'all' && updated.action != action) continue;
+      items.add(updated);
+    }
+    return RecHistoryPage(
+      items: items.skip(cursor).take(pageSize).toList(),
+      total: items.length,
+      pinnedMovies: pinnedMovies,
+      pinnedShows: pinnedShows,
+      ignoredTotal: ignored.length,
+    );
+  }
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 320));
@@ -224,20 +325,24 @@ void main() {
     expect(api.ended, [1]);
   });
 
-  testWidgets('the section shows the rows and enables Apply only for a change', (tester) async {
-    final api = _FakeApi();
+  testWidgets('the section shows all controls, coverage, history editor and restore confirmation', (tester) async {
+    final api = _FakeApi()..saved = _prefs(revision: 1, shared: withSignal(_std, RecSignal.themes, 4));
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [recommendationApiProvider.overrideWithValue(api)],
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
         child: MaterialApp(
           localizationsDelegates: phoenixLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const Scaffold(
-            body: SingleChildScrollView(child: SizedBox(width: 900, child: RecommendationsSettingsSection())),
+            body: SingleChildScrollView(child: SizedBox(width: 960, child: RecommendationsSettingsSection())),
           ),
         ),
       ),
     );
+    await tester.pump();
     await tester.pump();
     final l = AppLocalizationsEn();
     for (final label in [
@@ -248,16 +353,110 @@ void main() {
       l.recSignalEra,
       l.recSignalRating,
       l.recFamiliarity,
+      l.recRecency,
+      l.recIntoMovies,
+      l.recIntoShows,
+      l.recHistoryTitle,
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(find.text(l.recPreviewCoveragePending(3, 4, 1)), findsOneWidget);
+
     FilledButton apply() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, l.recApply));
     expect(apply().onPressed, isNull);
 
-    await tester.tap(find.text(l.recRestoreDefaults));
+    // Open local History editor, pin a title, close, and verify Apply enables.
+    await tester.ensureVisible(find.text(l.recHistoryManage));
+    await tester.tap(find.text(l.recHistoryManage));
+    await tester.pumpAndSettle();
+    expect(find.text('Starlight'), findsOneWidget);
+    expect(find.text('Orbit Nine'), findsOneWidget);
+    await tester.tap(find.text(l.recHistoryActionPin).first);
     await tester.pump();
-    // Defaults equal the saved values here, so there is still nothing to apply.
-    expect(apply().onPressed, isNull);
+    await tester.tap(find.byTooltip(l.close));
+    await tester.pumpAndSettle();
+    expect(apply().onPressed, isNotNull);
+
+    // Restore defaults opens confirmation dialog with override counts.
+    await tester.ensureVisible(find.text(l.recRestoreDefaults));
+    await tester.tap(find.text(l.recRestoreDefaults));
+    await tester.pumpAndSettle();
+    expect(find.text(l.recRestoreConfirmTitle), findsOneWidget);
+    expect(find.text(l.recRestoreConfirmBody(1, 1, 0)), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, l.recRestoreDefaults));
+    await tester.pumpAndSettle();
+    expect(find.text(l.recNoticeRestored), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 300));
   });
+
+  test('recency, cross-kind and pin/ignore actions stay in draft until Apply', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+
+    editor.setRecency(2);
+    editor.setIntoMovies(0);
+    editor.setIntoShows(3);
+    editor.setTitleAction('tt0000001', 'pin');
+    editor.setTitleAction('tt0000002', 'ignore');
+    final d = c.read(recommendationEditorProvider).draft!;
+    expect(d.shared.recency, 2);
+    expect(d.intoMovies, 0);
+    expect(d.intoShows, 3);
+    expect(d.pinned, ['tt0000001']);
+    expect(d.ignored, ['tt0000002']);
+    expect(api.applied, isEmpty);
+
+    await editor.apply();
+    expect(api.applied.single.shared.recency, 2);
+    expect(api.applied.single.intoMovies, 0);
+    expect(api.applied.single.pinned, ['tt0000001']);
+    expect(api.applied.single.ignored, ['tt0000002']);
+  });
+
+  testWidgets('TV Recommendations section fits 540 dp and steps with Left/Right keys', (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final api = _FakeApi();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SingleChildScrollView(child: TvRecommendationsSection()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final l = AppLocalizationsEn();
+    expect(find.text(l.recSignalThemes), findsOneWidget);
+    expect(find.text(l.recRecency), findsOneWidget);
+    expect(find.text(l.recIntoMovies), findsOneWidget);
+
+    // Focus the Themes row and press Right to step from Standard (2) -> More (3).
+    final themesFinder = find.text(l.recSignalThemes);
+    final focusNode = Focus.of(tester.element(themesFinder));
+    focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    // Apply row surfaces at the top immediately without traversing posters.
+    expect(find.text(l.recApply), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+  });
+}
+
+class _EmptyFeedback extends RecommendationFeedback {
+  @override
+  Set<String> build() => const {};
 }

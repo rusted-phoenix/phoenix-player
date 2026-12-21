@@ -2591,5 +2591,99 @@
   "recNoticeNewer": "A newer version of the app saved these settings. They can't be changed here.",
   "recNoticeNoContent": "Keep at least one of themes, genres, directors or cast on.",
   "recNoticeInvalid": "These settings can't be saved.",
-  "recNoticeError": "Couldn't save. Try again."
+  "recNoticeError": "Couldn't save. Try again.",
+  "recRecency": "Watching recency",
+  "recRecencyDesc": "Favor long-term favorites or what you watched lately.",
+  "recRecencyLongTerm2": "Mostly long-term",
+  "recRecencyLongTerm1": "More long-term",
+  "recRecencyRecent1": "More recent",
+  "recRecencyRecent2": "Mostly recent",
+  "recIntoMovies": "Series shaping movie picks",
+  "recIntoMoviesDesc": "How much series you watch influence movie picks.",
+  "recIntoShows": "Movies shaping series picks",
+  "recIntoShowsDesc": "How much movies you watch influence series picks.",
+  "recHistoryTitle": "History choices",
+  "recHistorySubtitle": "Pin favorites to emphasize them, or ignore titles watched for someone else.",
+  "recHistoryManage": "Manage history",
+  "recHistorySearchHint": "Search your library…",
+  "recHistoryFilterAll": "All",
+  "recHistoryFilterPinned": "Pinned",
+  "recHistoryFilterIgnored": "Ignored",
+  "recHistoryActionNormal": "Normal",
+  "recHistoryActionPin": "Pin",
+  "recHistoryActionIgnore": "Ignore",
+  "recHistoryCounts": "{moviePins}/{maxPins} movies pinned · {showPins}/{maxPins} series pinned · {ignored} ignored",
+  "@recHistoryCounts": {
+    "placeholders": {
+      "moviePins": {"type": "int"},
+      "showPins": {"type": "int"},
+      "maxPins": {"type": "int"},
+      "ignored": {"type": "int"}
+    }
+  },
+  "recHistoryEmpty": "Nothing in your library yet.",
+  "recHistoryNoMatches": "No titles match these filters.",
+  "recHistoryOriginFavorite": "Favorite",
+  "recHistoryOriginWatched": "Watched",
+  "recHistoryOriginEpisodes": "Watched episodes",
+  "recHistoryOriginProgress": "In progress",
+  "recHistoryOriginStale": "Not in library",
+  "recHistoryHiddenBadge": "Hidden",
+  "recHistoryHiddenNote": "Titles hidden via Not interested stay out of picks even if pinned.",
+  "recHistoryLoadMore": "Show more",
+  "recRestoreConfirmTitle": "Restore default recommendations?",
+  "recRestoreConfirmBody": "This stages defaults and clears {weightOverrides} weight overrides, {pins} pinned titles and {ignores} ignored titles. Apply to save.",
+  "@recRestoreConfirmBody": {
+    "placeholders": {
+      "weightOverrides": {"type": "int"},
+      "pins": {"type": "int"},
+      "ignores": {"type": "int"}
+    }
+  },
+  "recDiscardTitle": "Discard unsaved changes?",
+  "recDiscardBody": "You have unsaved recommendation settings. Leave without applying?",
+  "recDiscardAction": "Discard",
+  "recKeepEditing": "Keep editing",
+  "recPreviewMovedUp": "Up {places}",
+  "@recPreviewMovedUp": {
+    "placeholders": {
+      "places": {"type": "int"}
+    }
+  },
+  "recPreviewMovedDown": "Down {places}",
+  "@recPreviewMovedDown": {
+    "placeholders": {
+      "places": {"type": "int"}
+    }
+  },
+  "recPreviewNew": "New",
+  "recPreviewCoverage": "Using {profiled} of {eligible} cached library titles.",
+  "@recPreviewCoverage": {
+    "placeholders": {
+      "profiled": {"type": "int"},
+      "eligible": {"type": "int"}
+    }
+  },
+  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles cached locally ({pending} will load on later refreshes).",
+  "@recPreviewCoveragePending": {
+    "placeholders": {
+      "profiled": {"type": "int"},
+      "eligible": {"type": "int"},
+      "pending": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyPinsMovies": "At most {maxPins} movies can be pinned.",
+  "@recNoticeTooManyPinsMovies": {
+    "placeholders": {
+      "maxPins": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyPinsShows": "At most {maxPins} series can be pinned.",
+  "@recNoticeTooManyPinsShows": {
+    "placeholders": {
+      "maxPins": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyChoices": "Too many pinned or ignored titles.",
+  "recWhyTitle": "Why this pick"
 }

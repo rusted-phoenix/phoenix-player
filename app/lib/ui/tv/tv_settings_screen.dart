@@ -23,6 +23,7 @@ import '../desktop/desktop_settings_screen.dart'
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_phone_setup.dart';
+import 'tv_recommendations_section.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -57,7 +58,7 @@ class TvSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
-  static const _sectionCount = 9;
+  static const _sectionCount = 10;
 
   int _active = 0;
 
@@ -343,6 +344,11 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
           const SizedBox(height: 12),
           const SourcesSettingsSection(),
         ],
+      ),
+      (
+        title: l.settingsRecommendations,
+        description: l.settingsDescRecommendations,
+        children: const [TvRecommendationsSection()],
       ),
       (
         title: l.settingsAccounts,

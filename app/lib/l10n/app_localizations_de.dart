@@ -3363,4 +3363,170 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get recNoticeError =>
       'Speichern fehlgeschlagen. Versuch es noch einmal.';
+
+  @override
+  String get recRecency => 'Aktualität des Verlaufs';
+
+  @override
+  String get recRecencyDesc =>
+      'Langzeitfavoriten oder zuletzt Gesehenes bevorzugen.';
+
+  @override
+  String get recRecencyLongTerm2 => 'Stark langfristig';
+
+  @override
+  String get recRecencyLongTerm1 => 'Eher langfristig';
+
+  @override
+  String get recRecencyRecent1 => 'Eher aktuell';
+
+  @override
+  String get recRecencyRecent2 => 'Stark aktuell';
+
+  @override
+  String get recIntoMovies => 'Serien prägen Filmtipps';
+
+  @override
+  String get recIntoMoviesDesc =>
+      'Wie stark gesehene Serien die Filmauswahl beeinflussen.';
+
+  @override
+  String get recIntoShows => 'Filme prägen Serientipps';
+
+  @override
+  String get recIntoShowsDesc =>
+      'Wie stark gesehene Filme die Serienauswahl beeinflussen.';
+
+  @override
+  String get recHistoryTitle => 'Verlaufsauswahl';
+
+  @override
+  String get recHistorySubtitle =>
+      'Favoriten anheften oder für andere gesehene Titel ignorieren.';
+
+  @override
+  String get recHistoryManage => 'Verlauf verwalten';
+
+  @override
+  String get recHistorySearchHint => 'Bibliothek durchsuchen…';
+
+  @override
+  String get recHistoryFilterAll => 'Alle';
+
+  @override
+  String get recHistoryFilterPinned => 'Angeheftet';
+
+  @override
+  String get recHistoryFilterIgnored => 'Ignoriert';
+
+  @override
+  String get recHistoryActionNormal => 'Normal';
+
+  @override
+  String get recHistoryActionPin => 'Anheften';
+
+  @override
+  String get recHistoryActionIgnore => 'Ignorieren';
+
+  @override
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  ) {
+    return '$moviePins/$maxPins Filme angeheftet · $showPins/$maxPins Serien angeheftet · $ignored ignoriert';
+  }
+
+  @override
+  String get recHistoryEmpty => 'Noch nichts in deiner Bibliothek.';
+
+  @override
+  String get recHistoryNoMatches => 'Keine Titel passen zu diesen Filtern.';
+
+  @override
+  String get recHistoryOriginFavorite => 'Favorit';
+
+  @override
+  String get recHistoryOriginWatched => 'Gesehen';
+
+  @override
+  String get recHistoryOriginEpisodes => 'Gesehene Folgen';
+
+  @override
+  String get recHistoryOriginProgress => 'Begonnen';
+
+  @override
+  String get recHistoryOriginStale => 'Nicht in der Bibliothek';
+
+  @override
+  String get recHistoryHiddenBadge => 'Ausgeblendet';
+
+  @override
+  String get recHistoryHiddenNote =>
+      'Über „Kein Interesse“ ausgeblendete Titel bleiben außen vor, auch angeheftet.';
+
+  @override
+  String get recHistoryLoadMore => 'Mehr anzeigen';
+
+  @override
+  String get recRestoreConfirmTitle => 'Empfehlungen zurücksetzen?';
+
+  @override
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores) {
+    return 'Bereitet Standardwerte vor und entfernt $weightOverrides Gewichtungsänderungen, $pins angeheftete und $ignores ignorierte Titel. Zum Speichern übernehmen.';
+  }
+
+  @override
+  String get recDiscardTitle => 'Ungespeicherte Änderungen verwerfen?';
+
+  @override
+  String get recDiscardBody =>
+      'Du hast ungespeicherte Empfehlungseinstellungen. Ohne Übernehmen verlassen?';
+
+  @override
+  String get recDiscardAction => 'Verwerfen';
+
+  @override
+  String get recKeepEditing => 'Weiter bearbeiten';
+
+  @override
+  String recPreviewMovedUp(int places) {
+    return '+$places';
+  }
+
+  @override
+  String recPreviewMovedDown(int places) {
+    return '−$places';
+  }
+
+  @override
+  String get recPreviewNew => 'Neu';
+
+  @override
+  String recPreviewCoverage(int profiled, int eligible) {
+    return 'Nutzt $profiled von $eligible lokal zwischengespeicherten Titeln.';
+  }
+
+  @override
+  String recPreviewCoveragePending(int profiled, int eligible, int pending) {
+    return 'Nutzt $profiled von $eligible lokal zwischengespeicherten Titeln ($pending folgen bei späteren Aktualisierungen).';
+  }
+
+  @override
+  String recNoticeTooManyPinsMovies(int maxPins) {
+    return 'Höchstens $maxPins Filme können angeheftet werden.';
+  }
+
+  @override
+  String recNoticeTooManyPinsShows(int maxPins) {
+    return 'Höchstens $maxPins Serien können angeheftet werden.';
+  }
+
+  @override
+  String get recNoticeTooManyChoices =>
+      'Zu viele angeheftete oder ignorierte Titel.';
+
+  @override
+  String get recWhyTitle => 'Warum dieser Tipp';
 }

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1126127632;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1450762683;
 
 // Section: executor
 
@@ -2792,6 +2792,52 @@ fn wire__crate__api__stream__queue_download_impl(
         },
     )
 }
+fn wire__crate__api__recommendations__recommendation_history_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "recommendation_history",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_query = <String>::sse_decode(&mut deserializer);
+            let api_kind = <String>::sse_decode(&mut deserializer);
+            let api_action = <String>::sse_decode(&mut deserializer);
+            let api_cursor = <u32>::sse_decode(&mut deserializer);
+            let api_page_size = <u32>::sse_decode(&mut deserializer);
+            let api_draft_pinned = <Option<Vec<String>>>::sse_decode(&mut deserializer);
+            let api_draft_ignored = <Option<Vec<String>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok = crate::api::recommendations::recommendation_history(
+                        api_query,
+                        api_kind,
+                        api_action,
+                        api_cursor,
+                        api_page_size,
+                        api_draft_pinned,
+                        api_draft_ignored,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
+        },
+    )
+}
 fn wire__crate__api__recommendations__recommendation_settings_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4995,6 +5041,20 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::api::recommendations::RecHistoryItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::recommendations::RecHistoryItem>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::recommendations::RecPreviewPick> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5524,6 +5584,17 @@ impl SseDecode for Option<crate::api::update::UpdateFailure> {
     }
 }
 
+impl SseDecode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<String>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5664,6 +5735,53 @@ impl SseDecode for crate::api::recommendations::RecApplyOutcome {
     }
 }
 
+impl SseDecode for crate::api::recommendations::RecHistoryItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_imdbId = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_isShow = <bool>::sse_decode(deserializer);
+        let mut var_knownKind = <bool>::sse_decode(deserializer);
+        let mut var_origin = <String>::sse_decode(deserializer);
+        let mut var_activityAt = <Option<i64>>::sse_decode(deserializer);
+        let mut var_action = <String>::sse_decode(deserializer);
+        let mut var_hidden = <bool>::sse_decode(deserializer);
+        let mut var_availableLocally = <bool>::sse_decode(deserializer);
+        return crate::api::recommendations::RecHistoryItem {
+            imdb_id: var_imdbId,
+            title: var_title,
+            is_show: var_isShow,
+            known_kind: var_knownKind,
+            origin: var_origin,
+            activity_at: var_activityAt,
+            action: var_action,
+            hidden: var_hidden,
+            available_locally: var_availableLocally,
+        };
+    }
+}
+
+impl SseDecode for crate::api::recommendations::RecHistoryPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_items =
+            <Vec<crate::api::recommendations::RecHistoryItem>>::sse_decode(deserializer);
+        let mut var_total = <u32>::sse_decode(deserializer);
+        let mut var_nextCursor = <Option<u32>>::sse_decode(deserializer);
+        let mut var_pinnedMovies = <u32>::sse_decode(deserializer);
+        let mut var_pinnedShows = <u32>::sse_decode(deserializer);
+        let mut var_ignoredTotal = <u32>::sse_decode(deserializer);
+        return crate::api::recommendations::RecHistoryPage {
+            items: var_items,
+            total: var_total,
+            next_cursor: var_nextCursor,
+            pinned_movies: var_pinnedMovies,
+            pinned_shows: var_pinnedShows,
+            ignored_total: var_ignoredTotal,
+        };
+    }
+}
+
 impl SseDecode for crate::api::recommendations::RecPreferences {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5701,6 +5819,10 @@ impl SseDecode for crate::api::recommendations::RecPreview {
             <Vec<crate::api::recommendations::RecPreviewPick>>::sse_decode(deserializer);
         let mut var_historySelected = <u32>::sse_decode(deserializer);
         let mut var_historyProfiled = <u32>::sse_decode(deserializer);
+        let mut var_historyConsidered = <u32>::sse_decode(deserializer);
+        let mut var_historyEligible = <u32>::sse_decode(deserializer);
+        let mut var_historyUnavailable = <u32>::sse_decode(deserializer);
+        let mut var_historyPending = <u32>::sse_decode(deserializer);
         let mut var_candidates = <u32>::sse_decode(deserializer);
         return crate::api::recommendations::RecPreview {
             handle: var_handle,
@@ -5710,6 +5832,10 @@ impl SseDecode for crate::api::recommendations::RecPreview {
             picks: var_picks,
             history_selected: var_historySelected,
             history_profiled: var_historyProfiled,
+            history_considered: var_historyConsidered,
+            history_eligible: var_historyEligible,
+            history_unavailable: var_historyUnavailable,
+            history_pending: var_historyPending,
             candidates: var_candidates,
         };
     }
@@ -6584,108 +6710,108 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         78 => wire__crate__api__stream__queue_download_impl(port, ptr, rust_vec_len, data_len),
-        80 => {
+        81 => {
             wire__crate__api__discover__recommended_movies_impl(port, ptr, rust_vec_len, data_len)
         }
-        81 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
-        82 => {
+        82 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
+        83 => {
             wire__crate__api__discover__record_pick_activity_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__store__record_playback_completion_impl(
+        84 => wire__crate__api__store__record_playback_completion_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__discover__reset_recommendations_impl(
+        87 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__discover__reset_recommendations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        88 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
-        90 => {
+        89 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
+        91 => {
             wire__crate__api__catalog__save_tmdb_own_token_impl(port, ptr, rust_vec_len, data_len)
         }
-        91 => wire__crate__api__store__save_watch_progress_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__discover__set_new_episodes_hidden_impl(
+        92 => wire__crate__api__store__save_watch_progress_impl(port, ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__discover__set_new_episodes_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__api__discover__set_recommendation_hidden_impl(
+        96 => wire__crate__api__discover__set_recommendation_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        98 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        102 => {
+        99 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
+        103 => {
             wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
         }
-        103 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__subtitles__sync_subtitle_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        104 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__subtitles__sync_subtitle_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        117 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        118 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        119 => {
+        120 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        120 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        121 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        122 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        123 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        123 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        124 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        126 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        127 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        127 => {
+        128 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
-        129 => wire__crate__api__catalog__wait_metadata_provider_change_impl(
+        130 => wire__crate__api__catalog__wait_metadata_provider_change_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        130 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6745,29 +6871,34 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__phone_setup__phone_setup_trakt_code_impl(ptr, rust_vec_len, data_len)
         }
         75 => wire__crate__api__catalog__pick_best_source_impl(ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__recommendations__recommendation_settings_impl(
+        79 => wire__crate__api__recommendations__recommendation_history_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        84 => wire__crate__api__stream__release_stream_priority_impl(ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__store__remember_tracks_impl(ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__store__series_tracks_impl(ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        109 => {
+        80 => wire__crate__api__recommendations__recommendation_settings_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        85 => wire__crate__api__stream__release_stream_priority_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__store__remember_tracks_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__store__series_tracks_impl(ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        110 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        110 => wire__crate__api__catalog__tmdb_built_in_impl(ptr, rust_vec_len, data_len),
-        111 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__catalog__tmdb_built_in_impl(ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7323,6 +7454,59 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::recommendations::RecApplyOutc
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecHistoryItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.imdb_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.is_show.into_into_dart().into_dart(),
+            self.known_kind.into_into_dart().into_dart(),
+            self.origin.into_into_dart().into_dart(),
+            self.activity_at.into_into_dart().into_dart(),
+            self.action.into_into_dart().into_dart(),
+            self.hidden.into_into_dart().into_dart(),
+            self.available_locally.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::recommendations::RecHistoryItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::recommendations::RecHistoryItem>
+    for crate::api::recommendations::RecHistoryItem
+{
+    fn into_into_dart(self) -> crate::api::recommendations::RecHistoryItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecHistoryPage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.items.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.next_cursor.into_into_dart().into_dart(),
+            self.pinned_movies.into_into_dart().into_dart(),
+            self.pinned_shows.into_into_dart().into_dart(),
+            self.ignored_total.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::recommendations::RecHistoryPage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::recommendations::RecHistoryPage>
+    for crate::api::recommendations::RecHistoryPage
+{
+    fn into_into_dart(self) -> crate::api::recommendations::RecHistoryPage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecPreferences {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -7360,6 +7544,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecPreview {
             self.picks.into_into_dart().into_dart(),
             self.history_selected.into_into_dart().into_dart(),
             self.history_profiled.into_into_dart().into_dart(),
+            self.history_considered.into_into_dart().into_dart(),
+            self.history_eligible.into_into_dart().into_dart(),
+            self.history_unavailable.into_into_dart().into_dart(),
+            self.history_pending.into_into_dart().into_dart(),
             self.candidates.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -8500,6 +8688,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::api::recommendations::RecHistoryItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::recommendations::RecHistoryItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::recommendations::RecPreviewPick> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -8905,6 +9103,16 @@ impl SseEncode for Option<crate::api::update::UpdateFailure> {
     }
 }
 
+impl SseEncode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<String>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -8987,6 +9195,33 @@ impl SseEncode for crate::api::recommendations::RecApplyOutcome {
     }
 }
 
+impl SseEncode for crate::api::recommendations::RecHistoryItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.imdb_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <bool>::sse_encode(self.is_show, serializer);
+        <bool>::sse_encode(self.known_kind, serializer);
+        <String>::sse_encode(self.origin, serializer);
+        <Option<i64>>::sse_encode(self.activity_at, serializer);
+        <String>::sse_encode(self.action, serializer);
+        <bool>::sse_encode(self.hidden, serializer);
+        <bool>::sse_encode(self.available_locally, serializer);
+    }
+}
+
+impl SseEncode for crate::api::recommendations::RecHistoryPage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::recommendations::RecHistoryItem>>::sse_encode(self.items, serializer);
+        <u32>::sse_encode(self.total, serializer);
+        <Option<u32>>::sse_encode(self.next_cursor, serializer);
+        <u32>::sse_encode(self.pinned_movies, serializer);
+        <u32>::sse_encode(self.pinned_shows, serializer);
+        <u32>::sse_encode(self.ignored_total, serializer);
+    }
+}
+
 impl SseEncode for crate::api::recommendations::RecPreferences {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9011,6 +9246,10 @@ impl SseEncode for crate::api::recommendations::RecPreview {
         <Vec<crate::api::recommendations::RecPreviewPick>>::sse_encode(self.picks, serializer);
         <u32>::sse_encode(self.history_selected, serializer);
         <u32>::sse_encode(self.history_profiled, serializer);
+        <u32>::sse_encode(self.history_considered, serializer);
+        <u32>::sse_encode(self.history_eligible, serializer);
+        <u32>::sse_encode(self.history_unavailable, serializer);
+        <u32>::sse_encode(self.history_pending, serializer);
         <u32>::sse_encode(self.candidates, serializer);
     }
 }

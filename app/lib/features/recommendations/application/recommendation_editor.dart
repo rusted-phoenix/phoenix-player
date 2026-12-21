@@ -19,6 +19,20 @@ final recommendationPreferencesRevisionProvider = NotifierProvider<Recommendatio
   RecommendationPreferencesRevision.new,
 );
 
+/// Tracks whether an open Recommendations editor currently has unsaved draft
+/// edits, so Settings navigation can confirm before discarding without
+/// instantiating [recommendationEditorProvider] prematurely.
+class RecEditorDirty extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setDirty(bool value) {
+    if (state != value) state = value;
+  }
+}
+
+final recEditorDirtyProvider = NotifierProvider<RecEditorDirty, bool>(RecEditorDirty.new);
+
 /// Which weights the editor shows.
 enum RecScope { shared, movies, shows }
 
@@ -70,16 +84,35 @@ RecPreferences _withPrefs(
   RecWeights? shared,
   RecWeights? Function()? movies,
   RecWeights? Function()? shows,
+  int? intoMovies,
+  int? intoShows,
+  List<String>? pinned,
+  List<String>? ignored,
 }) => RecPreferences(
   revision: revision ?? p.revision,
   shared: shared ?? p.shared,
   movies: movies == null ? p.movies : movies(),
   shows: shows == null ? p.shows : shows(),
-  intoMovies: p.intoMovies,
-  intoShows: p.intoShows,
-  pinned: p.pinned,
-  ignored: p.ignored,
+  intoMovies: intoMovies ?? p.intoMovies,
+  intoShows: intoShows ?? p.intoShows,
+  pinned: pinned ?? p.pinned,
+  ignored: ignored ?? p.ignored,
 );
+
+/// Counts of what Restore defaults would clear when staged from [draft].
+typedef RestoreDefaultsSummary = ({int weightOverrides, int pins, int ignores});
+
+RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferences defaults) {
+  var weightOverrides = 0;
+  if (draft.shared != defaults.shared) weightOverrides++;
+  if (draft.movies != null) weightOverrides++;
+  if (draft.shows != null) weightOverrides++;
+  if (draft.intoMovies != defaults.intoMovies) weightOverrides++;
+  if (draft.intoShows != defaults.intoShows) weightOverrides++;
+  return (weightOverrides: weightOverrides, pins: draft.pinned.length, ignores: draft.ignored.length);
+}
+
+String previewPickId(RecPreviewPick p) => p.movie?.imdbId ?? p.show_?.imdbId ?? '';
 
 /// Same preferences, ignoring the revision (the generated `==` compares the
 /// id lists by identity).
@@ -114,6 +147,7 @@ class RecEditorState {
     this.scope = RecScope.shared,
     this.previewShows = false,
     this.preview,
+    this.baselineIds = const [],
     this.previewBusy = false,
     this.applying = false,
     this.notice,
@@ -127,6 +161,9 @@ class RecEditorState {
   /// The preview shows series picks (else movies).
   final bool previewShows;
   final RecPreview? preview;
+
+  /// Pick ids of the baseline preview (with saved settings) for diff badges.
+  final List<String> baselineIds;
   final bool previewBusy;
   final bool applying;
 
@@ -143,12 +180,23 @@ class RecEditorState {
     return !samePreferences(d, i.saved);
   }
 
+  /// Delta of [imdbId] relative to [baselineIds] when dirty (`null` if unchanged
+  /// or clean; `0` means new in top 6; positive = moved up; negative = moved down).
+  int? rankDelta(String imdbId, int currentIndex) {
+    if (!dirty || baselineIds.isEmpty || imdbId.isEmpty) return null;
+    final oldIdx = baselineIds.indexOf(imdbId);
+    if (oldIdx < 0 || oldIdx >= 6) return 0; // newly entered top 6
+    final diff = oldIdx - currentIndex;
+    return diff == 0 ? null : diff;
+  }
+
   RecEditorState copyWith({
     RecSettingsInfo? info,
     RecPreferences? draft,
     RecScope? scope,
     bool? previewShows,
     RecPreview? Function()? preview,
+    List<String>? baselineIds,
     bool? previewBusy,
     bool? applying,
     String? Function()? notice,
@@ -159,6 +207,7 @@ class RecEditorState {
     scope: scope ?? this.scope,
     previewShows: previewShows ?? this.previewShows,
     preview: preview == null ? this.preview : preview(),
+    baselineIds: baselineIds ?? this.baselineIds,
     previewBusy: previewBusy ?? this.previewBusy,
     applying: applying ?? this.applying,
     notice: notice == null ? this.notice : notice(),
@@ -174,6 +223,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
 
   // Read once in build: a Ref can't be used inside onDispose.
   late RecommendationApi _api;
+  late RecEditorDirty _dirtyFlag;
   Timer? _timer;
   int _request = 0;
   int? _handle;
@@ -184,12 +234,16 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   RecEditorState build() {
     _disposed = false;
     _api = ref.read(recommendationApiProvider);
+    _dirtyFlag = ref.read(recEditorDirtyProvider.notifier);
     ref.onDispose(() {
       _disposed = true;
       _timer?.cancel();
       final h = _handle;
       if (h != null) _api.end(h);
       _handle = null;
+      Future.microtask(() {
+        if (_dirtyFlag.ref.mounted) _dirtyFlag.setDirty(false);
+      });
     });
     try {
       final info = _api.settings();
@@ -208,6 +262,61 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   void setLevel(RecSignal signal, int level) => _editScope((w) => withSignal(w, signal, level));
 
   void setFamiliarity(int shift) => _editScope((w) => _withWeights(w, familiarity: shift));
+
+  void setRecency(int shift) => _editScope((w) => _withWeights(w, recency: shift));
+
+  void setIntoMovies(int level) {
+    final d = state.draft;
+    if (d == null) return;
+    _setDraft(_withPrefs(d, intoMovies: level));
+  }
+
+  void setIntoShows(int level) {
+    final d = state.draft;
+    if (d == null) return;
+    _setDraft(_withPrefs(d, intoShows: level));
+  }
+
+  /// Sets one title's history choice in the unsaved draft (`normal`, `pin`, or `ignore`).
+  void setTitleAction(String imdbId, String action) {
+    final d = state.draft;
+    if (d == null) return;
+    final id = imdbId.trim();
+    if (id.isEmpty) return;
+    final pinned = [for (final p in d.pinned) if (p != id) p];
+    final ignored = [for (final g in d.ignored) if (g != id) g];
+    if (action == 'pin') {
+      pinned.add(id);
+      pinned.sort();
+    } else if (action == 'ignore') {
+      ignored.add(id);
+      ignored.sort();
+    }
+    _setDraft(_withPrefs(d, pinned: pinned, ignored: ignored));
+  }
+
+  /// Queries the local library history against the current draft's pins/ignores.
+  RecHistoryPage history({
+    String query = '',
+    String kind = 'all',
+    String action = 'all',
+    int cursor = 0,
+    int pageSize = 25,
+  }) {
+    final d = state.draft;
+    return _api.history(
+      query: query,
+      kind: kind,
+      action: action,
+      cursor: cursor,
+      pageSize: pageSize,
+      draftPinned: d?.pinned,
+      draftIgnored: d?.ignored,
+    );
+  }
+
+  /// Re-opens the frozen preview snapshot from current local caches/Home state.
+  Future<void> refreshPreview() => _openPreview(state.previewShows);
 
   /// Makes the current movies / series scope follow shared again.
   void followShared() {
@@ -250,13 +359,14 @@ class RecommendationEditor extends Notifier<RecEditorState> {
 
   void _setDraft(RecPreferences draft, {String? notice}) {
     state = state.copyWith(draft: draft, notice: () => notice);
+    _dirtyFlag.setDirty(state.dirty);
     _schedulePreview();
   }
 
   /// Shows series (or movie) picks in the preview.
   Future<void> setPreviewShows(bool shows) async {
     if (shows == state.previewShows && _handle != null) return;
-    state = state.copyWith(previewShows: shows, preview: () => null);
+    state = state.copyWith(previewShows: shows, preview: () => null, baselineIds: const []);
     await _openPreview(shows);
   }
 
@@ -277,7 +387,8 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       }
       _handle = p.handle;
       _handleShows = shows;
-      state = state.copyWith(preview: () => p, previewBusy: false);
+      final baseline = [for (final pick in p.picks) previewPickId(pick)];
+      state = state.copyWith(preview: () => p, baselineIds: baseline, previewBusy: false);
       if (state.dirty) _schedulePreview(now: true);
     } catch (e) {
       logError('recommendation_preview', e);
@@ -329,6 +440,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       switch (out.status) {
         case 'saved':
           state = state.copyWith(info: info, draft: out.current, applying: false, notice: () => 'saved');
+          _dirtyFlag.setDirty(false);
           ref.read(recommendationPreferencesRevisionProvider.notifier).bump();
           // The saved settings are now the baseline; re-open so the preview
           // shows what Home will show.
