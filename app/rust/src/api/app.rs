@@ -303,6 +303,7 @@ pub(crate) fn apply_metadata_source(st: &AppState, source: phoenix_store::Metada
     let token = tmdb_token_for(source, st.secrets.as_ref());
     st.catalog.set_tmdb_token(token.as_deref());
     st.recommender.clear_cache();
+    crate::previews::clear();
     let catalog = Arc::clone(&st.catalog);
     st.runtime.spawn(async move {
         catalog.verify_tmdb().await;

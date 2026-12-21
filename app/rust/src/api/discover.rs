@@ -45,7 +45,7 @@ pub struct RecommendedShow {
 }
 
 /// Stable id of a pick reason for the UI's translations.
-fn reason_kind(r: &Reason) -> &'static str {
+pub(crate) fn reason_kind(r: &Reason) -> &'static str {
     match r {
         Reason::BecauseYouWatched(_) => "because_you_watched",
         Reason::BecauseYouLiked(_) => "because_you_liked",
@@ -61,7 +61,7 @@ fn reason_kind(r: &Reason) -> &'static str {
 }
 
 /// The names a pick reason refers to.
-fn reason_values(r: Reason) -> Vec<String> {
+pub(crate) fn reason_values(r: Reason) -> Vec<String> {
     match r {
         Reason::BecauseYouWatched(v)
         | Reason::BecauseYouLiked(v)
@@ -272,6 +272,7 @@ pub async fn reset_recommendations() -> Result<()> {
         .spawn_blocking(move || store.clear_pick_activity())
         .await??;
     st.recommender.clear_cache();
+    crate::previews::clear();
     Ok(())
 }
 

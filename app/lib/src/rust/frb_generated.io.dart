@@ -73,6 +73,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MovieCollectionItem dco_decode_box_autoadd_movie_collection_item(dynamic raw);
 
   @protected
+  MovieItem dco_decode_box_autoadd_movie_item(dynamic raw);
+
+  @protected
   PhoneSetupTextItem dco_decode_box_autoadd_phone_setup_text_item(dynamic raw);
 
   @protected
@@ -88,6 +91,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SeriesTrackItem dco_decode_box_autoadd_series_track_item(dynamic raw);
+
+  @protected
+  ShowItem dco_decode_box_autoadd_show_item(dynamic raw);
 
   @protected
   SourceItem dco_decode_box_autoadd_source_item(dynamic raw);
@@ -186,6 +192,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<RecPreviewPick> dco_decode_list_rec_preview_pick(dynamic raw);
+
+  @protected
   List<RecommendedMovie> dco_decode_list_recommended_movie(dynamic raw);
 
   @protected
@@ -271,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MovieItem? dco_decode_opt_box_autoadd_movie_item(dynamic raw);
+
+  @protected
   PhoneSetupTraktCodeItem?
   dco_decode_opt_box_autoadd_phone_setup_trakt_code_item(dynamic raw);
 
@@ -279,6 +291,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SeriesTrackItem? dco_decode_opt_box_autoadd_series_track_item(dynamic raw);
+
+  @protected
+  ShowItem? dco_decode_opt_box_autoadd_show_item(dynamic raw);
 
   @protected
   SourceItem? dco_decode_opt_box_autoadd_source_item(dynamic raw);
@@ -309,6 +324,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecPreferences dco_decode_rec_preferences(dynamic raw);
+
+  @protected
+  RecPreview dco_decode_rec_preview(dynamic raw);
+
+  @protected
+  RecPreviewPick dco_decode_rec_preview_pick(dynamic raw);
 
   @protected
   RecSettingsInfo dco_decode_rec_settings_info(dynamic raw);
@@ -483,6 +504,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MovieItem sse_decode_box_autoadd_movie_item(SseDeserializer deserializer);
+
+  @protected
   PhoneSetupTextItem sse_decode_box_autoadd_phone_setup_text_item(
     SseDeserializer deserializer,
   );
@@ -504,6 +528,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SeriesTrackItem sse_decode_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ShowItem sse_decode_box_autoadd_show_item(SseDeserializer deserializer);
 
   @protected
   SourceItem sse_decode_box_autoadd_source_item(SseDeserializer deserializer);
@@ -624,6 +651,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<RecPreviewPick> sse_decode_list_rec_preview_pick(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RecommendedMovie> sse_decode_list_recommended_movie(
     SseDeserializer deserializer,
   );
@@ -733,6 +765,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MovieItem? sse_decode_opt_box_autoadd_movie_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PhoneSetupTraktCodeItem?
   sse_decode_opt_box_autoadd_phone_setup_trakt_code_item(
     SseDeserializer deserializer,
@@ -747,6 +784,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SeriesTrackItem? sse_decode_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ShowItem? sse_decode_opt_box_autoadd_show_item(SseDeserializer deserializer);
 
   @protected
   SourceItem? sse_decode_opt_box_autoadd_source_item(
@@ -787,6 +827,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecPreferences sse_decode_rec_preferences(SseDeserializer deserializer);
+
+  @protected
+  RecPreview sse_decode_rec_preview(SseDeserializer deserializer);
+
+  @protected
+  RecPreviewPick sse_decode_rec_preview_pick(SseDeserializer deserializer);
 
   @protected
   RecSettingsInfo sse_decode_rec_settings_info(SseDeserializer deserializer);
@@ -1000,6 +1046,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_movie_item(
+    MovieItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_phone_setup_text_item(
     PhoneSetupTextItem self,
     SseSerializer serializer,
@@ -1026,6 +1078,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_series_track_item(
     SeriesTrackItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_show_item(
+    ShowItem self,
     SseSerializer serializer,
   );
 
@@ -1189,6 +1247,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_rec_preview_pick(
+    List<RecPreviewPick> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_recommended_movie(
     List<RecommendedMovie> self,
     SseSerializer serializer,
@@ -1330,6 +1394,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_movie_item(
+    MovieItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_phone_setup_trakt_code_item(
     PhoneSetupTraktCodeItem? self,
     SseSerializer serializer,
@@ -1344,6 +1414,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_series_track_item(
     SeriesTrackItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_show_item(
+    ShowItem? self,
     SseSerializer serializer,
   );
 
@@ -1398,6 +1474,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_rec_preferences(
     RecPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_preview(RecPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rec_preview_pick(
+    RecPreviewPick self,
     SseSerializer serializer,
   );
 

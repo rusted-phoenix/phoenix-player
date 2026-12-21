@@ -7,8 +7,10 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `engine_settings`, `invalid_code`, `prefs_in`, `prefs_out`, `weights_in`, `weights_out`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+import 'types.dart';
+
+// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `engine_settings`, `invalid_code`, `prefs_in`, `prefs_out`, `preview_out`, `status_only`, `to_u32`, `weights_in`, `weights_out`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Saved preferences, defaults and limits for the editor.
 RecSettingsInfo recommendationSettings() =>
@@ -24,6 +26,32 @@ Future<RecApplyOutcome> applyRecommendationPreferences({
       expectedRevision: expectedRevision,
       draft: draft,
     );
+
+/// Opens a preview for movie (`is_show` false) or series picks: works Home's
+/// picks out once with the saved preferences (an ordinary refresh; cached
+/// data is reused) and freezes what they were ranked from. The returned
+/// picks are Home's.
+Future<RecPreview> beginRecommendationPreview({required bool isShow}) => RustLib
+    .instance
+    .api
+    .crateApiRecommendationsBeginRecommendationPreview(isShow: isShow);
+
+/// Re-ranks an open preview for `draft` (no I/O, nothing saved or recorded).
+Future<RecPreview> previewRecommendations({
+  required PlatformInt64 handle,
+  required RecPreferences draft,
+  required PlatformInt64 request,
+}) => RustLib.instance.api.crateApiRecommendationsPreviewRecommendations(
+  handle: handle,
+  draft: draft,
+  request: request,
+);
+
+/// Closes a preview (safe to call twice).
+void endRecommendationPreview({required PlatformInt64 handle}) => RustLib
+    .instance
+    .api
+    .crateApiRecommendationsEndRecommendationPreview(handle: handle);
 
 /// Result of [`apply_recommendation_preferences`].
 class RecApplyOutcome {
@@ -116,6 +144,102 @@ class RecPreferences {
           intoShows == other.intoShows &&
           pinned == other.pinned &&
           ignored == other.ignored;
+}
+
+/// A preview ranking.
+class RecPreview {
+  /// Handle to pass to [`preview_recommendations`] and [`end_recommendation_preview`].
+  final PlatformInt64 handle;
+
+  /// Echo of the caller's request number (latest wins).
+  final PlatformInt64 request;
+
+  /// `ok`, `expired` (begin a new preview), `invalid` (see `code`) or
+  /// `no_history` (nothing to learn from).
+  final String status;
+
+  /// For `invalid`: the same codes as [`RecApplyOutcome::code`].
+  final String? code;
+
+  /// Picks in Home's order (up to 30; the editor shows the first six).
+  final List<RecPreviewPick> picks;
+
+  /// History titles the draft learns from, and how many had metadata here.
+  final int historySelected;
+  final int historyProfiled;
+
+  /// Candidates the frozen pool holds.
+  final int candidates;
+
+  const RecPreview({
+    required this.handle,
+    required this.request,
+    required this.status,
+    this.code,
+    required this.picks,
+    required this.historySelected,
+    required this.historyProfiled,
+    required this.candidates,
+  });
+
+  @override
+  int get hashCode =>
+      handle.hashCode ^
+      request.hashCode ^
+      status.hashCode ^
+      code.hashCode ^
+      picks.hashCode ^
+      historySelected.hashCode ^
+      historyProfiled.hashCode ^
+      candidates.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecPreview &&
+          runtimeType == other.runtimeType &&
+          handle == other.handle &&
+          request == other.request &&
+          status == other.status &&
+          code == other.code &&
+          picks == other.picks &&
+          historySelected == other.historySelected &&
+          historyProfiled == other.historyProfiled &&
+          candidates == other.candidates;
+}
+
+/// One preview card.
+class RecPreviewPick {
+  final MovieItem? movie;
+  final ShowItem? show_;
+
+  /// Same ids as Home's reasons (`because_you_watched`, `genres`, …).
+  final String reasonKind;
+  final List<String> reasonValues;
+
+  const RecPreviewPick({
+    this.movie,
+    this.show_,
+    required this.reasonKind,
+    required this.reasonValues,
+  });
+
+  @override
+  int get hashCode =>
+      movie.hashCode ^
+      show_.hashCode ^
+      reasonKind.hashCode ^
+      reasonValues.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecPreviewPick &&
+          runtimeType == other.runtimeType &&
+          movie == other.movie &&
+          show_ == other.show_ &&
+          reasonKind == other.reasonKind &&
+          reasonValues == other.reasonValues;
 }
 
 /// What Settings needs to draw the editor.

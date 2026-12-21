@@ -3,13 +3,16 @@
 //! validates; the UI only shows what [`recommendation_settings`] reports.
 
 use super::app::state;
+use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
+use phoenix_catalog::Title;
 use phoenix_core::ContentKind;
-use phoenix_recommend::{RecommendSettings, SignalWeights};
+use phoenix_recommend::{PreviewSnapshot, RecommendSettings, SignalWeights};
 use phoenix_store::{
     AppStore, CrossKind, HistoryAction, Level, PreferenceError, RecommendationPreferences, Shift,
     StoreError, Weights, MAX_PINS_PER_KIND, RECOMMENDATION_SCHEMA,
 };
+use std::sync::Arc;
 
 /// Weights of one scope. Levels are 0 Off … 4 Most (2 = standard), shifts
 /// −2 … +2 (0 = standard).
@@ -256,6 +259,163 @@ fn apply_blocking(
         )),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Picks a preview ranks, as Home does.
+const PREVIEW_LIMIT: usize = 30;
+
+/// One preview card.
+#[derive(Debug, Clone)]
+pub struct RecPreviewPick {
+    pub movie: Option<MovieItem>,
+    pub show: Option<ShowItem>,
+    /// Same ids as Home's reasons (`because_you_watched`, `genres`, …).
+    pub reason_kind: String,
+    pub reason_values: Vec<String>,
+}
+
+/// A preview ranking.
+#[derive(Debug, Clone)]
+pub struct RecPreview {
+    /// Handle to pass to [`preview_recommendations`] and [`end_recommendation_preview`].
+    pub handle: i64,
+    /// Echo of the caller's request number (latest wins).
+    pub request: i64,
+    /// `ok`, `expired` (begin a new preview), `invalid` (see `code`) or
+    /// `no_history` (nothing to learn from).
+    pub status: String,
+    /// For `invalid`: the same codes as [`RecApplyOutcome::code`].
+    pub code: Option<String>,
+    /// Picks in Home's order (up to 30; the editor shows the first six).
+    pub picks: Vec<RecPreviewPick>,
+    /// History titles the draft learns from, and how many had metadata here.
+    pub history_selected: u32,
+    pub history_profiled: u32,
+    /// Candidates the frozen pool holds.
+    pub candidates: u32,
+}
+
+fn to_u32(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn preview_out(
+    handle: i64,
+    request: i64,
+    snapshot: &PreviewSnapshot,
+    settings: &RecommendSettings,
+) -> RecPreview {
+    let r = snapshot.rank(settings, PREVIEW_LIMIT);
+    let picks = r
+        .picks
+        .into_iter()
+        .map(|p| {
+            let reason_kind = super::discover::reason_kind(&p.reason).to_owned();
+            let reason_values = super::discover::reason_values(p.reason);
+            let (movie, show) = match p.title {
+                Title::Movie(m) => (Some(m.into()), None),
+                Title::Show(s) => (None, Some(s.into())),
+            };
+            RecPreviewPick {
+                movie,
+                show,
+                reason_kind,
+                reason_values,
+            }
+        })
+        .collect::<Vec<_>>();
+    RecPreview {
+        handle,
+        request,
+        status: if picks.is_empty() && r.profiled == 0 {
+            "no_history".into()
+        } else {
+            "ok".into()
+        },
+        code: None,
+        picks,
+        history_selected: to_u32(r.selected),
+        history_profiled: to_u32(r.profiled),
+        candidates: to_u32(r.candidates),
+    }
+}
+
+fn status_only(handle: i64, request: i64, status: &str, code: Option<&str>) -> RecPreview {
+    RecPreview {
+        handle,
+        request,
+        status: status.into(),
+        code: code.map(Into::into),
+        picks: Vec::new(),
+        history_selected: 0,
+        history_profiled: 0,
+        candidates: 0,
+    }
+}
+
+/// Opens a preview for movie (`is_show` false) or series picks: works Home's
+/// picks out once with the saved preferences (an ordinary refresh; cached
+/// data is reused) and freezes what they were ranked from. The returned
+/// picks are Home's.
+pub async fn begin_recommendation_preview(is_show: bool) -> Result<RecPreview> {
+    let st = state()?;
+    let kind = if is_show {
+        ContentKind::Show
+    } else {
+        ContentKind::Movie
+    };
+    let rec = st.recommender.clone();
+    let history = super::discover::history()?;
+    let now = super::discover::now_unix();
+    let activity = st.store.pick_activity(now.div_euclid(86400));
+    let saved = engine_settings(&st.store.recommendation_preferences(), kind);
+    let generation = st.catalog.generation();
+    let snapshot = super::app::run(async move {
+        let (_, snapshot) = rec
+            .preview_snapshot(kind, &history, now, PREVIEW_LIMIT, activity, &saved)
+            .await;
+        Ok((snapshot, saved))
+    })
+    .await?;
+    let (snapshot, saved) = snapshot;
+    let snapshot = Arc::new(snapshot);
+    let handle = crate::previews::open(generation, Arc::clone(&snapshot));
+    Ok(preview_out(handle, 0, &snapshot, &saved))
+}
+
+/// Re-ranks an open preview for `draft` (no I/O, nothing saved or recorded).
+pub async fn preview_recommendations(
+    handle: i64,
+    draft: RecPreferences,
+    request: i64,
+) -> Result<RecPreview> {
+    let st = state()?;
+    let Some(snapshot) = crate::previews::get(handle, st.catalog.generation()) else {
+        return Ok(status_only(handle, request, "expired", None));
+    };
+    let Some(prefs) = prefs_in(&draft) else {
+        return Ok(status_only(handle, request, "invalid", Some("bad_step")));
+    };
+    // Pin limits need the library's kinds; the content-signal rule doesn't.
+    if let Err(e) = prefs.validate(|_| None) {
+        return Ok(status_only(
+            handle,
+            request,
+            "invalid",
+            Some(invalid_code(&e)),
+        ));
+    }
+    let settings = engine_settings(&prefs, snapshot.kind());
+    st.runtime
+        .spawn_blocking(move || preview_out(handle, request, &snapshot, &settings))
+        .await
+        .map_err(Into::into)
+}
+
+/// Closes a preview (safe to call twice).
+#[flutter_rust_bridge::frb(sync)]
+pub fn end_recommendation_preview(handle: i64) {
+    crate::previews::close(handle);
 }
 
 #[cfg(test)]
