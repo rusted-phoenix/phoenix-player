@@ -191,6 +191,52 @@ fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Ve
         .collect()
 }
 
+/// The taste Home ranks with: learned from the profiled part of the history,
+/// adjusted by pick activity, and excluding every seen title of the whole
+/// history (not just the profiled entries).
+fn personal_taste(
+    profiled: &[(HistoryEntry, TitleProfile)],
+    history: &[HistoryEntry],
+    kind: ContentKind,
+    now_unix: i64,
+    activity: Vec<(String, u32, u32)>,
+) -> TasteProfile {
+    let mut taste = TasteProfile::learn(profiled, kind, now_unix);
+    taste.apply_pick_activity(activity);
+    taste.add_seen(
+        history
+            .iter()
+            .filter(|e| e.signals.is_seen())
+            .map(|e| e.imdb_id.clone()),
+    );
+    taste
+}
+
+/// Home's personal ranking without any I/O: the same history selection,
+/// learning, exclusions and ranking as [`Recommender::for_you_with_activity`],
+/// with history metadata taken from `profiles` (a missing id counts as not
+/// profiled) and a caller-supplied candidate pool instead of catalog retrieval.
+/// Used by the offline evaluation; returns scores for inspection.
+pub fn rank_offline<T>(
+    history: &[HistoryEntry],
+    profiles: &HashMap<String, TitleProfile>,
+    kind: ContentKind,
+    now_unix: i64,
+    activity: Vec<(String, u32, u32)>,
+    candidates: Vec<(TitleProfile, T)>,
+    limit: usize,
+) -> Vec<rank::Scored<T>> {
+    let profiled: Vec<_> = select_history(history, kind, now_unix)
+        .into_iter()
+        .filter_map(|e| Some((e.clone(), profiles.get(&e.imdb_id)?.clone())))
+        .collect();
+    let taste = personal_taste(&profiled, history, kind, now_unix, activity);
+    if taste.is_empty() {
+        return Vec::new();
+    }
+    rank::rank(&taste, candidates, limit)
+}
+
 /// Allocate lookups by result rank across all pages. A prolific first maker
 /// cannot consume the entire budget before later actors and franchise hits.
 fn search_slots(
@@ -543,16 +589,7 @@ impl Recommender {
         activity: Vec<(String, u32, u32)>,
     ) -> Vec<Recommendation> {
         let profiled = self.history_profiles(history, kind, now_unix).await;
-        let mut taste = TasteProfile::learn(&profiled, kind, now_unix);
-        taste.apply_pick_activity(activity);
-        // Exclude every watched/in-progress/favorited title across the entire
-        // history, not just the top MAX_HISTORY hydrated entries.
-        taste.add_seen(
-            history
-                .iter()
-                .filter(|e| e.signals.is_seen())
-                .map(|e| e.imdb_id.clone()),
-        );
+        let taste = personal_taste(&profiled, history, kind, now_unix, activity);
         if taste.is_empty() {
             return Vec::new();
         }
