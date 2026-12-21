@@ -1226,6 +1226,28 @@ impl Recommender {
         let mut thin_ids = search_slots(&pages, &mut unavailable, &people_lower, &taste.seen);
         let (extra, mut tags) = theme_slots(&theme_lists, &mut unavailable, &taste.seen);
         thin_ids.extend(extra);
+        // Warmed TMDB `/recommendations` pages for eligible non-ignored anchors
+        // (strictly cache-only: zero network requests in cold/Legacy/ignored).
+        const MAX_WARM_REC_HYDRATE: usize = 8;
+        let mut warm_rec_added = 0usize;
+        for anchor in taste.liked.iter().take(6) {
+            if warm_rec_added >= MAX_WARM_REC_HYDRATE {
+                break;
+            }
+            for id in self
+                .catalog
+                .cached_tmdb_recommendations(kind, &anchor.profile.imdb_id)
+                .await
+            {
+                if warm_rec_added >= MAX_WARM_REC_HYDRATE {
+                    break;
+                }
+                if !taste.seen.contains(&id) && unavailable.insert(id.clone()) {
+                    thin_ids.push(id);
+                    warm_rec_added += 1;
+                }
+            }
+        }
         let ids: Vec<_> = unique
             .iter()
             .map(|p| p.profile.imdb_id.clone())

@@ -808,4 +808,234 @@ mod tests {
             "the seed itself is never similar"
         );
     }
+
+    #[tokio::test]
+    async fn tmdb_recommendations_retrieve_candidates_filter_adult_and_warm_cache_only_home() {
+        let seed = movie(1, "Ann Maker", "vampire hunter", 500);
+        let discover_hit = movie(2, "Bob Other", "lighthouse keeper", 3000);
+        // Only returned by `/movie/1/recommendations` (not in discover/credits):
+        let rec_hit = movie(5, "Ann Maker", "vampire", 800);
+        let adult_hit = movie(6, "Ann Maker", "vampire", 800);
+        let wrong_kind = movie(7, "Ann Maker", "vampire", 800);
+        let discover_rows =
+            r#"{"page":1,"total_pages":1,"results":[{"id":2,"genre_ids":[18],"vote_count":3000}]}"#;
+        let rec_rows = r#"{"page":1,"total_pages":1,"results":[
+            {"id":5,"media_type":"movie","adult":false,"genre_ids":[18],"vote_count":800},
+            {"id":6,"media_type":"movie","adult":true,"genre_ids":[18],"vote_count":800},
+            {"id":7,"media_type":"tv","adult":false,"genre_ids":[18],"vote_count":800}
+        ]}"#;
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1/recommendations", 200, rec_rows),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/2?", 200, &discover_hit),
+            ("/3/movie/5?", 200, &rec_hit),
+            ("/3/movie/6?", 200, &adult_hit),
+            ("/3/movie/7?", 200, &wrong_kind),
+            ("/3/discover/movie", 200, discover_rows),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+
+        // Cold Home check: zero network requests before Details opens the seed.
+        assert!(
+            p.cached_recommendation_titles(ContentKind::Movie, "tt0000001")
+                .await
+                .is_empty()
+        );
+        assert!(canned.asked.lock().unwrap().is_empty());
+
+        // Open Details: fetches `/movie/1/recommendations` (never `/similar`),
+        // filters out adult (6) and wrong kind (7), retains rec_hit (5) above discover_hit (2).
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                5,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids, ["tt0000005", "tt0000002"]);
+        let asked_after_details = canned.asked.lock().unwrap().len();
+        assert!(
+            canned
+                .asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|u| u.contains("/movie/1/recommendations"))
+        );
+        assert!(
+            !canned
+                .asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|u| u.contains("/similar")),
+            "TMDB /similar must stay unused"
+        );
+
+        // Warm Home check: reads cached `/recommendations` page with ZERO extra HTTP requests.
+        let warm = p
+            .cached_recommendation_titles(ContentKind::Movie, "tt0000001")
+            .await;
+        assert_eq!(warm, ["tt0000005"]);
+        assert_eq!(canned.asked.lock().unwrap().len(), asked_after_details);
+    }
+
+    #[tokio::test]
+    async fn tmdb_recommendations_429_or_error_leaves_existing_pool_usable() {
+        let seed = movie(1, "Ann Maker", "vampire hunter", 500);
+        let discover_hit = movie(2, "Ann Maker", "vampire", 300);
+        let discover_rows =
+            r#"{"page":1,"total_pages":1,"results":[{"id":2,"genre_ids":[18],"vote_count":300}]}"#;
+        // 1) 404 / error on `/recommendations`: uncached discover candidates stay usable.
+        let (p_err, _) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1/recommendations", 404, r#"{"status_code":34}"#),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/2?", 200, &discover_hit),
+            ("/3/discover/movie", 200, discover_rows),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+        let picks: Vec<Movie> = p_err
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                3,
+                Some(&crate::SimilarPreferences::default()),
+                &p_err.movie_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(picks.len(), 1);
+        assert_eq!(picks[0].imdb_id, "tt0000002");
+
+        // 2) 429 rate-limit on `/recommendations` activates host cooldown, yet
+        //    already-cached seed + candidate details still produce a usable pool.
+        let (p_429, _) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            (
+                "/3/find/tt0000002",
+                200,
+                r#"{"movie_results":[{"id":2}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1/recommendations", 429, r#"{"status_code":25}"#),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/2?", 200, &discover_hit),
+            ("/3/discover/movie", 200, discover_rows),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+        // Pre-warm movie 2 in cache before 429 triggers cooldown.
+        let _ = p_429.movie("tt0000002").await.unwrap();
+        let picks_429: Vec<Movie> = p_429
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                3,
+                Some(&crate::SimilarPreferences::default()),
+                &p_429.movie_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(picks_429.len(), 1);
+        assert_eq!(picks_429[0].imdb_id, "tt0000002");
+    }
+
+    #[tokio::test]
+    async fn tmdb_recommendations_survive_72_candidate_prescore_cutoff() {
+        let seed = movie(1, "Ann Maker", "vampire hunter", 500);
+        // Strong match that appears ONLY in `/recommendations`, with lower vote_count
+        // than the 80 discover filler rows so it would be dropped without prescore weight.
+        let rec_hit = movie(5, "Ann Maker", "vampire", 400);
+        let mut filler_rows = Vec::new();
+        let mut filler_movies = Vec::new();
+        for id in 100u64..180 {
+            filler_rows.push(format!(
+                r#"{{"id":{id},"genre_ids":[18],"vote_count":5000}}"#
+            ));
+            filler_movies.push((
+                format!("/3/movie/{id}?"),
+                movie(id, "Generic Dir", "generic drama", 5000),
+            ));
+        }
+        let discover_json = format!(
+            r#"{{"page":1,"total_pages":1,"results":[{}]}}"#,
+            filler_rows.join(",")
+        );
+        let rec_json = r#"{"page":1,"total_pages":1,"results":[{"id":5,"media_type":"movie","adult":false,"genre_ids":[18],"vote_count":400}]}"#;
+        let mut routes: Vec<(&str, u16, &str)> = vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1/recommendations", 200, rec_json),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/5?", 200, &rec_hit),
+            ("/3/discover/movie", 200, &discover_json),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ];
+        for (path, body) in &filler_movies {
+            routes.push((path.as_str(), 200, body.as_str()));
+        }
+        let (p, _) = provider(routes).await;
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                5,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(
+            ids.first(),
+            Some(&"tt0000005"),
+            "TMDB /recommendations candidate must survive the 72-title cutoff: {ids:?}"
+        );
+    }
 }

@@ -205,6 +205,19 @@ pub fn person_credits(person_id: u64) -> String {
     )
 }
 
+/// `/{kind}/{id}/recommendations`: TMDB's recommendation list for one title
+/// (never `/similar`, which is broad genre/keyword noise).
+#[must_use]
+pub fn recommendations(kind: Kind, id: u64, page: u32) -> String {
+    build(
+        &format!("/{}/{id}/recommendations", kind.path()),
+        &[
+            ("language", LANGUAGE.into()),
+            ("page", page.max(1).to_string()),
+        ],
+    )
+}
+
 /// `/movie/{id}` with everything Phoenix shows appended.
 #[must_use]
 pub fn movie_details(id: u64) -> String {
@@ -383,11 +396,21 @@ mod tests {
             tv_details(1396),
             find_imdb("tt1727587"),
             collection(10),
+            recommendations(Kind::Movie, 45745, 1),
+            recommendations(Kind::Tv, 1396, 1),
         ];
         for u in all {
             assert!(u.starts_with(API_BASE), "{u}");
             assert!(!u.contains("api_key") && !u.contains("Bearer"), "{u}");
         }
+        assert_eq!(
+            recommendations(Kind::Movie, 42, 1),
+            "https://api.themoviedb.org/3/movie/42/recommendations?language=en-US&page=1"
+        );
+        assert_eq!(
+            recommendations(Kind::Tv, 99, 0),
+            "https://api.themoviedb.org/3/tv/99/recommendations?language=en-US&page=1"
+        );
         assert!(search(Kind::Movie, "a b&c", 1).contains("query=a+b%26c"));
     }
 }

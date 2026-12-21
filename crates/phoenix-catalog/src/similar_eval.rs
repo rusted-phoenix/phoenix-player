@@ -320,3 +320,40 @@ fn details_report_matches_the_blessed_baseline() {
         "the Details report changed; review it and bless with PHOENIX_EVAL_BLESS=1"
     );
 }
+
+/// D3 ablation: proves `FROM_TMDB_RECS` candidate retrieval adds zero unearned
+/// scoring bonus to `rank_similar` (a grade-0 noisy `/recommendations` hit
+/// cannot outrank genuine content matches simply by carrying the source bit).
+#[test]
+fn tmdb_recs_source_bit_adds_no_unearned_scoring_bonus() {
+    let seed_list = seeds();
+    let base_report = report();
+    for s in &seed_list {
+        let seed_prof = s.seed.profile();
+        let st = seed_themes(&s.seed);
+        let exclude: HashSet<String> = s.exclude.iter().map(|id| (*id).to_owned()).collect();
+        let make = |extra_flag: u8| -> Vec<String> {
+            let candidates: Vec<Candidate<String>> = s
+                .pool
+                .iter()
+                .map(|(c, src, _)| {
+                    let p = c.profile();
+                    Candidate {
+                        themes: p.themes.iter().cloned().collect(),
+                        sources: *src | extra_flag,
+                        item: p.imdb_id.clone(),
+                        profile: p,
+                    }
+                })
+                .collect();
+            rank_similar(&seed_prof, &st, candidates, &exclude, LIMIT, &s.prefs)
+        };
+        assert_eq!(
+            make(0),
+            make(crate::similar::FROM_TMDB_RECS),
+            "FROM_TMDB_RECS must not distort ranking order without a proven bonus ({})",
+            s.name
+        );
+    }
+    assert!(!base_report.is_empty());
+}

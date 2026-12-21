@@ -43,6 +43,10 @@ pub(crate) const FROM_PERSON: u8 = 1 << 1;
 pub(crate) const FROM_TITLE: u8 = 1 << 2;
 /// Bit flag: candidate came from a Wikidata theme search.
 pub(crate) const FROM_THEME: u8 = 1 << 3;
+/// Bit flag: candidate came from TMDB's `/recommendations` endpoint (candidate
+/// retrieval only; excluded from the content multi-source bonus so candidate
+/// discovery is measured independently from any scoring bonus).
+pub(crate) const FROM_TMDB_RECS: u8 = 1 << 4;
 
 /// Score per unit of shared theme (one shared concept = 1 unit).
 const THEME_WEIGHT: f32 = 4.2;
@@ -402,9 +406,10 @@ pub(crate) fn rank_similar<T>(
         if pair.shared_countries > 0 {
             s += 0.3;
         }
-        #[allow(clippy::cast_precision_loss)] // at most 4 bits
+        #[allow(clippy::cast_precision_loss)] // at most 4 content-source bits
         {
-            s += 0.35 * cand.sources.count_ones().saturating_sub(1) as f32;
+            let content_sources = cand.sources & !FROM_TMDB_RECS;
+            s += 0.35 * content_sources.count_ones().saturating_sub(1) as f32;
         }
         // Personalize strictly after the seed relevance gate, capped so a
         // favorite genre/person/theme can break ties among relevant matches

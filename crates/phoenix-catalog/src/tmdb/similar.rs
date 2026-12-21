@@ -7,7 +7,8 @@ use super::map::{self, FromDetails};
 use super::{Details, LIST_TTL, TmdbProvider, kind_of};
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
 use crate::similar::{
-    FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, SimilarPreferences, franchise_stem,
+    FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS, SimilarPreferences,
+    franchise_stem,
 };
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
@@ -62,6 +63,7 @@ fn prescore(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
         (FROM_TITLE, 4.0),
         (FROM_PERSON, 3.0),
         (FROM_THEME, 3.0),
+        (FROM_TMDB_RECS, 3.0),
         (FROM_GENRE, 1.0),
     ] {
         if f.flags & flag != 0 {
@@ -77,6 +79,63 @@ fn prescore(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
         s -= 0.02 * f.rank as f64;
     }
     s
+}
+
+/// Minimum reserved slots inside [`MAX_CANDIDATES`] for each specialized
+/// retrieval source so high-vote genre/keyword floods cannot starve out
+/// title, person, theme or TMDB-recommendation candidates before hydration.
+const SOURCE_QUOTA: usize = 12;
+
+/// Selects up to `limit` candidates for hydration with fair per-source
+/// interleaving, keeping the selected list ordered by descending [`prescore`]
+/// so the strongest multi-source hits hydrate first within `BUILD_BUDGET`.
+fn select_for_hydration(
+    mut candidates: Vec<Found>,
+    seed_genres: &HashSet<u32>,
+    limit: usize,
+) -> Vec<Found> {
+    candidates.sort_by(|a, b| {
+        prescore(b, seed_genres)
+            .total_cmp(&prescore(a, seed_genres))
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+    if candidates.len() <= limit {
+        return candidates;
+    }
+    let mut picked = vec![false; candidates.len()];
+    let mut picked_count = 0usize;
+    for flag in [FROM_TITLE, FROM_PERSON, FROM_THEME, FROM_TMDB_RECS] {
+        let mut taken = 0usize;
+        for (idx, cand) in candidates.iter().enumerate() {
+            if taken >= SOURCE_QUOTA || picked_count >= limit {
+                break;
+            }
+            if cand.flags & flag != 0 {
+                if !picked[idx] {
+                    picked[idx] = true;
+                    picked_count += 1;
+                }
+                taken += 1;
+            }
+        }
+    }
+    for (idx, flag) in picked.iter_mut().enumerate() {
+        if picked_count >= limit {
+            break;
+        }
+        if !*flag {
+            *flag = true;
+            picked_count += 1;
+        }
+        let _ = idx;
+    }
+    // `candidates` is already in descending prescore order, so filtering by
+    // `picked` preserves global hydration priority.
+    candidates
+        .into_iter()
+        .zip(picked)
+        .filter_map(|(c, keep)| keep.then_some(c))
+        .collect()
 }
 
 impl TmdbProvider {
@@ -112,6 +171,47 @@ impl TmdbProvider {
             known.iter().map(|(imdb, key)| (*key, imdb)).collect();
         page.results
             .iter()
+            .filter_map(|r| by_tmdb.get(&(k, r.id)).map(|s| (*s).clone()))
+            .collect()
+    }
+
+    /// Cached IMDb IDs from TMDB's `/recommendations` first page for `imdb_id`,
+    /// strictly cache-only (zero network requests): returns only titles whose
+    /// recommendations page and TMDB→IMDb mapping are already cached locally
+    /// (for example, warmed when the user opened that title's Details page).
+    pub(crate) async fn cached_recommendation_titles(
+        &self,
+        kind: ContentKind,
+        imdb_id: &str,
+    ) -> Vec<String> {
+        let k = kind_of(kind);
+        let tmdb_id = self
+            .ids
+            .lock()
+            .ok()
+            .and_then(|g| g.get(imdb_id.trim()).copied())
+            .filter(|(rk, _)| *rk == k)
+            .map(|(_, id)| id);
+        let Some(tmdb_id) = tmdb_id else {
+            return Vec::new();
+        };
+        let Some(page) = self
+            .peek_json::<phoenix_tmdb::Page<ListItem>>(
+                &urls::recommendations(k, tmdb_id, 1),
+                LIST_TTL,
+            )
+            .await
+        else {
+            return Vec::new();
+        };
+        let Ok(known) = self.ids.lock() else {
+            return Vec::new();
+        };
+        let by_tmdb: HashMap<(Kind, u64), &String> =
+            known.iter().map(|(imdb, key)| (*key, imdb)).collect();
+        page.results
+            .iter()
+            .filter(|r| r.adult != Some(true) && r.kind_or(k) == Some(k) && r.id != tmdb_id)
             .filter_map(|r| by_tmdb.get(&(k, r.id)).map(|s| (*s).clone()))
             .collect()
     }
@@ -333,6 +433,27 @@ impl TmdbProvider {
                 )
             });
         }
+        // First page of TMDB's `/recommendations` for this explicitly opened
+        // seed (coalesced, cached; cache-only when `local_only`; never `/similar`).
+        {
+            let url = urls::recommendations(k, seed_id, 1);
+            let this = Arc::clone(self);
+            set.spawn(async move {
+                let page = if local_only {
+                    this.peek_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
+                        .await
+                } else {
+                    this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
+                        .await
+                        .ok()
+                };
+                (
+                    FROM_TMDB_RECS,
+                    None,
+                    page.map(|p| p.results).unwrap_or_default(),
+                )
+            });
+        }
 
         // Merge by TMDB id.
         let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
@@ -341,6 +462,9 @@ impl TmdbProvider {
                 continue;
             };
             for (rank, row) in rows.into_iter().enumerate() {
+                if row.adult == Some(true) {
+                    continue;
+                }
                 let Some(rk) = row.kind_or(k) else { continue };
                 if rk != k || row.id == seed_id {
                     continue;
@@ -360,11 +484,11 @@ impl TmdbProvider {
             }
         }
 
-        // Hydrate the most promising candidates within the budget.
+        // Hydrate the most promising candidates within the budget using fair
+        // source interleaving so no single high-vote source starves the others.
         let seed_genres: HashSet<u32> = genre_ids.iter().copied().collect();
-        let mut ranked: Vec<Found> = found.into_values().collect();
-        ranked.sort_by(|a, b| prescore(b, &seed_genres).total_cmp(&prescore(a, &seed_genres)));
-        ranked.truncate(MAX_CANDIDATES);
+        let ranked =
+            select_for_hydration(found.into_values().collect(), &seed_genres, MAX_CANDIDATES);
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();
         let (details, complete) = self.hydrate(&ids, Some(started + BUILD_BUDGET)).await;
         let by_id: HashMap<u64, &Found> = ranked.iter().map(|f| (f.row.id, f)).collect();

@@ -1027,6 +1027,19 @@ impl CatalogClient {
         self.tmdb_answer(&t, r).unwrap_or_default()
     }
 
+    /// Cached IMDb IDs from TMDB's `/recommendations` page for `imdb_id`
+    /// (strictly cache-only, zero network requests; always empty in Legacy).
+    pub async fn cached_tmdb_recommendations(
+        &self,
+        kind: ContentKind,
+        imdb_id: &str,
+    ) -> Vec<String> {
+        let Some(t) = self.active_tmdb() else {
+            return Vec::new();
+        };
+        t.cached_recommendation_titles(kind, imdb_id).await
+    }
+
     /// Home "New Releases": popular titles released in the last ~5 months
     /// (never upcoming ones), freshest hits first. `now_unix` = current time.
     pub async fn new_releases(&self, kind: ContentKind, now_unix: i64, limit: usize) -> Vec<Title> {

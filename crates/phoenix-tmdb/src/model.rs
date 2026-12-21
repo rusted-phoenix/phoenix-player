@@ -84,6 +84,9 @@ pub struct ListItem {
     /// Crew job (person credits).
     #[serde(default)]
     pub job: Option<String>,
+    /// Adult flag (`true` is always filtered out).
+    #[serde(default)]
+    pub adult: Option<bool>,
     /// Billing order (person cast credits).
     #[serde(default)]
     pub order: Option<u32>,
@@ -645,4 +648,33 @@ pub struct Collection {
     /// Movies in it.
     #[serde(default)]
     pub parts: Vec<ListItem>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recommendations_page_parses_adult_and_media_type() {
+        let json = r#"{
+            "page": 1,
+            "total_pages": 2,
+            "total_results": 3,
+            "results": [
+                {"id": 10, "media_type": "movie", "title": "Sintel", "adult": false, "genre_ids": [16, 14], "vote_count": 420},
+                {"id": 11, "media_type": "movie", "title": "Adult Sample", "adult": true, "genre_ids": [18]},
+                {"id": 12, "media_type": "tv", "name": "Other Kind", "genre_ids": [18], "unknown_extra": 99}
+            ]
+        }"#;
+        let Ok(page) = serde_json::from_str::<Page<ListItem>>(json) else {
+            panic!("valid recommendations page");
+        };
+        assert_eq!(page.page, 1);
+        assert_eq!(page.results.len(), 3);
+        assert_eq!(page.results[0].adult, Some(false));
+        assert_eq!(page.results[0].kind_or(Kind::Movie), Some(Kind::Movie));
+        assert_eq!(page.results[1].adult, Some(true));
+        assert_eq!(page.results[2].adult, None);
+        assert_eq!(page.results[2].kind_or(Kind::Movie), Some(Kind::Tv));
+    }
 }
