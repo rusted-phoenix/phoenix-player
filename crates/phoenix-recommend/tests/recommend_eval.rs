@@ -333,6 +333,59 @@ fn movie(id: &str, title: &str, genres: &[&str], director: &str, themes: &[&str]
     }
 }
 
+#[test]
+fn disabled_history_metadata_cannot_change_interest_groups_or_the_winner() {
+    let a = movie(
+        "tt0000001",
+        "Orchard",
+        &["Drama"],
+        "directorA",
+        &["vampire"],
+    );
+    let island = movie("tt0000002", "Island", &["Drama"], "directorB", &["vampire"]);
+    let mut moon = movie(
+        "tt0000004",
+        "Moon",
+        &["Comedy", "Drama"],
+        "directorA",
+        &["heist", "vampire"],
+    );
+    moon.rating = Some(5.7);
+    let replay = |themes_off: bool, same: bool| {
+        let mut settings = phoenix_recommend::RecommendSettings::default();
+        if themes_off {
+            settings.weights.themes = 0.0;
+        } else {
+            settings.weights.genres = 0.0;
+        }
+        let genre = if !themes_off && same { "Drama" } else { "War" };
+        let theme = if themes_off && same {
+            "vampire"
+        } else {
+            "heist"
+        };
+        let b = movie("tt0000003", "Storm", &[genre], "directorC", &[theme]);
+        rank_offline(
+            &[watched(&a, 1), watched(&b, 1)],
+            &HashMap::from([(a.imdb_id.clone(), a.clone()), (b.imdb_id.clone(), b)]),
+            ContentKind::Movie,
+            NOW,
+            vec![],
+            &settings,
+            vec![(island.clone(), ()), (moon.clone(), ())],
+            30,
+        )
+        .into_iter()
+        .map(|r| (r.profile.imdb_id, r.score.to_bits(), r.reason))
+        .collect::<Vec<_>>()
+    };
+    for themes_off in [true, false] {
+        let baseline = replay(themes_off, false);
+        assert!(!baseline.is_empty());
+        assert_eq!(baseline, replay(themes_off, true));
+    }
+}
+
 fn watched(p: &TitleProfile, days: i64) -> HistoryEntry {
     HistoryEntry {
         imdb_id: p.imdb_id.clone(),

@@ -361,8 +361,16 @@ impl CatalogClient {
         tmdb_token: &str,
         tmdb_base: &str,
         disk_cache_dir: Option<PathBuf>,
+        audience_candidates: bool,
     ) -> Result<Self, CatalogError> {
-        Self::build(None, disk_cache_dir, Some(tmdb_token), Some(tmdb_base))
+        let mut client = Self::build(None, disk_cache_dir, Some(tmdb_token), Some(tmdb_base))?;
+        // Before the client is shared this is the sole owner of its provider.
+        if let Ok(Some(provider)) = client.tmdb.get_mut()
+            && let Some(provider) = Arc::get_mut(provider)
+        {
+            provider.audience_candidates = audience_candidates;
+        }
+        Ok(client)
     }
 
     fn build(

@@ -727,7 +727,7 @@ class _PreviewTile extends StatelessWidget {
                         color: PhoenixColors.glassFill,
                         child: poster == null
                             ? const SizedBox.expand()
-                            : PhoenixNetworkImage(imageUrl: poster, memCacheWidth: (120 * dpr).round()),
+                            : PhoenixCachedPoster(imageUrl: poster, memCacheWidth: (120 * dpr).round()),
                       ),
                     ),
                     if (deltaLabel != null)

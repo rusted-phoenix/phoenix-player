@@ -381,7 +381,7 @@ class _TvPreviewPosterState extends State<_TvPreviewPoster> {
                     color: PhoenixColors.glassFill,
                     child: poster == null
                         ? const SizedBox.expand()
-                        : PhoenixNetworkImage(imageUrl: poster, memCacheWidth: (96 * dpr).round()),
+                        : PhoenixCachedPoster(imageUrl: poster, memCacheWidth: (96 * dpr).round()),
                   ),
                   if (deltaLabel != null)
                     Positioned(

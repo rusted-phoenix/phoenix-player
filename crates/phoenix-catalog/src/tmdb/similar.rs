@@ -184,6 +184,9 @@ impl TmdbProvider {
         kind: ContentKind,
         imdb_id: &str,
     ) -> Vec<String> {
+        if !self.audience_candidates {
+            return Vec::new();
+        }
         let k = kind_of(kind);
         let tmdb_id = self
             .ids
@@ -435,7 +438,7 @@ impl TmdbProvider {
         }
         // First page of TMDB's `/recommendations` for this explicitly opened
         // seed (coalesced, cached; cache-only when `local_only`; never `/similar`).
-        {
+        if self.audience_candidates {
             let url = urls::recommendations(k, seed_id, 1);
             let this = Arc::clone(self);
             set.spawn(async move {

@@ -92,6 +92,8 @@ fn catalog_error(e: TmdbError) -> CatalogError {
 
 /// The TMDB metadata provider.
 pub(crate) struct TmdbProvider {
+    /// The optional audience source is enabled only for controlled retrieval replays.
+    pub(crate) audience_candidates: bool,
     http: reqwest::Client,
     token: TmdbToken,
     /// API base; [`api::API_BASE`] except in tests.
@@ -132,6 +134,7 @@ impl TmdbProvider {
         base: &str,
     ) -> Self {
         Self {
+            audience_candidates: false,
             http,
             token,
             base: base.trim_end_matches('/').to_owned(),
@@ -596,6 +599,13 @@ mod tests {
         "keywords":{"keywords":[{"id":12554,"name":"dragon"}]}}"#;
 
     async fn provider(routes: Vec<(&str, u16, &str)>) -> (Arc<TmdbProvider>, Arc<Canned>) {
+        test_provider(routes, false).await
+    }
+
+    async fn test_provider(
+        routes: Vec<(&str, u16, &str)>,
+        audience: bool,
+    ) -> (Arc<TmdbProvider>, Arc<Canned>) {
         let canned = Arc::new(Canned {
             routes: routes
                 .into_iter()
@@ -604,12 +614,15 @@ mod tests {
             ..Canned::default()
         });
         let base = start(Arc::clone(&canned)).await;
-        let p = TmdbProvider::with_base(
+        let mut p = TmdbProvider::with_base(
             TmdbToken::new("eyJtest-token").unwrap(),
             reqwest::Client::new(),
             None,
             &base,
         );
+        if audience {
+            p.audience_candidates = true;
+        }
         (Arc::new(p), canned)
     }
 
@@ -771,7 +784,7 @@ mod tests {
         let far = movie(3, "Bob Other", "lighthouse keeper", 3000);
         let mid = movie(4, "Bob Other", "vampire", 3000);
         let rows = r#"{"page":1,"total_pages":1,"results":[{"id":3,"genre_ids":[18],"vote_count":3000},{"id":4,"genre_ids":[18],"vote_count":3000},{"id":2,"genre_ids":[18],"vote_count":300}]}"#;
-        let (p, _) = provider(vec![
+        let (p, canned) = provider(vec![
             (
                 "/3/find/tt0000001",
                 200,
@@ -804,6 +817,14 @@ mod tests {
         let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
         assert_eq!(ids.first(), Some(&"tt0000002"), "{ids:?}");
         assert!(
+            !canned
+                .asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|url| url.contains("/recommendations"))
+        );
+        assert!(
             !ids.contains(&"tt0000001"),
             "the seed itself is never similar"
         );
@@ -824,26 +845,29 @@ mod tests {
             {"id":6,"media_type":"movie","adult":true,"genre_ids":[18],"vote_count":800},
             {"id":7,"media_type":"tv","adult":false,"genre_ids":[18],"vote_count":800}
         ]}"#;
-        let (p, canned) = provider(vec![
-            (
-                "/3/find/tt0000001",
-                200,
-                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
-            ),
-            ("/3/movie/1/recommendations", 200, rec_rows),
-            ("/3/movie/1?", 200, &seed),
-            ("/3/movie/2?", 200, &discover_hit),
-            ("/3/movie/5?", 200, &rec_hit),
-            ("/3/movie/6?", 200, &adult_hit),
-            ("/3/movie/7?", 200, &wrong_kind),
-            ("/3/discover/movie", 200, discover_rows),
-            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
-            (
-                "/3/search/",
-                200,
-                r#"{"page":1,"total_pages":0,"results":[]}"#,
-            ),
-        ])
+        let (p, canned) = test_provider(
+            vec![
+                (
+                    "/3/find/tt0000001",
+                    200,
+                    r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+                ),
+                ("/3/movie/1/recommendations", 200, rec_rows),
+                ("/3/movie/1?", 200, &seed),
+                ("/3/movie/2?", 200, &discover_hit),
+                ("/3/movie/5?", 200, &rec_hit),
+                ("/3/movie/6?", 200, &adult_hit),
+                ("/3/movie/7?", 200, &wrong_kind),
+                ("/3/discover/movie", 200, discover_rows),
+                ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+                (
+                    "/3/search/",
+                    200,
+                    r#"{"page":1,"total_pages":0,"results":[]}"#,
+                ),
+            ],
+            true,
+        )
         .await;
 
         // Cold Home check: zero network requests before Details opens the seed.
@@ -903,23 +927,26 @@ mod tests {
         let discover_rows =
             r#"{"page":1,"total_pages":1,"results":[{"id":2,"genre_ids":[18],"vote_count":300}]}"#;
         // 1) 404 / error on `/recommendations`: uncached discover candidates stay usable.
-        let (p_err, _) = provider(vec![
-            (
-                "/3/find/tt0000001",
-                200,
-                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
-            ),
-            ("/3/movie/1/recommendations", 404, r#"{"status_code":34}"#),
-            ("/3/movie/1?", 200, &seed),
-            ("/3/movie/2?", 200, &discover_hit),
-            ("/3/discover/movie", 200, discover_rows),
-            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
-            (
-                "/3/search/",
-                200,
-                r#"{"page":1,"total_pages":0,"results":[]}"#,
-            ),
-        ])
+        let (p_err, _) = test_provider(
+            vec![
+                (
+                    "/3/find/tt0000001",
+                    200,
+                    r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+                ),
+                ("/3/movie/1/recommendations", 404, r#"{"status_code":34}"#),
+                ("/3/movie/1?", 200, &seed),
+                ("/3/movie/2?", 200, &discover_hit),
+                ("/3/discover/movie", 200, discover_rows),
+                ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+                (
+                    "/3/search/",
+                    200,
+                    r#"{"page":1,"total_pages":0,"results":[]}"#,
+                ),
+            ],
+            true,
+        )
         .await;
         let picks: Vec<Movie> = p_err
             .similar(
@@ -937,28 +964,31 @@ mod tests {
 
         // 2) 429 rate-limit on `/recommendations` activates host cooldown, yet
         //    already-cached seed + candidate details still produce a usable pool.
-        let (p_429, _) = provider(vec![
-            (
-                "/3/find/tt0000001",
-                200,
-                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
-            ),
-            (
-                "/3/find/tt0000002",
-                200,
-                r#"{"movie_results":[{"id":2}],"tv_results":[]}"#,
-            ),
-            ("/3/movie/1/recommendations", 429, r#"{"status_code":25}"#),
-            ("/3/movie/1?", 200, &seed),
-            ("/3/movie/2?", 200, &discover_hit),
-            ("/3/discover/movie", 200, discover_rows),
-            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
-            (
-                "/3/search/",
-                200,
-                r#"{"page":1,"total_pages":0,"results":[]}"#,
-            ),
-        ])
+        let (p_429, _) = test_provider(
+            vec![
+                (
+                    "/3/find/tt0000001",
+                    200,
+                    r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+                ),
+                (
+                    "/3/find/tt0000002",
+                    200,
+                    r#"{"movie_results":[{"id":2}],"tv_results":[]}"#,
+                ),
+                ("/3/movie/1/recommendations", 429, r#"{"status_code":25}"#),
+                ("/3/movie/1?", 200, &seed),
+                ("/3/movie/2?", 200, &discover_hit),
+                ("/3/discover/movie", 200, discover_rows),
+                ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+                (
+                    "/3/search/",
+                    200,
+                    r#"{"page":1,"total_pages":0,"results":[]}"#,
+                ),
+            ],
+            true,
+        )
         .await;
         // Pre-warm movie 2 in cache before 429 triggers cooldown.
         let _ = p_429.movie("tt0000002").await.unwrap();
@@ -1019,7 +1049,7 @@ mod tests {
         for (path, body) in &filler_movies {
             routes.push((path.as_str(), 200, body.as_str()));
         }
-        let (p, _) = provider(routes).await;
+        let (p, _) = test_provider(routes, true).await;
         let picks: Vec<Movie> = p
             .similar(
                 ContentKind::Movie,

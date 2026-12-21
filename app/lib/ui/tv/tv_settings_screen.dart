@@ -149,7 +149,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       if (discard != true || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
-    if (mounted) Navigator.of(context).maybePop();
+    // The current PopScope still sees the pre-discard dirty flag until the
+    // next build. Rechecking it with maybePop would re-enter this handler.
+    if (mounted) Navigator.of(context).pop();
   }
 
   /// Keeps the remote inside the pane: Up, Down and Left move only among the

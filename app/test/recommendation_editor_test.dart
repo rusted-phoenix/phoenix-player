@@ -1,18 +1,23 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show RecommendationFeedback, recommendationFeedbackProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider;
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
 import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/recommendations.dart';
-import 'package:phoenix/src/rust/api/types.dart' show MovieItem;
+import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem;
+import 'package:phoenix/ui/theme/phoenix_focus.dart';
+import 'package:phoenix/ui/theme/phoenix_image.dart';
+import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
@@ -38,6 +43,9 @@ class _FakeApi implements RecommendationApi {
   int historyCalls = 0;
   int summaryCalls = 0;
   String applyStatus = 'saved';
+  Completer<void>? applying;
+  int expiries = 0;
+  String? poster;
   int _handles = 0;
 
   /// When set, previews for these call indices (1-based) wait on the completer.
@@ -70,15 +78,16 @@ class _FakeApi implements RecommendationApi {
     ),
   ];
 
-  RecPreview _preview(int handle, int request, String id) => RecPreview(
+  RecPreview _preview(int handle, int request, String id, {String status = 'ok'}) => RecPreview(
     handle: handle,
     request: request,
-    status: 'ok',
+    status: status,
     picks: [
       RecPreviewPick(
         movie: MovieItem(
           imdbId: 'tt9000001',
           title: 'Alpha $id',
+          poster: poster,
           synopsis: '',
           genres: const ['Sci-Fi'],
           directors: const [],
@@ -112,6 +121,9 @@ class _FakeApi implements RecommendationApi {
   @override
   Future<RecApplyOutcome> apply(int expectedRevision, RecPreferences draft) async {
     applied.add(draft);
+    if (applying != null) await applying!.future;
+    if (applyStatus == 'error') throw StateError('write failed');
+    if (applyStatus == 'invalid') return RecApplyOutcome(status: 'invalid', current: saved);
     if (applyStatus == 'conflict') {
       saved = _prefs(revision: saved.revision + 5);
       return RecApplyOutcome(status: 'conflict', current: saved);
@@ -144,6 +156,7 @@ class _FakeApi implements RecommendationApi {
     final callIndex = previews.length;
     final wait = held[callIndex] ?? held[request];
     if (wait != null) await wait.future;
+    if (callIndex <= expiries) return _preview(handle, request, '', status: 'expired');
     return _preview(handle, request, 'draft$callIndex');
   }
 
@@ -376,6 +389,45 @@ void main() {
     expect(c.read(recommendationPreferencesRevisionProvider), before);
   });
 
+  for (final outcome in ['conflict', 'invalid', 'error']) {
+    test('Apply $outcome while a draft is ranking leaves Refresh usable', () async {
+      final api = _FakeApi()..applyStatus = outcome;
+      api.held[1] = Completer<void>();
+      final (c, _) = _container(api);
+      addTearDown(c.dispose);
+      await Future<void>.delayed(Duration.zero);
+      final editor = c.read(recommendationEditorProvider.notifier);
+      editor.setLevel(RecSignal.themes, 4);
+      await _settle();
+      expect(api.previews, hasLength(1));
+      await editor.apply();
+      api.held[1]!.complete();
+      await _settle();
+      final state = c.read(recommendationEditorProvider);
+      expect(state.dirty, isTrue);
+      expect(state.previewBusy, isFalse);
+      expect(state.notice, outcome);
+      expect(api.previews, hasLength(2));
+      expect(api.begins.every((b) => !b.$2), isTrue);
+    });
+  }
+
+  test('persistent expiry reopens once and a manual refresh can recover', () async {
+    final (c, api) = _container(_FakeApi()..expiries = 5);
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setLevel(RecSignal.themes, 4);
+    await _settle();
+    expect(api.begins, hasLength(2));
+    expect(api.ended, [1, 2]);
+    expect(c.read(recommendationEditorProvider).previewBusy, isFalse);
+    api.expiries = 0;
+    await editor.refreshPreview();
+    await _settle();
+    expect(c.read(recommendationEditorProvider).preview?.handle, 3);
+  });
+
   test('a movies edit starts an override that can follow shared again', () async {
     final (c, _) = _container();
     addTearDown(c.dispose);
@@ -512,6 +564,35 @@ void main() {
     expect(api.applied.single.ignored, ['tt0000002']);
   });
 
+  for (final tv in [false, true]) {
+    testWidgets('uncached preview poster stays local (TV $tv)', (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('phoenix_poster');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'), (_) async => tmp.path,
+      );
+      final api = _FakeApi()..poster = 'https://images.example.test/poster.jpg';
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SingleChildScrollView(
+            child: tv ? const TvRecommendationsSection() : const RecommendationsSettingsSection(),
+          )),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(PhoenixCachedPoster), findsOneWidget);
+      expect(find.byType(PhoenixNetworkImage), findsNothing);
+      expect(api.begins, [(false, false)]);
+    });
+  }
+
   testWidgets('TV Recommendations section fits 540 dp and steps with Left/Right keys', (tester) async {
     tester.view.physicalSize = const Size(960, 540);
     tester.view.devicePixelRatio = 1.0;
@@ -555,6 +636,74 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   });
 
+  testWidgets('TV draft survives pane changes, blocks Back during Apply and exits once on Discard', (tester) async {
+    debugTvUiOverride = true;
+    addTearDown(() => debugTvUiOverride = null);
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _FakeApi();
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        settingsProvider.overrideWith(_MemorySettings.new),
+        cacheStatsProvider.overrideWith((ref) async => const CacheStatsItem(path: '/cache', sizeBytes: 0)),
+        recommendationApiProvider.overrideWithValue(api),
+        recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+      ],
+      child: MaterialApp(
+        navigatorKey: nav,
+        theme: phoenixTheme(),
+        actions: tvAppActions,
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SizedBox(),
+      ),
+    ));
+    unawaited(nav.currentState!.push<void>(MaterialPageRoute(builder: (_) => const TvSettingsScreen())));
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    for (var i = 0; i < 4; i++) {
+      await press(LogicalKeyboardKey.arrowDown);
+    }
+    expect(find.byType(TvRecommendationsSection), findsOneWidget);
+    final context = tester.element(find.byType(TvSettingsScreen));
+    final container = ProviderScope.containerOf(context);
+    final editor = container.read(recommendationEditorProvider.notifier);
+    editor.setLevel(RecSignal.themes, 4);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(find.byType(TvRecommendationsSection), findsNothing);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(container.read(recommendationEditorProvider).draft!.shared.themes, 4);
+    api.applying = Completer<void>();
+    final saving = editor.apply();
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(TvSettingsScreen), findsOneWidget);
+    expect(find.text('Discard'), findsNothing);
+    api.applying!.complete();
+    await saving;
+    editor.setLevel(RecSignal.themes, 1);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard'), findsOneWidget);
+    await press(LogicalKeyboardKey.select); // Keep editing.
+    expect(container.read(recommendationEditorProvider).dirty, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.arrowDown);
+    final guard = _ExitGuard(container);
+    ModalRoute.of(context)!.registerPopEntry(guard);
+    await press(LogicalKeyboardKey.select);
+    expect(guard.blocked, 0);
+    expect(find.byType(TvSettingsScreen), findsNothing);
+  });
+
   testWidgets('R4: folding the phone recommendations category preserves unsaved edits', (tester) async {
     final api = _FakeApi();
     await tester.pumpWidget(
@@ -595,6 +744,27 @@ void main() {
     expect(c.read(recommendationEditorProvider).dirty, isTrue);
     expect(c.read(recommendationEditorProvider).draft?.shared.themes, 4);
   });
+}
+
+class _MemorySettings extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings();
+}
+
+// Bound the failure case so a regression cannot spin forever in maybePop.
+class _ExitGuard extends PopEntry<dynamic> {
+  _ExitGuard(this.container);
+  final ProviderContainer container;
+  int blocked = 0;
+  @override
+  final canPopNotifier = ValueNotifier(true);
+
+  @override
+  void onPopInvokedWithResult(bool didPop, dynamic result) {
+    if (!didPop && ++blocked >= 2) {
+      container.read(recEditorApplyingProvider.notifier).setApplying(true);
+    }
+  }
 }
 
 class _EmptyFeedback extends RecommendationFeedback {

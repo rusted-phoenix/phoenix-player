@@ -282,17 +282,7 @@ fn fresh_holdout_only_on_request() {
     }
 }
 
-/// Canned TMDB end-to-end retrieval replay on FreshDev:
-/// compares TMDB `/recommendations` OFF vs ON under identical conditions across
-/// cold Home, warmed Home (after Details open), and Details More Like This.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
-    let all = fresh_catalog();
-    let dev_cases: Vec<FreshCase> = fresh_cases()
-        .into_iter()
-        .filter(|c| c.split == FreshSplit::Dev)
-        .collect();
-
+async fn replay_home(all: &[FreshTitle], cases: &[FreshCase], split: FreshSplit) {
     for enable_recs in [false, true] {
         let mut cold_ndcg = 0.0;
         let mut warm_ndcg = 0.0;
@@ -301,11 +291,16 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
         let mut cold_rec_calls = 0usize;
         let mut warm_rec_calls = 0usize;
 
-        for case in &dev_cases {
-            let server = start_tmdb(enable_recs).await;
+        for case in cases {
+            let server = start_tmdb().await;
             let client = Arc::new(
-                phoenix_catalog::CatalogClient::with_tmdb_base("eyJtest-token", &server.base, None)
-                    .unwrap(),
+                phoenix_catalog::CatalogClient::with_tmdb_base(
+                    "eyJtest-token",
+                    &server.base,
+                    None,
+                    enable_recs,
+                )
+                .unwrap(),
             );
             let rec = Recommender::new(Arc::clone(&client));
             let saved = RecommendSettings::default();
@@ -324,12 +319,12 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
                 .iter()
                 .map(|r| r.title.imdb_id().to_owned())
                 .collect();
-            let cm = eval_ids(case, &cold_ids, &all);
+            let cm = eval_ids(case, &cold_ids, all);
             cold_ndcg += cm.ndcg10;
 
             // 2) User opens Details on their strongest same-kind anchor (warms `/recommendations`).
             if let Some(anchor) = case.history.iter().find(|h| h.kind == case.kind) {
-                let _ = match case.kind {
+                match case.kind {
                     ContentKind::Movie => client
                         .similar_movies(&anchor.imdb_id, &HashSet::new(), 20)
                         .await
@@ -338,7 +333,8 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
                         .similar_shows(&anchor.imdb_id, &HashSet::new(), 20)
                         .await
                         .map(|v| v.len()),
-                };
+                }
+                .unwrap();
             }
             let after_details_count = server.log.lock().unwrap().requests.len();
 
@@ -357,11 +353,29 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
                 .iter()
                 .map(|r| r.title.imdb_id().to_owned())
                 .collect();
-            let wm = eval_ids(case, &warm_ids, &all);
+            let wm = eval_ids(case, &warm_ids, all);
+            let calls = all_reqs[cold_reqs.len()..after_details_count]
+                .iter()
+                .filter(|u| u.contains("/recommendations"))
+                .count();
+            assert_eq!(
+                calls,
+                usize::from(enable_recs && case.history.iter().any(|h| h.kind == case.kind)),
+                "{}",
+                case.name
+            );
+            println!(
+                "{} audience={enable_recs} cold={:.3} warm={:.3} recall20={:.3} details_requests={}",
+                case.name,
+                cm.ndcg10,
+                wm.ndcg10,
+                wm.recall20,
+                after_details_count - cold_reqs.len()
+            );
             warm_ndcg += wm.ndcg10;
         }
         #[allow(clippy::cast_precision_loss)]
-        let n = dev_cases.len() as f64;
+        let n = cases.len() as f64;
         assert_eq!(
             cold_rec_calls, 0,
             "cold Home must make ZERO /recommendations HTTP requests"
@@ -371,10 +385,31 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
             "warm Home must read /recommendations strictly cache-only (ZERO HTTP requests)"
         );
         println!(
-            "TMDB retrieval FreshDev (recs={enable_recs}): cold_ndcg={:.3} (reqs={total_cold_reqs}) | warm_ndcg={:.3} (extra_reqs={total_warm_extra_reqs})",
+            "TMDB retrieval Fresh{split:?} (recs={enable_recs}): cold_ndcg={:.3} (reqs={total_cold_reqs}) | warm_ndcg={:.3} (extra_reqs={total_warm_extra_reqs})",
             cold_ndcg / n,
             warm_ndcg / n,
         );
+    }
+}
+
+/// Canned TMDB end-to-end retrieval replay on FreshDev:
+/// compares TMDB `/recommendations` OFF vs ON under identical conditions across
+/// cold Home, warmed Home (after Details open), and Details More Like This.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
+    let all = fresh_catalog();
+    let dev_cases: Vec<FreshCase> = fresh_cases()
+        .into_iter()
+        .filter(|c| c.split == FreshSplit::Dev)
+        .collect();
+
+    replay_home(&all, &dev_cases, FreshSplit::Dev).await;
+    if std::env::var_os("PHOENIX_EVAL_FRESH_HOLDOUT").is_some() {
+        let exposed: Vec<_> = fresh_cases()
+            .into_iter()
+            .filter(|c| c.split == FreshSplit::Holdout)
+            .collect();
+        replay_home(&all, &exposed, FreshSplit::Holdout).await;
     }
 
     // 4) Details "More Like This" on canned TMDB: `/recommendations` OFF vs ON,
@@ -441,13 +476,19 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
         let mut rec20_sum = 0.0;
         let mut neg_sum = 0.0;
         let mut req_sum = 0usize;
+        let mut deadline_misses = 0usize;
         let mut hydrated_sum = 0usize;
         let mut visible_sum = 0usize;
         for (seed, kind, judged) in detail_seeds {
-            let server = start_tmdb(enable_recs).await;
-            let client =
-                phoenix_catalog::CatalogClient::with_tmdb_base("eyJtest-token", &server.base, None)
-                    .unwrap();
+            let server = start_tmdb().await;
+            let client = phoenix_catalog::CatalogClient::with_tmdb_base(
+                "eyJtest-token",
+                &server.base,
+                None,
+                enable_recs,
+            )
+            .unwrap();
+            let started = std::time::Instant::now();
             let ids: Vec<String> = match kind {
                 ContentKind::Movie => client
                     .similar_movies(seed, &HashSet::new(), 20)
@@ -464,7 +505,15 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
                     .map(|s| s.imdb_id)
                     .collect(),
             };
+            deadline_misses += usize::from(started.elapsed() >= std::time::Duration::from_secs(5));
             let reqs = server.log.lock().unwrap().requests.clone();
+            assert_eq!(
+                reqs.iter()
+                    .filter(|u| u.contains("/recommendations"))
+                    .count(),
+                usize::from(enable_recs),
+                "{seed}"
+            );
             req_sum += reqs.len();
             // Hydrated candidates = `/3/{movie,tv}/{id}` details calls minus 1 for the seed itself.
             let details_calls = reqs
@@ -486,6 +535,12 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
                 judged: judged.to_vec(),
             };
             let m = eval_ids(&tmp_case, &ids, &all);
+            println!(
+                "Details {seed} audience={enable_recs} ndcg10={:.3} recall20={:.3} requests={}",
+                m.ndcg10,
+                m.recall20,
+                reqs.len()
+            );
             ndcg_sum += m.ndcg10;
             rec20_sum += m.recall20;
             neg_sum += m.negatives10;
@@ -496,7 +551,7 @@ async fn canned_tmdb_retrieval_replay_off_vs_on_fresh_dev() {
         #[allow(clippy::cast_precision_loss)]
         let n = detail_seeds.len() as f64;
         println!(
-            "TMDB Details More Like This (recs={enable_recs}): ndcg10={:.3} rec20={:.3} neg10={:.3} | funnel avg_hydrated={:.1} -> avg_visible10={:.1} (total_reqs={req_sum})",
+            "TMDB Details More Like This (recs={enable_recs}): ndcg10={:.3} rec20={:.3} neg10={:.3} | funnel avg_hydrated={:.1} -> avg_visible10={:.1} (total_reqs={req_sum}, deadline_misses={deadline_misses})",
             ndcg_sum / n,
             rec20_sum / n,
             neg_sum / n,

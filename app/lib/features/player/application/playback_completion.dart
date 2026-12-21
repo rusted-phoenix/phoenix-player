@@ -195,6 +195,9 @@ PlaybackProgressSnapshot<T>? buildPlaybackProgressSnapshot<T>({
 }) {
   if (progressKey == null || mediaSnapshot == null || durationSecs <= 0) return null;
   final pos = forceCompleted ? durationSecs : rawPositionSecs;
+  // The in-flight snapshot already saves completed progress, even on a
+  // counter error. A second save could mark the title watched ahead of it.
+  if (completionTracker.recordingInFlight && pos * 100 >= durationSecs * 90) return null;
   if (pos < minResumeSecs && !forceCompleted) return null;
   final signature = '$progressKey|$pos|$durationSecs|$fileIndex|$magnet';
   final completion = completionTracker.readyToRecord(

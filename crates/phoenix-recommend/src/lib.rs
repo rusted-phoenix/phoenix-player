@@ -314,15 +314,14 @@ fn personal_taste(
     activity: Vec<(String, u32, u32)>,
     settings: &RecommendSettings,
 ) -> TasteProfile {
-    let mut taste = TasteProfile::learn_with_pins(
+    let mut taste = TasteProfile::learn_weighted(
         profiled,
         kind,
         now_unix,
-        settings.weights.recency,
+        settings.weights,
         settings.cross_kind,
         &settings.pinned,
     );
-    taste.weights = settings.weights;
     taste.apply_pick_activity(activity);
     taste.add_seen(
         history
@@ -997,11 +996,11 @@ impl Recommender {
             }
         }
         let w = settings.weights;
-        let taste = TasteProfile::learn_with_pins(
+        let taste = TasteProfile::learn_weighted(
             &profiles,
             kind,
             now,
-            w.recency,
+            w,
             settings.cross_kind,
             &settings.pinned,
         );

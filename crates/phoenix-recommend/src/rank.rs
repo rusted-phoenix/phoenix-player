@@ -115,7 +115,11 @@ struct ItemSim {
 /// fixed structural format-mismatch guards.
 fn item_similarity_norm(a: &NormalizedTitle, b: &NormalizedTitle, w: SignalWeights) -> ItemSim {
     let pair = match_titles(a, b);
-    let genre = pair.genre_overlap;
+    let genre = if w.genres > 0.0 {
+        pair.genre_overlap
+    } else {
+        0.0
+    };
     let mut s = w.genres * 0.52 * genre;
     if pair.shared_makers > 0 {
         s += w.makers * 0.28;

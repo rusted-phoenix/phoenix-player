@@ -383,7 +383,10 @@ const PIN_WEIGHT_BOOST: f32 = 1.35;
 /// Group before trimming the plot-anchor list so a smaller interest can survive
 /// twenty stronger titles in a different genre. Returns `(interests, extra_anchors)`
 /// so titles beyond `plot::MAX_ANCHORS` remain available to the sparse anchor index.
-fn group_interests(liked: &mut Vec<LikedTitle>) -> (Vec<Interest>, Vec<LikedTitle>) {
+fn group_interests(
+    liked: &mut Vec<LikedTitle>,
+    signals: SignalWeights,
+) -> (Vec<Interest>, Vec<LikedTitle>) {
     let mut groups: Vec<Vec<LikedTitle>> = Vec::new();
     for l in liked.drain(..) {
         let best = groups
@@ -391,11 +394,15 @@ fn group_interests(liked: &mut Vec<LikedTitle>) -> (Vec<Interest>, Vec<LikedTitl
             .enumerate()
             .map(|(i, g)| {
                 let anchor = &g[0].profile;
-                let overlap = phoenix_catalog::genre_similarity(&anchor.genres, &l.profile.genres);
-                let subject = anchor
-                    .themes
-                    .iter()
-                    .any(|t| phoenix_catalog::is_concept_key(t) && l.profile.themes.contains(t));
+                let overlap = if signals.genres > 0.0 {
+                    phoenix_catalog::genre_similarity(&anchor.genres, &l.profile.genres)
+                } else {
+                    0.0
+                };
+                let subject = signals.themes > 0.0
+                    && anchor.themes.iter().any(|t| {
+                        phoenix_catalog::is_concept_key(t) && l.profile.themes.contains(t)
+                    });
                 (i, overlap + if subject { 0.55 } else { 0.0 })
             })
             .max_by(|a, b| a.1.total_cmp(&b.1));
@@ -543,7 +550,7 @@ pub struct TasteProfile {
     /// All remaining positive watched/favorited titles beyond the 20 plot
     /// anchors, strongest first, indexed sparsely by feature during ranking.
     pub extra_anchors: Vec<LikedTitle>,
-    /// Separate subject and genre distributions for up to four interests.
+    /// Separate subject and genre distributions for up to six interests.
     pub interests: Vec<Interest>,
     /// Short-lived adjustments to individual items, never genre or creator signals.
     pub pick_adjustments: HashMap<String, f32>,
@@ -597,7 +604,31 @@ impl TasteProfile {
         cross_kind: f32,
         pinned: &HashSet<String>,
     ) -> Self {
+        Self::learn_weighted(
+            history,
+            target,
+            now_unix,
+            SignalWeights {
+                recency: recency_shift,
+                ..Default::default()
+            },
+            cross_kind,
+            pinned,
+        )
+    }
+
+    /// Apply signal availability before clustering, including anchor selection.
+    pub(crate) fn learn_weighted(
+        history: &[(HistoryEntry, TitleProfile)],
+        target: ContentKind,
+        now_unix: i64,
+        signals: SignalWeights,
+        cross_kind: f32,
+        pinned: &HashSet<String>,
+    ) -> Self {
+        let recency_shift = signals.recency;
         let mut t = Self {
+            weights: signals,
             day: now_unix.div_euclid(86_400),
             year_std: 15.0,
             ..Self::default()
@@ -865,7 +896,7 @@ impl TasteProfile {
                 .total_cmp(&a.weight)
                 .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
         });
-        let (interests, extra) = group_interests(&mut t.liked);
+        let (interests, extra) = group_interests(&mut t.liked, signals);
         t.interests = interests;
         t.extra_anchors = extra;
         t

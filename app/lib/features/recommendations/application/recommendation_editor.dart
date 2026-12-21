@@ -466,6 +466,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
 
   void _setDraft(RecPreferences draft, {String? notice}) {
     _request++;
+    _retryingExpired = false;
     state = state.copyWith(draft: draft, notice: () => notice);
     _syncLifecycleFlags(dirty: state.dirty, applying: state.applying);
     _schedulePreview();
@@ -478,7 +479,8 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     await _openPreview(shows, allowNetwork: false);
   }
 
-  Future<void> _openPreview(bool shows, {required bool allowNetwork}) async {
+  Future<void> _openPreview(bool shows, {required bool allowNetwork, bool retryingExpired = false}) async {
+    _retryingExpired = retryingExpired;
     final epoch = ++_openEpoch;
     _request++;
     _timer?.cancel();
@@ -501,7 +503,6 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       }
       _handle = p.handle;
       _handleShows = shows;
-      _retryingExpired = false;
       final baseline = [for (final pick in p.picks) previewPickId(pick)];
       state = state.copyWith(preview: () => p, baselineIds: baseline, previewBusy: false);
       if (state.dirty) _schedulePreview(now: true);
@@ -543,10 +544,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       }
       if (p.status == 'expired') {
         if (!_retryingExpired) {
-          _retryingExpired = true;
-          await _openPreview(state.previewShows, allowNetwork: false);
+          await _openPreview(state.previewShows, allowNetwork: false, retryingExpired: true);
         } else {
-          state = state.copyWith(preview: () => null, previewBusy: false);
+          _api.end(handle);
+          _handle = null;
+          _rerankQueued = false;
+          state = state.copyWith(preview: () => null, baselineIds: const [], previewBusy: false);
         }
         return;
       }
@@ -580,7 +583,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     _timer = null;
     _request++;
     _rerankQueued = false;
-    state = state.copyWith(applying: true, notice: () => null);
+    state = state.copyWith(applying: true, previewBusy: false, notice: () => null);
     _syncLifecycleFlags(dirty: state.dirty, applying: true);
     try {
       final out = await _api.apply(i.saved.revision, d);
@@ -604,15 +607,19 @@ class RecommendationEditor extends Notifier<RecEditorState> {
             notice: () => 'conflict',
           );
           _syncLifecycleFlags(dirty: state.dirty, applying: false);
+          // A conflict also changes the saved baseline used for rank deltas.
+          unawaited(_openPreview(state.previewShows, allowNetwork: false));
         default:
           state = state.copyWith(applying: false, notice: () => out.code ?? out.status);
           _syncLifecycleFlags(dirty: state.dirty, applying: false);
+          _schedulePreview(now: true);
       }
     } catch (e) {
       logError('recommendation_apply', e);
       if (!_disposed) {
         state = state.copyWith(applying: false, notice: () => 'error');
         _syncLifecycleFlags(dirty: state.dirty, applying: false);
+        _schedulePreview(now: true);
       }
     }
   }

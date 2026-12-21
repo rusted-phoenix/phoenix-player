@@ -239,8 +239,7 @@ void main() {
       chosenFileIndex: 0,
       tracker: tracker,
     );
-    expect(concurrent, isNotNull);
-    expect(concurrent!.completion, isNull);
+    expect(concurrent, isNull, reason: 'a progress-only save must not overtake the completion write');
     expect(calls, 1);
 
     // Fail the first persistence call; progress still saves, and completion stays retryable.

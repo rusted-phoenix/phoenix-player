@@ -482,7 +482,22 @@ pub async fn begin_recommendation_preview(
     let (snapshot, saved) = snapshot;
     let snapshot = Arc::new(snapshot);
     let handle = crate::previews::open(version_after, Arc::clone(&snapshot));
-    Ok(preview_out(handle, 0, &snapshot, &saved))
+    let result = preview_out(handle, 0, &snapshot, &saved);
+    Ok(checked_preview(current_preview_version(st), result))
+}
+
+// Ranking may race history changes, feedback, reset, handle closure or a
+// provider switch. Validate the handle against live state after ranking too.
+fn checked_preview(
+    version: crate::previews::PreviewStateVersion,
+    result: RecPreview,
+) -> RecPreview {
+    if crate::previews::get(result.handle, version).is_some() {
+        result
+    } else {
+        crate::previews::close(result.handle);
+        status_only(result.handle, result.request, "expired", None)
+    }
 }
 
 /// Re-ranks an open preview for `draft` (no I/O, nothing saved or recorded).
@@ -500,7 +515,8 @@ pub async fn preview_recommendations(
         return Ok(status_only(handle, request, "invalid", Some("bad_step")));
     };
     let store = st.store.clone();
-    st.runtime
+    let result = st
+        .runtime
         .spawn_blocking(move || {
             let index = load_history_index(store.as_ref());
             if let Err(e) = prefs.validate(|id| index.kinds.get(id).copied()) {
@@ -509,8 +525,8 @@ pub async fn preview_recommendations(
             let settings = engine_settings(&prefs, snapshot.kind());
             preview_out(handle, request, &snapshot, &settings)
         })
-        .await
-        .map_err(Into::into)
+        .await?;
+    Ok(checked_preview(current_preview_version(st), result))
 }
 
 /// Closes a preview (safe to call twice).
@@ -1024,6 +1040,13 @@ mod tests {
         let mut v_hide = v0;
         v_hide.hidden_hash = crate::previews::hash_ids(["tt0000001"]);
         assert!(crate::previews::get(handle, v_hide).is_none());
+
+        // A captured snapshot can still finish ranking after a library change.
+        let late = crate::previews::open(v0, Arc::clone(&snap));
+        let output = checked_preview(v_hist, status_only(late, 7, "ok", None));
+        assert_eq!(output.status, "expired");
+        assert_eq!(output.request, 7);
+        assert!(crate::previews::get(late, v0).is_none());
 
         // Reset invalidates via `clear()` and bumps reset_epoch.
         crate::previews::clear();

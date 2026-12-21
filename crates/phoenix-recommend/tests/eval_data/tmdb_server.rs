@@ -296,7 +296,7 @@ fn urlencoding_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub async fn start_tmdb(enable_recommendations: bool) -> CannedTmdbServer {
+pub async fn start_tmdb() -> CannedTmdbServer {
     let items: Arc<Vec<FreshTitle>> = Arc::new(fresh_catalog());
     let log = Arc::new(Mutex::new(TmdbRequestLog::default()));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -322,7 +322,7 @@ pub async fn start_tmdb(enable_recommendations: bool) -> CannedTmdbServer {
                     .unwrap_or("/");
                 log.lock().unwrap().requests.push(raw_path.to_owned());
                 let (route, params) = parse_query(raw_path);
-                let (status, body) = handle_route(route, &params, &items, enable_recommendations);
+                let (status, body) = handle_route(route, &params, &items);
                 let resp = format!(
                     "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
@@ -350,7 +350,6 @@ fn handle_route(
     route: &str,
     params: &HashMap<String, String>,
     items: &[FreshTitle],
-    enable_recommendations: bool,
 ) -> (u16, String) {
     if let Some(imdb) = route.strip_prefix("/3/find/") {
         let mut movie_results = Vec::new();
@@ -388,9 +387,6 @@ fn handle_route(
                 return (404, r#"{"status_code":34}"#.to_owned());
             };
             if sub == "recommendations" {
-                if !enable_recommendations {
-                    return (200, page_json(1, 1, 0, &[]));
-                }
                 let Some(seed) = items.iter().find(|t| t.tmdb_id == id && t.kind == kind) else {
                     return (200, page_json(1, 1, 0, &[]));
                 };

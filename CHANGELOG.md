@@ -21,6 +21,7 @@ also its release notes on GitHub.
 
 ### Changed
 
+- More Like This makes fewer requests to TMDB while keeping personalized ranking.
 - Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". Series keep the episode numbering your addons and watch history use.
 
 ### Removed
@@ -30,6 +31,10 @@ also its release notes on GitHub.
 
 ### Fixed
 
+- Turning off themes or genres now also excludes them when grouping the titles you've watched.
+- Recommendation previews use cached posters and recover after a failed save or an expired preview.
+- On Android TV, discarding recommendation changes now closes Settings without freezing.
+- Retrying a failed playback save no longer counts a first viewing as a rewatch. Launching playback with a valid IMDb ID also saves progress.
 - Playing a fully downloaded title with "Keep sharing downloaded files" off could, rarely, leave its stream stuck paused.
 
 ## [1.7.0] - 2026-12-19

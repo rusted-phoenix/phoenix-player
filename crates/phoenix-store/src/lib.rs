@@ -612,6 +612,16 @@ impl StoreData {
     }
 }
 
+#[derive(Debug)]
+struct PlaySession {
+    scope: String,
+    key: String,
+    // Progress can mark the title watched between a failed write and its retry.
+    // Only a watch that predates the first attempt counts as a prior viewing.
+    previously_watched: bool,
+    committed: bool,
+}
+
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
 ///
 /// Writers stage changes under the I/O lock. Readers continue seeing the
@@ -621,7 +631,7 @@ pub struct JsonFileStore {
     path: PathBuf,
     state: RwLock<StoreData>,
     io_lock: Mutex<()>,
-    play_sessions: Mutex<VecDeque<(String, String)>>,
+    play_sessions: Mutex<VecDeque<PlaySession>>,
     history_revision: AtomicU64,
 }
 
@@ -1371,12 +1381,12 @@ impl AppStore for JsonFileStore {
             return Ok(false);
         }
         let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
-        let token = (scope.to_owned(), session.to_owned());
-        {
-            let sessions = self.play_sessions.lock().map_err(|_| StoreError::Lock)?;
-            if sessions.iter().any(|seen| seen == &token) {
-                return Ok(false);
-            }
+        let mut sessions = self.play_sessions.lock().map_err(|_| StoreError::Lock)?;
+        let previous = sessions
+            .iter_mut()
+            .find(|s| s.scope == scope && s.key == session);
+        if previous.as_ref().is_some_and(|s| s.committed) {
+            return Ok(false);
         }
         let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
         let already_watched = if scope.contains(':') {
@@ -1386,8 +1396,22 @@ impl AppStore for JsonFileStore {
                 .get(scope)
                 .is_some_and(|m| m.kind == MediaKind::Movie)
         };
+        let attempt = if let Some(previous) = previous {
+            previous
+        } else {
+            if sessions.len() >= MAX_PLAY_SESSIONS {
+                sessions.pop_front();
+            }
+            sessions.push_back(PlaySession {
+                scope: scope.to_owned(),
+                key: session.to_owned(),
+                previously_watched: already_watched,
+                committed: false,
+            });
+            sessions.back_mut().ok_or(StoreError::Lock)?
+        };
         let current = next.play_counts.get(scope).copied().unwrap_or(0);
-        let baseline = if already_watched {
+        let baseline = if attempt.previously_watched && already_watched {
             current.max(1)
         } else {
             current
@@ -1401,11 +1425,7 @@ impl AppStore for JsonFileStore {
             *self.state.write().map_err(|_| StoreError::Lock)? = next;
             self.history_revision.fetch_add(1, Ordering::AcqRel);
         }
-        let mut sessions = self.play_sessions.lock().map_err(|_| StoreError::Lock)?;
-        if sessions.len() >= MAX_PLAY_SESSIONS {
-            sessions.pop_front();
-        }
-        sessions.push_back(token);
+        attempt.committed = true;
         Ok(can_store && updated > current)
     }
 
@@ -2983,6 +3003,68 @@ mod tests {
         store.toggle_watched(sample_movie("tt0000101")).unwrap();
         assert_eq!(store.list_play_counts().get("tt0000101"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn completion_retry_does_not_count_its_own_progress_as_a_previous_watch() {
+        let dir = temp_path("completion-retry");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        let tmp = dir.join(format!("state.{}.tmp", std::process::id()));
+        for (id, episode, prior) in [
+            ("tt0000001", false, false),
+            ("tt0000002", true, false),
+            ("tt0000003", false, true),
+            ("tt0000004", true, true),
+        ] {
+            let mut media = sample_movie(id);
+            let key = if episode {
+                media.kind = MediaKind::Show;
+                if prior {
+                    store.toggle_episode_watched(id, 1, 2).unwrap();
+                }
+                episode_watched_key(id, 1, 2)
+            } else {
+                if prior {
+                    store.mark_watched(media.clone()).unwrap();
+                }
+                id.to_owned()
+            };
+            // A directory occupying just the temp filename forces a real failed write.
+            std::fs::create_dir(&tmp).unwrap();
+            assert!(
+                store
+                    .record_playback_completion(&key, "a", 80, 100)
+                    .is_err()
+            );
+            std::fs::remove_dir(&tmp).unwrap();
+            store
+                .save_progress(WatchProgress {
+                    key: key.clone(),
+                    media,
+                    season: episode.then_some(1),
+                    episode: episode.then_some(2),
+                    info_hash: None,
+                    magnet: None,
+                    file_index: None,
+                    source_label: None,
+                    position_secs: 95,
+                    duration_secs: 100,
+                    updated_at: 123,
+                })
+                .unwrap();
+            assert!(
+                store
+                    .record_playback_completion(&key, "a", 80, 100)
+                    .unwrap()
+            );
+            assert!(
+                !store
+                    .record_playback_completion(&key, "a", 81, 100)
+                    .unwrap()
+            );
+            assert_eq!(store.list_play_counts()[&key], 1 + u16::from(prior));
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

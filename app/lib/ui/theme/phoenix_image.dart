@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -18,6 +20,47 @@ final phoenixImageCacheManager = CacheManager(
 
 /// Fade-in for artwork that wasn't already decoded in memory.
 const phoenixImageFadeIn = Duration(milliseconds: 160);
+
+/// Preview artwork must never trigger a download, including a stale-file
+/// refresh. Read the cached file directly and leave missing artwork blank.
+class PhoenixCachedPoster extends StatefulWidget {
+  const PhoenixCachedPoster({super.key, required this.imageUrl, required this.memCacheWidth});
+
+  final String imageUrl;
+  final int memCacheWidth;
+
+  @override
+  State<PhoenixCachedPoster> createState() => _PhoenixCachedPosterState();
+}
+
+class _PhoenixCachedPosterState extends State<PhoenixCachedPoster> {
+  late Future<FileInfo?> _file = phoenixImageCacheManager.getFileFromCache(widget.imageUrl);
+
+  @override
+  void didUpdateWidget(PhoenixCachedPoster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _file = phoenixImageCacheManager.getFileFromCache(widget.imageUrl);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<FileInfo?>(
+    future: _file,
+    builder: (context, snapshot) {
+      final info = snapshot.data;
+      if (snapshot.connectionState != ConnectionState.done || info == null) {
+        return const SizedBox.expand();
+      }
+      return Image.file(
+        File(info.file.path),
+        fit: BoxFit.cover,
+        cacheWidth: widget.memCacheWidth,
+        errorBuilder: (_, _, _) => const SizedBox.expand(),
+      );
+    },
+  );
+}
 
 /// Remote artwork (poster, backdrop) with the app's disk cache and a short
 /// fade. Always pass [memCacheWidth] so the image is decoded at display size,

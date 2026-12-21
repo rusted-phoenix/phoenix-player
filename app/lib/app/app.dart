@@ -292,12 +292,21 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
   final season = int.tryParse(valueOf('--season') ?? '');
   final episode = int.tryParse(valueOf('--episode') ?? '');
   final series = season != null && season >= 0 && episode != null && episode > 0;
+  final imdbId = parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']);
+  final title = valueOf('--title') ?? currentL10n.commandLineStream;
   return PlayRequest(
     season: series ? season : null,
     episode: series ? episode : null,
-    title: valueOf('--title') ?? currentL10n.commandLineStream,
+    title: title,
     source: SourceItem(magnet: magnet, quality: 'auto', height: 0, seeds: 0, peers: 0),
-    imdbId: parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']),
+    imdbId: imdbId,
+    mediaSnapshot: imdbId == null ? null : StoredMediaItem(
+      imdbId: imdbId,
+      isMovie: !series,
+      title: title,
+      numSeasons: 0,
+      addedAt: 0,
+    ),
   );
 }
 
