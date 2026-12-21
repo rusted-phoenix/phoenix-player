@@ -18,6 +18,8 @@ mod discover;
 pub mod new_episodes;
 pub mod plot;
 mod similar;
+#[cfg(test)]
+mod similar_eval;
 mod themes;
 mod tmdb;
 mod wikidata;
