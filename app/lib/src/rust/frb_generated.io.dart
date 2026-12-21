@@ -10,6 +10,7 @@ import 'api/catalog.dart';
 import 'api/diagnostics.dart';
 import 'api/discover.dart';
 import 'api/phone_setup.dart';
+import 'api/recommendations.dart';
 import 'api/sources.dart';
 import 'api/store.dart';
 import 'api/stream.dart';
@@ -80,6 +81,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RecPreferences dco_decode_box_autoadd_rec_preferences(dynamic raw);
+
+  @protected
+  RecWeights dco_decode_box_autoadd_rec_weights(dynamic raw);
+
+  @protected
   SeriesTrackItem dco_decode_box_autoadd_series_track_item(dynamic raw);
 
   @protected
@@ -135,6 +142,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  int dco_decode_i_8(dynamic raw);
 
   @protected
   KillSwitchStatusItem dco_decode_kill_switch_status_item(dynamic raw);
@@ -265,6 +275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_phone_setup_trakt_code_item(dynamic raw);
 
   @protected
+  RecWeights? dco_decode_opt_box_autoadd_rec_weights(dynamic raw);
+
+  @protected
   SeriesTrackItem? dco_decode_opt_box_autoadd_series_track_item(dynamic raw);
 
   @protected
@@ -290,6 +303,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhoneSetupTraktCodeItem dco_decode_phone_setup_trakt_code_item(dynamic raw);
+
+  @protected
+  RecApplyOutcome dco_decode_rec_apply_outcome(dynamic raw);
+
+  @protected
+  RecPreferences dco_decode_rec_preferences(dynamic raw);
+
+  @protected
+  RecSettingsInfo dco_decode_rec_settings_info(dynamic raw);
+
+  @protected
+  RecWeights dco_decode_rec_weights(dynamic raw);
 
   @protected
   RecommendedMovie dco_decode_recommended_movie(dynamic raw);
@@ -468,6 +493,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RecPreferences sse_decode_box_autoadd_rec_preferences(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RecWeights sse_decode_box_autoadd_rec_weights(SseDeserializer deserializer);
+
+  @protected
   SeriesTrackItem sse_decode_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
@@ -537,6 +570,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_8(SseDeserializer deserializer);
 
   @protected
   KillSwitchStatusItem sse_decode_kill_switch_status_item(
@@ -703,6 +739,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RecWeights? sse_decode_opt_box_autoadd_rec_weights(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SeriesTrackItem? sse_decode_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
@@ -740,6 +781,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PhoneSetupTraktCodeItem sse_decode_phone_setup_trakt_code_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RecApplyOutcome sse_decode_rec_apply_outcome(SseDeserializer deserializer);
+
+  @protected
+  RecPreferences sse_decode_rec_preferences(SseDeserializer deserializer);
+
+  @protected
+  RecSettingsInfo sse_decode_rec_settings_info(SseDeserializer deserializer);
+
+  @protected
+  RecWeights sse_decode_rec_weights(SseDeserializer deserializer);
 
   @protected
   RecommendedMovie sse_decode_recommended_movie(SseDeserializer deserializer);
@@ -959,6 +1012,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_rec_preferences(
+    RecPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_rec_weights(
+    RecWeights self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_series_track_item(
     SeriesTrackItem self,
     SseSerializer serializer,
@@ -1047,6 +1112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_kill_switch_status_item(
@@ -1268,6 +1336,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_rec_weights(
+    RecWeights? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_series_track_item(
     SeriesTrackItem? self,
     SseSerializer serializer,
@@ -1314,6 +1388,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     PhoneSetupTraktCodeItem self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_rec_apply_outcome(
+    RecApplyOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_preferences(
+    RecPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_settings_info(
+    RecSettingsInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_weights(RecWeights self, SseSerializer serializer);
 
   @protected
   void sse_encode_recommended_movie(

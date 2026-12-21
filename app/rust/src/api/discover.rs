@@ -315,9 +315,20 @@ pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let history = history()?;
     let now = now_unix();
     let activity = st.store.pick_activity(now.div_euclid(86400));
+    let settings = super::recommendations::engine_settings(
+        &st.store.recommendation_preferences(),
+        ContentKind::Movie,
+    );
     run(async move {
         let picks = rec
-            .for_you_with_activity(ContentKind::Movie, &history, now, PICKS_LIMIT, activity)
+            .for_you_with_settings(
+                ContentKind::Movie,
+                &history,
+                now,
+                PICKS_LIMIT,
+                activity,
+                &settings,
+            )
             .await;
         Ok(picks
             .into_iter()
@@ -342,9 +353,20 @@ pub async fn recommended_shows() -> Result<Vec<RecommendedShow>> {
     let history = history()?;
     let now = now_unix();
     let activity = st.store.pick_activity(now.div_euclid(86400));
+    let settings = super::recommendations::engine_settings(
+        &st.store.recommendation_preferences(),
+        ContentKind::Show,
+    );
     run(async move {
         let picks = rec
-            .for_you_with_activity(ContentKind::Show, &history, now, PICKS_LIMIT, activity)
+            .for_you_with_settings(
+                ContentKind::Show,
+                &history,
+                now,
+                PICKS_LIMIT,
+                activity,
+                &settings,
+            )
             .await;
         Ok(picks
             .into_iter()

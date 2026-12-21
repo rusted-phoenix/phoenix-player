@@ -350,6 +350,9 @@ pub trait AppStore: Send + Sync {
     /// Saved recommendation preferences: defaults when none were saved, or
     /// when the saved block is unreadable or from a newer app version.
     fn recommendation_preferences(&self) -> RecommendationPreferences;
+    /// False when the saved preferences come from a newer app version (they
+    /// are then kept as they are and can't be changed here).
+    fn recommendation_preferences_writable(&self) -> bool;
     /// Validates `prefs` and saves it when the saved revision is still
     /// `expected_revision`, as one atomic write of the preferences only.
     /// Returns what was saved (its revision bumped); on any error nothing
@@ -786,6 +789,12 @@ impl AppStore for JsonFileStore {
             .read()
             .map(|g| g.recommendations.effective())
             .unwrap_or_default()
+    }
+
+    fn recommendation_preferences_writable(&self) -> bool {
+        self.state
+            .read()
+            .is_ok_and(|g| !matches!(g.recommendations, recommendations::Block::Newer(_)))
     }
 
     fn apply_recommendation_preferences(
@@ -2141,6 +2150,11 @@ mod tests {
             assert_eq!(
                 on_disk["recommendations"],
                 serde_json::from_str::<serde_json::Value>(block)?
+            );
+            assert_eq!(
+                store.recommendation_preferences_writable(),
+                writable,
+                "{name}"
             );
             let result =
                 store.apply_recommendation_preferences(0, RecommendationPreferences::default());

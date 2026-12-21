@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod diagnostics;
 pub mod discover;
 pub mod phone_setup;
+pub mod recommendations;
 pub mod sources;
 pub mod store;
 pub mod stream;
