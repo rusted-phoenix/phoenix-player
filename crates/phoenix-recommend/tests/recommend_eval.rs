@@ -852,3 +852,336 @@ async fn preview_with_saved_settings_equals_home_and_makes_no_requests() {
         "a draft changed only {changed} of 16 previews"
     );
 }
+
+/// E1 feedback-drift replay across 14 and 30 UTC days:
+/// repeated opens, visible-only impressions without opens (below the fold never
+/// counted), a burst of family viewing, and a shift in taste.
+#[test]
+fn feedback_drift_14_and_30_days_stays_stable_distinct_and_keeps_minority_interest() {
+    use phoenix_recommend::RecommendSettings;
+
+    let all = catalog();
+    let profiles: HashMap<String, TitleProfile> = all
+        .iter()
+        .map(|t| (t.id.to_owned(), t.profile(Shape::Tmdb)))
+        .collect();
+    let base_candidates: Vec<(TitleProfile, ())> = all
+        .iter()
+        .filter(|t| t.kind == ContentKind::Movie)
+        .map(|t| (t.profile(Shape::Tmdb), ()))
+        .collect();
+
+    // Start with a viewer who has a minority Korean thriller favorite alongside
+    // mainstream space / heist interests (same structure as `niche-amid-blockbusters`).
+    let base_case = cases()
+        .into_iter()
+        .find(|c| c.name == "niche-amid-blockbusters")
+        .unwrap();
+    let mut history = base_case.history;
+    // (shown_days, opened) keyed by IMDb ID
+    let mut activity: HashMap<String, (u32, u32)> = HashMap::new();
+    let settings = RecommendSettings::default();
+
+    let mut distinct_top6_14: HashSet<String> = HashSet::new();
+    let mut distinct_top6_30: HashSet<String> = HashSet::new();
+    let mut prev_top6: HashSet<String> = HashSet::new();
+    let mut total_carryover_pairs = 0usize;
+    let mut minority_days = 0usize;
+
+    let minority_targets: HashSet<&str> = base_case
+        .judged
+        .iter()
+        .filter(|(_, g)| *g == 2)
+        .map(|(id, _)| *id)
+        .collect();
+
+    // Family burst titles (from filler/comedy pool, never overlapping targets)
+    let family_burst_ids: Vec<String> = all
+        .iter()
+        .filter(|t| {
+            t.kind == ContentKind::Movie
+                && !minority_targets.contains(t.id)
+                && !history.iter().any(|h| h.imdb_id == t.id)
+                && t.genres.iter().any(|g| *g == "Comedy" || *g == "Animation")
+        })
+        .take(5)
+        .map(|t| t.id.to_owned())
+        .collect();
+
+    // Taste shift titles (Drama / Crime / Sci-Fi non-target movies)
+    let shift_ids: Vec<String> = all
+        .iter()
+        .filter(|t| {
+            t.kind == ContentKind::Movie
+                && !minority_targets.contains(t.id)
+                && !history.iter().any(|h| h.imdb_id == t.id)
+                && !family_burst_ids.iter().any(|f| f == t.id)
+                && t.genres.contains(&"Sci-Fi")
+        })
+        .take(4)
+        .map(|t| t.id.to_owned())
+        .collect();
+
+    for day in 0i64..30 {
+        let now = NOW + day * 86_400;
+
+        // Days 10..14: burst of family viewing.
+        if (10..15).contains(&day)
+            && let Some(id) = family_burst_ids.get(usize::try_from(day - 10).unwrap())
+        {
+            history.push(HistoryEntry {
+                imdb_id: id.clone(),
+                kind: ContentKind::Movie,
+                title: id.clone(),
+                signals: Signals {
+                    watched: true,
+                    watched_at: Some(now - 3600),
+                    last_activity: now - 3600,
+                    ..Signals::default()
+                },
+            });
+        }
+        // Days 18..21: shift in taste.
+        if (18..22).contains(&day)
+            && let Some(id) = shift_ids.get(usize::try_from(day - 18).unwrap())
+        {
+            history.push(HistoryEntry {
+                imdb_id: id.clone(),
+                kind: ContentKind::Movie,
+                title: id.clone(),
+                signals: Signals {
+                    watched: true,
+                    favorite: true,
+                    watched_at: Some(now - 3600),
+                    favorite_at: Some(now - 3600),
+                    last_activity: now - 3600,
+                    ..Signals::default()
+                },
+            });
+        }
+
+        let act_vec: Vec<(String, u32, u32)> = activity
+            .iter()
+            .map(|(k, (shown, opened))| (k.clone(), *shown, *opened))
+            .collect();
+        let picks = rank_offline(
+            &history,
+            &profiles,
+            ContentKind::Movie,
+            now,
+            act_vec.clone(),
+            &settings,
+            base_candidates.clone(),
+            LIMIT,
+        );
+        // Same UTC day + identical inputs must be 100% deterministic.
+        let again = rank_offline(
+            &history,
+            &profiles,
+            ContentKind::Movie,
+            now,
+            act_vec,
+            &settings,
+            base_candidates.clone(),
+            LIMIT,
+        );
+        let ids: Vec<String> = picks.iter().map(|s| s.profile.imdb_id.clone()).collect();
+        let again_ids: Vec<String> = again.iter().map(|s| s.profile.imdb_id.clone()).collect();
+        assert_eq!(ids, again_ids, "day {day}: nondeterministic");
+
+        // Zero seen leaks and zero duplicates.
+        let seen: HashSet<&str> = history
+            .iter()
+            .filter(|e| e.signals.is_seen())
+            .map(|e| e.imdb_id.as_str())
+            .collect();
+        let unique: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), ids.len(), "day {day}: duplicate ids");
+        assert!(
+            ids.iter().all(|id| !seen.contains(id.as_str())),
+            "day {day}: seen leak"
+        );
+
+        let top6: HashSet<String> = ids.iter().take(6).cloned().collect();
+        if day < 14 {
+            distinct_top6_14.extend(top6.iter().cloned());
+        }
+        distinct_top6_30.extend(top6.iter().cloned());
+        if day > 0 {
+            total_carryover_pairs += top6.intersection(&prev_top6).count();
+        }
+        prev_top6 = top6;
+
+        if ids.iter().any(|id| minority_targets.contains(id.as_str())) {
+            minority_days += 1;
+        }
+
+        // Simulate realistic user feedback ONLY on the visible first 6 cards
+        // (never touching cards below the fold at index >= 6):
+        // open card #0 every 3rd day; expose cards #0..#6 without opening the rest.
+        for (idx, id) in ids.iter().take(6).enumerate() {
+            let entry = activity.entry(id.clone()).or_default();
+            entry.0 = entry.0.saturating_add(1);
+            if idx == 0 && day % 3 == 0 {
+                entry.1 = entry.1.saturating_add(1);
+            }
+        }
+    }
+
+    // Verify below-the-fold unseen titles were never recorded in activity.
+    assert!(
+        activity.len() <= distinct_top6_30.len(),
+        "activity recorded unseen titles beyond top 6"
+    );
+    // Healthy turnover: more than a frozen set of 6 titles over 14 and 30 days.
+    assert!(
+        distinct_top6_14.len() >= 9,
+        "14-day top-6 diversity too low: {} distinct titles",
+        distinct_top6_14.len()
+    );
+    assert!(
+        distinct_top6_30.len() >= 12,
+        "30-day top-6 diversity too low: {} distinct titles",
+        distinct_top6_30.len()
+    );
+    // Minority interest survives despite family viewing burst + taste shift.
+    assert!(
+        minority_days >= 20,
+        "minority interest survived only {minority_days}/30 days"
+    );
+    #[allow(clippy::cast_precision_loss)]
+    let avg_carry = total_carryover_pairs as f64 / 29.0;
+    println!(
+        "E1 feedback drift: 14d distinct_top6={} | 30d distinct_top6={} | avg_day_carryover={:.2}/6 | minority_days={}/30",
+        distinct_top6_14.len(),
+        distinct_top6_30.len(),
+        avg_carry,
+        minority_days,
+    );
+}
+
+/// E1 scaling check across 0, 1, 40, 500, and 5,000 history titles against 400
+/// candidates: validates correctness, determinism, zero seen leaks, and prints
+/// measured timings (without flaky wall-clock assertions).
+#[test]
+fn scaling_0_1_40_500_5000_titles_remains_correct_and_bounded() {
+    use phoenix_recommend::RecommendSettings;
+    use std::time::Instant;
+
+    let genres_pool = [
+        ["Sci-Fi", "Thriller"],
+        ["Drama", "Crime"],
+        ["Action", "Adventure"],
+        ["Comedy", "Romance"],
+        ["Horror", "Mystery"],
+    ];
+    let themes_pool = [
+        "time travel",
+        "heist",
+        "espionage",
+        "coming of age",
+        "vampire",
+    ];
+    let mut candidates = Vec::with_capacity(400);
+    for i in 0..400usize {
+        candidates.push((
+            movie(
+                &format!("tt88{i:05}"),
+                &format!("Candidate {i}"),
+                &genres_pool[i % genres_pool.len()],
+                &format!("CandDir {}", i % 40),
+                &[themes_pool[i % themes_pool.len()]],
+            ),
+            (),
+        ));
+    }
+    // Add one decisive rare-Western target matched only by the oldest title in
+    // the 5,000-title run.
+    let western_target = movie(
+        "tt8899999",
+        "Iron Canyon",
+        &["Western"],
+        "Frontier Auteur",
+        &["gold rush"],
+    );
+    candidates.push((western_target, ()));
+
+    let settings = RecommendSettings::default();
+    for size in [0usize, 1, 40, 500, 5_000] {
+        let mut history = Vec::with_capacity(size);
+        let mut profiles = HashMap::with_capacity(size);
+        for i in 0..size {
+            let p = if i + 1 == size && size >= 500 {
+                movie(
+                    "tt8799999",
+                    "Old Dust",
+                    &["Western"],
+                    "Frontier Auteur",
+                    &["gold rush"],
+                )
+            } else {
+                movie(
+                    &format!("tt87{i:05}"),
+                    &format!("History {i}"),
+                    &genres_pool[i % genres_pool.len()],
+                    &format!("HistDir {}", i % 50),
+                    &[themes_pool[i % themes_pool.len()]],
+                )
+            };
+            history.push(watched(&p, i64::try_from(i % 900 + 1).unwrap()));
+            profiles.insert(p.imdb_id.clone(), p);
+        }
+
+        let t0 = Instant::now();
+        let picks = rank_offline(
+            &history,
+            &profiles,
+            ContentKind::Movie,
+            NOW,
+            Vec::new(),
+            &settings,
+            candidates.clone(),
+            LIMIT,
+        );
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1_000.0;
+
+        if size == 0 {
+            assert!(picks.is_empty(), "empty history must yield no picks");
+        } else {
+            assert!(!picks.is_empty() && picks.len() <= LIMIT);
+            let seen: HashSet<&str> = history.iter().map(|e| e.imdb_id.as_str()).collect();
+            assert!(
+                picks
+                    .iter()
+                    .all(|s| !seen.contains(s.profile.imdb_id.as_str()))
+            );
+        }
+        if size >= 500 {
+            // Pinning the oldest title (index size - 1, far beyond the 40-title
+            // foreground cap) must surface its Western match into the top 30
+            // even against 400 strong competing multi-genre/theme candidates.
+            let mut pinned = settings.clone();
+            pinned.pinned.insert("tt8799999".to_owned());
+            let with_pin = rank_offline(
+                &history,
+                &profiles,
+                ContentKind::Movie,
+                NOW,
+                Vec::new(),
+                &pinned,
+                candidates.clone(),
+                LIMIT,
+            );
+            assert!(
+                with_pin.iter().any(|s| s.profile.imdb_id == "tt8899999"),
+                "size {size}: pinned decisive old title beyond cutoff did not surface"
+            );
+        }
+        println!(
+            "E1 scaling history={size:>4} candidates={} -> picks={:>2} in {:.2} ms",
+            candidates.len(),
+            picks.len(),
+            elapsed_ms
+        );
+    }
+}
