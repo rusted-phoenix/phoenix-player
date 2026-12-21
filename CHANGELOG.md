@@ -17,6 +17,7 @@ also its release notes on GitHub.
 - Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
 - A New episodes row on Home: the next episode to watch of the shows you follow (your favorite series and the ones you watched in the last three months) once a new one is out, and the season premiere for favorites you haven't started. Works with TMDB and Cinemeta.
 - Series pages show when the next episode airs, and a Hide new episodes button keeps a show out of the New episodes row.
+- Settings → Recommendations: choose how much themes, genres, directors and creators, cast, era and rating count for your personal picks on Home, and whether you lean towards lesser-known or popular titles, for all picks or separately for movies and series. A preview shows the change before you apply it, and Restore defaults brings back the standard settings.
 
 ### Changed
 

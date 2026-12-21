@@ -5353,6 +5353,264 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Subtitle timing restored'**
   String get osdSubtitleSyncUndone;
+
+  /// Settings section title
+  ///
+  /// In en, this message translates to:
+  /// **'Recommendations'**
+  String get settingsRecommendations;
+
+  /// One-line description under the Settings > Recommendations heading
+  ///
+  /// In en, this message translates to:
+  /// **'What shapes your personal picks on Home.'**
+  String get settingsDescRecommendations;
+
+  /// Scope chip: weights shared by movie and series picks
+  ///
+  /// In en, this message translates to:
+  /// **'All picks'**
+  String get recScopeShared;
+
+  /// No description provided for @recScopeMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies'**
+  String get recScopeMovies;
+
+  /// No description provided for @recScopeShows.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get recScopeShows;
+
+  /// No description provided for @recScopeFollowsShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the settings for all picks.'**
+  String get recScopeFollowsShared;
+
+  /// No description provided for @recScopeOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Own settings for this kind.'**
+  String get recScopeOwn;
+
+  /// Button: drop the movie/series override
+  ///
+  /// In en, this message translates to:
+  /// **'Use the settings for all picks'**
+  String get recFollowShared;
+
+  /// No description provided for @recSignalThemes.
+  ///
+  /// In en, this message translates to:
+  /// **'Themes'**
+  String get recSignalThemes;
+
+  /// No description provided for @recSignalThemesDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Subjects like heists, vampires or space.'**
+  String get recSignalThemesDesc;
+
+  /// No description provided for @recSignalGenres.
+  ///
+  /// In en, this message translates to:
+  /// **'Genres'**
+  String get recSignalGenres;
+
+  /// No description provided for @recSignalGenresDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'The genres you watch most.'**
+  String get recSignalGenresDesc;
+
+  /// No description provided for @recSignalMakers.
+  ///
+  /// In en, this message translates to:
+  /// **'Directors and creators'**
+  String get recSignalMakers;
+
+  /// No description provided for @recSignalMakersDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'People behind titles you watched.'**
+  String get recSignalMakersDesc;
+
+  /// No description provided for @recSignalCast.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get recSignalCast;
+
+  /// No description provided for @recSignalCastDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Actors you keep watching.'**
+  String get recSignalCastDesc;
+
+  /// No description provided for @recSignalEra.
+  ///
+  /// In en, this message translates to:
+  /// **'Era'**
+  String get recSignalEra;
+
+  /// No description provided for @recSignalEraDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Release years like the ones you watch.'**
+  String get recSignalEraDesc;
+
+  /// No description provided for @recSignalRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Rating'**
+  String get recSignalRating;
+
+  /// No description provided for @recSignalRatingDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Ratings compared with what you usually pick.'**
+  String get recSignalRatingDesc;
+
+  /// No description provided for @recFamiliarity.
+  ///
+  /// In en, this message translates to:
+  /// **'Familiarity'**
+  String get recFamiliarity;
+
+  /// No description provided for @recFamiliarityDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Lesser-known titles or popular ones.'**
+  String get recFamiliarityDesc;
+
+  /// Signal weight step 0
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get recLevelOff;
+
+  /// No description provided for @recLevelLess.
+  ///
+  /// In en, this message translates to:
+  /// **'Less'**
+  String get recLevelLess;
+
+  /// No description provided for @recLevelStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get recLevelStandard;
+
+  /// No description provided for @recLevelMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get recLevelMore;
+
+  /// No description provided for @recLevelMost.
+  ///
+  /// In en, this message translates to:
+  /// **'Most'**
+  String get recLevelMost;
+
+  /// No description provided for @recFamiliarityLesser2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly lesser-known'**
+  String get recFamiliarityLesser2;
+
+  /// No description provided for @recFamiliarityLesser1.
+  ///
+  /// In en, this message translates to:
+  /// **'More lesser-known'**
+  String get recFamiliarityLesser1;
+
+  /// No description provided for @recFamiliarityPopular1.
+  ///
+  /// In en, this message translates to:
+  /// **'More popular'**
+  String get recFamiliarityPopular1;
+
+  /// No description provided for @recFamiliarityPopular2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly popular'**
+  String get recFamiliarityPopular2;
+
+  /// No description provided for @recPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get recPreview;
+
+  /// No description provided for @recPreviewHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-ranks the titles Home already found. After you apply, Home may find others too.'**
+  String get recPreviewHint;
+
+  /// No description provided for @recPreviewEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No picks yet. Watch or favorite something first.'**
+  String get recPreviewEmpty;
+
+  /// No description provided for @recApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get recApply;
+
+  /// No description provided for @recRestoreDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get recRestoreDefaults;
+
+  /// No description provided for @recNoticeSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. Home now uses these settings.'**
+  String get recNoticeSaved;
+
+  /// No description provided for @recNoticeRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Defaults are staged. Apply to save them.'**
+  String get recNoticeRestored;
+
+  /// No description provided for @recNoticeConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'These settings changed elsewhere. Check them and apply again.'**
+  String get recNoticeConflict;
+
+  /// No description provided for @recNoticeNewer.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer version of the app saved these settings. They can\'t be changed here.'**
+  String get recNoticeNewer;
+
+  /// No description provided for @recNoticeNoContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one of themes, genres, directors or cast on.'**
+  String get recNoticeNoContent;
+
+  /// No description provided for @recNoticeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'These settings can\'t be saved.'**
+  String get recNoticeInvalid;
+
+  /// No description provided for @recNoticeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save. Try again.'**
+  String get recNoticeError;
 }
 
 class _AppLocalizationsDelegate

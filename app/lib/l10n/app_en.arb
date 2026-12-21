@@ -2533,5 +2533,63 @@
   "osdSubtitleSyncNotEnoughSpeech": "Too little dialogue here to sync. Try again during a conversation",
   "osdSubtitleSyncNeedsDownload": "Let a few more minutes download around this point, then try again",
   "osdSubtitleSyncFailed": "Couldn't sync the subtitles",
-  "osdSubtitleSyncUndone": "Subtitle timing restored"
+  "osdSubtitleSyncUndone": "Subtitle timing restored",
+  "settingsRecommendations": "Recommendations",
+  "@settingsRecommendations": {
+    "description": "Settings section title"
+  },
+  "settingsDescRecommendations": "What shapes your personal picks on Home.",
+  "@settingsDescRecommendations": {
+    "description": "One-line description under the Settings > Recommendations heading"
+  },
+  "recScopeShared": "All picks",
+  "@recScopeShared": {
+    "description": "Scope chip: weights shared by movie and series picks"
+  },
+  "recScopeMovies": "Movies",
+  "recScopeShows": "Series",
+  "recScopeFollowsShared": "Uses the settings for all picks.",
+  "recScopeOwn": "Own settings for this kind.",
+  "recFollowShared": "Use the settings for all picks",
+  "@recFollowShared": {
+    "description": "Button: drop the movie/series override"
+  },
+  "recSignalThemes": "Themes",
+  "recSignalThemesDesc": "Subjects like heists, vampires or space.",
+  "recSignalGenres": "Genres",
+  "recSignalGenresDesc": "The genres you watch most.",
+  "recSignalMakers": "Directors and creators",
+  "recSignalMakersDesc": "People behind titles you watched.",
+  "recSignalCast": "Cast",
+  "recSignalCastDesc": "Actors you keep watching.",
+  "recSignalEra": "Era",
+  "recSignalEraDesc": "Release years like the ones you watch.",
+  "recSignalRating": "Rating",
+  "recSignalRatingDesc": "Ratings compared with what you usually pick.",
+  "recFamiliarity": "Familiarity",
+  "recFamiliarityDesc": "Lesser-known titles or popular ones.",
+  "recLevelOff": "Off",
+  "@recLevelOff": {
+    "description": "Signal weight step 0"
+  },
+  "recLevelLess": "Less",
+  "recLevelStandard": "Standard",
+  "recLevelMore": "More",
+  "recLevelMost": "Most",
+  "recFamiliarityLesser2": "Mostly lesser-known",
+  "recFamiliarityLesser1": "More lesser-known",
+  "recFamiliarityPopular1": "More popular",
+  "recFamiliarityPopular2": "Mostly popular",
+  "recPreview": "Preview",
+  "recPreviewHint": "Re-ranks the titles Home already found. After you apply, Home may find others too.",
+  "recPreviewEmpty": "No picks yet. Watch or favorite something first.",
+  "recApply": "Apply",
+  "recRestoreDefaults": "Restore defaults",
+  "recNoticeSaved": "Saved. Home now uses these settings.",
+  "recNoticeRestored": "Defaults are staged. Apply to save them.",
+  "recNoticeConflict": "These settings changed elsewhere. Check them and apply again.",
+  "recNoticeNewer": "A newer version of the app saved these settings. They can't be changed here.",
+  "recNoticeNoContent": "Keep at least one of themes, genres, directors or cast on.",
+  "recNoticeInvalid": "These settings can't be saved.",
+  "recNoticeError": "Couldn't save. Try again."
 }

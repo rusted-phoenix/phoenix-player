@@ -11,6 +11,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
+import '../../features/recommendations/presentation/recommendations_section.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/application/update_providers.dart';
 import '../../features/update/presentation/update_status_row.dart';
@@ -511,6 +512,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
         ],
       ),
       (
+        title: l.settingsRecommendations,
+        children: [
+                const RecommendationsSettingsSection(),
+        ],
+      ),
+      (
         title: l.settingsAccounts,
         children: [
                 const AccountsSettingsSection(),
@@ -853,6 +860,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       l.settingsDescSubtitles,
       l.settingsDescLanguage,
       l.settingsDescSources,
+      l.settingsDescRecommendations,
       l.settingsDescAccounts,
       l.settingsDescNetwork,
       l.settingsDescStorage,

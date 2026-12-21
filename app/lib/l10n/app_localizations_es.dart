@@ -3231,4 +3231,143 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get osdSubtitleSyncUndone => 'Sincronización de subtítulos restaurada';
+
+  @override
+  String get settingsRecommendations => 'Recomendaciones';
+
+  @override
+  String get settingsDescRecommendations =>
+      'Lo que da forma a tus recomendaciones personales en Inicio.';
+
+  @override
+  String get recScopeShared => 'Todas';
+
+  @override
+  String get recScopeMovies => 'Películas';
+
+  @override
+  String get recScopeShows => 'Series';
+
+  @override
+  String get recScopeFollowsShared =>
+      'Usa los ajustes de todas las recomendaciones.';
+
+  @override
+  String get recScopeOwn => 'Ajustes propios para este tipo.';
+
+  @override
+  String get recFollowShared => 'Usar los ajustes generales';
+
+  @override
+  String get recSignalThemes => 'Temas';
+
+  @override
+  String get recSignalThemesDesc =>
+      'Temas como atracos, vampiros o el espacio.';
+
+  @override
+  String get recSignalGenres => 'Géneros';
+
+  @override
+  String get recSignalGenresDesc => 'Los géneros que más ves.';
+
+  @override
+  String get recSignalMakers => 'Directores y creadores';
+
+  @override
+  String get recSignalMakersDesc => 'Las personas detrás de lo que has visto.';
+
+  @override
+  String get recSignalCast => 'Reparto';
+
+  @override
+  String get recSignalCastDesc => 'Actores que sigues viendo.';
+
+  @override
+  String get recSignalEra => 'Época';
+
+  @override
+  String get recSignalEraDesc => 'Años de estreno como los que ves.';
+
+  @override
+  String get recSignalRating => 'Valoración';
+
+  @override
+  String get recSignalRatingDesc =>
+      'Valoraciones frente a lo que sueles elegir.';
+
+  @override
+  String get recFamiliarity => 'Popularidad';
+
+  @override
+  String get recFamiliarityDesc => 'Títulos menos conocidos o populares.';
+
+  @override
+  String get recLevelOff => 'Desactivado';
+
+  @override
+  String get recLevelLess => 'Menos';
+
+  @override
+  String get recLevelStandard => 'Estándar';
+
+  @override
+  String get recLevelMore => 'Más';
+
+  @override
+  String get recLevelMost => 'Al máximo';
+
+  @override
+  String get recFamiliarityLesser2 => 'Sobre todo poco conocidos';
+
+  @override
+  String get recFamiliarityLesser1 => 'Más poco conocidos';
+
+  @override
+  String get recFamiliarityPopular1 => 'Más populares';
+
+  @override
+  String get recFamiliarityPopular2 => 'Sobre todo populares';
+
+  @override
+  String get recPreview => 'Vista previa';
+
+  @override
+  String get recPreviewHint =>
+      'Reordena los títulos que Inicio ya encontró. Después de aplicar, Inicio puede encontrar otros.';
+
+  @override
+  String get recPreviewEmpty =>
+      'Aún no hay recomendaciones. Primero mira o marca algo como favorito.';
+
+  @override
+  String get recApply => 'Aplicar';
+
+  @override
+  String get recRestoreDefaults => 'Restablecer valores';
+
+  @override
+  String get recNoticeSaved => 'Guardado. Inicio usa ahora estos ajustes.';
+
+  @override
+  String get recNoticeRestored =>
+      'Valores predeterminados listos. Aplica para guardarlos.';
+
+  @override
+  String get recNoticeConflict =>
+      'Estos ajustes cambiaron en otro lugar. Revísalos y aplica de nuevo.';
+
+  @override
+  String get recNoticeNewer =>
+      'Una versión más reciente de la app guardó estos ajustes. No se pueden cambiar aquí.';
+
+  @override
+  String get recNoticeNoContent =>
+      'Deja activado al menos temas, géneros, directores o reparto.';
+
+  @override
+  String get recNoticeInvalid => 'Estos ajustes no se pueden guardar.';
+
+  @override
+  String get recNoticeError => 'No se pudo guardar. Inténtalo de nuevo.';
 }

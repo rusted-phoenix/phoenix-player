@@ -3198,4 +3198,140 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get osdSubtitleSyncUndone => 'Subtitle timing restored';
+
+  @override
+  String get settingsRecommendations => 'Recommendations';
+
+  @override
+  String get settingsDescRecommendations =>
+      'What shapes your personal picks on Home.';
+
+  @override
+  String get recScopeShared => 'All picks';
+
+  @override
+  String get recScopeMovies => 'Movies';
+
+  @override
+  String get recScopeShows => 'Series';
+
+  @override
+  String get recScopeFollowsShared => 'Uses the settings for all picks.';
+
+  @override
+  String get recScopeOwn => 'Own settings for this kind.';
+
+  @override
+  String get recFollowShared => 'Use the settings for all picks';
+
+  @override
+  String get recSignalThemes => 'Themes';
+
+  @override
+  String get recSignalThemesDesc => 'Subjects like heists, vampires or space.';
+
+  @override
+  String get recSignalGenres => 'Genres';
+
+  @override
+  String get recSignalGenresDesc => 'The genres you watch most.';
+
+  @override
+  String get recSignalMakers => 'Directors and creators';
+
+  @override
+  String get recSignalMakersDesc => 'People behind titles you watched.';
+
+  @override
+  String get recSignalCast => 'Cast';
+
+  @override
+  String get recSignalCastDesc => 'Actors you keep watching.';
+
+  @override
+  String get recSignalEra => 'Era';
+
+  @override
+  String get recSignalEraDesc => 'Release years like the ones you watch.';
+
+  @override
+  String get recSignalRating => 'Rating';
+
+  @override
+  String get recSignalRatingDesc =>
+      'Ratings compared with what you usually pick.';
+
+  @override
+  String get recFamiliarity => 'Familiarity';
+
+  @override
+  String get recFamiliarityDesc => 'Lesser-known titles or popular ones.';
+
+  @override
+  String get recLevelOff => 'Off';
+
+  @override
+  String get recLevelLess => 'Less';
+
+  @override
+  String get recLevelStandard => 'Standard';
+
+  @override
+  String get recLevelMore => 'More';
+
+  @override
+  String get recLevelMost => 'Most';
+
+  @override
+  String get recFamiliarityLesser2 => 'Mostly lesser-known';
+
+  @override
+  String get recFamiliarityLesser1 => 'More lesser-known';
+
+  @override
+  String get recFamiliarityPopular1 => 'More popular';
+
+  @override
+  String get recFamiliarityPopular2 => 'Mostly popular';
+
+  @override
+  String get recPreview => 'Preview';
+
+  @override
+  String get recPreviewHint =>
+      'Re-ranks the titles Home already found. After you apply, Home may find others too.';
+
+  @override
+  String get recPreviewEmpty =>
+      'No picks yet. Watch or favorite something first.';
+
+  @override
+  String get recApply => 'Apply';
+
+  @override
+  String get recRestoreDefaults => 'Restore defaults';
+
+  @override
+  String get recNoticeSaved => 'Saved. Home now uses these settings.';
+
+  @override
+  String get recNoticeRestored => 'Defaults are staged. Apply to save them.';
+
+  @override
+  String get recNoticeConflict =>
+      'These settings changed elsewhere. Check them and apply again.';
+
+  @override
+  String get recNoticeNewer =>
+      'A newer version of the app saved these settings. They can\'t be changed here.';
+
+  @override
+  String get recNoticeNoContent =>
+      'Keep at least one of themes, genres, directors or cast on.';
+
+  @override
+  String get recNoticeInvalid => 'These settings can\'t be saved.';
+
+  @override
+  String get recNoticeError => 'Couldn\'t save. Try again.';
 }

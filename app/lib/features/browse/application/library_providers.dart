@@ -20,6 +20,7 @@ import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
 import 'metadata_source.dart';
 import '../../../l10n/l10n.dart';
+import '../../recommendations/application/recommendation_editor.dart' show recommendationPreferencesRevisionProvider;
 
 /// Platform UI mode: widescreen desktop UX (also on Android TV) vs Liquid Glass mobile UX.
 enum UiMode {
@@ -337,6 +338,7 @@ final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
+  ref.watch(recommendationPreferencesRevisionProvider);
   try {
     return await discover.recommendedMovies();
   } catch (_) {
@@ -349,6 +351,7 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
+  ref.watch(recommendationPreferencesRevisionProvider);
   try {
     return await discover.recommendedShows();
   } catch (_) {

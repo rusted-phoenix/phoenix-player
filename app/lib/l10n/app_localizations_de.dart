@@ -3219,4 +3219,148 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get osdSubtitleSyncUndone => 'Untertitel-Timing wiederhergestellt';
+
+  @override
+  String get settingsRecommendations => 'Empfehlungen';
+
+  @override
+  String get settingsDescRecommendations =>
+      'Was deine persönlichen Vorschläge auf der Startseite bestimmt.';
+
+  @override
+  String get recScopeShared => 'Alle Vorschläge';
+
+  @override
+  String get recScopeMovies => 'Filme';
+
+  @override
+  String get recScopeShows => 'Serien';
+
+  @override
+  String get recScopeFollowsShared =>
+      'Nutzt die Einstellungen für alle Vorschläge.';
+
+  @override
+  String get recScopeOwn => 'Eigene Einstellungen für diese Art.';
+
+  @override
+  String get recFollowShared => 'Einstellungen für alle verwenden';
+
+  @override
+  String get recSignalThemes => 'Themen';
+
+  @override
+  String get recSignalThemesDesc =>
+      'Themen wie Raubzüge, Vampire oder Weltraum.';
+
+  @override
+  String get recSignalGenres => 'Genres';
+
+  @override
+  String get recSignalGenresDesc => 'Die Genres, die du am meisten schaust.';
+
+  @override
+  String get recSignalMakers => 'Regie und Serienmacher';
+
+  @override
+  String get recSignalMakersDesc =>
+      'Die Menschen hinter Titeln, die du gesehen hast.';
+
+  @override
+  String get recSignalCast => 'Besetzung';
+
+  @override
+  String get recSignalCastDesc => 'Schauspieler, die du immer wieder siehst.';
+
+  @override
+  String get recSignalEra => 'Epoche';
+
+  @override
+  String get recSignalEraDesc =>
+      'Erscheinungsjahre wie bei dem, was du schaust.';
+
+  @override
+  String get recSignalRating => 'Bewertung';
+
+  @override
+  String get recSignalRatingDesc =>
+      'Bewertungen im Vergleich zu deiner üblichen Wahl.';
+
+  @override
+  String get recFamiliarity => 'Bekanntheit';
+
+  @override
+  String get recFamiliarityDesc => 'Weniger bekannte oder beliebte Titel.';
+
+  @override
+  String get recLevelOff => 'Aus';
+
+  @override
+  String get recLevelLess => 'Weniger';
+
+  @override
+  String get recLevelStandard => 'Standard';
+
+  @override
+  String get recLevelMore => 'Mehr';
+
+  @override
+  String get recLevelMost => 'Am meisten';
+
+  @override
+  String get recFamiliarityLesser2 => 'Vor allem weniger bekannt';
+
+  @override
+  String get recFamiliarityLesser1 => 'Eher weniger bekannt';
+
+  @override
+  String get recFamiliarityPopular1 => 'Eher beliebt';
+
+  @override
+  String get recFamiliarityPopular2 => 'Vor allem beliebt';
+
+  @override
+  String get recPreview => 'Vorschau';
+
+  @override
+  String get recPreviewHint =>
+      'Sortiert die Titel neu, die die Startseite schon gefunden hat. Nach dem Übernehmen kann sie weitere finden.';
+
+  @override
+  String get recPreviewEmpty =>
+      'Noch keine Vorschläge. Schau oder favorisiere zuerst etwas.';
+
+  @override
+  String get recApply => 'Übernehmen';
+
+  @override
+  String get recRestoreDefaults => 'Standard wiederherstellen';
+
+  @override
+  String get recNoticeSaved =>
+      'Gespeichert. Die Startseite nutzt jetzt diese Einstellungen.';
+
+  @override
+  String get recNoticeRestored =>
+      'Standardwerte vorbereitet. Zum Speichern übernehmen.';
+
+  @override
+  String get recNoticeConflict =>
+      'Diese Einstellungen wurden anderswo geändert. Prüfe sie und übernimm erneut.';
+
+  @override
+  String get recNoticeNewer =>
+      'Eine neuere App-Version hat diese Einstellungen gespeichert. Hier lassen sie sich nicht ändern.';
+
+  @override
+  String get recNoticeNoContent =>
+      'Lass mindestens Themen, Genres, Regie oder Besetzung an.';
+
+  @override
+  String get recNoticeInvalid =>
+      'Diese Einstellungen lassen sich nicht speichern.';
+
+  @override
+  String get recNoticeError =>
+      'Speichern fehlgeschlagen. Versuch es noch einmal.';
 }
