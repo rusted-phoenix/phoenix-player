@@ -68,6 +68,8 @@ struct Metrics {
     rr: f64,
     ndcg10: f64,
     franchise_pairs10: f64,
+    /// Explicit hard negatives (grade 0 judgments) in the top 10.
+    negatives10: f64,
 }
 
 fn gain(grade: u8) -> f64 {
@@ -138,6 +140,16 @@ fn metrics(case: &Case, picks: &[(String, String, f32)], all: &[Title]) -> Metri
         rr,
         ndcg10: if idcg > 0.0 { dcg / idcg } else { 0.0 },
         franchise_pairs10: f64::from(pairs),
+        negatives10: f64::from(
+            u32::try_from(
+                picks
+                    .iter()
+                    .take(10)
+                    .filter(|(id, _, _)| case.judged.iter().any(|(j, g)| j == id && *g == 0))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
+        ),
     }
 }
 
@@ -159,7 +171,7 @@ fn report(split: Split) -> String {
             let m = metrics(case, &r.picks, &all);
             let _ = writeln!(
                 out,
-                "{} {} {}: hit10 {:.0} recall20 {:.3} rr {:.3} ndcg10 {:.3} franchise-pairs {:.0} picks {}",
+                "{} {} {}: hit10 {:.0} recall20 {:.3} rr {:.3} ndcg10 {:.3} franchise-pairs {:.0} negatives10 {:.0} picks {}",
                 shape.name(),
                 kind_name(case.kind),
                 case.name,
@@ -168,6 +180,7 @@ fn report(split: Split) -> String {
                 m.rr,
                 m.ndcg10,
                 m.franchise_pairs10,
+                m.negatives10,
                 r.picks.len()
             );
             for (i, (id, reason, _)) in r.picks.iter().take(10).enumerate() {
@@ -196,13 +209,14 @@ fn report(split: Split) -> String {
         let avg = |f: fn(&Metrics) -> f64| ms.iter().map(f).sum::<f64>() / n;
         let _ = writeln!(
             out,
-            "{key:<14} n {:>2} hit10 {:.3} recall20 {:.3} mrr {:.3} ndcg10 {:.3} franchise-pairs {:.3}",
+            "{key:<14} n {:>2} hit10 {:.3} recall20 {:.3} mrr {:.3} ndcg10 {:.3} franchise-pairs {:.3} negatives10 {:.3}",
             ms.len(),
             avg(|m| m.hit10),
             avg(|m| m.recall20),
             avg(|m| m.rr),
             avg(|m| m.ndcg10),
             avg(|m| m.franchise_pairs10),
+            avg(|m| m.negatives10),
         );
     }
     out
@@ -556,13 +570,14 @@ async fn development_retrieval_report_matches_the_blessed_baseline() {
         let m = metrics(case, &picks, &all);
         let _ = writeln!(
             out,
-            "legacy {} {}: pool-recall {recall:.3} hit10 {:.0} recall20 {:.3} rr {:.3} ndcg10 {:.3} picks {} requests {}",
+            "legacy {} {}: pool-recall {recall:.3} hit10 {:.0} recall20 {:.3} rr {:.3} ndcg10 {:.3} negatives10 {:.0} picks {} requests {}",
             kind_name(case.kind),
             case.name,
             m.hit10,
             m.recall20,
             m.rr,
             m.ndcg10,
+            m.negatives10,
             picks.len(),
             log.requests.len()
         );
