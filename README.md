@@ -11,8 +11,8 @@
 Phoenix Player streams a torrent while it downloads, so you can start watching a
 video before the whole file is there. Point it at a `.torrent` file or a magnet
 link and it plays. Seeking jumps straight to the part you asked for. It also
-speaks the Stremio addon protocol, so you can plug in catalogs, subtitles and
-stream sources from addons you choose.
+speaks the Stremio addon protocol, so you can choose your own subtitle and
+stream sources.
 
 The core is written in Rust, the interface in Flutter, and playback goes through
 libmpv. There is no server behind it, no account to create and no telemetry.
@@ -27,9 +27,12 @@ libmpv. There is no server behind it, no account to create and no telemetry.
   OpenSubtitles.com account, or from an `.srt`/`.vtt` you drop on the window.
   Size, color and timing can be adjusted while you watch.
 - Movie and show pages with episode lists, watched markers and resume points.
-- Recommendations (personal top picks, each with the reason it was picked, and
-  "More like this" on every title) worked out on your device from what you
-  watched and liked.
+  The New episodes row on Home helps you catch up on shows you follow.
+- Personal picks ranked on your device, with a reason for each pick. In
+  **Settings → Recommendations**, adjust what counts, pin or ignore titles
+  from your history and preview the results before applying changes.
+- With TMDB, browse by studio or decade, explore a movie's collection and
+  find lesser-known films in Hidden gems.
 - A dark, frosted-glass interface that takes its colours from the artwork on
   screen, with keyboard shortcuts for everything (press `?`).
 - Background downloads, optional Trakt.tv sync, Chromecast and DLNA casting,
@@ -51,23 +54,25 @@ libmpv. There is no server behind it, no account to create and no telemetry.
 
 ## Sources
 
-Phoenix Player comes with no stream sources. Out of the box you can:
+Phoenix Player comes with no stream sources. You can open a `.torrent` file or
+magnet link directly by dragging it onto the window, or paste a link under
+**Downloads**.
 
-- open a `.torrent` file or a magnet link (drag it onto the window, or paste the link
-  under **Downloads**);
-- browse movie and show information from Cinemeta, Stremio's public metadata
-  catalog.
+The app uses TMDB for movie and show information by default. Under
+**Settings → Sources & addons → Metadata source**, you can also use your own
+TMDB token or switch to Cinemeta. Episode lists normally come from Cinemeta
+in both modes to keep episode numbers consistent with your watch history.
 
 To see streams on movie and show pages, add a Stremio addon under
 **Settings → Sources & addons**. You can use a public addon you trust or run your
-own, for example `http://127.0.0.1:7000/manifest.json`. Your list can be exported
-as plain JSON and imported on another device:
+own, for example `http://127.0.0.1:7000/manifest.json`. You can export your
+stream and subtitle add-ons as plain JSON and import them on another device.
+The metadata source is a separate setting.
 
 ```json
 {
   "stream_addons": ["https://addon.example/manifest.json"],
-  "subtitle_addons": ["https://opensubtitles-v3.strem.io"],
-  "custom_catalog_addon": null
+  "subtitle_addons": ["https://opensubtitles-v3.strem.io"]
 }
 ```
 
@@ -106,11 +111,13 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 
 - Requests go straight from your device to the catalog, subtitle, Trakt and addon
   addresses you set up. Nothing passes through a server of ours.
-- "More Like This" also asks Wikidata (`query.wikidata.org`) what the open title is about
-  (vampires, heists, time travel…). It sends only IMDb ids: of that title, of the
-  suggestions it considers, and of titles in public catalog lists you browse (looked up
-  ahead of time); never your searches, your personal picks or your history. Personal
-  picks use only the themes the app already knows this way and send nothing.
+- Phoenix ranks picks on your device. To look up missing details, it can ask
+  the catalog for individual titles from your history. Your recommendation
+  settings, pins and ignored titles stay on your device.
+- In Cinemeta mode, Phoenix asks Wikidata (`query.wikidata.org`) about themes
+  using IMDb IDs from titles you open, More Like This candidates and public
+  catalog lists. Personal picks reuse cached Wikidata themes without sending
+  your watch history to Wikidata.
 - A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
   release exists and, if so, offers it. Nothing is downloaded or installed on its own:
   only when you press **Update now** does the app download the new version from GitHub,
@@ -118,8 +125,9 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
   Turn the check off in **Settings → Updates**.
 - BitTorrent shows your IP address to the other peers in a swarm. Use a VPN if
   that matters to you.
-- Trakt and OpenSubtitles.com logins are kept in Windows Credential Manager, the
-  Apple Keychain, or private app storage on Android, never in a plain settings file.
+- Phoenix keeps your TMDB token and Trakt and OpenSubtitles.com credentials
+  in Windows Credential Manager, the iOS Keychain or private app storage on
+  Android and macOS.
 - On Windows, settings and history live in `%LOCALAPPDATA%\Phoenix Player`.
   Delete that folder to start fresh.
 - The local error log saves fixed severity, operation and failure codes. It

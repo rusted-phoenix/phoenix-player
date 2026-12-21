@@ -9,25 +9,24 @@ also its release notes on GitHub.
 
 ### Added
 
-- A Hidden gems row on Home with TMDB: well rated, little-known feature films tailored to what you watch with reasons why each fits, a new set each day. Not shown with Cinemeta.
-- Movie pages with TMDB show the film's collection: the other films of its series in release order (on Dune: Part Two, Dune and Dune: Part Three). More Like This then leaves those films out.
-- Movies and Series with TMDB: sort by Popular, Top rated, Newest or Oldest, filter by genre with every sort, and pick a year or a decade (e.g. Top rated horror of the 1980s). Newest now lists the latest releases first. With Cinemeta the lists stay as they were; Featured now comes right after Popular in the Sort menu.
-- Movies and Series with TMDB: a Studio filter for the big names (HBO, Netflix, Apple TV+, Disney+, Prime Video, FX, AMC, BBC, Disney, Disney Animation, Pixar, Marvel, Lucasfilm), each shown only where it has titles. It works with every sort, genre and year, e.g. Top rated Marvel of the 2010s.
-- When the metadata source isn't answering, Home says which one, with Retry, a one-click switch from Cinemeta to TMDB, and a shortcut to the metadata source settings.
-- Settings → Sources & addons has a Metadata source choice: TMDB (the default), TMDB with your own token, or Cinemeta. Your own TMDB token is checked with TMDB and kept in your system's secure storage.
-- A New episodes row on Home: the next episode to watch of the shows you follow (your favorite series and the ones you watched in the last three months) once a new one is out, and the season premiere for favorites you haven't started. Works with TMDB and Cinemeta.
-- Series pages show when the next episode airs, and a Hide new episodes button keeps a show out of the New episodes row.
-- Settings → Recommendations (desktop, phone and Android TV): choose how much themes, genres, directors and creators, cast, era, rating, watching recency and cross-kind history count for your personal picks on Home, lean towards lesser-known or popular titles, and pin or ignore specific titles from your library—for all picks or separately for movies and series. A live preview shows moved and new picks before you apply, and Restore defaults resets everything cleanly.
+- Tune your picks in **Settings → Recommendations** on desktop, phone and Android TV. Adjust how much themes, genres, directors, creators, cast, era, ratings and recent viewing matter. Choose how much movies influence series picks and vice versa, or steer your picks toward lesser-known or popular titles.
+- Pin up to eight movies and eight series to give them more influence, or ignore titles you watched for someone else. Preview new and moved picks before applying changes. You can restore the defaults at any time.
+- **New episodes** on Home shows what to watch next when a new episode airs. It follows your favorite series and shows you watched in the past three months, including season premieres for favorites you haven't started. Series pages show the next air date and let you hide a show from this row.
+- Choose TMDB, your own TMDB token or Cinemeta under **Settings → Sources & addons → Metadata source**. Phoenix checks your token with TMDB and saves it in secure storage.
+- With TMDB, **Hidden gems** highlights highly rated, lesser-known films on Home and explains why each fits your taste. Movie pages show other films in the same collection in release order. More Like This leaves those films out.
+- With TMDB, sort movies and series by Popular, Top rated, Newest or Oldest. Filter by genre, studio or network, and year or decade to find picks like top-rated horror from the 1980s.
+- When a metadata source stops responding, Home names the service and offers a retry, a shortcut to settings and, for Cinemeta, a quick switch to TMDB.
 
 ### Changed
 
 - More Like This makes fewer requests to TMDB while keeping personalized ranking.
-- Titles, posters, descriptions, ratings and recommendations now come from TMDB. Ratings are TMDB's user scores, and the Home row "Top rated on IMDb" is now "Top rated". Series keep the episode numbering your addons and watch history use.
+- TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
+- With Cinemeta, Featured now follows Popular in the Sort menu.
 
 ### Removed
 
-- The custom catalog addon address in Settings. Choose the Metadata source instead; a catalog addon set in an earlier version is no longer used.
-- The portable Windows zip. It couldn't update itself from inside the app; use the installer instead. It needs no admin rights, and your settings, library and downloads carry over.
+- Phoenix ignores custom catalog addresses from earlier versions and imported bundles. Your stream and subtitle addons carry over.
+- Windows releases now use the installer only. It works without admin rights, keeps your settings, library and downloads, and supports in-app updates.
 
 ### Fixed
 

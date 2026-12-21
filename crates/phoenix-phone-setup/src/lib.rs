@@ -629,16 +629,35 @@ mod tests {
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
         assert!(html.contains("That key didn&#39;t work"));
 
-        // Too big a form is refused.
-        let big = format!("action=os_api_key&value={}", "x".repeat(MAX_FORM_BYTES * 2));
+        // Exercise both sides of the wire-size limit. With a much larger
+        // upload the server can close while the client is still sending,
+        // masking the 413 with a socket error on Windows.
+        let prefix = "action=import_sources&value=";
+        let value = "x".repeat(MAX_FORM_BYTES - prefix.len());
+        let form = format!("{prefix}{value}");
         let resp = http
             .post(&url)
             .header("content-type", "application/x-www-form-urlencoded")
-            .body(big)
+            .body(form.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 303);
+        let resp = http
+            .post(&url)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(format!("{form}x"))
             .send()
             .await
             .unwrap();
         assert_eq!(resp.status(), 413);
+        assert_eq!(
+            accounts.applied.lock().unwrap().as_slice(),
+            &[
+                SetupAction::TraktClientId("abc123".into()),
+                SetupAction::ImportSources(value),
+            ]
+        );
 
         assert!(server.is_running());
         server.stop().await;

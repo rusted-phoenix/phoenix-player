@@ -1,19 +1,34 @@
 # Catalog & Source Protocol Notes
 
-Phoenix uses **Cinemeta (`https://v3-cinemeta.strem.io`)** as its default metadata
-catalog for movies, TV series, posters/fanart, trailers, episode lists, and credits
-(`director`, `writer`, `cast`), cached on disk (`catalog_cache/`) with per-endpoint TTLs
-(7 days for movie metadata, 6 hours for series metadata, 30 minutes for catalog pages) and
-per-host `429`/`403`/`503` cooldowns. Any other Stremio catalog addon can replace it.
+Phoenix Player ships with **no stream sources**. Users add Stremio stream and
+subtitle addons in **Settings → Sources & addons** or import them as JSON.
+Version 2.0 ignores catalog addresses in older settings and addon bundles.
 
-Phoenix Player ships with **no stream sources**. Users add Stremio addons (`stream`,
-`subtitles`, `catalog`) in **Settings → Sources & Addons** (or via JSON import/export).
+## Metadata sources
+
+The app defaults to **TMDB**. The client sends the built-in or user-supplied
+API Read Access Token as a Bearer header. If the token is missing or TMDB
+rejects it, the app uses Cinemeta. Users can also select **Cinemeta** directly.
+Switching providers clears recommendation results and previews.
+
+The app keeps IMDb IDs across providers. With TMDB selected, it fetches series
+details from TMDB and the episode list from Cinemeta in parallel to preserve
+the numbering used by stream addons and watch history. If the list is empty
+or unavailable, it requests the seasons from TMDB.
+
+Phoenix ranks recommendations on the device. Catalog requests still fetch
+titles and ranking metadata, including TMDB keywords or Wikidata themes
+in Cinemeta mode.
 
 Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
 real APIs; titles, release names and hashes are replaced with open films (Sintel) or
 made-up ones.
 
-## Default Metadata Catalog: Stremio Catalog Protocol (`v3-cinemeta.strem.io` or custom)
+## Cinemeta catalog protocol (`v3-cinemeta.strem.io`)
+
+The disk cache (`catalog_cache/`) keeps movie metadata for 7 days, series
+metadata for 6 hours and listings for 30 minutes. The client applies per-host
+cooldowns after `429`, `403` or `503` responses.
 
 | Endpoint | Returns |
 |---|---|
