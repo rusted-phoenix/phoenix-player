@@ -775,3 +775,82 @@ fn ignored_titles_shape_nothing_and_stay_excluded() {
     );
     assert!(none.is_empty(), "nothing left to learn from");
 }
+
+/// The preview re-ranks Home's frozen inputs: with the saved settings it is
+/// exactly Home's list (all 30), it makes no requests, and a draft that
+/// changes a weight changes the order without touching the network.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_with_saved_settings_equals_home_and_makes_no_requests() {
+    use phoenix_recommend::{RecommendSettings, Recommender};
+    let mut changed = 0;
+    for case in cases().iter().filter(|c| c.split == Split::Dev) {
+        let server = eval_data::server::start().await;
+        let client =
+            phoenix_catalog::CatalogClient::with_options(Some(&server.base), None).unwrap();
+        let rec = Recommender::new(std::sync::Arc::new(client));
+        let saved = RecommendSettings::default();
+        let home = rec
+            .for_you_with_settings(
+                case.kind,
+                &case.history,
+                NOW,
+                LIMIT,
+                case.activity.clone(),
+                &saved,
+            )
+            .await;
+        let (captured, snapshot) = rec
+            .preview_snapshot(
+                case.kind,
+                &case.history,
+                NOW,
+                LIMIT,
+                case.activity.clone(),
+                &saved,
+            )
+            .await;
+        let ids = |v: &[phoenix_recommend::Recommendation]| -> Vec<String> {
+            v.iter().map(|r| r.title.imdb_id().to_owned()).collect()
+        };
+        assert_eq!(
+            ids(&home),
+            ids(&captured),
+            "{}: capture differs from Home",
+            case.name
+        );
+        let before = server.log.lock().unwrap().requests.len();
+        let preview = snapshot.rank(&saved, LIMIT);
+        assert_eq!(
+            ids(&home),
+            ids(&preview.picks),
+            "{}: preview differs from Home",
+            case.name
+        );
+        let reasons = |v: &[phoenix_recommend::Recommendation]| -> Vec<String> {
+            v.iter().map(|r| r.reason.label()).collect()
+        };
+        assert_eq!(
+            reasons(&home),
+            reasons(&preview.picks),
+            "{}: reasons differ",
+            case.name
+        );
+        let mut draft = RecommendSettings::default();
+        draft.weights.genres = 0.0;
+        draft.weights.makers = 2.0;
+        draft.weights.familiarity = -1.0;
+        if ids(&snapshot.rank(&draft, LIMIT).picks) != ids(&home) {
+            changed += 1;
+        }
+        assert_eq!(
+            server.log.lock().unwrap().requests.len(),
+            before,
+            "{}: preview fetched",
+            case.name
+        );
+    }
+    assert!(
+        changed >= 12,
+        "a draft changed only {changed} of 16 previews"
+    );
+}

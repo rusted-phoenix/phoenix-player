@@ -263,6 +263,82 @@ pub fn rank_offline<T>(
     rank::rank(&taste, candidates, limit)
 }
 
+/// Everything one Home ranking used, frozen, so drafts of the preferences
+/// can be re-ranked without any I/O (Settings → Recommendations preview).
+#[derive(Debug, Clone)]
+pub struct PreviewSnapshot {
+    kind: ContentKind,
+    now_unix: i64,
+    history: Vec<HistoryEntry>,
+    activity: Vec<(String, u32, u32)>,
+    /// History profiles by IMDb id: the ones Home used (with their known
+    /// themes) plus any other cached ones.
+    profiles: HashMap<String, TitleProfile>,
+    candidates: Vec<(TitleProfile, Title)>,
+}
+
+/// A preview ranking and how much of the history it could use.
+#[derive(Debug, Clone)]
+pub struct PreviewResult {
+    /// Picks in Home's order.
+    pub picks: Vec<Recommendation>,
+    /// History titles the draft would learn from.
+    pub selected: usize,
+    /// Of those, how many had metadata on this device.
+    pub profiled: usize,
+    /// Candidates the snapshot holds.
+    pub candidates: usize,
+}
+
+impl PreviewSnapshot {
+    /// Which kind of picks this snapshot is for.
+    pub fn kind(&self) -> ContentKind {
+        self.kind
+    }
+
+    /// Re-ranks the frozen candidates for `settings`, exactly as Home would
+    /// with the same inputs. No I/O, nothing recorded.
+    pub fn rank(&self, settings: &RecommendSettings, limit: usize) -> PreviewResult {
+        let taste_history = settings.taste_history(&self.history);
+        let selected = select_history(&taste_history, self.kind, self.now_unix);
+        let selected_n = selected.len();
+        let profiled: Vec<_> = selected
+            .into_iter()
+            .filter_map(|e| Some((e.clone(), self.profiles.get(&e.imdb_id)?.clone())))
+            .collect();
+        let profiled_n = profiled.len();
+        let taste = personal_taste(
+            &profiled,
+            &self.history,
+            self.kind,
+            self.now_unix,
+            self.activity.clone(),
+            settings,
+        );
+        let picks = if taste.is_empty() {
+            Vec::new()
+        } else {
+            rank::rank_borrowed(
+                &taste,
+                self.candidates.iter().map(|(p, t)| (p, t)).collect(),
+                limit,
+            )
+            .into_iter()
+            .map(|(reason, title)| Recommendation {
+                title: title.clone(),
+                reason,
+            })
+            .collect()
+        };
+        PreviewResult {
+            picks,
+            selected: selected_n,
+            profiled: profiled_n,
+            candidates: self.candidates.len(),
+        }
+    }
+}
+
 /// Allocate lookups by result rank across all pages. A prolific first maker
 /// cannot consume the entire budget before later actors and franchise hits.
 fn search_slots(
@@ -635,11 +711,89 @@ impl Recommender {
         activity: Vec<(String, u32, u32)>,
         settings: &RecommendSettings,
     ) -> Vec<Recommendation> {
+        self.for_you_inner(kind, history, now_unix, limit, activity, settings, false)
+            .await
+            .0
+    }
+
+    /// Works out Home's picks once (an ordinary refresh: cached lists and
+    /// profiles are reused, so a warm Home costs no requests) and keeps
+    /// everything they were ranked from, so drafts of the preferences can be
+    /// re-ranked against the same candidates without any I/O.
+    pub async fn preview_snapshot(
+        &self,
+        kind: ContentKind,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        activity: Vec<(String, u32, u32)>,
+        settings: &RecommendSettings,
+    ) -> (Vec<Recommendation>, PreviewSnapshot) {
+        let (picks, snapshot) = self
+            .for_you_inner(kind, history, now_unix, limit, activity, settings, true)
+            .await;
+        let mut snapshot = snapshot.unwrap_or_else(|| PreviewSnapshot {
+            kind,
+            now_unix,
+            history: history.to_vec(),
+            activity: Vec::new(),
+            profiles: HashMap::new(),
+            candidates: Vec::new(),
+        });
+        // Profiles of every other history title this device has cached, so a
+        // draft that stops ignoring a title can still use it (never fetched).
+        for e in history {
+            if !snapshot.profiles.contains_key(&e.imdb_id)
+                && let Some(p) = self.cached_profile(e.kind, &e.imdb_id)
+            {
+                snapshot.profiles.insert(e.imdb_id.clone(), p);
+            }
+        }
+        (picks, snapshot)
+    }
+
+    /// A still-valid cached profile, without any I/O.
+    fn cached_profile(&self, kind: ContentKind, id: &str) -> Option<TitleProfile> {
+        let cache = self.profiles.lock().ok()?;
+        let (at, ttl, p) = cache.get(&(kind, id.to_owned()))?.get()?;
+        if at.elapsed() >= *ttl {
+            return None;
+        }
+        Some(p.as_ref()?.profile.clone())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn for_you_inner(
+        &self,
+        kind: ContentKind,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        activity: Vec<(String, u32, u32)>,
+        settings: &RecommendSettings,
+        capture: bool,
+    ) -> (Vec<Recommendation>, Option<PreviewSnapshot>) {
         let taste_history = settings.taste_history(history);
         let profiled = self.history_profiles(&taste_history, kind, now_unix).await;
+        let captured_activity = if capture {
+            activity.clone()
+        } else {
+            Vec::new()
+        };
         let taste = personal_taste(&profiled, history, kind, now_unix, activity, settings);
         if taste.is_empty() {
-            return Vec::new();
+            let snapshot = capture.then(|| PreviewSnapshot {
+                kind,
+                now_unix,
+                history: history.to_vec(),
+                activity: captured_activity,
+                profiles: profiled
+                    .iter()
+                    .map(|(e, p)| (e.imdb_id.clone(), p.clone()))
+                    .collect(),
+                candidates: Vec::new(),
+            });
+            return (Vec::new(), snapshot);
         }
 
         // Candidate pool: popular titles, top genres (2 pages for top 2 genres),
@@ -772,13 +926,28 @@ impl Recommender {
             ?themes,
             "for_you: ranking"
         );
-        rank::rank_borrowed(&taste, candidates, limit)
+        let snapshot = capture.then(|| PreviewSnapshot {
+            kind,
+            now_unix,
+            history: history.to_vec(),
+            activity: captured_activity,
+            profiles: profiled
+                .iter()
+                .map(|(e, p)| (e.imdb_id.clone(), p.clone()))
+                .collect(),
+            candidates: candidates
+                .iter()
+                .map(|(p, t)| ((*p).clone(), (*t).clone()))
+                .collect(),
+        });
+        let picks = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()
             .map(|(reason, title)| Recommendation {
                 title: title.clone(),
                 reason,
             })
-            .collect()
+            .collect();
+        (picks, snapshot)
     }
 
     /// "Because you watched X": titles similar to the user's most engaging
