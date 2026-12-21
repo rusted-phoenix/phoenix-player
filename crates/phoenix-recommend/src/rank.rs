@@ -20,9 +20,12 @@
 //! in progress, or favorited are never recommended. Finally an MMR-style pass
 //! trades a little score for variety across sub-genres, directors and franchises.
 
-use crate::taste::{LikeOrigin, LikedTitle, TasteProfile, key};
+use crate::taste::{LikeOrigin, LikedTitle, SignalWeights, TasteProfile, key};
 use phoenix_catalog::plot::PlotIndex;
-use phoenix_catalog::{TitleProfile, franchise_stem, genre_weight, is_concept_key, same_franchise};
+use phoenix_catalog::{
+    NormalizedTitle, PairMatch, TitleProfile, genre_weight, is_concept_key, match_titles,
+    same_franchise,
+};
 use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
@@ -97,195 +100,269 @@ fn valid_year(y: Option<u16>) -> Option<u16> {
     y.filter(|v| (1880..=2100).contains(v))
 }
 
-fn makers(p: &TitleProfile) -> &[String] {
-    if p.directors.is_empty() {
-        &p.writers
-    } else {
-        &p.directors
-    }
-}
-
-fn fnv64(s: &str) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325_u64;
-    for b in s.bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-/// Small, sorted and deduplicated lists. Most profiles have 1–4 credits per
-/// field, so precomputed hashes + weights avoid thousands of string comparisons
-/// and unstable sum order.
-struct NormalizedProfile {
-    genres: Vec<String>,
-    genre_hashes: Vec<(u64, f32)>,
-    genre_mass: f32,
-    makers: Vec<String>,
-    maker_hashes: Vec<u64>,
-    writers: Vec<String>,
-    writer_hashes: Vec<u64>,
-    cast: Vec<String>,
-    cast_hashes: Vec<u64>,
-    stem: String,
-    themes: Vec<String>,
-    theme_hashes: Vec<(u64, f32)>,
-    is_animation: bool,
-    is_documentary: bool,
-}
-
-fn shared_count_u64(a: &[u64], b: &[u64]) -> usize {
-    if a.is_empty() || b.is_empty() {
-        return 0;
-    }
-    let (mut i, mut j, mut n) = (0, 0, 0);
-    while i < a.len() && j < b.len() {
-        match a[i].cmp(&b[j]) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => {
-                n += 1;
-                i += 1;
-                j += 1;
-            }
-        }
-    }
-    n
-}
-
-fn has_shared_u64(a: &[u64], b: &[u64]) -> bool {
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        match a[i].cmp(&b[j]) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => return true,
-        }
-    }
-    false
-}
-
-fn shared_weighted_u64(a: &[(u64, f32)], b: &[(u64, f32)]) -> f32 {
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
-    }
-    let (mut i, mut j, mut sum) = (0, 0, 0.0_f32);
-    while i < a.len() && j < b.len() {
-        match a[i].0.cmp(&b[j].0) {
-            std::cmp::Ordering::Less => i += 1,
-            std::cmp::Ordering::Greater => j += 1,
-            std::cmp::Ordering::Equal => {
-                sum += a[i].1;
-                i += 1;
-                j += 1;
-            }
-        }
-    }
-    sum
-}
-
-impl NormalizedProfile {
-    fn from_profile(p: &TitleProfile) -> Self {
-        fn unique(mut items: Vec<String>) -> Vec<String> {
-            items.retain(|s| !s.is_empty());
-            items.sort_unstable();
-            items.dedup();
-            items
-        }
-        fn hashes(items: &[String]) -> Vec<u64> {
-            let mut h: Vec<u64> = items.iter().map(|s| fnv64(s)).collect();
-            h.sort_unstable();
-            h.dedup();
-            h
-        }
-        let norm_set = |items: &[String]| unique(items.iter().map(|s| key(s)).collect());
-        let genres = norm_set(&p.genres);
-        let mut genre_hashes: Vec<(u64, f32)> =
-            genres.iter().map(|g| (fnv64(g), genre_weight(g))).collect();
-        genre_hashes.sort_unstable_by_key(|(h, _)| *h);
-        let maker_set = norm_set(makers(p));
-        let mut writers = norm_set(&p.writers);
-        writers.retain(|w| maker_set.binary_search(w).is_err());
-        let cast = norm_set(&p.cast);
-        let themes = unique(p.themes.clone());
-        let mut theme_hashes: Vec<(u64, f32)> = themes
-            .iter()
-            .map(|t| (fnv64(t), if is_concept_key(t) { 1.0 } else { 0.5 }))
-            .collect();
-        theme_hashes.sort_unstable_by_key(|(h, _)| *h);
-        Self {
-            is_animation: genres.iter().any(|g| g == "animation"),
-            is_documentary: genres.iter().any(|g| g == "documentary"),
-            genre_mass: genre_hashes.iter().map(|(_, w)| *w).sum(),
-            genre_hashes,
-            genres,
-            maker_hashes: hashes(&maker_set),
-            makers: maker_set,
-            writer_hashes: hashes(&writers),
-            writers,
-            cast_hashes: hashes(&cast),
-            cast,
-            stem: franchise_stem(&p.title),
-            theme_hashes,
-            themes,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 struct ItemSim {
     total: f32,
     genre: f32,
     has_link: bool,
     same_franchise: bool,
+    pair: PairMatch,
+    plot_link: bool,
 }
 
-/// Content similarity of two pre-normalized titles: genres, same maker,
-/// shared cast/writer, franchise, with format-mismatch damping.
-fn item_similarity_norm(a: &NormalizedProfile, b: &NormalizedProfile) -> ItemSim {
-    let overlap = shared_weighted_u64(&a.genre_hashes, &b.genre_hashes);
-    let genre = if overlap > 0.0 {
-        overlap / (a.genre_mass + b.genre_mass - overlap)
-    } else {
-        0.0
-    };
-    let mut s = 0.52 * genre;
-    let same_maker = has_shared_u64(&a.maker_hashes, &b.maker_hashes);
-    if same_maker {
-        s += 0.28;
+/// Content similarity of two pre-normalized titles weighted consistently by
+/// `SignalWeights`: genres, makers, cast, writers, franchise, themes, with
+/// fixed structural format-mismatch guards.
+fn item_similarity_norm(a: &NormalizedTitle, b: &NormalizedTitle, w: SignalWeights) -> ItemSim {
+    let pair = match_titles(a, b);
+    let genre = pair.genre_overlap;
+    let mut s = w.genres * 0.52 * genre;
+    if pair.shared_makers > 0 {
+        s += w.makers * 0.28;
     }
-    let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes).min(3);
+    let shared_cast = pair.shared_cast.min(3);
     #[allow(clippy::cast_precision_loss)]
     {
-        s += 0.09 * shared_cast as f32;
+        s += w.cast * 0.09 * shared_cast as f32;
     }
-    let shared_writer = has_shared_u64(&a.writer_hashes, &b.writer_hashes);
-    if shared_writer {
-        s += 0.10;
+    if pair.shared_writers > 0 {
+        s += w.makers * 0.10;
     }
-    let franchise = genre > 0.0 && same_franchise(&a.stem, &b.stem);
-    if franchise {
+    if pair.same_franchise {
         s += 0.25;
     }
-    // Shared themes: a curated concept counts 1, a niche Wikidata id ½.
-    let shared_theme = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes).min(2.0);
-    s += 0.36 * shared_theme.min(1.0) + 0.18 * (shared_theme - 1.0).max(0.0);
-    let theme_link = shared_theme >= 1.0;
-    if a.is_animation != b.is_animation {
-        s *= 0.30;
-    }
-    if a.is_documentary != b.is_documentary {
-        s *= 0.25;
-    }
+    s += w.themes
+        * (0.36 * pair.shared_themes.min(1.0) + 0.18 * (pair.shared_themes - 1.0).max(0.0));
+    let theme_link = w.themes > 0.0 && pair.shared_themes >= 1.0;
+    let maker_link = w.makers > 0.0 && (pair.shared_makers > 0 || pair.shared_writers > 0);
+    // A lone shared actor with zero genre overlap is a cameo, not a substantive link.
+    let cast_link = w.cast > 0.0 && (shared_cast >= 2 || (shared_cast == 1 && genre > 0.0));
+    s *= pair.format_factor(0.30, 0.25);
     ItemSim {
         total: s,
         genre,
-        has_link: same_maker || shared_cast > 0 || shared_writer || franchise || theme_link,
-        same_franchise: franchise,
+        has_link: maker_link || cast_link || pair.same_franchise || theme_link,
+        same_franchise: pair.same_franchise,
+        pair,
+        plot_link: false,
     }
+}
+
+/// Bounded single-anchor link strength in `[0, 0.74)` from raw anchor fit.
+/// Saturates smoothly so a single strong match stays competitive (~0.70) while
+/// independent multi-title corroboration can outrank a lone famous near match.
+#[inline]
+fn bounded_link(fit: f32) -> f32 {
+    if fit <= 0.0 {
+        0.0
+    } else {
+        0.74 * (fit / 0.64).tanh()
+    }
+}
+
+/// Reusable zero-allocation scratch buffers for [`independent_support`].
+#[derive(Default)]
+struct SupportScratch<'a> {
+    links: Vec<(f32, ItemSim, &'a LikedTitle, &'a NormalizedTitle)>,
+    used_stems: Vec<&'a str>,
+    used_makers: Vec<u64>,
+    used_writers: Vec<u64>,
+    used_cast: Vec<u64>,
+    used_themes: Vec<u64>,
+}
+
+impl SupportScratch<'_> {
+    fn clear_used(&mut self) {
+        self.used_stems.clear();
+        self.used_makers.clear();
+        self.used_writers.clear();
+        self.used_cast.clear();
+        self.used_themes.clear();
+    }
+}
+
+/// Computes multi-title independent support over candidate links in `scratch.links`:
+/// collapses same-franchise anchors and already-covered features (e.g. three
+/// films sharing only the same director or same theme), scores each supporting
+/// anchor only on its marginal novel specific evidence, then computes
+/// `support = 1 - product(1 - s_i)` over up to 3 independent supporting links
+/// and `link = best + 0.45 * (1 - best) * support`.
+/// Returns `(combined_link, support, runner_up)` where `runner_up` is the
+/// strongest truly independent supporting anchor (for truthful `BasedOn`).
+fn independent_support<'a>(
+    cand_norm: &NormalizedTitle,
+    w: SignalWeights,
+    max_liked: f32,
+    scratch: &mut SupportScratch<'a>,
+) -> (f32, f32, Option<(f32, ItemSim, &'a LikedTitle)>) {
+    if scratch.links.is_empty() {
+        return (0.0, 0.0, None);
+    }
+    if scratch.links.len() == 1 {
+        return (bounded_link(scratch.links[0].0), 0.0, None);
+    }
+    scratch.links.sort_unstable_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.2.profile.imdb_id.cmp(&b.2.profile.imdb_id))
+    });
+    let (best_fit, _, _, best_norm) = scratch.links[0];
+    let best_s = bounded_link(best_fit);
+
+    scratch.clear_used();
+    let record = |l_norm: &'a NormalizedTitle,
+                  stems: &mut Vec<&'a str>,
+                  makers: &mut Vec<u64>,
+                  writers: &mut Vec<u64>,
+                  cast: &mut Vec<u64>,
+                  themes: &mut Vec<u64>| {
+        if !l_norm.stem.is_empty() {
+            stems.push(&l_norm.stem);
+        }
+        if w.makers > 0.0 {
+            cand_norm.for_each_shared_maker(l_norm, |h| makers.push(h));
+            cand_norm.for_each_shared_writer(l_norm, |h| writers.push(h));
+        }
+        if w.cast > 0.0 {
+            cand_norm.for_each_shared_cast(l_norm, |h| cast.push(h));
+        }
+        if w.themes > 0.0 {
+            cand_norm.for_each_shared_theme(l_norm, |h, _| themes.push(h));
+        }
+    };
+    record(
+        best_norm,
+        &mut scratch.used_stems,
+        &mut scratch.used_makers,
+        &mut scratch.used_writers,
+        &mut scratch.used_cast,
+        &mut scratch.used_themes,
+    );
+
+    let mut prod_miss = 1.0_f32;
+    let mut accepted = 0usize;
+    let mut runner_up: Option<(f32, ItemSim, &'a LikedTitle)> = None;
+    let mut fallback_runner_up: Option<(f32, ItemSim, &'a LikedTitle)> = None;
+
+    for &(fit, sim, liked, l_norm) in scratch.links.iter().skip(1) {
+        if accepted >= 3 && (runner_up.is_some() || fallback_runner_up.is_some() || fit < 0.60) {
+            break;
+        }
+        if !sim.has_link || fit <= 0.0 {
+            continue;
+        }
+        // Collapse same-franchise anchors into the stronger one already counted.
+        if !l_norm.stem.is_empty()
+            && scratch
+                .used_stems
+                .iter()
+                .any(|s| same_franchise(s, &l_norm.stem))
+        {
+            continue;
+        }
+        // A distinct non-franchise strong anchor can still explain a `BasedOn`
+        // pairing when it isn't solely repeating the primary anchor's director.
+        if fallback_runner_up.is_none() && fit >= 0.60 {
+            let distinct_maker = if sim.pair.shared_makers == 0 {
+                true
+            } else {
+                let mut found = false;
+                cand_norm.for_each_shared_maker(l_norm, |h| {
+                    if !scratch.used_makers.contains(&h) {
+                        found = true;
+                    }
+                });
+                found
+            };
+            if distinct_maker {
+                fallback_runner_up = Some((fit, sim, liked));
+            }
+        }
+        if accepted >= 3 {
+            continue;
+        }
+        // Measure only the novel specific evidence not already covered by prior anchors.
+        let mut novel_specific = 0.0_f32;
+        if w.makers > 0.0 && sim.pair.shared_makers > 0 {
+            let mut has_new = false;
+            cand_norm.for_each_shared_maker(l_norm, |h| {
+                if !scratch.used_makers.contains(&h) {
+                    has_new = true;
+                }
+            });
+            if has_new {
+                novel_specific += w.makers * 0.28;
+            }
+        }
+        if w.makers > 0.0 && sim.pair.shared_writers > 0 {
+            let mut has_new = false;
+            cand_norm.for_each_shared_writer(l_norm, |h| {
+                if !scratch.used_writers.contains(&h) {
+                    has_new = true;
+                }
+            });
+            if has_new {
+                novel_specific += w.makers * 0.10;
+            }
+        }
+        if w.cast > 0.0 && sim.pair.shared_cast > 0 {
+            let mut new_cast = 0usize;
+            cand_norm.for_each_shared_cast(l_norm, |h| {
+                if !scratch.used_cast.contains(&h) {
+                    new_cast += 1;
+                }
+            });
+            #[allow(clippy::cast_precision_loss)]
+            {
+                novel_specific += w.cast * 0.09 * new_cast.min(3) as f32;
+            }
+        }
+        if w.themes > 0.0 && sim.pair.shared_themes > 0.0 {
+            let mut new_theme_weight = 0.0_f32;
+            cand_norm.for_each_shared_theme(l_norm, |h, weight| {
+                if !scratch.used_themes.contains(&h) {
+                    new_theme_weight += weight;
+                }
+            });
+            let new_theme_weight = new_theme_weight.min(2.0);
+            if new_theme_weight > 0.0 {
+                novel_specific += w.themes
+                    * (0.36 * new_theme_weight.min(1.0) + 0.18 * (new_theme_weight - 1.0).max(0.0));
+            }
+        }
+        if sim.plot_link {
+            novel_specific += 0.20;
+        }
+        if novel_specific <= 0.0 {
+            continue;
+        }
+        // Discount weak marginal links (e.g. a lone shared actor) so they cannot
+        // impersonate a full independent title match via shared broad genres.
+        let novelty_gate = (novel_specific / 0.25).min(1.0);
+        let marginal_raw =
+            (w.genres * 0.52 * sim.genre + novel_specific) * sim.pair.format_factor(0.30, 0.25);
+        let marginal_fit = marginal_raw * (liked.weight / max_liked).sqrt() * novelty_gate;
+        let s_i = bounded_link(marginal_fit);
+        if s_i <= 0.0 {
+            continue;
+        }
+        prod_miss *= 1.0 - s_i;
+        if runner_up.is_none() && novelty_gate >= 0.70 {
+            runner_up = Some((fit, sim, liked));
+        }
+        accepted += 1;
+        record(
+            l_norm,
+            &mut scratch.used_stems,
+            &mut scratch.used_makers,
+            &mut scratch.used_writers,
+            &mut scratch.used_cast,
+            &mut scratch.used_themes,
+        );
+    }
+
+    let support = if accepted > 0 { 1.0 - prod_miss } else { 0.0 };
+    let link = best_s + 0.45 * (1.0 - best_s) * support;
+    (link, support, runner_up.or(fallback_runner_up))
 }
 
 fn title_reason(liked: &LikedTitle) -> Reason {
@@ -306,7 +383,7 @@ fn best_in<'a>(keys: &'a [String], map: &HashMap<String, f32>) -> Option<(&'a st
 
 /// Match a coherent combination rather than simply adding favorite genres
 /// from unrelated interests. Normalize within each interest to protect niches.
-fn best_interest(taste: &TasteProfile, norm: &NormalizedProfile) -> (Option<usize>, f32) {
+fn best_interest(taste: &TasteProfile, norm: &NormalizedTitle) -> (Option<usize>, f32) {
     taste
         .interests
         .iter()
@@ -347,7 +424,7 @@ struct RankedCandidate<P, T> {
     reason: Reason,
     profile: P,
     item: T,
-    norm: NormalizedProfile,
+    norm: NormalizedTitle,
     /// When `reason` is a genre-only title match (no shared person/franchise),
     /// holds the fallback reason (`From` / `Starring` / `Genres`) so a single
     /// anchor can't repeat the same genre-only subtitle down the whole rail.
@@ -364,7 +441,7 @@ struct RankedCandidate<P, T> {
 /// writer, theme, franchise) or a rare genre with the candidate.
 struct ExtraAnchorIndex<'a> {
     anchors: &'a [LikedTitle],
-    norms: &'a [NormalizedProfile],
+    norms: &'a [NormalizedTitle],
     by_maker: HashMap<&'a str, Vec<usize>>,
     by_cast: HashMap<&'a str, Vec<usize>>,
     by_writer: HashMap<&'a str, Vec<usize>>,
@@ -388,7 +465,7 @@ fn stem_bucket(stem: &str) -> Option<&str> {
 }
 
 impl<'a> ExtraAnchorIndex<'a> {
-    fn build(anchors: &'a [LikedTitle], norms: &'a [NormalizedProfile]) -> Self {
+    fn build(anchors: &'a [LikedTitle], norms: &'a [NormalizedTitle]) -> Self {
         let mut by_maker: HashMap<&'a str, Vec<usize>> = HashMap::new();
         let mut by_cast: HashMap<&'a str, Vec<usize>> = HashMap::new();
         let mut by_writer: HashMap<&'a str, Vec<usize>> = HashMap::new();
@@ -437,7 +514,7 @@ impl<'a> ExtraAnchorIndex<'a> {
 
     fn collect_hits(
         &self,
-        norm: &NormalizedProfile,
+        norm: &NormalizedTitle,
         seen_mark: &mut [u32],
         epoch: u32,
         hits: &mut Vec<usize>,
@@ -481,13 +558,14 @@ impl<'a> ExtraAnchorIndex<'a> {
 
 /// Scores one candidate; `None` if it must not be recommended.
 #[allow(clippy::too_many_arguments)]
-fn score_one<P: Borrow<TitleProfile>, T>(
-    taste: &TasteProfile,
-    liked_norms: &[NormalizedProfile],
-    extra: &ExtraAnchorIndex<'_>,
+fn score_one<'a, P: Borrow<TitleProfile>, T>(
+    taste: &'a TasteProfile,
+    liked_norms: &'a [NormalizedTitle],
+    extra: &ExtraAnchorIndex<'a>,
     seen_mark: &mut [u32],
     epoch: u32,
     hit_buf: &mut Vec<usize>,
+    support_scratch: &mut SupportScratch<'a>,
     plots: &PlotIndex,
     profile: P,
     item: T,
@@ -504,7 +582,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         return None;
     }
 
-    let norm = NormalizedProfile::from_profile(p);
+    let norm = NormalizedTitle::from_profile(p);
     if norm.genres.is_empty() {
         return None;
     }
@@ -587,25 +665,28 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .max(1e-3);
     let plot_scores = plots.scores(&p.plot);
     let mut nearest: Option<(f32, ItemSim, &LikedTitle)> = None;
-    let mut runner_up: Option<(f32, ItemSim, &LikedTitle)> = None;
+    support_scratch.links.clear();
     let better = |fit: f32, l: &LikedTitle, cur: &(f32, ItemSim, &LikedTitle)| -> bool {
         fit.total_cmp(&cur.0)
             .then_with(|| cur.2.profile.imdb_id.cmp(&l.profile.imdb_id))
             .is_gt()
     };
     for ((l, l_norm), plot) in taste.liked.iter().zip(liked_norms).zip(plot_scores) {
-        let mut sim = item_similarity_norm(l_norm, &norm);
+        let mut sim = item_similarity_norm(l_norm, &norm, w);
         if norm.is_animation == l_norm.is_animation && norm.is_documentary == l_norm.is_documentary
         {
             sim.total += 0.32 * plot;
-            sim.has_link |= plot >= 0.45;
+            if plot >= 0.45 {
+                sim.has_link = true;
+                sim.plot_link = true;
+            }
         }
         let fit = sim.total * (l.weight / max_liked).sqrt();
         if nearest.is_none_or(|n| better(fit, l, &n)) {
-            runner_up = nearest;
             nearest = Some((fit, sim, l));
-        } else if runner_up.is_none_or(|n| better(fit, l, &n)) {
-            runner_up = Some((fit, sim, l));
+        }
+        if sim.has_link && fit > 0.0 {
+            support_scratch.links.push((fit, sim, l, l_norm));
         }
     }
     if !extra.anchors.is_empty() {
@@ -613,17 +694,26 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         for &idx in hit_buf.iter() {
             let l = &extra.anchors[idx];
             let l_norm = &extra.norms[idx];
-            let sim = item_similarity_norm(l_norm, &norm);
+            let sim = item_similarity_norm(l_norm, &norm, w);
             let fit = sim.total * (l.weight / max_liked).sqrt();
             if nearest.is_none_or(|n| better(fit, l, &n)) {
-                runner_up = nearest;
                 nearest = Some((fit, sim, l));
-            } else if runner_up.is_none_or(|n| better(fit, l, &n)) {
-                runner_up = Some((fit, sim, l));
+            }
+            if sim.has_link && fit > 0.0 {
+                support_scratch.links.push((fit, sim, l, l_norm));
             }
         }
     }
     let neighbor_fit = nearest.as_ref().map_or(0.0, |n| n.0);
+    let has_specific_link = !support_scratch.links.is_empty();
+    let (multi_link, _support, runner_up) =
+        independent_support(&norm, w, max_liked, support_scratch);
+    let neighbor_term = if has_specific_link {
+        // Unified bounded multi-title link for all specifically-linked candidates.
+        4.5 * multi_link
+    } else {
+        3.0 * neighbor_fit
+    };
 
     let year = valid_year(p.year);
     let era_fit = match (taste.year_mean, year) {
@@ -671,7 +761,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let mut score = 2.4 * genre_fit
         + 1.6 * interest_fit
         + 1.5 * pair_fit
-        + 3.0 * neighbor_fit
+        + neighbor_term
         + 2.0 * theme_fit
         + 2.0 * maker_fit
         + 1.2 * cast_fit
@@ -733,9 +823,13 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         Reason::Genres(labels)
     };
     let person_or_genre_reason = || {
-        if let Some((k, _)) = best_in(&norm.makers, &taste.makers).filter(|_| maker_fit >= 0.40) {
+        if w.makers > 0.0
+            && let Some((k, _)) = best_in(&norm.makers, &taste.makers).filter(|_| maker_fit >= 0.40)
+        {
             Reason::From(taste.display(k))
-        } else if let Some((k, _)) = best_in(&norm.cast, &taste.cast).filter(|_| cast_fit >= 0.40) {
+        } else if w.cast > 0.0
+            && let Some((k, _)) = best_in(&norm.cast, &taste.cast).filter(|_| cast_fit >= 0.40)
+        {
             Reason::Starring(taste.display(k))
         } else {
             genre_reason()
@@ -767,6 +861,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .map(|(key, _)| key.to_owned());
     let mut genre_only_anchor: Option<(String, Reason)> = None;
     let mut reason = if !is_same_franchise
+        && w.makers > 0.0
         && maker_sum >= 2.2
         && maker_fit >= 0.55
         && let Some((k, _)) = best_in(&norm.makers, &taste.makers)
@@ -785,7 +880,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         Reason::BasedOn(a.title.clone(), b.title.clone())
     } else if let Some((_, sim, liked)) = nearest
         && strong_title_match(sim, liked)
-        && (sim.same_franchise || 3.0 * neighbor_fit >= 2.0 * maker_fit)
+        && (sim.same_franchise || neighbor_term >= 2.0 * maker_fit)
     {
         if !sim.has_link {
             genre_only_anchor = Some((liked.profile.imdb_id.clone(), person_or_genre_reason()));
@@ -812,7 +907,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
                 .any(|k| is_concept_key(k) && !taste.themes.contains_key(k))
             || era_fit < 0.2);
     let mut special = None;
-    if !is_same_franchise && factor >= 1.0 && rating.is_some_and(|r| r >= 7.0) {
+    if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && rating.is_some_and(|r| r >= 7.0) {
         // Require two different genres, each strongly associated with a
         // different cluster. A broad genre repeated across groups isn't two clues.
         let mut first: Option<(usize, &String)> = None;
@@ -851,6 +946,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         }
     }
     if taste.recent_share >= 0.2
+        && w.genres > 0.0
         && let Reason::Genres(gs) = &reason
         && let Some(g) = gs
             .iter()
@@ -894,19 +990,20 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         .filter(|p| p.is_finite() && *p > 0.0)
         .fold(0.0_f64, f64::max);
     let log_max_pop = (1.0 + max_pop).ln();
-    let liked_norms: Vec<NormalizedProfile> = taste
+    let liked_norms: Vec<NormalizedTitle> = taste
         .liked
         .iter()
-        .map(|l| NormalizedProfile::from_profile(&l.profile))
+        .map(|l| NormalizedTitle::from_profile(&l.profile))
         .collect();
-    let extra_norms: Vec<NormalizedProfile> = taste
+    let extra_norms: Vec<NormalizedTitle> = taste
         .extra_anchors
         .iter()
-        .map(|l| NormalizedProfile::from_profile(&l.profile))
+        .map(|l| NormalizedTitle::from_profile(&l.profile))
         .collect();
     let extra = ExtraAnchorIndex::build(&taste.extra_anchors, &extra_norms);
     let mut seen_mark = vec![0u32; extra.anchors.len()];
     let mut hit_buf: Vec<usize> = Vec::new();
+    let mut support_scratch = SupportScratch::default();
     let mut epoch = 0u32;
 
     let mut seen_ids: HashSet<String> = HashSet::with_capacity(candidates.len());
@@ -926,6 +1023,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 &mut seen_mark,
                 epoch,
                 &mut hit_buf,
+                &mut support_scratch,
                 &plots,
                 p,
                 item,
@@ -1102,11 +1200,12 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         }
         if picked.len() + 1 < limit {
             for c in &mut pool {
-                let sim = item_similarity_norm(&chosen.norm, &c.norm).total;
+                let sim =
+                    item_similarity_norm(&chosen.norm, &c.norm, SignalWeights::default()).total;
                 if sim > c.max_sim {
                     c.max_sim = sim;
                 }
-                if has_shared_u64(&chosen.norm.maker_hashes, &c.norm.maker_hashes) {
+                if chosen.norm.shares_maker(&c.norm) {
                     c.same_maker += 1;
                 }
                 if same_franchise(&chosen.norm.stem, &c.norm.stem) {
@@ -1720,6 +1819,143 @@ mod tests {
         assert!(
             picks.iter().any(|s| s.profile.imdb_id == "tt8880002"),
             "decisive 5000th anchor must surface its matching candidate"
+        );
+    }
+
+    #[test]
+    fn adding_unrelated_anchor_cannot_manufacture_independent_support() {
+        let mut a = prof("tt1", &["Drama"], 7.8);
+        a.directors = vec!["Pia One".into()];
+        let mut unrelated = prof("tt2", &["Comedy"], 7.5);
+        unrelated.directors = vec!["Other Dir".into()];
+        unrelated.themes = vec!["cooking".into()];
+        let mut cand = prof("tt9", &["Drama"], 7.8);
+        cand.directors = vec!["Pia One".into()];
+
+        let w = SignalWeights::default();
+        let cand_norm = NormalizedTitle::from_profile(&cand);
+        let a_norm = NormalizedTitle::from_profile(&a);
+        let u_norm = NormalizedTitle::from_profile(&unrelated);
+        let la = LikedTitle {
+            title: a.title.clone(),
+            weight: 1.0,
+            origin: LikeOrigin::Watched,
+            profile: a.clone(),
+        };
+        let lu = LikedTitle {
+            title: unrelated.title.clone(),
+            weight: 1.0,
+            origin: LikeOrigin::Watched,
+            profile: unrelated.clone(),
+        };
+        let sim_a = item_similarity_norm(&a_norm, &cand_norm, w);
+        let sim_u = item_similarity_norm(&u_norm, &cand_norm, w);
+        assert!(!sim_u.has_link);
+        let mut s1 = SupportScratch {
+            links: vec![(sim_a.total, sim_a, &la, &a_norm)],
+            ..SupportScratch::default()
+        };
+        let (link1, sup1, ru1) = independent_support(&cand_norm, w, 1.0, &mut s1);
+        let mut s2 = SupportScratch {
+            links: vec![
+                (sim_a.total, sim_a, &la, &a_norm),
+                (sim_u.total, sim_u, &lu, &u_norm),
+            ],
+            ..SupportScratch::default()
+        };
+        let (link2, sup2, ru2) = independent_support(&cand_norm, w, 1.0, &mut s2);
+        assert_eq!(sup1, 0.0);
+        assert_eq!(sup2, 0.0);
+        assert!((link1 - link2).abs() < 1e-6);
+        assert!(ru1.is_none() && ru2.is_none());
+    }
+
+    #[test]
+    fn repeated_same_director_across_three_films_does_not_stack_support() {
+        let make = |id: &str, title: &str| {
+            let mut p = prof(id, &["Drama"], 7.5);
+            p.title = title.into();
+            p.directors = vec!["Auteur Same".into()];
+            p
+        };
+        let anchors = [
+            make("tt1", "Autumn Glass"),
+            make("tt2", "Winter Loom"),
+            make("tt3", "Spring Bridge"),
+        ];
+        let norms: Vec<NormalizedTitle> =
+            anchors.iter().map(NormalizedTitle::from_profile).collect();
+        let liked: Vec<LikedTitle> = anchors
+            .iter()
+            .map(|p| LikedTitle {
+                title: p.title.clone(),
+                weight: 1.0,
+                origin: LikeOrigin::Watched,
+                profile: p.clone(),
+            })
+            .collect();
+        let cand = make("tt9", "Summer Clock");
+        let cand_norm = NormalizedTitle::from_profile(&cand);
+        let w = SignalWeights::default();
+        let mut scratch = SupportScratch {
+            links: liked
+                .iter()
+                .zip(&norms)
+                .map(|(l, n)| {
+                    let sim = item_similarity_norm(n, &cand_norm, w);
+                    (sim.total, sim, l, n)
+                })
+                .collect(),
+            ..SupportScratch::default()
+        };
+        let (_link, support, runner_up) = independent_support(&cand_norm, w, 1.0, &mut scratch);
+        assert_eq!(
+            support, 0.0,
+            "three films linked solely by the same director must not add independent support"
+        );
+        assert!(runner_up.is_none());
+    }
+
+    #[test]
+    fn disabled_signals_never_appear_in_reasons() {
+        let mut h1 = prof("tt1", &["Drama"], 8.0);
+        h1.directors = vec!["Nora Maker".into()];
+        h1.cast = vec!["Sam Star".into()];
+        h1.themes = vec!["heist".into()];
+        let mut h2 = prof("tt2", &["Drama"], 8.0);
+        h2.directors = vec!["Nora Maker".into()];
+        h2.cast = vec!["Sam Star".into()];
+        h2.themes = vec!["heist".into()];
+        let history = vec![(watched("tt1", "One"), h1), (watched("tt2", "Two"), h2)];
+
+        let mut cand = prof("tt9", &["Drama"], 8.0);
+        cand.directors = vec!["Nora Maker".into()];
+        cand.cast = vec!["Sam Star".into()];
+        cand.themes = vec!["heist".into()];
+
+        let mut taste_no_makers = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        taste_no_makers.weights = SignalWeights {
+            makers: 0.0,
+            ..SignalWeights::default()
+        };
+        let picks = rank(&taste_no_makers, vec![(cand.clone(), ())], 5);
+        assert!(!matches!(picks[0].reason, Reason::From(_)));
+
+        let mut taste_no_themes = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        taste_no_themes.weights = SignalWeights {
+            themes: 0.0,
+            makers: 0.0,
+            cast: 0.0,
+            ..SignalWeights::default()
+        };
+        let picks = rank(&taste_no_themes, vec![(cand, ())], 5);
+        assert!(
+            !matches!(
+                picks[0].reason,
+                Reason::From(_) | Reason::Starring(_) | Reason::Theme(_)
+            ),
+            "disabled makers/cast/themes must never be cited: {:?}",
+            picks[0].reason
         );
     }
 

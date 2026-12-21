@@ -1,7 +1,7 @@
-legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.961 negatives10 1 picks 30 requests 17
+legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.888 negatives10 1 picks 30 requests 17
    1. tt9100004 From Ilse Varga
-   2. tt9100005 Because you watched Orbit of Silence
-   3. tt9100008 Because you watched Starfall
+   2. tt9100008 Because you watched Starfall
+   3. tt9100005 Because you watched Orbit of Silence
    4. tt9100101 Thriller
    5. tt9100701 Sci-Fi · Adventure
    6. tt9100801 Thriller · Mystery
@@ -9,11 +9,11 @@ legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10
    8. tt9100202 Thriller
    9. tt9300030 Thriller + Drama
   10. tt9100006 Sci-Fi
-legacy movie heist-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.250 ndcg10 0.640 negatives10 0 picks 30 requests 15
+legacy movie heist-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.333 ndcg10 0.679 negatives10 0 picks 30 requests 15
    1. tt9100106 Because you watched Glass Vault
    2. tt9100803 Because you watched Glass Vault
-   3. tt9100801 Crime · Thriller
-   4. tt9100105 With Ana Petrov
+   3. tt9100105 With Ana Petrov
+   4. tt9100801 Crime · Thriller
    5. tt9100104 Because you watched Six Locks
    6. tt9300034 Crime · Drama
    7. tt9300013 Crime · Drama
@@ -31,13 +31,13 @@ legacy movie vampire-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg
    8. tt9100007 Thriller
    9. tt9100401 Drama
   10. tt9100001 Drama
-legacy movie romcom-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 negatives10 0 picks 30 requests 14
+legacy movie romcom-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 negatives10 0 picks 30 requests 14
    1. tt9100903 From Lucy Fenn
    2. tt9100304 Because you watched Summer in Lisbon
-   3. tt9300026 Romance
-   4. tt9100305 Because you watched Second Spring
-   5. tt9300019 Romance
-   6. tt9100902 Because you watched Summer in Lisbon
+   3. tt9100305 Because you watched Second Spring
+   4. tt9100902 Because you watched Summer in Lisbon
+   5. tt9300026 Romance
+   6. tt9300019 Romance
    7. tt9300040 Romance
    8. tt9300047 Romance
    9. tt9300012 Romance
@@ -129,9 +129,9 @@ legacy movie brand-new: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10
    5. tt9100005 Sci-Fi · Drama
    6. tt9300007 Drama
    7. tt9100201 Drama
-   8. tt9101001 Adventure
-   9. tt9300056 Drama
-  10. tt9100003 With Mara Quill
+   8. tt9100003 With Mara Quill
+   9. tt9101001 Adventure
+  10. tt9300056 Drama
 legacy movie favorites-only: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.693 negatives10 0 picks 30 requests 12
    1. tt9100203 From Mats Orel
    2. tt9100205 Because you liked Pale Hours
@@ -143,20 +143,20 @@ legacy movie favorites-only: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 n
    8. tt9100401 Drama
    9. tt9100105 Drama
   10. tt9100001 Drama
-legacy movie abandoned-blockbusters: pool-recall 1.000 hit10 0 recall20 1.000 rr 0.091 ndcg10 0.119 negatives10 0 picks 30 requests 14
+legacy movie abandoned-blockbusters: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.111 ndcg10 0.386 negatives10 0 picks 30 requests 14
    1. tt9100106 Because you watched Glass Vault
    2. tt9100803 Because you watched Glass Vault
-   3. tt9100801 Crime · Thriller
-   4. tt9100105 With Ana Petrov
+   3. tt9100105 With Ana Petrov
+   4. tt9100801 Crime · Thriller
    5. tt9300034 Crime · Drama
    6. tt9300030 Thriller · Drama
    7. tt9300013 Crime · Drama
    8. tt9300055 Crime · Drama
-   9. tt9300051 Thriller · Drama
-  10. tt9300020 Crime · Drama
-legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 negatives10 0 picks 30 requests 11
-   1. tt9100001 Because you watched Deep Orbit
-   2. tt9100002 Because you watched Deep Orbit
+   9. tt9100103 With Dex Rowan
+  10. tt9300051 Thriller · Drama
+legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.951 negatives10 0 picks 30 requests 11
+   1. tt9100002 Because you watched Deep Orbit
+   2. tt9100001 Because you watched Deep Orbit
    3. tt9100005 Because you watched Signal Nine
    4. tt9100003 Sci-Fi
    5. tt9100007 Because you watched Signal Nine
@@ -166,4 +166,4 @@ legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500
    9. tt9100004 Sci-Fi
   10. tt9100801 Mystery
 
-macro (Dev, legacy retrieval) n 16 pool-recall 0.938 ndcg10 0.744 requests total 215 max 18
+macro (Dev, legacy retrieval) n 16 pool-recall 0.938 ndcg10 0.770 requests total 215 max 18

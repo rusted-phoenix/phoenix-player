@@ -31,6 +31,7 @@
 //! re-rank lowers titles from a director/franchise already picked, so a single
 //! filmography or franchise can't fill the whole rail.
 
+use crate::matching::{NormalizedTitle, match_titles};
 use crate::themes::{self, SeedTheme};
 use std::collections::HashSet;
 
@@ -138,28 +139,6 @@ pub fn genre_similarity(a: &[String], b: &[String]) -> f32 {
     genre_similarity_sets(&a, &b)
 }
 
-fn has_genre(genres: &HashSet<String>, g: &str) -> bool {
-    genres.contains(g)
-}
-
-/// Multiplier for a format mismatch (animated vs live action, documentary vs fiction).
-fn format_factor(seed: &HashSet<String>, cand: &HashSet<String>) -> f32 {
-    let mut f = 1.0;
-    if has_genre(seed, "animation") != has_genre(cand, "animation") {
-        f *= 0.3;
-    }
-    if has_genre(seed, "documentary") != has_genre(cand, "documentary") {
-        f *= 0.2;
-    }
-    f
-}
-
-fn count_shared(a: &HashSet<String>, b: &[String]) -> usize {
-    b.iter()
-        .filter(|n| a.contains(&n.trim().to_lowercase()))
-        .count()
-}
-
 /// Franchise stem of a title: lowercase, subtitle after `:` / ` - ` cut off,
 /// leading article and trailing sequel markers ("2", "III", "Part 1") removed.
 ///
@@ -215,16 +194,6 @@ pub fn same_franchise(a: &str, b: &str) -> bool {
         && long
             .strip_prefix(short)
             .is_some_and(|rest| rest.starts_with(' '))
-}
-
-/// The people a title is "by": its directors, or for shows (where Cinemeta
-/// leaves `director` empty and lists creators under `writer`) its writers.
-fn makers(p: &TitleProfile) -> &[String] {
-    if p.directors.is_empty() {
-        &p.writers
-    } else {
-        &p.directors
-    }
 }
 
 /// All seed people (directors, writers, cast), lowercased once before loops.
@@ -284,15 +253,8 @@ pub(crate) fn rank_similar<T>(
     limit: usize,
     preferences: &SimilarPreferences,
 ) -> Vec<T> {
-    let seed_genres = lower_set(&seed.genres);
-    let seed_dirs = lower_set(makers(seed));
-    let seed_writers: HashSet<_> = lower_set(&seed.writers)
-        .difference(&seed_dirs)
-        .cloned()
-        .collect();
-    let seed_cast = lower_set(&seed.cast);
-    let seed_countries = lower_set(&seed.countries);
-    let seed_stem = franchise_stem(&seed.title);
+    let seed_norm = NormalizedTitle::from_profile(seed);
+    let seed_distinctive = seed_norm.has_distinctive_genre();
     let seed_people = seed_people_lower(seed);
 
     let plots =
@@ -324,18 +286,13 @@ pub(crate) fn rank_similar<T>(
             continue;
         }
 
-        let cand_genres = lower_set(&p.genres);
-        let genre_sim = genre_similarity_sets(&seed_genres, &cand_genres);
-        let directors = lower_set(makers(p));
-        let shared_dir = !seed_dirs.is_disjoint(&directors);
-        let shared_writer = !seed_writers.is_empty()
-            && p.writers.iter().any(|w| {
-                let w = w.trim().to_lowercase();
-                seed_writers.contains(&w) && !directors.contains(&w)
-            });
-        let shared_cast = count_shared(&seed_cast, &p.cast).min(3);
-        let stem = franchise_stem(&p.title);
-        let franchise = same_franchise(&seed_stem, &stem) && genre_sim > 0.0;
+        let cand_norm = NormalizedTitle::from_profile(p);
+        let pair = match_titles(&seed_norm, &cand_norm);
+        let genre_sim = pair.genre_overlap;
+        let shared_dir = pair.shared_makers > 0;
+        let shared_writer = pair.shared_writers > 0;
+        let shared_cast = pair.shared_cast.min(3);
+        let franchise = pair.same_franchise;
         let theme = themes::theme_score(seed_themes, &cand.themes);
         let matched = subjects.iter().enumerate().fold(0u16, |mask, (i, t)| {
             if cand.themes.contains(&t.key) {
@@ -376,10 +333,8 @@ pub(crate) fn rank_similar<T>(
         // distinguishes the seed (e.g. sci-fi or horror) is missing too.
         let partial = subjects.len() > 1
             && matched.count_ones() == 1
-            && seed_genres.iter().any(|g| genre_weight(g) >= 1.2)
-            && !seed_genres
-                .intersection(&cand_genres)
-                .any(|g| genre_weight(g) >= 1.2);
+            && seed_distinctive
+            && !seed_norm.shares_distinctive_genre(&cand_norm);
         s += 4.0 * genre_sim + THEME_WEIGHT * theme * if partial { 0.65 } else { 1.0 } + 1.6 * plot;
         if franchise {
             s += 1.6;
@@ -415,7 +370,7 @@ pub(crate) fn rank_similar<T>(
             let norm = ((1.0 + pop).ln() / log_max_pop) as f32;
             s += 0.8 * norm.clamp(0.0, 1.0);
         }
-        if count_shared(&seed_countries, &p.countries) > 0 {
+        if pair.shared_countries > 0 {
             s += 0.3;
         }
         #[allow(clippy::cast_precision_loss)] // at most 4 bits
@@ -424,8 +379,8 @@ pub(crate) fn rank_similar<T>(
         }
         // Personalize after the relevance gate. Prefer the side of the seed
         // the viewer likes, without changing retrieval or cached metadata.
-        if seed_genres
-            .intersection(&cand_genres)
+        if crate::matching::shared_keys(&seed_norm.genres, &cand_norm.genres)
+            .into_iter()
             .any(|g| preferences.genres.contains(g))
         {
             s += 0.65;
@@ -436,13 +391,18 @@ pub(crate) fn rank_similar<T>(
         {
             s += 0.9;
         }
-        if !directors.is_disjoint(&preferences.makers) {
+        if cand_norm
+            .makers
+            .iter()
+            .any(|d| preferences.makers.contains(d))
+        {
             s += 0.4;
         }
-        let factor = format_factor(&seed_genres, &cand_genres);
+        let factor = pair.format_factor(0.3, 0.2);
         if s > 0.0 {
             s *= factor;
         }
+        let directors: HashSet<String> = cand_norm.makers.into_iter().collect();
 
         scored.push(Scored {
             score: s,
@@ -452,7 +412,7 @@ pub(crate) fn rank_similar<T>(
             weak_rating: rating.is_some_and(|r| r < 5.0),
             sequel: franchise && (shared_dir || shared_cast > 0 || shared_writer),
             id: p.imdb_id.clone(),
-            stem,
+            stem: cand_norm.stem,
             item: cand.item,
         });
     }

@@ -35,8 +35,8 @@ tmdb movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pa
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9300026 Romance
-   5. tt9100902 Because you watched Summer in Lisbon
+   4. tt9100902 Because you watched Summer in Lisbon
+   5. tt9300026 Romance
    6. tt9300019 Romance
    7. tt9300047 Romance
    8. tt9300040 Romance
@@ -110,17 +110,17 @@ tmdb movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.688 fra
    8. tt9100003 [g1] space
    9. tt9100304 [g1] Because you watched Paper Hearts
   10. tt9100006 space
-tmdb movie niche-amid-blockbusters: hit10 0 recall20 0.500 rr 0.083 ndcg10 0.080 franchise-pairs 1 negatives10 0 picks 30
+tmdb movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.254 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
-   3. tt9300017 Action
-   4. tt9100704 [g1] From Max Rourke
+   3. tt9100704 [g1] From Max Rourke
+   4. tt9300017 Action
    5. tt9100004 Sci-Fi · Adventure
    6. tt9100101 Because you watched Silent Witness Seoul
    7. tt9300038 Action
    8. tt9100402 Action
    9. tt9300059 Action
-  10. tt9100001 Sci-Fi · Adventure
+  10. tt9100802 [g2] Thriller
 tmdb movie brand-new: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Starfall
    2. tt9100008 Because you watched Starfall
@@ -143,32 +143,32 @@ tmdb movie favorites-only: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.920 franchis
    8. tt9100105 Drama
    9. tt9100403 Drama
   10. tt9300030 Drama
-tmdb movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.333 ndcg10 0.532 franchise-pairs 0 negatives10 0 picks 30
+tmdb movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.640 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 Because you watched Glass Vault
-   2. tt9100803 Because you watched Glass Vault
-   3. tt9100103 [g2] Because you watched Glass Vault
+   2. tt9100103 [g2] Because you watched Glass Vault
+   3. tt9100803 Because you watched Glass Vault
    4. tt9100105 [g1] With Ana Petrov
    5. tt9100801 Crime · Thriller
-   6. tt9300034 Crime · Drama
-   7. tt9300030 Thriller · Drama
-   8. tt9100104 heist
+   6. tt9100104 heist
+   7. tt9300034 Crime · Drama
+   8. tt9300030 Thriller · Drama
    9. tt9300013 Crime · Drama
   10. tt9300055 Crime · Drama
-tmdb movie series-to-movies: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pairs 1 negatives10 0 picks 30
-   1. tt9100001 [g1] Because you watched Deep Orbit
+tmdb movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 1 negatives10 0 picks 30
+   1. tt9100002 [g2] Because you watched Deep Orbit
    2. tt9100005 [g2] Based on Signal Nine and Deep Orbit
-   3. tt9100002 [g2] Because you watched Deep Orbit
+   3. tt9100001 [g1] Because you watched Deep Orbit
    4. tt9100003 space
    5. tt9100006 space
    6. tt9100004 space
-   7. tt9100007 Because you watched Signal Nine
-   8. tt9100008 space
+   7. tt9100008 space
+   8. tt9100007 Because you watched Signal Nine
    9. tt9100701 Sci-Fi
   10. tt9300007 Drama
-legacy movie space-fan: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.914 franchise-pairs 0 negatives10 1 picks 30
+legacy movie space-fan: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.987 franchise-pairs 0 negatives10 1 picks 30
    1. tt9100004 [g2] From Ilse Varga
-   2. tt9100008 Because you watched Starfall
-   3. tt9100005 [g2] Because you watched Orbit of Silence
+   2. tt9100005 [g2] Because you watched Orbit of Silence
+   3. tt9100008 Because you watched Starfall
    4. tt9100006 [g1] Because you liked The Long Dark Between
    5. tt9100701 [g0] Sci-Fi · Adventure
    6. tt9300030 Thriller · Drama
@@ -198,13 +198,13 @@ legacy movie vampire-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.797 franchise
    8. tt9100007 Thriller
    9. tt9100401 Drama
   10. tt9101003 Fantasy
-legacy movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 franchise-pairs 0 negatives10 0 picks 30
+legacy movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
-   3. tt9300026 Romance
-   4. tt9100305 [g2] Because you watched Second Spring
-   5. tt9300019 Romance
-   6. tt9100902 Because you watched Summer in Lisbon
+   3. tt9100305 [g2] Because you watched Second Spring
+   4. tt9100902 Because you watched Summer in Lisbon
+   5. tt9300026 Romance
+   6. tt9300019 Romance
    7. tt9300040 Romance
    8. tt9300047 Romance
    9. tt9300012 Romance
@@ -266,18 +266,18 @@ legacy show fantasy-series: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchi
    8. tt9200003 Drama
    9. tt9200002 Drama
   10. tt9200020 Drama
-legacy movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.333 ndcg10 0.586 franchise-pairs 0 negatives10 0 picks 30
+legacy movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.333 ndcg10 0.585 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100903 From Lucy Fenn
    2. tt9100008 Because you watched Starfall
-   3. tt9100005 [g2] Based on Orbit of Silence and Starfall
-   4. tt9100305 [g2] Because you watched Second Spring
-   5. tt9100004 Because you watched Starfall
-   6. tt9100303 Because you watched Paper Hearts
-   7. tt9100003 [g1] space
-   8. tt9300047 Romance
-   9. tt9100006 space
-  10. tt9100304 [g1] Because you watched Paper Hearts
-legacy movie niche-amid-blockbusters: hit10 0 recall20 0.500 rr 0.083 ndcg10 0.093 franchise-pairs 1 negatives10 0 picks 30
+   3. tt9100305 [g2] Because you watched Second Spring
+   4. tt9100005 [g2] Based on Orbit of Silence and Starfall
+   5. tt9100303 Because you watched Paper Hearts
+   6. tt9100004 Because you watched Starfall
+   7. tt9300047 Romance
+   8. tt9100003 [g1] space
+   9. tt9100304 [g1] Because you watched Paper Hearts
+  10. tt9100006 space
+legacy movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.254 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
    3. tt9100704 [g1] From Max Rourke
@@ -287,15 +287,15 @@ legacy movie niche-amid-blockbusters: hit10 0 recall20 0.500 rr 0.083 ndcg10 0.0
    7. tt9300059 Action
    8. tt9100402 Action
    9. tt9300003 Action
-  10. tt9100001 Sci-Fi · Adventure
+  10. tt9100802 [g2] Thriller
 legacy movie brand-new: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Starfall
    2. tt9100008 Because you watched Starfall
    3. tt9100004 space
    4. tt9100005 [g1] space
    5. tt9100003 space
-   6. tt9100701 Sci-Fi · Adventure
-   7. tt9100006 space
+   6. tt9100006 space
+   7. tt9100701 Sci-Fi · Adventure
    8. tt9300007 Drama
    9. tt9100702 Sci-Fi · Adventure
   10. tt9101001 Adventure
@@ -310,20 +310,20 @@ legacy movie favorites-only: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.920 franch
    8. tt9100401 Drama
    9. tt9100105 Drama
   10. tt9300030 Drama
-legacy movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.333 ndcg10 0.532 franchise-pairs 0 negatives10 0 picks 30
+legacy movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.640 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 Because you watched Glass Vault
-   2. tt9100803 Because you watched Glass Vault
-   3. tt9100103 [g2] Because you watched Glass Vault
+   2. tt9100103 [g2] Because you watched Glass Vault
+   3. tt9100803 Because you watched Glass Vault
    4. tt9100105 [g1] With Ana Petrov
    5. tt9100801 Crime · Thriller
-   6. tt9300034 Crime · Drama
-   7. tt9300030 Thriller · Drama
-   8. tt9100104 heist
+   6. tt9100104 heist
+   7. tt9300034 Crime · Drama
+   8. tt9300030 Thriller · Drama
    9. tt9300013 Crime · Drama
   10. tt9300055 Crime · Drama
-legacy movie series-to-movies: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pairs 1 negatives10 0 picks 30
-   1. tt9100001 [g1] Because you watched Deep Orbit
-   2. tt9100002 [g2] Because you watched Deep Orbit
+legacy movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.951 franchise-pairs 1 negatives10 0 picks 30
+   1. tt9100002 [g2] Because you watched Deep Orbit
+   2. tt9100001 [g1] Because you watched Deep Orbit
    3. tt9100005 [g2] Based on Signal Nine and Deep Orbit
    4. tt9100003 space
    5. tt9100006 space
@@ -334,9 +334,9 @@ legacy movie series-to-movies: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 fran
   10. tt9300007 Drama
 
 macro averages (Dev split)
-tmdb all       n 16 hit10 0.938 recall20 0.969 mrr 0.714 ndcg10 0.804 franchise-pairs 0.188 negatives10 0.125
-tmdb movie     n 12 hit10 0.917 recall20 0.958 mrr 0.660 ndcg10 0.770 franchise-pairs 0.250 negatives10 0.167
+tmdb all       n 16 hit10 1.000 recall20 0.969 mrr 0.756 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
+tmdb movie     n 12 hit10 1.000 recall20 0.958 mrr 0.717 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
 tmdb show      n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000
-legacy all     n 16 hit10 0.938 recall20 0.969 mrr 0.703 ndcg10 0.791 franchise-pairs 0.188 negatives10 0.125
-legacy movie   n 12 hit10 0.917 recall20 0.958 mrr 0.646 ndcg10 0.753 franchise-pairs 0.250 negatives10 0.167
+legacy all     n 16 hit10 1.000 recall20 0.969 mrr 0.746 ndcg10 0.823 franchise-pairs 0.125 negatives10 0.125
+legacy movie   n 12 hit10 1.000 recall20 0.958 mrr 0.703 ndcg10 0.796 franchise-pairs 0.167 negatives10 0.167
 legacy show    n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000

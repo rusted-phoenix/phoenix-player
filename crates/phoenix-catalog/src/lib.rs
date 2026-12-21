@@ -15,6 +15,7 @@
 mod cache;
 mod cinemeta;
 mod discover;
+pub mod matching;
 pub mod new_episodes;
 pub mod plot;
 mod similar;
@@ -26,6 +27,7 @@ mod wikidata;
 
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
+pub use matching::{NormalizedTitle, PairMatch, match_titles, normalize_key, shared_keys};
 pub use similar::{
     SimilarPreferences, TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets,
     genre_weight, same_franchise,

@@ -468,7 +468,6 @@ fn pool(extra: Vec<TitleProfile>) -> Vec<(TitleProfile, ())> {
 /// outrank one famous near match of a single title. On the baseline the
 /// famous title wins (only the nearest liked title feeds the direct term).
 #[test]
-#[ignore = "improvement target C3: fails on the baseline (nearest title only)"]
 fn target_two_independent_matches_beat_one_famous_near_match() {
     let (history, profiles) = four_dramas(false);
     let mut famous = movie(

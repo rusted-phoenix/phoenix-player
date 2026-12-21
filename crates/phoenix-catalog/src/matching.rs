@@ -1,0 +1,403 @@
+//! Shared normalized title representation and pairwise feature matching.
+//!
+//! Used by both `phoenix-catalog` ("More Like This") and `phoenix-recommend`
+//! (personal Home picks) so genre lift, role deduplication, franchise stems,
+//! theme specificity, and format guards stay consistent across every surface.
+
+use crate::similar::{TitleProfile, franchise_stem, genre_weight, same_franchise};
+use crate::themes::is_concept_key;
+use std::cmp::Ordering;
+
+/// 64-bit FNV-1a hash of a normalized lowercase key for fast sorted-merge checks.
+#[inline]
+pub(crate) fn fnv64(s: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Normalizes a feature string (genre, person, country) for comparison.
+#[inline]
+pub fn normalize_key(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+/// The people a title is "by": its directors, or for shows (where Cinemeta
+/// leaves `directors` empty and lists creators under `writers`) its writers.
+pub fn title_makers(p: &TitleProfile) -> &[String] {
+    if p.directors.is_empty() {
+        &p.writers
+    } else {
+        &p.directors
+    }
+}
+
+/// Pre-normalized, sorted, deduplicated metadata for one title.
+/// Normalized once per title so repeated pairwise comparisons avoid heap
+/// allocations and string re-lowercasing.
+#[derive(Debug, Clone)]
+pub struct NormalizedTitle {
+    /// Sorted unique lowercase genres.
+    pub genres: Vec<String>,
+    genre_hashes: Vec<(u64, f32)>,
+    /// Total genre lift mass (`sum(genre_weight(g))`).
+    pub genre_mass: f32,
+    /// Sorted unique lowercase directors/creators.
+    pub makers: Vec<String>,
+    maker_hashes: Vec<u64>,
+    /// Sorted unique lowercase writers excluding people already in [`Self::makers`].
+    pub writers: Vec<String>,
+    writer_hashes: Vec<u64>,
+    /// Sorted unique lowercase cast.
+    pub cast: Vec<String>,
+    cast_hashes: Vec<u64>,
+    /// Sorted unique lowercase countries.
+    pub countries: Vec<String>,
+    country_hashes: Vec<u64>,
+    /// Normalized franchise stem of the title.
+    pub stem: String,
+    /// Sorted unique theme keys (concepts + niche ids).
+    pub themes: Vec<String>,
+    theme_hashes: Vec<(u64, f32)>,
+    /// Whether the title is animated.
+    pub is_animation: bool,
+    /// Whether the title is a documentary.
+    pub is_documentary: bool,
+}
+
+impl NormalizedTitle {
+    /// Normalizes `p` once into sorted, deduplicated keys and precomputed hashes.
+    pub fn from_profile(p: &TitleProfile) -> Self {
+        fn unique(mut items: Vec<String>) -> Vec<String> {
+            items.retain(|s| !s.is_empty());
+            items.sort_unstable();
+            items.dedup();
+            items
+        }
+        fn hashes(items: &[String]) -> Vec<u64> {
+            let mut h: Vec<u64> = items.iter().map(|s| fnv64(s)).collect();
+            h.sort_unstable();
+            h.dedup();
+            h
+        }
+        let norm_set = |items: &[String]| unique(items.iter().map(|s| normalize_key(s)).collect());
+        let genres = norm_set(&p.genres);
+        let mut genre_hashes: Vec<(u64, f32)> =
+            genres.iter().map(|g| (fnv64(g), genre_weight(g))).collect();
+        genre_hashes.sort_unstable_by_key(|(h, _)| *h);
+        let makers = norm_set(title_makers(p));
+        let mut writers = norm_set(&p.writers);
+        writers.retain(|w| makers.binary_search(w).is_err());
+        let cast = norm_set(&p.cast);
+        let countries = norm_set(&p.countries);
+        let themes = unique(p.themes.iter().map(|t| t.trim().to_owned()).collect());
+        let mut theme_hashes: Vec<(u64, f32)> = themes
+            .iter()
+            .map(|t| (fnv64(t), if is_concept_key(t) { 1.0 } else { 0.5 }))
+            .collect();
+        theme_hashes.sort_unstable_by_key(|(h, _)| *h);
+        Self {
+            is_animation: genres.iter().any(|g| g == "animation"),
+            is_documentary: genres.iter().any(|g| g == "documentary"),
+            genre_mass: genre_hashes.iter().map(|(_, w)| *w).sum(),
+            genre_hashes,
+            genres,
+            maker_hashes: hashes(&makers),
+            makers,
+            writer_hashes: hashes(&writers),
+            writers,
+            cast_hashes: hashes(&cast),
+            cast,
+            country_hashes: hashes(&countries),
+            countries,
+            stem: franchise_stem(&p.title),
+            theme_hashes,
+            themes,
+        }
+    }
+
+    /// True if `self` and `other` share at least one director/creator.
+    #[inline]
+    pub fn shares_maker(&self, other: &Self) -> bool {
+        has_shared_u64(&self.maker_hashes, &other.maker_hashes)
+    }
+
+    /// True if `self` has any distinctive genre (`genre_weight >= 1.2`).
+    #[inline]
+    pub fn has_distinctive_genre(&self) -> bool {
+        self.genre_hashes.iter().any(|(_, w)| *w >= 1.2)
+    }
+
+    /// True if `self` and `other` share a distinctive genre (`genre_weight >= 1.2`).
+    #[inline]
+    pub fn shares_distinctive_genre(&self, other: &Self) -> bool {
+        let (a, b) = (&self.genre_hashes, &other.genre_hashes);
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            match a[i].0.cmp(&b[j].0) {
+                Ordering::Less => i += 1,
+                Ordering::Greater => j += 1,
+                Ordering::Equal => {
+                    if a[i].1 >= 1.2 {
+                        return true;
+                    }
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        false
+    }
+
+    /// Calls `f` with each shared director/creator hash (zero allocation).
+    #[inline]
+    pub fn for_each_shared_maker(&self, other: &Self, f: impl FnMut(u64)) {
+        for_each_shared_u64(&self.maker_hashes, &other.maker_hashes, f);
+    }
+
+    /// Calls `f` with each shared non-maker writer hash (zero allocation).
+    #[inline]
+    pub fn for_each_shared_writer(&self, other: &Self, f: impl FnMut(u64)) {
+        for_each_shared_u64(&self.writer_hashes, &other.writer_hashes, f);
+    }
+
+    /// Calls `f` with each shared cast hash (zero allocation).
+    #[inline]
+    pub fn for_each_shared_cast(&self, other: &Self, f: impl FnMut(u64)) {
+        for_each_shared_u64(&self.cast_hashes, &other.cast_hashes, f);
+    }
+
+    /// Calls `f` with `(hash, weight)` for each shared theme key (zero allocation).
+    #[inline]
+    pub fn for_each_shared_theme(&self, other: &Self, mut f: impl FnMut(u64, f32)) {
+        let (a, b) = (&self.theme_hashes, &other.theme_hashes);
+        if a.is_empty() || b.is_empty() {
+            return;
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            match a[i].0.cmp(&b[j].0) {
+                Ordering::Less => i += 1,
+                Ordering::Greater => j += 1,
+                Ordering::Equal => {
+                    f(a[i].0, a[i].1);
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+    }
+}
+
+#[inline]
+fn for_each_shared_u64(a: &[u64], b: &[u64], mut f: impl FnMut(u64)) {
+    if a.is_empty() || b.is_empty() {
+        return;
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+            Ordering::Equal => {
+                f(a[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+}
+
+/// Pure pairwise feature comparison between two [`NormalizedTitle`]s.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PairMatch {
+    /// Weighted Jaccard genre overlap in `0.0..=1.0`.
+    pub genre_overlap: f32,
+    /// Number of shared directors/creators.
+    pub shared_makers: usize,
+    /// Number of shared writers (excluding people already counted as makers).
+    pub shared_writers: usize,
+    /// Number of shared cast members.
+    pub shared_cast: usize,
+    /// Weighted sum of shared theme keys (concept 1.0, niche id 0.5), capped at 2.0.
+    pub shared_themes: f32,
+    /// Number of shared production countries.
+    pub shared_countries: usize,
+    /// True when franchise stems match and at least one genre overlaps.
+    pub same_franchise: bool,
+    /// True when one title is animated and the other is live action.
+    pub animation_mismatch: bool,
+    /// True when one title is a documentary and the other is fiction.
+    pub documentary_mismatch: bool,
+}
+
+impl PairMatch {
+    /// Format-mismatch multiplier (`1.0` when formats agree).
+    #[inline]
+    pub fn format_factor(&self, anim_factor: f32, doc_factor: f32) -> f32 {
+        let mut f = 1.0;
+        if self.animation_mismatch {
+            f *= anim_factor;
+        }
+        if self.documentary_mismatch {
+            f *= doc_factor;
+        }
+        f
+    }
+}
+
+fn shared_count_u64(a: &[u64], b: &[u64]) -> usize {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    let (mut i, mut j, mut n) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+            Ordering::Equal => {
+                n += 1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    n
+}
+
+fn has_shared_u64(a: &[u64], b: &[u64]) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+            Ordering::Equal => return true,
+        }
+    }
+    false
+}
+
+fn shared_weighted_u64(a: &[(u64, f32)], b: &[(u64, f32)]) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let (mut i, mut j, mut sum) = (0, 0, 0.0_f32);
+    while i < a.len() && j < b.len() {
+        match a[i].0.cmp(&b[j].0) {
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+            Ordering::Equal => {
+                sum += a[i].1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    sum
+}
+
+/// Computes the exact feature overlap between two [`NormalizedTitle`]s.
+pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
+    let overlap = shared_weighted_u64(&a.genre_hashes, &b.genre_hashes);
+    let genre_overlap = if overlap > 0.0 {
+        overlap / (a.genre_mass + b.genre_mass - overlap)
+    } else {
+        0.0
+    };
+    let shared_makers = shared_count_u64(&a.maker_hashes, &b.maker_hashes);
+    let shared_writers = shared_count_u64(&a.writer_hashes, &b.writer_hashes);
+    let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes);
+    let shared_themes = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes).min(2.0);
+    let shared_countries = shared_count_u64(&a.country_hashes, &b.country_hashes);
+    let franchise = genre_overlap > 0.0 && same_franchise(&a.stem, &b.stem);
+    PairMatch {
+        genre_overlap,
+        shared_makers,
+        shared_writers,
+        shared_cast,
+        shared_themes,
+        shared_countries,
+        same_franchise: franchise,
+        animation_mismatch: a.is_animation != b.is_animation,
+        documentary_mismatch: a.is_documentary != b.is_documentary,
+    }
+}
+
+/// Returns the sorted keys present in both sorted slices `a` and `b`.
+pub fn shared_keys<'a>(a: &'a [String], b: &'a [String]) -> Vec<&'a str> {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    short
+        .iter()
+        .filter(|k| long.binary_search(k).is_ok())
+        .map(String::as_str)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(title: &str, genres: &[&str]) -> TitleProfile {
+        TitleProfile {
+            imdb_id: title.into(),
+            title: title.into(),
+            genres: genres.iter().map(|s| (*s).to_owned()).collect(),
+            ..TitleProfile::default()
+        }
+    }
+
+    #[test]
+    fn normalizes_accented_and_non_latin_names_and_deduplicates_writer_directors() {
+        let mut a = profile("Amélie", &["Comedy", "Romance", "comedy"]);
+        a.directors = vec!["Jean-Pierre Jeunet".into(), "봉준호".into()];
+        a.writers = vec!["Jean-Pierre Jeunet".into(), "Guillaume Laurant".into()];
+        a.cast = vec!["Audrey Tautou".into()];
+        a.themes = vec!["coming-of-age".into(), "Q12345".into()];
+
+        let mut b = profile("Delicatessen", &["Comedy", "Sci-Fi"]);
+        b.directors = vec!["  jean-pierre jeunet ".into()];
+        b.writers = vec!["Jean-Pierre Jeunet".into(), "Guillaume Laurant".into()];
+        b.cast = vec!["AUDREY TAUTOU".into()];
+        b.themes = vec!["coming-of-age".into(), "Q12345".into()];
+
+        let na = NormalizedTitle::from_profile(&a);
+        let nb = NormalizedTitle::from_profile(&b);
+        // Writer-director is not duplicated in writers; co-writer is retained.
+        assert!(!na.writers.contains(&"jean-pierre jeunet".to_owned()));
+        assert!(na.writers.contains(&"guillaume laurant".to_owned()));
+        assert!(na.makers.contains(&"봉준호".to_owned()));
+
+        let m = match_titles(&na, &nb);
+        assert_eq!(m.shared_makers, 1);
+        assert_eq!(m.shared_writers, 1);
+        assert_eq!(m.shared_cast, 1);
+        assert!((m.shared_themes - 1.5).abs() < 1e-6);
+        assert!(m.genre_overlap > 0.0 && m.genre_overlap < 1.0);
+        assert!(!m.same_franchise);
+        assert!(!m.animation_mismatch && !m.documentary_mismatch);
+    }
+
+    #[test]
+    fn franchise_requires_shared_genre_and_format_guards_detect_mismatches() {
+        let a = NormalizedTitle::from_profile(&profile("Dune", &["Sci-Fi", "Adventure"]));
+        let b = NormalizedTitle::from_profile(&profile("Dune: Part Two", &["Sci-Fi", "Drama"]));
+        let doc = NormalizedTitle::from_profile(&profile("Dune: Making Of", &["Documentary"]));
+        let anim = NormalizedTitle::from_profile(&profile("Dune", &["Animation", "Sci-Fi"]));
+
+        assert!(match_titles(&a, &b).same_franchise);
+        let doc_m = match_titles(&a, &doc);
+        assert!(!doc_m.same_franchise);
+        assert!(doc_m.documentary_mismatch);
+        assert!((doc_m.format_factor(0.3, 0.2) - 0.2).abs() < 1e-6);
+
+        let anim_m = match_titles(&a, &anim);
+        assert!(anim_m.animation_mismatch);
+        assert!((anim_m.format_factor(0.3, 0.2) - 0.3).abs() < 1e-6);
+    }
+}
