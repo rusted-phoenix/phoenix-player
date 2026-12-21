@@ -4,6 +4,13 @@
 //! positions behind the [`AppStore`] trait, plus disk cache inspection and
 //! cleanup helpers.
 
+mod recommendations;
+
+pub use recommendations::{
+    CrossKind, HistoryAction, Level, MAX_ACTIONS, MAX_PINS_PER_KIND, PreferenceError,
+    RECOMMENDATION_SCHEMA, RecommendationPreferences, Shift, Weights,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +29,9 @@ pub enum StoreError {
     /// Internal lock was poisoned.
     #[error("storage lock poisoned")]
     Lock,
+    /// Recommendation preferences were refused (nothing was written).
+    #[error(transparent)]
+    Preferences(#[from] PreferenceError),
 }
 
 /// Default keyless Stremio subtitle addon enabled out of the box (removable in Settings).
@@ -337,6 +347,20 @@ pub trait AppStore: Send + Sync {
     /// Update only the tracks explicitly selected in the player.
     fn remember_tracks(&self, id: &str, choices: SeriesTracks) -> Result<(), StoreError>;
 
+    /// Saved recommendation preferences: defaults when none were saved, or
+    /// when the saved block is unreadable or from a newer app version.
+    fn recommendation_preferences(&self) -> RecommendationPreferences;
+    /// Validates `prefs` and saves it when the saved revision is still
+    /// `expected_revision`, as one atomic write of the preferences only.
+    /// Returns what was saved (its revision bumped); on any error nothing
+    /// changes ([`PreferenceError::Conflict`], [`PreferenceError::NewerSchema`]
+    /// or a validation error inside [`StoreError::Preferences`]).
+    fn apply_recommendation_preferences(
+        &self,
+        expected_revision: u64,
+        prefs: RecommendationPreferences,
+    ) -> Result<RecommendationPreferences, StoreError>;
+
     /// Local-only IMDb IDs excluded from recommendations.
     fn hidden_recommendations(&self) -> Vec<String>;
     /// Distinct days shown and opened in the last two weeks, per recommended title.
@@ -526,6 +550,25 @@ struct StoreData {
     watched_episode_dates: BTreeMap<String, i64>,
     progress: BTreeMap<String, WatchProgress>,
     synced_sets: Option<SyncedSets>,
+    #[serde(skip_serializing_if = "recommendations::Block::is_default")]
+    recommendations: recommendations::Block,
+}
+
+impl StoreData {
+    /// The kind of a title the library knows (favorites, watched, progress,
+    /// watched episodes), if any.
+    fn library_kind(&self, id: &str) -> Option<MediaKind> {
+        if let Some(m) = self.favorites.get(id).or_else(|| self.watched.get(id)) {
+            return Some(m.kind);
+        }
+        if let Some(p) = self.progress.values().find(|p| p.media.imdb_id == id) {
+            return Some(p.media.kind);
+        }
+        self.watched_episodes
+            .iter()
+            .any(|k| parse_episode_watched_key(k).is_some_and(|(show, _, _)| show == id))
+            .then_some(MediaKind::Show)
+    }
 }
 
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
@@ -736,6 +779,41 @@ impl AppStore for JsonFileStore {
             g.settings = settings;
             ((), true)
         })
+    }
+
+    fn recommendation_preferences(&self) -> RecommendationPreferences {
+        self.state
+            .read()
+            .map(|g| g.recommendations.effective())
+            .unwrap_or_default()
+    }
+
+    fn apply_recommendation_preferences(
+        &self,
+        expected_revision: u64,
+        prefs: RecommendationPreferences,
+    ) -> Result<RecommendationPreferences, StoreError> {
+        use recommendations::Block;
+        self.write_and_persist(|g| {
+            let current = match &g.recommendations {
+                Block::Known(p) => p.revision,
+                Block::Unreadable(_) => 0,
+                Block::Newer(_) => return (Err(PreferenceError::NewerSchema), false),
+            };
+            if current != expected_revision {
+                return (Err(PreferenceError::Conflict { current }), false);
+            }
+            if let Err(e) = prefs.validate(|id| g.library_kind(id)) {
+                return (Err(e), false);
+            }
+            let saved = RecommendationPreferences {
+                revision: current.saturating_add(1),
+                ..prefs
+            };
+            g.recommendations = Block::Known(saved.clone());
+            (Ok(saved), true)
+        })?
+        .map_err(StoreError::from)
     }
 
     fn hidden_recommendations(&self) -> Vec<String> {
@@ -1953,6 +2031,151 @@ mod tests {
             BTreeMap::from([("tt1:S01E01".into(), 1234)])
         );
         assert_eq!(reopened.list_watched_episodes(None).len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn recommendation_preferences_apply_persist_and_conflict()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-prefs");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        store.add_favorites(vec![sample_movie("tt1")])?;
+        // Old state: no block, defaults, revision 0, nothing written for it.
+        assert_eq!(
+            store.recommendation_preferences(),
+            RecommendationPreferences::default()
+        );
+        assert!(!std::fs::read_to_string(&file)?.contains("recommendations"));
+
+        let mut draft = store.recommendation_preferences();
+        draft.shared.cast = Level::OFF;
+        draft.actions.insert("tt1".into(), HistoryAction::Pin);
+        let saved = store.apply_recommendation_preferences(0, draft.clone())?;
+        assert_eq!(saved.revision, 1);
+        // A stale editor can't overwrite it.
+        let err = store
+            .apply_recommendation_preferences(0, draft)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::Conflict { current: 1 })
+        ));
+        // Unrelated saves keep the preferences.
+        let mut settings = store.load_settings();
+        settings.start_fullscreen = !settings.start_fullscreen;
+        store.save_settings(settings)?;
+        store.add_favorites(vec![sample_movie("tt2")])?;
+        let reopened = JsonFileStore::open(&file)?;
+        assert_eq!(reopened.recommendation_preferences(), saved);
+        assert_eq!(reopened.list_favorites().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_preferences_write_nothing() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-invalid");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        let mut draft = RecommendationPreferences::default();
+        draft.shared.themes = Level::OFF;
+        draft.shared.genres = Level::OFF;
+        draft.shared.makers = Level::OFF;
+        draft.shared.cast = Level::OFF;
+        let err = store
+            .apply_recommendation_preferences(0, draft)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::NoContentSignal(MediaKind::Movie))
+        ));
+        assert_eq!(store.recommendation_preferences().revision, 0);
+        assert!(!file.exists() || !std::fs::read_to_string(&file)?.contains("recommendations"));
+        // Pins are counted per library kind.
+        let shows: Vec<String> = (0..=MAX_PINS_PER_KIND)
+            .map(|i| episode_watched_key(&format!("tt20{i}"), 1, 1))
+            .collect();
+        store.add_watched_episodes(shows)?;
+        let mut pins = RecommendationPreferences::default();
+        for i in 0..=MAX_PINS_PER_KIND {
+            pins.actions.insert(format!("tt20{i}"), HistoryAction::Pin);
+        }
+        let err = store.apply_recommendation_preferences(0, pins).unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::TooManyPins(MediaKind::Show))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_or_newer_preferences_block_never_costs_the_library()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (name, block, writable) in [
+            ("bad", r#"{"schema":1,"shared":{"genres":42}}"#, true),
+            ("newer", r#"{"schema":9,"revision":4,"other":[1]}"#, false),
+        ] {
+            let dir = temp_path(&format!("rec-{name}"));
+            let file = dir.join("state.json");
+            let store = JsonFileStore::open(&file)?;
+            store.add_favorites(vec![sample_movie("tt1")])?;
+            drop(store);
+            let mut json: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+            json["recommendations"] = serde_json::from_str(block)?;
+            std::fs::write(&file, serde_json::to_vec(&json)?)?;
+
+            let store = JsonFileStore::open(&file)?;
+            assert_eq!(store.list_favorites().len(), 1, "{name}: library kept");
+            assert_eq!(
+                store.recommendation_preferences(),
+                RecommendationPreferences::default()
+            );
+            // An unrelated save keeps the block exactly as it was.
+            store.add_favorites(vec![sample_movie("tt2")])?;
+            let on_disk: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+            assert_eq!(
+                on_disk["recommendations"],
+                serde_json::from_str::<serde_json::Value>(block)?
+            );
+            let result =
+                store.apply_recommendation_preferences(0, RecommendationPreferences::default());
+            assert_eq!(result.is_ok(), writable, "{name}: {result:?}");
+            if !writable {
+                assert!(matches!(
+                    result,
+                    Err(StoreError::Preferences(PreferenceError::NewerSchema))
+                ));
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_preferences_write_keeps_the_old_ones() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-failed");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        let mut draft = RecommendationPreferences::default();
+        draft.shared.era = Level::OFF;
+        let first = store.apply_recommendation_preferences(0, draft.clone())?;
+        std::fs::remove_file(&file)?;
+        std::fs::create_dir(&file)?;
+        draft.shared.era = Level::new(4).ok_or("level")?;
+        assert!(
+            store
+                .apply_recommendation_preferences(1, draft.clone())
+                .is_err()
+        );
+        assert_eq!(store.recommendation_preferences(), first, "not published");
+        std::fs::remove_dir(&file)?;
+        let second = store.apply_recommendation_preferences(1, draft)?;
+        assert_eq!(second.revision, 2, "retry after the failure works");
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
     }
