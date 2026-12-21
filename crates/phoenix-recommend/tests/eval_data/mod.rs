@@ -14,6 +14,8 @@ use phoenix_catalog::plot::Plot;
 use phoenix_core::ContentKind;
 use phoenix_recommend::{HistoryEntry, Signals};
 
+pub mod server;
+
 /// The fixed UTC cutoff every history is replayed at (2026-11-27 00:00 UTC).
 pub const NOW: i64 = 1_795_737_600;
 const DAY: i64 = 86_400;

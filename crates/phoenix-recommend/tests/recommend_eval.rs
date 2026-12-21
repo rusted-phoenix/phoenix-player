@@ -519,3 +519,85 @@ fn same_franchise_links_do_not_count_as_independent_support() {
         "famous {a:?} vs franchise {b:?}"
     );
 }
+
+/// Retrieval replay (Legacy path): the real `Recommender` against the canned
+/// catalog addon. Reports whether each target reached the candidate pool at
+/// all (served in a listing, search or meta), the end-to-end metrics of the
+/// returned picks (retrieval misses count as misses) and the request count.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn development_retrieval_report_matches_the_blessed_baseline() {
+    let all = catalog();
+    let mut out = String::new();
+    let mut pool_recall = Vec::new();
+    let mut ndcg = Vec::new();
+    let mut requests = Vec::new();
+    for case in cases().iter().filter(|c| c.split == Split::Dev) {
+        let server = eval_data::server::start().await;
+        let client =
+            phoenix_catalog::CatalogClient::with_options(Some(&server.base), None).unwrap();
+        let rec = phoenix_recommend::Recommender::new(std::sync::Arc::new(client));
+        let picks = rec
+            .for_you_with_activity(case.kind, &case.history, NOW, LIMIT, case.activity.clone())
+            .await;
+        let picks: Vec<(String, String, f32)> = picks
+            .iter()
+            .map(|r| (r.title.imdb_id().to_owned(), r.reason.label(), 0.0))
+            .collect();
+        let log = server.log.lock().unwrap();
+        let targets: Vec<&str> = case
+            .judged
+            .iter()
+            .filter(|(_, g)| *g == 2)
+            .map(|(id, _)| *id)
+            .collect();
+        let reached = targets.iter().filter(|t| log.served.contains(**t)).count();
+        #[allow(clippy::cast_precision_loss)]
+        let recall = reached as f64 / targets.len() as f64;
+        let m = metrics(case, &picks, &all);
+        let _ = writeln!(
+            out,
+            "legacy {} {}: pool-recall {recall:.3} hit10 {:.0} recall20 {:.3} rr {:.3} ndcg10 {:.3} picks {} requests {}",
+            kind_name(case.kind),
+            case.name,
+            m.hit10,
+            m.recall20,
+            m.rr,
+            m.ndcg10,
+            picks.len(),
+            log.requests.len()
+        );
+        for (i, (id, reason, _)) in picks.iter().take(10).enumerate() {
+            let _ = writeln!(out, "  {:>2}. {id} {reason}", i + 1);
+        }
+        pool_recall.push(recall);
+        ndcg.push(m.ndcg10);
+        requests.push(log.requests.len());
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let n = ndcg.len() as f64;
+    let _ = writeln!(
+        out,
+        "\nmacro (Dev, legacy retrieval) n {} pool-recall {:.3} ndcg10 {:.3} requests total {} max {}",
+        ndcg.len(),
+        pool_recall.iter().sum::<f64>() / n,
+        ndcg.iter().sum::<f64>() / n,
+        requests.iter().sum::<usize>(),
+        requests.iter().max().copied().unwrap_or(0)
+    );
+    println!("{out}");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/recommend_retrieval_baseline.txt"
+    );
+    if std::env::var_os("PHOENIX_EVAL_BLESS").is_some() {
+        std::fs::write(path, &out).unwrap();
+        return;
+    }
+    let blessed = std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert!(
+        blessed == out,
+        "the retrieval report changed; review it and bless with PHOENIX_EVAL_BLESS=1"
+    );
+}
