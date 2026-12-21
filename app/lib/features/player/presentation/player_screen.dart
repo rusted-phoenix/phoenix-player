@@ -216,12 +216,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final FocusNode _focusNode = newPlayerFocusNode();
   late PlayRequest _active = widget.request;
 
-  /// What [currentPlayerScopeKey] reports for this player.
-  String? get _scopeKey {
-    final id = _active.imdbId ?? _active.mediaSnapshot?.imdbId;
+  String? _scopeKeyFor(PlayRequest req) {
+    final id = req.imdbId ?? req.mediaSnapshot?.imdbId;
     if (id == null || id.isEmpty) return null;
-    return watchProgressKey(imdbId: id, season: _active.season, episode: _active.episode);
+    return watchProgressKey(imdbId: id, season: req.season, episode: req.episode);
   }
+
+  /// What [currentPlayerScopeKey] reports for this player.
+  String? get _scopeKey => _scopeKeyFor(_active);
 
   StreamInfo? _info;
   /// Updated every 1s by the stream-progress poll without triggering a full
@@ -656,7 +658,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _lastExternalSampleAt = null;
     _pendingLocalSeekSecs = null;
     _ticks = 0;
-    _completion.beginOrContinue(_scopeKey);
+    _completion.beginOrContinue(_scopeKeyFor(req));
     _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
     _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
     _trackFacts = const MpvTrackFacts();
@@ -2244,62 +2246,56 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _persistProgress({bool forceCompleted = false}) async {
-    final request = _active;
     if (_disposed || !mounted) return;
-    final key = _active.progressKey;
-    final media = _active.mediaSnapshot;
-    if (key == null || media == null) return;
+    final request = _active;
     final (rawPos, dur) = _currentPlaybackPosition();
-    if (dur <= 0) return;
-    final pos = forceCompleted ? dur : rawPos;
-    if (pos < kMinResumeSecs && !forceCompleted) return;
-    final fileIndex = _chosenFileIndex ?? _active.fileIndex ?? _active.source.fileIndex;
-    // Paused, or the same second as the last save: nothing new to store, so
-    // skip the store write and the Continue Watching reload.
-    final signature = '$key|$pos|$dur|$fileIndex|${_active.source.magnet}';
-    if (signature == _lastSavedProgress) return;
-    final completion = _completion.readyToRecord(
-      positionSecs: pos,
+    // Capture the entire immutable WatchProgressItem and completion payload
+    // synchronously from the current request before any `await`, so an
+    // immediate Next Episode or source switch cannot mix metadata across items.
+    final snapshot = buildPlaybackProgressSnapshot<PlayRequest>(
+      request: request,
+      progressKey: request.progressKey,
+      mediaSnapshot: request.mediaSnapshot,
+      season: request.season,
+      episode: request.episode,
+      infoHash: request.infoHash,
+      magnet: request.source.magnet,
+      fileIndex: _chosenFileIndex ?? request.fileIndex ?? request.source.fileIndex,
+      sourceLabel: sourceSummaryLabel(request.source),
+      rawPositionSecs: rawPos,
       durationSecs: dur,
+      minResumeSecs: kMinResumeSecs,
+      lastSavedSignature: _lastSavedProgress,
+      completionTracker: _completion,
       forceCompleted: forceCompleted,
     );
-    var recordedCompletion = false;
-    if (completion != null && RustLib.instance.initialized) {
-      _completion.markRecorded();
-      try {
-        recordedCompletion = await store_api.recordPlaybackCompletion(
-          scopeKey: completion.scopeKey,
-          sessionKey: completion.sessionKey,
-          watchedSecs: BigInt.from(completion.watchedSecs),
-          durationSecs: BigInt.from(dur),
-        );
-      } catch (_) {}
-    }
+    if (snapshot == null) return;
+    final continueWatching = ref.read(continueWatchingProvider.notifier);
     try {
-      final saved = await ref.read(continueWatchingProvider.notifier).save(
-            WatchProgressItem(
-              key: key,
-              media: media,
-              season: _active.season,
-              episode: _active.episode,
-              infoHash: _active.infoHash,
-              magnet: _active.source.magnet,
-              fileIndex: fileIndex,
-              sourceLabel: sourceSummaryLabel(_active.source),
-              positionSecs: pos,
-              durationSecs: dur,
-              updatedAt: 0,
-            ),
-          );
-      if (!saved || _disposed || !mounted) return;
-      if (request == _active) _lastSavedProgress = signature;
+      final result = await persistPlaybackProgress(
+        snapshot: snapshot,
+        completionTracker: _completion,
+        recordCompletion: RustLib.instance.initialized
+            ? (completion, durationSecs) => store_api.recordPlaybackCompletion(
+                  scopeKey: completion.scopeKey,
+                  sessionKey: completion.sessionKey,
+                  watchedSecs: BigInt.from(completion.watchedSecs),
+                  durationSecs: BigInt.from(durationSecs),
+                )
+            : null,
+        saveProgress: continueWatching.save,
+      );
+      if (!result.saved || _disposed || !mounted) return;
+      if (snapshot.request == _active) _lastSavedProgress = snapshot.signature;
+      final item = snapshot.item;
       // Past 90 % the store marks the title / episode watched: reload the
       // library once for it (or after a recorded replay), not on every later save.
-      if ((pos / dur >= 0.90 && _libraryReloadedFor != key) || recordedCompletion) {
-        _libraryReloadedFor = key;
+      if ((item.positionSecs / item.durationSecs >= 0.90 && _libraryReloadedFor != item.key) ||
+          result.recordedCompletion) {
+        _libraryReloadedFor = item.key;
         final library = ref.read(libraryProvider.notifier)..reload();
         // An episode played to the end may finish the whole show.
-        if (request.season != null) unawaited(library.syncShowWatched(media.imdbId));
+        if (snapshot.request.season != null) unawaited(library.syncShowWatched(item.media.imdbId));
       }
     } catch (_) {
       debugPrint('persistProgress failed');

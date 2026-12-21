@@ -1,3 +1,37 @@
+import '../../../src/rust/api/types.dart' show StoredMediaItem, WatchProgressItem;
+
+/// Captured completion payload ready to be persisted for one playback session.
+typedef CompletionPayload = ({String scopeKey, String sessionKey, int watchedSecs});
+
+/// Immutable progress + optional completion snapshot built synchronously from a
+/// single playback request before any asynchronous boundary.
+class PlaybackProgressSnapshot<T> {
+  const PlaybackProgressSnapshot({
+    required this.request,
+    required this.item,
+    required this.signature,
+    required this.completion,
+  });
+
+  final T request;
+  final WatchProgressItem item;
+  final String signature;
+  final CompletionPayload? completion;
+}
+
+/// Outcome of persisting a [PlaybackProgressSnapshot].
+class PersistProgressResult<T> {
+  const PersistProgressResult({
+    required this.saved,
+    required this.recordedCompletion,
+    required this.snapshot,
+  });
+
+  final bool saved;
+  final bool recordedCompletion;
+  final PlaybackProgressSnapshot<T> snapshot;
+}
+
 /// Tracks credible viewing within a single playback session so repeat completions
 /// are counted once per genuine rewatch and never inflated by seeks, repeated
 /// progress ticks, source swaps, cast handoffs, or reopening at credits.
@@ -21,11 +55,13 @@ class PlaybackCompletionTracker {
   int _watchedSecs = 0;
   int? _lastPos;
   bool _recorded = false;
+  String? _inFlightSessionKey;
 
   String? get scopeKey => _scopeKey;
   String? get sessionKey => _sessionKey;
   int get watchedSecs => _watchedSecs;
   bool get recorded => _recorded;
+  bool get recordingInFlight => _inFlightSessionKey != null && _inFlightSessionKey == _sessionKey;
 
   /// Starts a new session when [scopeKey] changes (new title or next episode),
   /// or preserves the existing session across source switches and cast handoffs
@@ -38,6 +74,7 @@ class PlaybackCompletionTracker {
       _watchedSecs = 0;
       _lastPos = null;
       _recorded = false;
+      _inFlightSessionKey = null;
       return;
     }
     if (normalized == _scopeKey && _sessionKey != null) {
@@ -50,6 +87,7 @@ class PlaybackCompletionTracker {
     _watchedSecs = 0;
     _lastPos = null;
     _recorded = false;
+    _inFlightSessionKey = null;
   }
 
   /// Records a built-in player position tick (typically every ~1 s).
@@ -91,8 +129,8 @@ class PlaybackCompletionTracker {
 
   /// Returns a completion payload `(scopeKey, sessionKey, watchedSecs)` once
   /// per session when playback reaches >= 90% (or [forceCompleted]) after
-  /// credible elapsed viewing.
-  ({String scopeKey, String sessionKey, int watchedSecs})? readyToRecord({
+  /// credible elapsed viewing and no completion write is already in flight.
+  CompletionPayload? readyToRecord({
     required int positionSecs,
     required int durationSecs,
     bool forceCompleted = false,
@@ -100,6 +138,7 @@ class PlaybackCompletionTracker {
     final scope = _scopeKey;
     final session = _sessionKey;
     if (_recorded || scope == null || session == null) return null;
+    if (_inFlightSessionKey == session) return null;
     if (durationSecs < minDurationSecs) return null;
     final reachedEnd = forceCompleted || positionSecs * 100 >= durationSecs * 90;
     if (!reachedEnd) return null;
@@ -107,8 +146,111 @@ class PlaybackCompletionTracker {
     return (scopeKey: scope, sessionKey: session, watchedSecs: _watchedSecs);
   }
 
+  /// Marks [sessionKey] as having a completion write in flight so concurrent
+  /// ticks do not duplicate the call while still permitting retries on failure.
+  void beginRecording(String sessionKey) {
+    if (_sessionKey == sessionKey) {
+      _inFlightSessionKey = sessionKey;
+    }
+  }
+
+  /// Finishes an in-flight completion write for [sessionKey]. On failure,
+  /// leaves the session unrecorded so a later progress save can retry cleanly.
+  void finishRecording(String sessionKey, {required bool succeeded}) {
+    if (_sessionKey != sessionKey) return;
+    if (_inFlightSessionKey == sessionKey) {
+      _inFlightSessionKey = null;
+    }
+    if (succeeded) {
+      _recorded = true;
+    }
+  }
+
   /// Marks the current session as recorded so repeated ticks are no-ops.
   void markRecorded() {
+    _inFlightSessionKey = null;
     _recorded = true;
   }
+}
+
+/// Builds a complete immutable [PlaybackProgressSnapshot] synchronously from
+/// a single playback request's fields so subsequent async writes can never mix
+/// metadata across an episode transition or source switch.
+PlaybackProgressSnapshot<T>? buildPlaybackProgressSnapshot<T>({
+  required T request,
+  required String? progressKey,
+  required StoredMediaItem? mediaSnapshot,
+  required int? season,
+  required int? episode,
+  required String? infoHash,
+  required String magnet,
+  required int? fileIndex,
+  required String sourceLabel,
+  required int rawPositionSecs,
+  required int durationSecs,
+  required int minResumeSecs,
+  required String? lastSavedSignature,
+  required PlaybackCompletionTracker completionTracker,
+  bool forceCompleted = false,
+}) {
+  if (progressKey == null || mediaSnapshot == null || durationSecs <= 0) return null;
+  final pos = forceCompleted ? durationSecs : rawPositionSecs;
+  if (pos < minResumeSecs && !forceCompleted) return null;
+  final signature = '$progressKey|$pos|$durationSecs|$fileIndex|$magnet';
+  final completion = completionTracker.readyToRecord(
+    positionSecs: pos,
+    durationSecs: durationSecs,
+    forceCompleted: forceCompleted,
+  );
+  // Skip redundant writes only when both progress and completion are already persisted.
+  if (signature == lastSavedSignature && completion == null) return null;
+  final item = WatchProgressItem(
+    key: progressKey,
+    media: mediaSnapshot,
+    season: season,
+    episode: episode,
+    infoHash: infoHash,
+    magnet: magnet,
+    fileIndex: fileIndex,
+    sourceLabel: sourceLabel,
+    positionSecs: pos,
+    durationSecs: durationSecs,
+    updatedAt: 0,
+  );
+  return PlaybackProgressSnapshot<T>(
+    request: request,
+    item: item,
+    signature: signature,
+    completion: completion,
+  );
+}
+
+/// Executes the completion write (if any) and progress save using only the
+/// immutable [snapshot] captured before the first await.
+Future<PersistProgressResult<T>> persistPlaybackProgress<T>({
+  required PlaybackProgressSnapshot<T> snapshot,
+  required PlaybackCompletionTracker completionTracker,
+  required Future<bool> Function(CompletionPayload completion, int durationSecs)? recordCompletion,
+  required Future<bool> Function(WatchProgressItem item) saveProgress,
+}) async {
+  var recordedCompletion = false;
+  final completion = snapshot.completion;
+  if (completion != null && recordCompletion != null) {
+    completionTracker.beginRecording(completion.sessionKey);
+    var succeeded = false;
+    try {
+      recordedCompletion = await recordCompletion(completion, snapshot.item.durationSecs);
+      succeeded = true;
+    } catch (_) {
+      succeeded = false;
+    } finally {
+      completionTracker.finishRecording(completion.sessionKey, succeeded: succeeded);
+    }
+  }
+  final saved = await saveProgress(snapshot.item);
+  return PersistProgressResult<T>(
+    saved: saved,
+    recordedCompletion: recordedCompletion,
+    snapshot: snapshot,
+  );
 }
