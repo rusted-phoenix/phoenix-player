@@ -180,7 +180,7 @@ fn seeds() -> Vec<Seed> {
             prefs: SimilarPreferences {
                 genres: HashSet::from(["western".to_owned()]),
                 themes: HashSet::from(["vampire".to_owned()]),
-                makers: HashSet::new(),
+                ..SimilarPreferences::default()
             },
         },
     ];

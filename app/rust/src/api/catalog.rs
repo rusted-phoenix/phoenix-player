@@ -231,12 +231,18 @@ fn current_watched_ids() -> Result<HashSet<String>> {
 /// director, cast, franchise, year, rating; see
 /// `phoenix_catalog::CatalogClient::similar_movies`), without watched titles.
 pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
-    let catalog = state()?.catalog.clone();
+    let st = state()?;
+    let catalog = st.catalog.clone();
     let exclude = current_watched_ids()?;
-    let prefs = state()?.recommender.similar_preferences(
+    let settings = super::recommendations::engine_settings(
+        &st.store.recommendation_preferences(),
+        ContentKind::Movie,
+    );
+    let prefs = st.recommender.similar_preferences_with_settings(
         &super::discover::history()?,
         ContentKind::Movie,
         super::discover::now_unix(),
+        &settings,
     );
     run(async move {
         let movies = catalog
@@ -251,12 +257,18 @@ pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
 /// creators, cast, franchise, year, rating; see
 /// `phoenix_catalog::CatalogClient::similar_shows`), without shows marked watched.
 pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
-    let catalog = state()?.catalog.clone();
+    let st = state()?;
+    let catalog = st.catalog.clone();
     let exclude = current_watched_ids()?;
-    let prefs = state()?.recommender.similar_preferences(
+    let settings = super::recommendations::engine_settings(
+        &st.store.recommendation_preferences(),
+        ContentKind::Show,
+    );
+    let prefs = st.recommender.similar_preferences_with_settings(
         &super::discover::history()?,
         ContentKind::Show,
         super::discover::now_unix(),
+        &settings,
     );
     run(async move {
         let shows = catalog

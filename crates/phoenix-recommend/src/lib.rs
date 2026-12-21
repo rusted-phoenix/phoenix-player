@@ -161,6 +161,7 @@ fn evict_profiles_if_needed(cache: &mut ProfileMap, incoming: usize) {
 
 /// Select after kind adjustment. Protect recent plays and established interests
 /// even when the opposite kind has many high-weight favorites or binges.
+#[cfg(test)]
 fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Vec<&HistoryEntry> {
     select_history_with(history, target, now, &RecommendSettings::default())
 }
@@ -895,30 +896,90 @@ impl Recommender {
         kind: ContentKind,
         now: i64,
     ) -> phoenix_catalog::SimilarPreferences {
+        self.similar_preferences_with_settings(history, kind, now, &RecommendSettings::default())
+    }
+
+    /// [`Self::similar_preferences`] honoring saved [`RecommendSettings`]
+    /// (signal weights, pins, ignores, recency, cross-kind) using strictly
+    /// locally available cached profiles (zero network I/O).
+    pub fn similar_preferences_with_settings(
+        &self,
+        history: &[HistoryEntry],
+        kind: ContentKind,
+        now: i64,
+        settings: &RecommendSettings,
+    ) -> phoenix_catalog::SimilarPreferences {
         let _ = self.sync_generation();
-        let selected = select_history(history, kind, now);
-        let profiles: Vec<_> = {
-            let Ok(cache) = self.profiles.lock() else {
-                return Default::default();
-            };
-            selected
-                .into_iter()
-                .filter_map(|e| {
+        let filtered: Vec<HistoryEntry> = history
+            .iter()
+            .filter(|e| !e.signals.seen_only && !settings.ignored.contains(&e.imdb_id))
+            .cloned()
+            .collect();
+        let mut profiles: Vec<(HistoryEntry, TitleProfile)> = Vec::new();
+        let mut seen = HashSet::new();
+        {
+            let cache_guard = self.profiles.lock().ok();
+            let known_guard = self.known_profiles.lock().ok();
+            for e in &filtered {
+                if !seen.insert((e.kind, e.imdb_id.clone())) {
+                    continue;
+                }
+                let from_mem = cache_guard.as_ref().and_then(|cache| {
                     let (at, ttl, p) = cache.get(&(e.kind, e.imdb_id.clone()))?.get()?;
                     if at.elapsed() >= *ttl {
                         return None;
                     }
-                    Some((e.clone(), p.as_ref()?.profile.clone()))
-                })
-                .collect()
-        };
-        let taste = TasteProfile::learn(&profiles, kind, now);
+                    Some(p.as_ref()?.profile.clone())
+                });
+                let prof = from_mem.or_else(|| {
+                    known_guard
+                        .as_ref()
+                        .and_then(|k| k.get(&(e.kind, e.imdb_id.clone())).map(|p| (**p).clone()))
+                });
+                if let Some(p) = prof {
+                    profiles.push((e.clone(), p));
+                }
+            }
+        }
+        let w = settings.weights;
+        let taste = TasteProfile::learn_with_pins(
+            &profiles,
+            kind,
+            now,
+            w.recency,
+            settings.cross_kind,
+            &settings.pinned,
+        );
         phoenix_catalog::SimilarPreferences {
-            genres: taste.top_genres(3).into_iter().collect(),
-            themes: taste.top_themes(6).into_iter().collect(),
-            makers: TasteProfile::top_people(&taste.makers, 4, 1.5)
-                .into_iter()
-                .collect(),
+            genres: if w.genres > 0.0 {
+                taste.top_genres(3).into_iter().collect()
+            } else {
+                HashSet::new()
+            },
+            themes: if w.themes > 0.0 {
+                taste.top_themes(6).into_iter().collect()
+            } else {
+                HashSet::new()
+            },
+            makers: if w.makers > 0.0 {
+                TasteProfile::top_people(&taste.makers, 4, 1.5)
+                    .into_iter()
+                    .collect()
+            } else {
+                HashSet::new()
+            },
+            cast: if w.cast > 0.0 {
+                TasteProfile::top_people(&taste.cast, 4, 1.5)
+                    .into_iter()
+                    .collect()
+            } else {
+                HashSet::new()
+            },
+            genre_weight: w.genres,
+            theme_weight: w.themes,
+            maker_weight: w.makers,
+            cast_weight: w.cast,
+            familiarity_shift: w.familiarity,
         }
     }
 
@@ -1679,6 +1740,113 @@ mod tests {
             requested.lock().unwrap().len(),
             MAX_HISTORY + LONG_TAIL_BATCH * 2
         );
+        bg.abort();
+    }
+
+    #[tokio::test]
+    async fn similar_preferences_uses_local_cache_only_and_honors_weights_pins_and_ignores() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let reqs_c = Arc::clone(&requests);
+        let bg = tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                reqs_c.fetch_add(1, Ordering::Relaxed);
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let line = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let path = line.split_whitespace().nth(1).unwrap_or("");
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|f| f.strip_suffix(".json"))
+                    .unwrap_or("tt0000000");
+                let (genre, dir) = if id == "tt0000001" {
+                    ("Western", "Dir West")
+                } else {
+                    ("Sci-Fi", "Dir Space")
+                };
+                let body = format!(
+                    r#"{{"meta":{{"id":"{id}","type":"movie","name":"Title {id}","genres":["{genre}"],"director":["{dir}"],"imdbRating":"8.0"}}}}"#
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let catalog =
+            Arc::new(CatalogClient::with_options(Some(&format!("http://{addr}")), None).unwrap());
+        let rec = Recommender::new(catalog);
+        let now = 1_800_000_000i64;
+        let history = vec![
+            HistoryEntry {
+                imdb_id: "tt0000001".into(),
+                kind: ContentKind::Movie,
+                title: "West".into(),
+                signals: Signals {
+                    watched: true,
+                    last_activity: now - 86_400,
+                    ..Default::default()
+                },
+            },
+            HistoryEntry {
+                imdb_id: "tt0000002".into(),
+                kind: ContentKind::Movie,
+                title: "Space".into(),
+                signals: Signals {
+                    watched: true,
+                    last_activity: now - 86_400,
+                    ..Default::default()
+                },
+            },
+        ];
+
+        // Cold cache: Details MUST issue zero network requests.
+        let cold = rec.similar_preferences_with_settings(
+            &history,
+            ContentKind::Movie,
+            now,
+            &RecommendSettings::default(),
+        );
+        assert!(cold.genres.is_empty());
+        assert_eq!(requests.load(Ordering::Relaxed), 0);
+
+        // Warm via normal history fetch, then verify Details honors ignores & Off weights
+        // with zero additional network requests.
+        let _ = rec
+            .history_profiles(
+                &history,
+                ContentKind::Movie,
+                now,
+                &RecommendSettings::default(),
+            )
+            .await;
+        let after_warm = requests.load(Ordering::Relaxed);
+        assert_eq!(after_warm, 2);
+
+        let mut settings = RecommendSettings::default();
+        settings.ignored.insert("tt0000001".into());
+        let ignored_west =
+            rec.similar_preferences_with_settings(&history, ContentKind::Movie, now, &settings);
+        assert_eq!(requests.load(Ordering::Relaxed), after_warm);
+        assert!(ignored_west.genres.contains("sci-fi"));
+        assert!(!ignored_west.genres.contains("western"));
+
+        let mut no_genres = RecommendSettings::default();
+        no_genres.weights.genres = 0.0;
+        let disabled =
+            rec.similar_preferences_with_settings(&history, ContentKind::Movie, now, &no_genres);
+        assert!(disabled.genres.is_empty());
+        assert_eq!(disabled.genre_weight, 0.0);
         bg.abort();
     }
 }

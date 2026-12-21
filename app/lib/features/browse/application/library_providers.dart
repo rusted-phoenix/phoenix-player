@@ -389,6 +389,7 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
+    ref.watch(recommendationPreferencesRevisionProvider);
     try {
       return await catalog.similarMovies(imdbId: imdbId);
     } catch (_) {
@@ -433,6 +434,7 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
+    ref.watch(recommendationPreferencesRevisionProvider);
     try {
       return await catalog.similarShows(imdbId: imdbId);
     } catch (_) {
