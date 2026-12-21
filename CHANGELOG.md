@@ -9,7 +9,7 @@ also its release notes on GitHub.
 
 ### Added
 
-- A Hidden gems row on Home with TMDB: well rated, little-known feature films in the genres you watch, a new set each day. Not shown with Cinemeta.
+- A Hidden gems row on Home with TMDB: well rated, little-known feature films tailored to what you watch with reasons why each fits, a new set each day. Not shown with Cinemeta.
 - Movie pages with TMDB show the film's collection: the other films of its series in release order (on Dune: Part Two, Dune and Dune: Part Three). More Like This then leaves those films out.
 - Movies and Series with TMDB: sort by Popular, Top rated, Newest or Oldest, filter by genre with every sort, and pick a year or a decade (e.g. Top rated horror of the 1980s). Newest now lists the latest releases first. With Cinemeta the lists stay as they were; Featured now comes right after Popular in the Sort menu.
 - Movies and Series with TMDB: a Studio filter for the big names (HBO, Netflix, Apple TV+, Disney+, Prime Video, FX, AMC, BBC, Disney, Disney Animation, Pixar, Marvel, Lucasfilm), each shown only where it has titles. It works with every sort, genre and year, e.g. Top rated Marvel of the 2010s.
