@@ -1431,7 +1431,7 @@ impl Recommender {
             ?kind,
             pool = candidates.len(),
             liked = taste.liked.len(),
-            ?themes,
+            themes = themes.len(),
             "for_you: ranking"
         );
         let snapshot_candidates: Vec<(TitleProfile, Title)> = candidates

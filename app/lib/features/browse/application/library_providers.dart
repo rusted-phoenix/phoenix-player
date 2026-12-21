@@ -303,11 +303,14 @@ final tasteSignatureProvider = Provider<String>((ref) {
 /// the whole, possibly Trakt-sized, library.
 final _librarySignatureProvider = Provider<String>((ref) {
   final lib = ref.watch(libraryProvider);
+  if (RustLib.instance.initialized) {
+    final rev = store.historyRevision();
+    return 'rev:$rev|${lib.favorites.length}|${lib.watched.length}|${lib.watchedEpisodes.length}';
+  }
   final favs = [for (final e in lib.favorites.values) '${e.id}@${e.stored.addedAt}']..sort();
   final watched = [for (final e in lib.watched.values) '${e.id}@${e.stored.addedAt}']..sort();
   final episodes = lib.watchedEpisodes.toList()..sort();
-  final rev = RustLib.instance.initialized ? store.historyRevision() : 0;
-  return '$rev|${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
+  return '0|${favs.join(',')}|${watched.join(',')}|${episodes.join(',')}';
 });
 
 /// Continue Watching bucketed to 10 % steps.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/pick_activity.dart';
@@ -78,4 +80,35 @@ void main() {
       expect(calls.length, 1);
     },
   );
+
+  testWidgets('discard drops queued pre-reset flushes and advances generation', (tester) async {
+    final gate = Completer<void>();
+    final recorded = <List<String>>[];
+    var callNum = 0;
+    final activity = PickActivity(
+      record: ({required shown, required opened}) async {
+        callNum++;
+        if (callNum == 1) {
+          await gate.future;
+        }
+        recorded.add(shown);
+      },
+    );
+    final genBefore = activity.generation;
+    activity.note('tt10');
+    await tester.pump(const Duration(milliseconds: 550)); // starts first flush (blocked on gate)
+    activity.note('tt20');
+    await tester.pump(const Duration(milliseconds: 550)); // queues second flush behind gate
+
+    // Discard while flush 1 is in flight and flush 2 is queued behind it.
+    final discarding = activity.discard();
+    expect(activity.generation, greaterThan(genBefore));
+    gate.complete();
+    await discarding;
+
+    // Flush 1 finished before discard could cancel it, but queued Flush 2 MUST be dropped.
+    expect(recorded, [
+      ['tt10'],
+    ]);
+  });
 }

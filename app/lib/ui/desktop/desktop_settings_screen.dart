@@ -304,6 +304,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       } else {
         await pickActivity.discard();
         await discover_api.resetRecommendations();
+        await pickActivity.discard();
       }
       if (!mounted) return;
       ref.read(recommendationResetEpochProvider.notifier).bump();

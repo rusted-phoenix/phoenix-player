@@ -1272,6 +1272,17 @@ impl AppStore for JsonFileStore {
                 let legacy_removed = progress.info_hash.is_some()
                     && g.progress.remove(&progress.media_scope_prefix()).is_some();
                 // A paused player re-saves the same position: nothing to write.
+                let old_bucket = g.progress.get(&progress.key).map(|old| {
+                    old.position_secs
+                        .saturating_mul(10)
+                        .checked_div(old.duration_secs)
+                        .unwrap_or(0)
+                });
+                let new_bucket = progress
+                    .position_secs
+                    .saturating_mul(10)
+                    .checked_div(progress.duration_secs)
+                    .unwrap_or(0);
                 let unchanged = !legacy_removed
                     && g.progress.get(&progress.key).is_some_and(|old| {
                         let mut same = progress.clone();
@@ -1281,8 +1292,9 @@ impl AppStore for JsonFileStore {
                 if unchanged {
                     return (false, false);
                 }
+                let rev_changed = old_bucket != Some(new_bucket);
                 g.progress.insert(progress.key.clone(), progress);
-                (false, true)
+                (rev_changed, true)
             } else {
                 // Under MIN_RESUME_SECS and not completed: nothing changed, skip disk I/O.
                 (false, false)
@@ -1295,7 +1307,7 @@ impl AppStore for JsonFileStore {
     }
 
     fn clear_progress(&self, key: &str) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let removed = g.progress.remove(key).is_some();
             ((), removed)
         })
@@ -3024,6 +3036,49 @@ mod tests {
             store.list_watched_episode_dates().get("tt0000400:S01E01"),
             Some(&1_750_000_000)
         );
+
+        // Progress bucket transitions and clear_progress advance history_revision
+        // so Settings history caches and preview handles never go stale, while
+        // small playback ticks inside the same 10% bucket do not churn it.
+        let mut p = WatchProgress {
+            key: "tt0000501".into(),
+            media: StoredMedia {
+                imdb_id: "tt0000501".into(),
+                kind: MediaKind::Movie,
+                title: "Progress Film".into(),
+                year: Some(2023),
+                num_seasons: 0,
+                rating: None,
+                poster: None,
+                fanart: None,
+                added_at: 0,
+            },
+            season: None,
+            episode: None,
+            file_index: None,
+            position_secs: 600,
+            duration_secs: 3600,
+            info_hash: None,
+            magnet: None,
+            source_label: None,
+            updated_at: 1_750_000_100,
+        };
+        let rev_before_prog = store.history_revision();
+        store.save_progress(p.clone()).unwrap();
+        let rev_after_start = store.history_revision();
+        assert!(rev_after_start > rev_before_prog);
+        p.position_secs = 650;
+        p.updated_at = 1_750_000_150;
+        store.save_progress(p.clone()).unwrap();
+        assert_eq!(store.history_revision(), rev_after_start);
+        p.position_secs = 900;
+        p.updated_at = 1_750_000_200;
+        store.save_progress(p).unwrap();
+        let rev_after_bucket2 = store.history_revision();
+        assert!(rev_after_bucket2 > rev_after_start);
+        store.clear_progress("tt0000501").unwrap();
+        assert!(store.history_revision() > rev_after_bucket2);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
