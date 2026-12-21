@@ -530,9 +530,9 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(
-                      width: 220,
+                      width: 228,
                       child: SingleChildScrollView(
-                        clipBehavior: Clip.none,
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -552,7 +552,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 42),
+                    const SizedBox(width: 34),
                     Expanded(
                       child: Focus(
                         focusNode: _pane,
@@ -561,7 +561,6 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                         child: SingleChildScrollView(
                           key: ValueKey('tv-settings-section-$active'),
                           controller: _scroll,
-                          clipBehavior: Clip.none,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
