@@ -312,7 +312,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         })
         .sum::<f32>()
         / (norm.genres.len() as f32).sqrt();
-    let genre_fit = genre_fit.clamp(-1.0, 1.5);
+    let genre_fit = taste.weights.genres * genre_fit.clamp(-1.0, 1.5);
 
     let sorted = &norm.genres;
     let mut best_pair_1 = f32::NEG_INFINITY;
@@ -336,11 +336,12 @@ fn score_one<P: Borrow<TitleProfile>, T>(
             }
         }
     }
-    let pair_fit = match pair_hits {
-        0 => 0.0,
-        1 => best_pair_1,
-        _ => (best_pair_1 + best_pair_2) * 0.5,
-    };
+    let pair_fit = taste.weights.genres
+        * match pair_hits {
+            0 => 0.0,
+            1 => best_pair_1,
+            _ => (best_pair_1 + best_pair_2) * 0.5,
+        };
 
     let maker_sum: f32 = norm
         .makers
@@ -362,10 +363,11 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .iter()
         .map(|k| taste.themes.get(k).copied().unwrap_or(0.0))
         .sum();
-    let theme_fit = saturate(theme_sum, 0.35);
-    let maker_fit = saturate(maker_sum, 2.0);
-    let cast_fit = saturate(cast_sum, 2.0);
-    let writer_fit = saturate(writer_sum, 2.0);
+    let w = taste.weights;
+    let theme_fit = w.themes * saturate(theme_sum, 0.35);
+    let maker_fit = w.makers * saturate(maker_sum, 2.0);
+    let cast_fit = w.cast * saturate(cast_sum, 2.0);
+    let writer_fit = w.makers * saturate(writer_sum, 2.0);
 
     let max_liked = taste.liked.first().map_or(1.0, |l| l.weight.max(1e-3));
     let plot_scores = plots.scores(&p.plot);
@@ -418,6 +420,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         .fold(0.0_f32, f32::max);
 
     let (interest, interest_fit) = best_interest(taste, &norm);
+    let interest_fit = w.genres * interest_fit;
     // Era, popularity and rating may break ties, never create a personal link.
     if genre_fit <= 0.0
         && pair_fit <= 0.0
@@ -438,9 +441,9 @@ fn score_one<P: Borrow<TitleProfile>, T>(
         + 2.0 * maker_fit
         + 1.2 * cast_fit
         + 0.6 * writer_fit
-        + 0.8 * era_fit
-        + 1.0 * quality
-        + 0.6 * pop_fit
+        + 0.8 * w.era * era_fit
+        + 1.0 * w.rating * quality
+        + (0.6 + 0.9 * w.familiarity) * pop_fit
         + 0.4 * country_fit;
 
     let mut factor = 1.0;
@@ -525,7 +528,7 @@ fn score_one<P: Borrow<TitleProfile>, T>(
     let is_same_franchise = nearest.is_some_and(|(_, sim, _)| sim.same_franchise);
 
     let theme_reason = best_in(&norm.themes, &taste.themes)
-        .filter(|(key, _)| is_concept_key(key))
+        .filter(|(key, _)| w.themes > 0.0 && is_concept_key(key))
         .map(|(key, _)| key.to_owned());
     let mut genre_only_anchor: Option<(String, Reason)> = None;
     let mut reason = if !is_same_franchise

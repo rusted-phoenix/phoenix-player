@@ -296,6 +296,44 @@ fn group_interests(liked: &mut Vec<LikedTitle>) -> Vec<Interest> {
     interests
 }
 
+/// How much each kind of evidence counts when ranking: `1.0` is the
+/// standard weight, `0.0` leaves the signal out (it then can't qualify a pick
+/// either). `familiarity` and `recency` are shifts in `[-1, 1]`, `0.0` = standard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SignalWeights {
+    /// Subjects (themes).
+    pub themes: f32,
+    /// Genres, genre pairs and interest genre mixes.
+    pub genres: f32,
+    /// Directors, creators and writers.
+    pub makers: f32,
+    /// Actors.
+    pub cast: f32,
+    /// Release era fit.
+    pub era: f32,
+    /// Rating against the user's own bar (titles under 5 stay excluded).
+    pub rating: f32,
+    /// Lesser-known (−1) ↔ popular (+1).
+    pub familiarity: f32,
+    /// Long-term (−1) ↔ recent (+1) taste. Not applied yet.
+    pub recency: f32,
+}
+
+impl Default for SignalWeights {
+    fn default() -> Self {
+        Self {
+            themes: 1.0,
+            genres: 1.0,
+            makers: 1.0,
+            cast: 1.0,
+            era: 1.0,
+            rating: 1.0,
+            familiarity: 0.0,
+            recency: 0.0,
+        }
+    }
+}
+
 /// What the user likes, for one target kind (movies or shows).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TasteProfile {
@@ -340,6 +378,8 @@ pub struct TasteProfile {
     pub seen: HashSet<String>,
     /// Display names for people keys (`"christopher nolan"` → `"Christopher Nolan"`).
     pub display_names: HashMap<String, String>,
+    /// The user's signal weights for ranking (standard by default).
+    pub weights: SignalWeights,
 }
 
 impl TasteProfile {

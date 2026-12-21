@@ -50,6 +50,7 @@ fn run(case: &Case, shape: Shape, all: &[Title]) -> Run {
         case.kind,
         NOW,
         case.activity.clone(),
+        &phoenix_recommend::RecommendSettings::default(),
         candidates,
         LIMIT,
     );
@@ -409,6 +410,7 @@ fn target_a_decisive_title_beyond_the_old_cutoff_contributes() {
         ContentKind::Movie,
         NOW,
         Vec::new(),
+        &phoenix_recommend::RecommendSettings::default(),
         candidates,
         30,
     );
@@ -491,6 +493,7 @@ fn target_two_independent_matches_beat_one_famous_near_match() {
         ContentKind::Movie,
         NOW,
         Vec::new(),
+        &phoenix_recommend::RecommendSettings::default(),
         pool(vec![famous, two]),
         30,
     );
@@ -523,6 +526,7 @@ fn same_franchise_links_do_not_count_as_independent_support() {
         ContentKind::Movie,
         NOW,
         Vec::new(),
+        &phoenix_recommend::RecommendSettings::default(),
         pool(vec![famous, twice]),
         30,
     );
@@ -615,4 +619,159 @@ async fn development_retrieval_report_matches_the_blessed_baseline() {
         blessed == out,
         "the retrieval report changed; review it and bless with PHOENIX_EVAL_BLESS=1"
     );
+}
+
+/// Every weight is effective: the candidate that matches the history only
+/// through one signal (plus the shared genre it needs to be a candidate at
+/// all) scores higher at Most than at Standard, and higher at Standard than
+/// at Off (where it may drop out).
+#[test]
+fn each_signal_weight_moves_its_matching_candidate() {
+    use phoenix_recommend::{RecommendSettings, SignalWeights};
+    type Set = fn(&mut SignalWeights, f32);
+    let mut liked = movie(
+        "tt9900001",
+        "Harbor Light",
+        &["Drama"],
+        "Rhea Calder",
+        &["lighthouse"],
+    );
+    liked.cast = vec!["Otto Brenn".into()];
+    liked.year = Some(1975);
+    liked.rating = Some(8.0);
+    let liked2 = TitleProfile {
+        imdb_id: "tt9900002".into(),
+        title: "Quiet Tide".into(),
+        ..liked.clone()
+    };
+    let history = vec![watched(&liked, 5), watched(&liked2, 9)];
+    let profiles: HashMap<_, _> = [liked, liked2]
+        .into_iter()
+        .map(|p| (p.imdb_id.clone(), p))
+        .collect();
+    let plain = |id: &str| {
+        let mut p = movie(id, id, &["Drama"], "Someone Else", &[]);
+        p.year = Some(2024);
+        p.rating = Some(6.6);
+        p.popularity = Some(500.0);
+        p
+    };
+    let mut cases: Vec<(&str, TitleProfile, Set)> = Vec::new();
+    let mut c = plain("tt9910001");
+    c.themes = vec!["lighthouse".into()];
+    cases.push(("themes", c, |w, v| w.themes = v));
+    cases.push(("genres", plain("tt9910002"), |w, v| w.genres = v));
+    let mut c = plain("tt9910003");
+    c.directors = vec!["Rhea Calder".into()];
+    cases.push(("makers", c, |w, v| w.makers = v));
+    let mut c = plain("tt9910004");
+    c.cast = vec!["Otto Brenn".into()];
+    cases.push(("cast", c, |w, v| w.cast = v));
+    let mut c = plain("tt9910005");
+    c.year = Some(1976);
+    cases.push(("era", c, |w, v| w.era = v));
+    let mut c = plain("tt9910006");
+    c.rating = Some(8.4);
+    cases.push(("rating", c, |w, v| w.rating = v));
+    let mut c = plain("tt9910007");
+    c.popularity = Some(90_000.0);
+    cases.push(("familiarity", c, |w, v| w.familiarity = v - 1.0));
+    for (name, candidate, set) in cases {
+        let id = candidate.imdb_id.clone();
+        let score_at = |v: f32| {
+            let mut settings = RecommendSettings::default();
+            set(&mut settings.weights, v);
+            let mut pool = pool(vec![candidate.clone()]);
+            for (p, ()) in &mut pool {
+                p.popularity = Some(500.0);
+                p.year = Some(2024);
+            }
+            pool[0].0 = candidate.clone();
+            rank_offline(
+                &history,
+                &profiles,
+                ContentKind::Movie,
+                NOW,
+                Vec::new(),
+                &settings,
+                pool,
+                30,
+            )
+            .into_iter()
+            .find(|s| s.profile.imdb_id == id)
+            .map_or(f32::NEG_INFINITY, |s| s.score)
+        };
+        let (off, standard, most) = (score_at(0.0), score_at(1.0), score_at(2.0));
+        println!("{name}: off {off} standard {standard} most {most}");
+        assert!(
+            off < standard && standard < most,
+            "{name}: {off} / {standard} / {most}"
+        );
+    }
+}
+
+/// Ignore removes a title's influence but it stays seen (never recommended).
+#[test]
+fn ignored_titles_shape_nothing_and_stay_excluded() {
+    let all = catalog();
+    let profiles: HashMap<String, TitleProfile> = all
+        .iter()
+        .map(|t| (t.id.to_owned(), t.profile(Shape::Tmdb)))
+        .collect();
+    let candidates = || -> Vec<(TitleProfile, ())> {
+        all.iter()
+            .filter(|t| t.kind == ContentKind::Movie)
+            .map(|t| (t.profile(Shape::Tmdb), ()))
+            .collect()
+    };
+    let history = vec![eval_data::w("tt9100001", 1), eval_data::w("tt9100301", 3)];
+    let mut settings = phoenix_recommend::RecommendSettings::default();
+    let before = rank_offline(
+        &history,
+        &profiles,
+        ContentKind::Movie,
+        NOW,
+        Vec::new(),
+        &settings,
+        candidates(),
+        30,
+    );
+    assert!(
+        before.iter().any(|s| s.profile.imdb_id == "tt9100002"),
+        "space pick"
+    );
+    settings.ignored.insert("tt9100001".into());
+    let after = rank_offline(
+        &history,
+        &profiles,
+        ContentKind::Movie,
+        NOW,
+        Vec::new(),
+        &settings,
+        candidates(),
+        30,
+    );
+    assert!(
+        !after.iter().any(|s| s.profile.imdb_id == "tt9100001"),
+        "still seen"
+    );
+    let pos = |v: &[phoenix_recommend::rank::Scored<()>], id: &str| {
+        v.iter().position(|s| s.profile.imdb_id == id)
+    };
+    assert!(
+        pos(&after, "tt9100002") > pos(&before, "tt9100002") || pos(&after, "tt9100002").is_none(),
+        "the ignored space film no longer pulls space picks up"
+    );
+    settings.ignored.insert("tt9100301".into());
+    let none = rank_offline(
+        &history,
+        &profiles,
+        ContentKind::Movie,
+        NOW,
+        Vec::new(),
+        &settings,
+        candidates(),
+        30,
+    );
+    assert!(none.is_empty(), "nothing left to learn from");
 }

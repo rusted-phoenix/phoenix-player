@@ -21,7 +21,7 @@ pub mod rank;
 pub mod taste;
 
 pub use rank::Reason;
-pub use taste::{HistoryEntry, LikeOrigin, Signals, TasteProfile, engagement};
+pub use taste::{HistoryEntry, LikeOrigin, SignalWeights, Signals, TasteProfile, engagement};
 
 use phoenix_catalog::{
     CatalogClient, DiscoverSource, ProfiledTitle, Title, TitleProfile, franchise_stem,
@@ -191,6 +191,27 @@ fn select_history(history: &[HistoryEntry], target: ContentKind, now: i64) -> Ve
         .collect()
 }
 
+/// The user's recommendation preferences, in engine terms (the app converts
+/// its saved preferences into this). The default is today's behaviour.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecommendSettings {
+    /// Signal weights for this target kind.
+    pub weights: SignalWeights,
+    /// Titles left out of taste entirely (still never recommended back when seen).
+    pub ignored: HashSet<String>,
+}
+
+impl RecommendSettings {
+    /// The history entries that may shape taste.
+    fn taste_history(&self, history: &[HistoryEntry]) -> Vec<HistoryEntry> {
+        history
+            .iter()
+            .filter(|e| !self.ignored.contains(&e.imdb_id))
+            .cloned()
+            .collect()
+    }
+}
+
 /// The taste Home ranks with: learned from the profiled part of the history,
 /// adjusted by pick activity, and excluding every seen title of the whole
 /// history (not just the profiled entries).
@@ -200,8 +221,10 @@ fn personal_taste(
     kind: ContentKind,
     now_unix: i64,
     activity: Vec<(String, u32, u32)>,
+    settings: &RecommendSettings,
 ) -> TasteProfile {
     let mut taste = TasteProfile::learn(profiled, kind, now_unix);
+    taste.weights = settings.weights;
     taste.apply_pick_activity(activity);
     taste.add_seen(
         history
@@ -217,20 +240,23 @@ fn personal_taste(
 /// with history metadata taken from `profiles` (a missing id counts as not
 /// profiled) and a caller-supplied candidate pool instead of catalog retrieval.
 /// Used by the offline evaluation; returns scores for inspection.
+#[allow(clippy::too_many_arguments)]
 pub fn rank_offline<T>(
     history: &[HistoryEntry],
     profiles: &HashMap<String, TitleProfile>,
     kind: ContentKind,
     now_unix: i64,
     activity: Vec<(String, u32, u32)>,
+    settings: &RecommendSettings,
     candidates: Vec<(TitleProfile, T)>,
     limit: usize,
 ) -> Vec<rank::Scored<T>> {
-    let profiled: Vec<_> = select_history(history, kind, now_unix)
+    let taste_history = settings.taste_history(history);
+    let profiled: Vec<_> = select_history(&taste_history, kind, now_unix)
         .into_iter()
         .filter_map(|e| Some((e.clone(), profiles.get(&e.imdb_id)?.clone())))
         .collect();
-    let taste = personal_taste(&profiled, history, kind, now_unix, activity);
+    let taste = personal_taste(&profiled, history, kind, now_unix, activity, settings);
     if taste.is_empty() {
         return Vec::new();
     }
@@ -588,8 +614,30 @@ impl Recommender {
         limit: usize,
         activity: Vec<(String, u32, u32)>,
     ) -> Vec<Recommendation> {
-        let profiled = self.history_profiles(history, kind, now_unix).await;
-        let taste = personal_taste(&profiled, history, kind, now_unix, activity);
+        self.for_you_with_settings(
+            kind,
+            history,
+            now_unix,
+            limit,
+            activity,
+            &RecommendSettings::default(),
+        )
+        .await
+    }
+
+    /// Personal picks shaped by the user's recommendation `settings`.
+    pub async fn for_you_with_settings(
+        &self,
+        kind: ContentKind,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        activity: Vec<(String, u32, u32)>,
+        settings: &RecommendSettings,
+    ) -> Vec<Recommendation> {
+        let taste_history = settings.taste_history(history);
+        let profiled = self.history_profiles(&taste_history, kind, now_unix).await;
+        let taste = personal_taste(&profiled, history, kind, now_unix, activity, settings);
         if taste.is_empty() {
             return Vec::new();
         }
