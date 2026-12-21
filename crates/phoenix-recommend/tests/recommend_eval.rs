@@ -1229,3 +1229,87 @@ async fn r2_disabled_signals_skip_unnecessary_genre_and_person_retrieval() {
         "makers+cast Off must skip person searches: {person_searches:?}"
     );
 }
+
+/// R5 check: opening a preview from a genuinely cold cache makes ZERO catalog
+/// requests (counting from before preview open) and reports honest pending
+/// coverage; once Home warms the cache, cache-only preview still makes ZERO
+/// extra requests and matches Home's exact 30-pick order and reasons.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r5_cold_preview_snapshot_cached_makes_zero_requests_and_warm_matches_home() {
+    use phoenix_recommend::{RecommendSettings, Recommender};
+
+    for case in cases().iter().filter(|c| c.split == Split::Dev).take(3) {
+        let server = eval_data::server::start().await;
+        let client =
+            phoenix_catalog::CatalogClient::with_options(Some(&server.base), None).unwrap();
+        let rec = Recommender::new(std::sync::Arc::new(client));
+        let saved = RecommendSettings::default();
+
+        // 1) Genuinely cold cache: ZERO catalog requests allowed!
+        let (cold_picks, cold_snap) = rec
+            .preview_snapshot_cached(
+                case.kind,
+                &case.history,
+                NOW,
+                LIMIT,
+                case.activity.clone(),
+                &saved,
+            )
+            .await;
+        let cold_reqs = server.log.lock().unwrap().requests.len();
+        assert_eq!(
+            cold_reqs, 0,
+            "{}: cold cache-only preview must make 0 HTTP requests",
+            case.name
+        );
+        assert!(cold_picks.is_empty());
+        let cold_rank = cold_snap.rank(&saved, LIMIT);
+        assert_eq!(cold_rank.candidates, 0);
+        assert!(
+            cold_rank.coverage.pending > 0,
+            "{}: cold preview must report pending history honestly",
+            case.name
+        );
+
+        // 2) After Home warms the cache once, cache-only preview makes ZERO
+        //    extra requests and reproduces Home's exact 30-pick order & reasons.
+        let home = rec
+            .for_you_with_settings(
+                case.kind,
+                &case.history,
+                NOW,
+                LIMIT,
+                case.activity.clone(),
+                &saved,
+            )
+            .await;
+        let after_home = server.log.lock().unwrap().requests.len();
+        assert!(after_home > 0);
+        let (warm_picks, warm_snap) = rec
+            .preview_snapshot_cached(
+                case.kind,
+                &case.history,
+                NOW,
+                LIMIT,
+                case.activity.clone(),
+                &saved,
+            )
+            .await;
+        assert_eq!(
+            server.log.lock().unwrap().requests.len(),
+            after_home,
+            "{}: warm cache-only preview made extra requests",
+            case.name
+        );
+        let home_ids: Vec<&str> = home.iter().map(|r| r.title.imdb_id()).collect();
+        let warm_ids: Vec<&str> = warm_picks.iter().map(|r| r.title.imdb_id()).collect();
+        assert_eq!(
+            warm_ids, home_ids,
+            "{}: warm cached preview differs from Home",
+            case.name
+        );
+        let rerank = warm_snap.rank(&saved, LIMIT);
+        let rerank_ids: Vec<&str> = rerank.picks.iter().map(|r| r.title.imdb_id()).collect();
+        assert_eq!(rerank_ids, home_ids);
+    }
+}

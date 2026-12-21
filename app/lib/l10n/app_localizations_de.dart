@@ -3331,6 +3331,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Noch keine Vorschläge. Schau oder favorisiere zuerst etwas.';
 
   @override
+  String get recPreviewCold =>
+      'Noch keine zwischengespeicherte Vorschau. Aktualisiere, um Kandidaten aus deinem Katalog zu laden.';
+
+  @override
+  String get recPreviewRefresh => 'Vorschau aktualisieren';
+
+  @override
   String get recApply => 'Übernehmen';
 
   @override

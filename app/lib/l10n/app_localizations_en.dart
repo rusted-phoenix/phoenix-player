@@ -3306,6 +3306,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'No picks yet. Watch or favorite something first.';
 
   @override
+  String get recPreviewCold =>
+      'No cached preview yet. Refresh to load candidates from your catalog.';
+
+  @override
+  String get recPreviewRefresh => 'Refresh preview';
+
+  @override
   String get recApply => 'Apply';
 
   @override

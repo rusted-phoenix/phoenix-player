@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../src/rust/api/recommendations.dart';
+import '../../../src/rust/frb_generated.dart' show RustLib;
+import '../../browse/application/library_providers.dart'
+    show recommendationFeedbackProvider, recommendationResetEpochProvider;
+import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
 import '../../diagnostics/application/error_report.dart';
 import '../data/recommendation_api.dart';
 
@@ -32,6 +36,18 @@ class RecEditorDirty extends Notifier<bool> {
 }
 
 final recEditorDirtyProvider = NotifierProvider<RecEditorDirty, bool>(RecEditorDirty.new);
+
+/// Tracks whether an Apply write is currently in flight so navigation waits.
+class RecEditorApplying extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setApplying(bool value) {
+    if (state != value) state = value;
+  }
+}
+
+final recEditorApplyingProvider = NotifierProvider<RecEditorApplying, bool>(RecEditorApplying.new);
 
 /// Which weights the editor shows.
 enum RecScope { shared, movies, shows }
@@ -148,6 +164,7 @@ class RecEditorState {
     this.previewShows = false,
     this.preview,
     this.baselineIds = const [],
+    this.historySummary,
     this.previewBusy = false,
     this.applying = false,
     this.notice,
@@ -164,6 +181,9 @@ class RecEditorState {
 
   /// Pick ids of the baseline preview (with saved settings) for diff badges.
   final List<String> baselineIds;
+
+  /// Asynchronously loaded O(pins) history summary counts for the section row.
+  final RecHistorySummary? historySummary;
   final bool previewBusy;
   final bool applying;
 
@@ -197,6 +217,7 @@ class RecEditorState {
     bool? previewShows,
     RecPreview? Function()? preview,
     List<String>? baselineIds,
+    RecHistorySummary? Function()? historySummary,
     bool? previewBusy,
     bool? applying,
     String? Function()? notice,
@@ -208,6 +229,7 @@ class RecEditorState {
     previewShows: previewShows ?? this.previewShows,
     preview: preview == null ? this.preview : preview(),
     baselineIds: baselineIds ?? this.baselineIds,
+    historySummary: historySummary == null ? this.historySummary : historySummary(),
     previewBusy: previewBusy ?? this.previewBusy,
     applying: applying ?? this.applying,
     notice: notice == null ? this.notice : notice(),
@@ -216,43 +238,97 @@ class RecEditorState {
 }
 
 /// Drives Settings → Recommendations: edits stay a draft until Apply; the
-/// preview re-ranks Home's frozen candidates (latest request wins, nothing is
-/// saved or recorded by it).
+/// preview re-ranks Home's frozen cached candidates (latest request wins,
+/// bounded concurrency, zero automatic network calls, nothing saved or
+/// recorded by it).
 class RecommendationEditor extends Notifier<RecEditorState> {
   static const debounce = Duration(milliseconds: 250);
 
   // Read once in build: a Ref can't be used inside onDispose.
   late RecommendationApi _api;
   late RecEditorDirty _dirtyFlag;
+  late RecEditorApplying _applyingFlag;
+  void Function()? _releaseKeepAlive;
   Timer? _timer;
+  int _openEpoch = 0;
   int _request = 0;
+  int _summaryEpoch = 0;
   int? _handle;
   bool _handleShows = false;
+  bool _rerankInFlight = false;
+  bool _rerankQueued = false;
+  bool _retryingExpired = false;
   bool _disposed = false;
+
+  void _syncLifecycleFlags({required bool dirty, required bool applying}) {
+    _dirtyFlag.setDirty(dirty);
+    _applyingFlag.setApplying(applying);
+    if (dirty || applying) {
+      _releaseKeepAlive ??= ref.keepAlive().close;
+    } else {
+      _releaseKeepAlive?.call();
+      _releaseKeepAlive = null;
+    }
+  }
 
   @override
   RecEditorState build() {
     _disposed = false;
+    _openEpoch = 0;
+    _request = 0;
+    _summaryEpoch = 0;
+    _rerankInFlight = false;
+    _rerankQueued = false;
+    _retryingExpired = false;
     _api = ref.read(recommendationApiProvider);
     _dirtyFlag = ref.read(recEditorDirtyProvider.notifier);
+    _applyingFlag = ref.read(recEditorApplyingProvider.notifier);
+    if (RustLib.instance.initialized) {
+      ref.listen(recommendationFeedbackProvider, (_, _) => invalidatePreview());
+      ref.listen(recommendationResetEpochProvider, (_, _) => invalidatePreview());
+      ref.listen(usesTmdbProvider, (_, _) => invalidatePreview());
+    }
     ref.onDispose(() {
       _disposed = true;
+      _openEpoch++;
+      _request++;
+      _summaryEpoch++;
       _timer?.cancel();
+      _timer = null;
+      _rerankInFlight = false;
+      _rerankQueued = false;
       final h = _handle;
       if (h != null) _api.end(h);
       _handle = null;
+      _releaseKeepAlive?.call();
+      _releaseKeepAlive = null;
       Future.microtask(() {
         if (_dirtyFlag.ref.mounted) _dirtyFlag.setDirty(false);
+        if (_applyingFlag.ref.mounted) _applyingFlag.setApplying(false);
       });
     });
     try {
       final info = _api.settings();
-      Future.microtask(() => _openPreview(false));
+      Future.microtask(() {
+        if (_disposed) return;
+        unawaited(_openPreview(false, allowNetwork: false));
+        unawaited(_loadHistorySummary(info.saved));
+      });
       return RecEditorState(info: info, draft: info.saved);
     } catch (e) {
       logError('recommendation_settings', e);
       return RecEditorState(loadError: e);
     }
+  }
+
+  /// Drops any stale preview content and re-opens strictly from local caches
+  /// (called when hidden titles, reset epoch, or metadata provider changes).
+  void invalidatePreview() {
+    if (_disposed) return;
+    state = state.copyWith(preview: () => null, baselineIds: const []);
+    unawaited(_openPreview(state.previewShows, allowNetwork: false));
+    final d = state.draft;
+    if (d != null) unawaited(_loadHistorySummary(d));
   }
 
   void setScope(RecScope scope) => state = state.copyWith(scope: scope);
@@ -267,20 +343,20 @@ class RecommendationEditor extends Notifier<RecEditorState> {
 
   void setIntoMovies(int level) {
     final d = state.draft;
-    if (d == null) return;
+    if (d == null || state.applying) return;
     _setDraft(_withPrefs(d, intoMovies: level));
   }
 
   void setIntoShows(int level) {
     final d = state.draft;
-    if (d == null) return;
+    if (d == null || state.applying) return;
     _setDraft(_withPrefs(d, intoShows: level));
   }
 
   /// Sets one title's history choice in the unsaved draft (`normal`, `pin`, or `ignore`).
   void setTitleAction(String imdbId, String action) {
     final d = state.draft;
-    if (d == null) return;
+    if (d == null || state.applying) return;
     final id = imdbId.trim();
     if (id.isEmpty) return;
     final pinned = [for (final p in d.pinned) if (p != id) p];
@@ -292,11 +368,14 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       ignored.add(id);
       ignored.sort();
     }
-    _setDraft(_withPrefs(d, pinned: pinned, ignored: ignored));
+    final next = _withPrefs(d, pinned: pinned, ignored: ignored);
+    _setDraft(next);
+    unawaited(_loadHistorySummary(next));
   }
 
-  /// Queries the local library history against the current draft's pins/ignores.
-  RecHistoryPage history({
+  /// Queries the local library history asynchronously against the current
+  /// draft's pins/ignores.
+  Future<RecHistoryPage> history({
     String query = '',
     String kind = 'all',
     String action = 'all',
@@ -315,13 +394,25 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     );
   }
 
-  /// Re-opens the frozen preview snapshot from current local caches/Home state.
-  Future<void> refreshPreview() => _openPreview(state.previewShows);
+  Future<void> _loadHistorySummary(RecPreferences draft) async {
+    final epoch = ++_summaryEpoch;
+    try {
+      final sum = await _api.historySummary(draftPinned: draft.pinned, draftIgnored: draft.ignored);
+      if (_disposed || epoch != _summaryEpoch) return;
+      state = state.copyWith(historySummary: () => sum);
+    } catch (_) {
+      // Summary is non-fatal; counts refresh when the History editor opens.
+    }
+  }
+
+  /// Explicitly refreshes the frozen preview snapshot from the catalog (the
+  /// ONLY path allowed to issue network requests when caches are cold).
+  Future<void> refreshPreview() => _openPreview(state.previewShows, allowNetwork: true);
 
   /// Makes the current movies / series scope follow shared again.
   void followShared() {
     final d = state.draft;
-    if (d == null) return;
+    if (d == null || state.applying) return;
     switch (state.scope) {
       case RecScope.shared:
         return;
@@ -334,7 +425,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
 
   void _editScope(RecWeights Function(RecWeights) edit) {
     final d = state.draft;
-    if (d == null) return;
+    if (d == null || state.applying) return;
     final next = edit(scopeWeights(d, state.scope));
     _setDraft(switch (state.scope) {
       RecScope.shared => _withPrefs(d, shared: next),
@@ -346,72 +437,117 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   /// Stages the defaults (weights, per-kind overrides, pins, ignores); Apply saves them.
   void restoreDefaults() {
     final i = state.info;
-    if (i == null) return;
-    _setDraft(_withPrefs(i.defaults, revision: i.saved.revision), notice: 'restored');
+    if (i == null || state.applying) return;
+    final next = _withPrefs(i.defaults, revision: i.saved.revision);
+    _setDraft(next, notice: 'restored');
+    unawaited(_loadHistorySummary(next));
   }
 
-  /// Drops the draft (nothing is written).
+  /// Drops the draft (nothing is written) and releases the keep-alive hold.
   void cancel() {
     final i = state.info;
-    if (i == null) return;
+    if (i == null || state.applying) return;
     _setDraft(i.saved);
+    unawaited(_loadHistorySummary(i.saved));
+  }
+
+  /// Discards unsaved edits when leaving Settings after user confirmation.
+  void discard() {
+    final i = state.info;
+    _timer?.cancel();
+    _timer = null;
+    _request++;
+    _rerankQueued = false;
+    if (i != null && !_disposed) {
+      state = state.copyWith(draft: i.saved, notice: () => null);
+    }
+    _syncLifecycleFlags(dirty: false, applying: false);
   }
 
   void _setDraft(RecPreferences draft, {String? notice}) {
+    _request++;
     state = state.copyWith(draft: draft, notice: () => notice);
-    _dirtyFlag.setDirty(state.dirty);
+    _syncLifecycleFlags(dirty: state.dirty, applying: state.applying);
     _schedulePreview();
   }
 
-  /// Shows series (or movie) picks in the preview.
+  /// Shows series (or movie) picks in the preview (cache-only, zero requests).
   Future<void> setPreviewShows(bool shows) async {
     if (shows == state.previewShows && _handle != null) return;
     state = state.copyWith(previewShows: shows, preview: () => null, baselineIds: const []);
-    await _openPreview(shows);
+    await _openPreview(shows, allowNetwork: false);
   }
 
-  Future<void> _openPreview(bool shows) async {
+  Future<void> _openPreview(bool shows, {required bool allowNetwork}) async {
+    final epoch = ++_openEpoch;
+    _request++;
+    _timer?.cancel();
+    _timer = null;
+    _rerankQueued = false;
     final old = _handle;
     _handle = null;
     if (old != null) _api.end(old);
     state = state.copyWith(previewBusy: true);
     try {
-      final p = await _api.begin(isShow: shows);
-      if (_disposed) {
-        _api.end(p.handle);
+      final p = await _api.begin(isShow: shows, allowNetwork: allowNetwork);
+      if (_disposed || epoch != _openEpoch || state.previewShows != shows) {
+        if (p.handle != 0) _api.end(p.handle);
         return;
       }
-      if (state.previewShows != shows) {
-        _api.end(p.handle); // the user switched while this was opening
+      if (p.status == 'expired') {
+        if (p.handle != 0) _api.end(p.handle);
+        state = state.copyWith(preview: () => null, baselineIds: const [], previewBusy: false);
         return;
       }
       _handle = p.handle;
       _handleShows = shows;
+      _retryingExpired = false;
       final baseline = [for (final pick in p.picks) previewPickId(pick)];
       state = state.copyWith(preview: () => p, baselineIds: baseline, previewBusy: false);
       if (state.dirty) _schedulePreview(now: true);
     } catch (e) {
       logError('recommendation_preview', e);
-      if (!_disposed) state = state.copyWith(previewBusy: false, notice: () => 'error');
+      if (!_disposed && epoch == _openEpoch) {
+        state = state.copyWith(previewBusy: false, notice: () => 'error');
+      }
     }
   }
 
   void _schedulePreview({bool now = false}) {
     _timer?.cancel();
-    _timer = Timer(now ? Duration.zero : debounce, _runPreview);
+    _timer = Timer(now ? Duration.zero : debounce, _triggerPreview);
+  }
+
+  void _triggerPreview() {
+    if (_disposed) return;
+    if (_rerankInFlight) {
+      _rerankQueued = true;
+      return;
+    }
+    unawaited(_runPreview());
   }
 
   Future<void> _runPreview() async {
     final handle = _handle, draft = state.draft;
     if (handle == null || draft == null || _disposed) return;
+    final epoch = _openEpoch;
     final request = ++_request;
     final shows = _handleShows;
+    _rerankInFlight = true;
+    _rerankQueued = false;
     state = state.copyWith(previewBusy: true);
     try {
       final p = await _api.preview(handle, draft, request);
-      if (_disposed || request != _request || shows != state.previewShows) return;
+      if (_disposed || epoch != _openEpoch || handle != _handle || request != _request || shows != state.previewShows) {
+        return;
+      }
       if (p.status == 'expired') {
-        await _openPreview(state.previewShows);
+        if (!_retryingExpired) {
+          _retryingExpired = true;
+          await _openPreview(state.previewShows, allowNetwork: false);
+        } else {
+          state = state.copyWith(preview: () => null, previewBusy: false);
+        }
         return;
       }
       state = state.copyWith(
@@ -421,8 +557,14 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       );
     } catch (e) {
       logError('recommendation_preview', e);
-      if (!_disposed && request == _request) {
+      if (!_disposed && epoch == _openEpoch && handle == _handle && request == _request) {
         state = state.copyWith(previewBusy: false, notice: () => 'error');
+      }
+    } finally {
+      _rerankInFlight = false;
+      if (!_disposed && _rerankQueued) {
+        _rerankQueued = false;
+        unawaited(_runPreview());
       }
     }
   }
@@ -432,7 +574,14 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   Future<void> apply() async {
     final i = state.info, d = state.draft;
     if (i == null || d == null || state.applying) return;
+    // Invalidate any pending debounced/in-flight draft preview right away so a
+    // late response from the old handle can never overwrite the applied state.
+    _timer?.cancel();
+    _timer = null;
+    _request++;
+    _rerankQueued = false;
     state = state.copyWith(applying: true, notice: () => null);
+    _syncLifecycleFlags(dirty: state.dirty, applying: true);
     try {
       final out = await _api.apply(i.saved.revision, d);
       if (_disposed) return;
@@ -440,24 +589,31 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       switch (out.status) {
         case 'saved':
           state = state.copyWith(info: info, draft: out.current, applying: false, notice: () => 'saved');
-          _dirtyFlag.setDirty(false);
+          _syncLifecycleFlags(dirty: false, applying: false);
           ref.read(recommendationPreferencesRevisionProvider.notifier).bump();
-          // The saved settings are now the baseline; re-open so the preview
-          // shows what Home will show.
-          unawaited(_openPreview(state.previewShows));
+          unawaited(_loadHistorySummary(out.current));
+          // Re-open strictly from local cache so the saved settings become the
+          // new baseline without firing extra network requests.
+          unawaited(_openPreview(state.previewShows, allowNetwork: false));
         case 'conflict':
+          final merged = _withPrefs(d, revision: out.current.revision);
           state = state.copyWith(
             info: info,
-            draft: _withPrefs(d, revision: out.current.revision),
+            draft: merged,
             applying: false,
             notice: () => 'conflict',
           );
+          _syncLifecycleFlags(dirty: state.dirty, applying: false);
         default:
           state = state.copyWith(applying: false, notice: () => out.code ?? out.status);
+          _syncLifecycleFlags(dirty: state.dirty, applying: false);
       }
     } catch (e) {
       logError('recommendation_apply', e);
-      if (!_disposed) state = state.copyWith(applying: false, notice: () => 'error');
+      if (!_disposed) {
+        state = state.copyWith(applying: false, notice: () => 'error');
+        _syncLifecycleFlags(dirty: state.dirty, applying: false);
+      }
     }
   }
 

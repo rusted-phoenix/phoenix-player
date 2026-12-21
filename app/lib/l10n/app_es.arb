@@ -909,6 +909,8 @@
   "recPreview": "Vista previa",
   "recPreviewHint": "Reordena los títulos que Inicio ya encontró. Después de aplicar, Inicio puede encontrar otros.",
   "recPreviewEmpty": "Aún no hay recomendaciones. Primero mira o marca algo como favorito.",
+  "recPreviewCold": "Aún no hay una vista previa en caché. Actualiza para cargar candidatos del catálogo.",
+  "recPreviewRefresh": "Actualizar vista previa",
   "recApply": "Aplicar",
   "recRestoreDefaults": "Restablecer valores",
   "recNoticeSaved": "Guardado. Inicio usa ahora estos ajustes.",

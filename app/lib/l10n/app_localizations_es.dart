@@ -3341,6 +3341,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Aún no hay recomendaciones. Primero mira o marca algo como favorito.';
 
   @override
+  String get recPreviewCold =>
+      'Aún no hay una vista previa en caché. Actualiza para cargar candidatos del catálogo.';
+
+  @override
+  String get recPreviewRefresh => 'Actualizar vista previa';
+
+  @override
   String get recApply => 'Aplicar';
 
   @override

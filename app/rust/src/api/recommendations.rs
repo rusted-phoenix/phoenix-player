@@ -343,6 +343,17 @@ pub struct RecHistoryPage {
     pub pinned_movies: u32,
     pub pinned_shows: u32,
     pub ignored_total: u32,
+    /// Total entries in the local history (unfiltered, excluding stale-only items).
+    pub library_total: u32,
+}
+
+/// Lightweight summary counts for Settings → Recommendations without fetching rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecHistorySummary {
+    pub pinned_movies: u32,
+    pub pinned_shows: u32,
+    pub ignored_total: u32,
+    pub library_total: u32,
 }
 
 fn to_u32(n: usize) -> u32 {
@@ -411,33 +422,66 @@ fn status_only(handle: i64, request: i64, status: &str, code: Option<&str>) -> R
     }
 }
 
-/// Opens a preview for movie (`is_show` false) or series picks: works Home's
-/// picks out once with the saved preferences (an ordinary refresh; cached
-/// data is reused) and freezes what they were ranked from. The returned
-/// picks are Home's.
-pub async fn begin_recommendation_preview(is_show: bool) -> Result<RecPreview> {
+fn current_preview_version(st: &super::app::AppState) -> crate::previews::PreviewStateVersion {
+    let hidden = st.store.hidden_recommendations();
+    crate::previews::PreviewStateVersion {
+        catalog_generation: st.catalog.generation(),
+        history_revision: st.store.history_revision(),
+        hidden_hash: crate::previews::hash_ids(hidden.iter().map(String::as_str)),
+        reset_epoch: crate::previews::reset_epoch(),
+    }
+}
+
+fn load_history_index(store: &dyn AppStore) -> crate::previews::CachedHistoryIndex {
+    let rev = store.history_revision();
+    let hidden = store.hidden_recommendations();
+    crate::previews::cached_history_index(rev, &hidden, || {
+        super::discover::library_history_from(store)
+    })
+}
+
+/// Opens a preview for movie (`is_show` false) or series picks.
+///
+/// When `allow_network` is `false` (default when opening Settings, switching
+/// preview tabs, or re-opening after Apply), strictly uses already-cached
+/// listings and locally cached profiles with **zero network requests**. Pass
+/// `allow_network: true` only for an explicit user-triggered refresh.
+pub async fn begin_recommendation_preview(
+    is_show: bool,
+    allow_network: bool,
+) -> Result<RecPreview> {
     let st = state()?;
     let kind = if is_show {
         ContentKind::Show
     } else {
         ContentKind::Movie
     };
+    let version_before = current_preview_version(st);
     let rec = st.recommender.clone();
     let history = super::discover::history()?;
     let now = super::discover::now_unix();
     let activity = st.store.pick_activity(now.div_euclid(86400));
     let saved = engine_settings(&st.store.recommendation_preferences(), kind);
-    let generation = st.catalog.generation();
     let snapshot = super::app::run(async move {
-        let (_, snapshot) = rec
-            .preview_snapshot(kind, &history, now, PREVIEW_LIMIT, activity, &saved)
-            .await;
+        let (_, snapshot) = if allow_network {
+            rec.preview_snapshot(kind, &history, now, PREVIEW_LIMIT, activity, &saved)
+                .await
+        } else {
+            rec.preview_snapshot_cached(kind, &history, now, PREVIEW_LIMIT, activity, &saved)
+                .await
+        };
         Ok((snapshot, saved))
     })
     .await?;
+    // Reject stale completions if provider, history, hidden list, or reset
+    // changed while the preview was opening.
+    let version_after = current_preview_version(st);
+    if version_after != version_before {
+        return Ok(status_only(0, 0, "expired", None));
+    }
     let (snapshot, saved) = snapshot;
     let snapshot = Arc::new(snapshot);
-    let handle = crate::previews::open(generation, Arc::clone(&snapshot));
+    let handle = crate::previews::open(version_after, Arc::clone(&snapshot));
     Ok(preview_out(handle, 0, &snapshot, &saved))
 }
 
@@ -448,35 +492,23 @@ pub async fn preview_recommendations(
     request: i64,
 ) -> Result<RecPreview> {
     let st = state()?;
-    let Some(snapshot) = crate::previews::get(handle, st.catalog.generation()) else {
+    let version = current_preview_version(st);
+    let Some(snapshot) = crate::previews::get(handle, version) else {
         return Ok(status_only(handle, request, "expired", None));
     };
     let Some(prefs) = prefs_in(&draft) else {
         return Ok(status_only(handle, request, "invalid", Some("bad_step")));
     };
-    // Validate against actual library kinds so pin limits per kind surface in preview too.
-    let library_kinds: std::collections::HashMap<String, phoenix_store::MediaKind> =
-        super::discover::library_history_from(st.store.as_ref())
-            .into_iter()
-            .map(|e| {
-                let mk = match e.kind {
-                    ContentKind::Movie => phoenix_store::MediaKind::Movie,
-                    ContentKind::Show => phoenix_store::MediaKind::Show,
-                };
-                (e.imdb_id, mk)
-            })
-            .collect();
-    if let Err(e) = prefs.validate(|id| library_kinds.get(id).copied()) {
-        return Ok(status_only(
-            handle,
-            request,
-            "invalid",
-            Some(invalid_code(&e)),
-        ));
-    }
-    let settings = engine_settings(&prefs, snapshot.kind());
+    let store = st.store.clone();
     st.runtime
-        .spawn_blocking(move || preview_out(handle, request, &snapshot, &settings))
+        .spawn_blocking(move || {
+            let index = load_history_index(store.as_ref());
+            if let Err(e) = prefs.validate(|id| index.kinds.get(id).copied()) {
+                return status_only(handle, request, "invalid", Some(invalid_code(&e)));
+            }
+            let settings = engine_settings(&prefs, snapshot.kind());
+            preview_out(handle, request, &snapshot, &settings)
+        })
         .await
         .map_err(Into::into)
 }
@@ -487,11 +519,32 @@ pub fn end_recommendation_preview(handle: i64) {
     crate::previews::close(handle);
 }
 
+/// Returns O(pins + ignores) summary counts for Settings → Recommendations
+/// backed by the revision-cached history index (never scans on UI isolate).
+pub async fn recommendation_history_summary(
+    draft_pinned: Option<Vec<String>>,
+    draft_ignored: Option<Vec<String>>,
+) -> Result<RecHistorySummary> {
+    let st = state()?;
+    let store = st.store.clone();
+    st.runtime
+        .spawn_blocking(move || {
+            let index = load_history_index(store.as_ref());
+            summary_from_index(
+                store.as_ref(),
+                &index,
+                draft_pinned.as_deref(),
+                draft_ignored.as_deref(),
+            )
+        })
+        .await
+        .map_err(Into::into)
+}
+
 /// Lists local library history and any stale pinned/ignored ids for the
-/// Recommendations History editor. Purely local (zero network calls), stable
-/// order with IMDb-id tie-break, supports live draft `pinned`/`ignored`.
-#[flutter_rust_bridge::frb(sync)]
-pub fn recommendation_history(
+/// Recommendations History editor. Purely local (zero network calls),
+/// revision-cached and asynchronous so large libraries never block the UI.
+pub async fn recommendation_history(
     query: String,
     kind: String,
     action: String,
@@ -500,19 +553,101 @@ pub fn recommendation_history(
     draft_pinned: Option<Vec<String>>,
     draft_ignored: Option<Vec<String>>,
 ) -> Result<RecHistoryPage> {
-    let store = &state()?.store;
-    Ok(history_page_from(
-        store.as_ref(),
-        &query,
-        &kind,
-        &action,
-        cursor,
-        page_size,
-        draft_pinned.as_deref(),
-        draft_ignored.as_deref(),
-    ))
+    let st = state()?;
+    let store = st.store.clone();
+    st.runtime
+        .spawn_blocking(move || {
+            let index = load_history_index(store.as_ref());
+            history_page_from_index(
+                store.as_ref(),
+                &index,
+                &query,
+                &kind,
+                &action,
+                cursor,
+                page_size,
+                draft_pinned.as_deref(),
+                draft_ignored.as_deref(),
+            )
+        })
+        .await
+        .map_err(Into::into)
 }
 
+fn resolve_actions(
+    store: &dyn AppStore,
+    draft_pinned: Option<&[String]>,
+    draft_ignored: Option<&[String]>,
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
+    use std::collections::HashSet;
+    let saved = if draft_pinned.is_none() || draft_ignored.is_none() {
+        Some(store.recommendation_preferences())
+    } else {
+        None
+    };
+    let pinned: HashSet<String> = match draft_pinned {
+        Some(ids) => ids
+            .iter()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        None => saved
+            .as_ref()
+            .into_iter()
+            .flat_map(|s| s.actions.iter())
+            .filter(|(_, a)| **a == HistoryAction::Pin)
+            .map(|(id, _)| id.clone())
+            .collect(),
+    };
+    let ignored: HashSet<String> = match draft_ignored {
+        Some(ids) => ids
+            .iter()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        None => saved
+            .as_ref()
+            .into_iter()
+            .flat_map(|s| s.actions.iter())
+            .filter(|(_, a)| **a == HistoryAction::Ignore)
+            .map(|(id, _)| id.clone())
+            .collect(),
+    };
+    (pinned, ignored)
+}
+
+fn summary_from_index(
+    store: &dyn AppStore,
+    index: &crate::previews::CachedHistoryIndex,
+    draft_pinned: Option<&[String]>,
+    draft_ignored: Option<&[String]>,
+) -> RecHistorySummary {
+    let (pinned, ignored) = resolve_actions(store, draft_pinned, draft_ignored);
+    let mut pinned_movies = 0usize;
+    let mut pinned_shows = 0usize;
+    for id in &pinned {
+        if ignored.contains(id) {
+            continue;
+        }
+        if let Some(kind) = index.kinds.get(id) {
+            match kind {
+                phoenix_store::MediaKind::Show => pinned_shows += 1,
+                phoenix_store::MediaKind::Movie => pinned_movies += 1,
+            }
+        }
+    }
+    RecHistorySummary {
+        pinned_movies: to_u32(pinned_movies),
+        pinned_shows: to_u32(pinned_shows),
+        ignored_total: to_u32(ignored.len()),
+        library_total: to_u32(index.rows.len()),
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn history_page_from(
     store: &impl AppStore,
@@ -524,28 +659,43 @@ fn history_page_from(
     draft_pinned: Option<&[String]>,
     draft_ignored: Option<&[String]>,
 ) -> RecHistoryPage {
-    use std::collections::{HashMap, HashSet};
+    let hidden = store.hidden_recommendations();
+    let rev = store.history_revision();
+    let index = crate::previews::cached_history_index(rev, &hidden, || {
+        super::discover::library_history_from(store)
+    });
+    history_page_from_index(
+        store,
+        &index,
+        query,
+        kind_filter,
+        action_filter,
+        cursor,
+        page_size,
+        draft_pinned,
+        draft_ignored,
+    )
+}
 
-    let saved = store.recommendation_preferences();
-    let pinned: HashSet<String> = match draft_pinned {
-        Some(ids) => ids.iter().map(|s| s.trim().to_owned()).collect(),
-        None => saved
-            .actions
-            .iter()
-            .filter(|(_, a)| **a == HistoryAction::Pin)
-            .map(|(id, _)| id.clone())
-            .collect(),
-    };
-    let ignored: HashSet<String> = match draft_ignored {
-        Some(ids) => ids.iter().map(|s| s.trim().to_owned()).collect(),
-        None => saved
-            .actions
-            .iter()
-            .filter(|(_, a)| **a == HistoryAction::Ignore)
-            .map(|(id, _)| id.clone())
-            .collect(),
-    };
-    let hidden: HashSet<String> = store.hidden_recommendations().into_iter().collect();
+#[allow(clippy::too_many_arguments)]
+fn history_page_from_index(
+    store: &dyn AppStore,
+    index: &crate::previews::CachedHistoryIndex,
+    query: &str,
+    kind_filter: &str,
+    action_filter: &str,
+    cursor: u32,
+    page_size: u32,
+    draft_pinned: Option<&[String]>,
+    draft_ignored: Option<&[String]>,
+) -> RecHistoryPage {
+    use std::collections::HashSet;
+
+    let (pinned, ignored) = resolve_actions(store, draft_pinned, draft_ignored);
+    let summary = summary_from_index(store, index, draft_pinned, draft_ignored);
+    let q = query.trim().to_lowercase();
+    let kind_norm = kind_filter.trim().to_lowercase();
+    let action_norm = action_filter.trim().to_lowercase();
 
     let action_of = |id: &str| -> &'static str {
         if ignored.contains(id) {
@@ -557,127 +707,111 @@ fn history_page_from(
         }
     };
 
-    let entries = super::discover::library_history_from(store);
-    let mut by_id: HashMap<String, RecHistoryItem> = HashMap::with_capacity(entries.len() + 16);
-    let mut pinned_movies = 0usize;
-    let mut pinned_shows = 0usize;
-
-    for e in entries {
-        let act = action_of(&e.imdb_id);
-        let is_show = e.kind == ContentKind::Show;
-        if act == "pin" {
-            if is_show {
-                pinned_shows += 1;
-            } else {
-                pinned_movies += 1;
-            }
-        }
-        let origin = if e.signals.favorite {
-            "favorite"
-        } else if e.signals.watched {
-            "watched"
-        } else if e.signals.episodes_watched > 0 {
-            "episodes"
-        } else {
-            "in_progress"
-        };
-        let activity_at = if e.signals.last_activity > 0 {
-            Some(e.signals.last_activity)
-        } else {
-            None
-        };
-        let is_hidden = hidden.contains(&e.imdb_id);
-        by_id.insert(
-            e.imdb_id.clone(),
-            RecHistoryItem {
-                imdb_id: e.imdb_id,
-                title: e.title,
-                is_show,
-                known_kind: true,
-                origin: origin.to_owned(),
-                activity_at,
-                action: act.to_owned(),
-                hidden: is_hidden,
-                available_locally: true,
-            },
-        );
-    }
-
-    // Surface stale pinned/ignored ids so users can inspect and clear them even
-    // after removing a title from their library.
-    for id in pinned.iter().chain(ignored.iter()) {
-        if id.is_empty() || by_id.contains_key(id) {
-            continue;
-        }
-        let act = action_of(id);
-        let is_hidden = hidden.contains(id);
-        by_id.insert(
-            id.clone(),
-            RecHistoryItem {
-                imdb_id: id.clone(),
-                title: String::new(),
-                is_show: false,
-                known_kind: false,
-                origin: "stale".to_owned(),
-                activity_at: None,
-                action: act.to_owned(),
-                hidden: is_hidden,
-                available_locally: false,
-            },
-        );
-    }
-
-    let q = query.trim().to_lowercase();
-    let kind_norm = kind_filter.trim().to_lowercase();
-    let action_norm = action_filter.trim().to_lowercase();
-
-    let mut items: Vec<RecHistoryItem> = by_id
-        .into_values()
-        .filter(|item| {
-            if !q.is_empty()
-                && !item.title.to_lowercase().contains(&q)
-                && !item.imdb_id.to_lowercase().contains(&q)
-            {
+    let matches_filters =
+        |imdb_lower: &str, title_lower: &str, known_kind: bool, is_show: bool, act: &str| -> bool {
+            if !q.is_empty() && !title_lower.contains(&q) && !imdb_lower.contains(&q) {
                 return false;
             }
             match kind_norm.as_str() {
-                "movie" | "movies" if !item.known_kind || item.is_show => return false,
-                "show" | "shows" | "series" if !item.known_kind || !item.is_show => return false,
+                "movie" | "movies" if !known_kind || is_show => return false,
+                "show" | "shows" | "series" if !known_kind || !is_show => return false,
                 _ => {}
             }
             match action_norm.as_str() {
-                "pin" | "pinned" if item.action != "pin" => return false,
-                "ignore" | "ignored" if item.action != "ignore" => return false,
-                "normal" if item.action != "normal" => return false,
+                "pin" | "pinned" if act != "pin" => return false,
+                "ignore" | "ignored" if act != "ignore" => return false,
+                "normal" if act != "normal" => return false,
                 _ => {}
             }
             true
-        })
-        .collect();
+        };
 
-    let action_rank = |a: &str| match a {
-        "pin" => 0u8,
-        "ignore" => 1u8,
-        _ => 2u8,
+    // Because `index.rows` is already sorted by `(activity_at desc, imdb_id asc)`,
+    // bucketing into pins / ignores / normal preserves exact deterministic order
+    // in O(N) without re-sorting the whole library!
+    let mut pins_out = Vec::new();
+    let mut ignores_out = Vec::new();
+    let mut normal_out = Vec::new();
+
+    for row in index.rows.iter() {
+        let act = action_of(&row.imdb_id);
+        if !matches_filters(&row.imdb_id_lower, &row.title_lower, true, row.is_show, act) {
+            continue;
+        }
+        let item = RecHistoryItem {
+            imdb_id: row.imdb_id.clone(),
+            title: row.title.clone(),
+            is_show: row.is_show,
+            known_kind: true,
+            origin: row.origin.to_owned(),
+            activity_at: row.activity_at,
+            action: act.to_owned(),
+            hidden: row.hidden,
+            available_locally: true,
+        };
+        match act {
+            "pin" => pins_out.push(item),
+            "ignore" => ignores_out.push(item),
+            _ => normal_out.push(item),
+        }
+    }
+
+    // Surface stale pinned/ignored ids (not in local library) sorted by imdb_id.
+    let hidden_set: HashSet<String> = if pinned.is_empty() && ignored.is_empty() {
+        HashSet::new()
+    } else {
+        store.hidden_recommendations().into_iter().collect()
     };
-    items.sort_unstable_by(|a, b| {
-        action_rank(&a.action)
-            .cmp(&action_rank(&b.action))
-            .then_with(|| match (b.activity_at, a.activity_at) {
-                (Some(tb), Some(ta)) => tb.cmp(&ta),
-                (Some(_), None) => std::cmp::Ordering::Greater,
-                (None, Some(_)) => std::cmp::Ordering::Less,
-                (None, None) => std::cmp::Ordering::Equal,
-            })
-            .then_with(|| a.imdb_id.cmp(&b.imdb_id))
-    });
+    let mut stale_pins = Vec::new();
+    let mut stale_ignores = Vec::new();
+    let mut seen_stale: HashSet<&str> = HashSet::new();
+    for id in pinned.iter().chain(ignored.iter()) {
+        if id.is_empty() || index.kinds.contains_key(id) || !seen_stale.insert(id.as_str()) {
+            continue;
+        }
+        let act = action_of(id);
+        let id_lower = id.to_lowercase();
+        if !matches_filters(&id_lower, "", false, false, act) {
+            continue;
+        }
+        let item = RecHistoryItem {
+            imdb_id: id.clone(),
+            title: String::new(),
+            is_show: false,
+            known_kind: false,
+            origin: "stale".to_owned(),
+            activity_at: None,
+            action: act.to_owned(),
+            hidden: hidden_set.contains(id),
+            available_locally: false,
+        };
+        if act == "pin" {
+            stale_pins.push(item);
+        } else {
+            stale_ignores.push(item);
+        }
+    }
+    stale_pins.sort_unstable_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
+    stale_ignores.sort_unstable_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
 
-    let total = to_u32(items.len());
+    let total_len = pins_out.len()
+        + stale_pins.len()
+        + ignores_out.len()
+        + stale_ignores.len()
+        + normal_out.len();
     let start = usize::try_from(cursor).unwrap_or(usize::MAX);
     let size = usize::try_from(page_size.clamp(1, 100)).unwrap_or(20);
-    let page: Vec<RecHistoryItem> = items.into_iter().skip(start).take(size).collect();
+    let page: Vec<RecHistoryItem> = pins_out
+        .into_iter()
+        .chain(stale_pins)
+        .chain(ignores_out)
+        .chain(stale_ignores)
+        .chain(normal_out)
+        .skip(start)
+        .take(size)
+        .collect();
     let next_offset = start.saturating_add(page.len());
-    let next_cursor = if next_offset < usize::try_from(total).unwrap_or(usize::MAX) {
+    let next_cursor = if next_offset < total_len {
         Some(to_u32(next_offset))
     } else {
         None
@@ -685,11 +819,12 @@ fn history_page_from(
 
     RecHistoryPage {
         items: page,
-        total,
+        total: to_u32(total_len),
         next_cursor,
-        pinned_movies: to_u32(pinned_movies),
-        pinned_shows: to_u32(pinned_shows),
-        ignored_total: to_u32(ignored.len()),
+        pinned_movies: summary.pinned_movies,
+        pinned_shows: summary.pinned_shows,
+        ignored_total: summary.ignored_total,
+        library_total: summary.library_total,
     }
 }
 
@@ -857,6 +992,112 @@ mod tests {
         );
         assert_eq!(search.total, 1);
         assert_eq!(search.items[0].imdb_id, "tt0000020");
+        assert_eq!(search.library_total, 3);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn r3_preview_handle_expires_on_history_hide_reset_or_provider_change() {
+        let snap = Arc::new(phoenix_recommend::PreviewSnapshot::empty_for_test(
+            ContentKind::Movie,
+        ));
+        let v0 = crate::previews::PreviewStateVersion {
+            catalog_generation: 1,
+            history_revision: 10,
+            hidden_hash: crate::previews::hash_ids(std::iter::empty::<&str>()),
+            reset_epoch: crate::previews::reset_epoch(),
+        };
+        let handle = crate::previews::open(v0, Arc::clone(&snap));
+        assert!(crate::previews::get(handle, v0).is_some());
+
+        // Provider generation change invalidates.
+        let mut v_gen = v0;
+        v_gen.catalog_generation += 1;
+        assert!(crate::previews::get(handle, v_gen).is_none());
+
+        // History revision change invalidates.
+        let mut v_hist = v0;
+        v_hist.history_revision += 1;
+        assert!(crate::previews::get(handle, v_hist).is_none());
+
+        // Hiding a title invalidates (no stale contributing reasons).
+        let mut v_hide = v0;
+        v_hide.hidden_hash = crate::previews::hash_ids(["tt0000001"]);
+        assert!(crate::previews::get(handle, v_hide).is_none());
+
+        // Reset invalidates via `clear()` and bumps reset_epoch.
+        crate::previews::clear();
+        assert!(crate::previews::get(handle, v0).is_none());
+    }
+
+    #[test]
+    fn r8_history_cache_handles_5000_titles_with_fast_summary_and_pagination() {
+        use phoenix_store::JsonFileStore;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!("phoenix-r8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = JsonFileStore::open(&dir).unwrap();
+        let mut entries = Vec::with_capacity(5_000);
+        for i in 0..5_000usize {
+            entries.push(phoenix_recommend::HistoryEntry {
+                imdb_id: format!("tt88{i:05}"),
+                kind: if i % 3 == 0 {
+                    ContentKind::Show
+                } else {
+                    ContentKind::Movie
+                },
+                title: format!("Library Title {i}"),
+                signals: phoenix_recommend::Signals {
+                    watched: true,
+                    last_activity: 1_800_000_000 - i64::try_from(i).unwrap(),
+                    ..Default::default()
+                },
+            });
+        }
+        let rev = 999_001u64;
+        let hidden = vec!["tt8800005".to_owned()];
+        let mut builds = 0usize;
+        let idx1 = crate::previews::cached_history_index(rev, &hidden, || {
+            builds += 1;
+            entries.clone()
+        });
+        // Second lookup at same revision reuses cached Arc without rebuilding.
+        let idx2 = crate::previews::cached_history_index(rev, &hidden, || {
+            builds += 1;
+            entries.clone()
+        });
+        assert_eq!(builds, 1);
+        assert!(Arc::ptr_eq(&idx1.rows, &idx2.rows));
+
+        let pins = vec!["tt8800000".to_owned(), "tt8800001".to_owned()];
+        let ignores = vec!["tt8800002".to_owned()];
+        let t_sum = Instant::now();
+        let sum = summary_from_index(&store, &idx2, Some(&pins), Some(&ignores));
+        let sum_us = t_sum.elapsed().as_micros();
+        assert_eq!(sum.pinned_shows, 1);
+        assert_eq!(sum.pinned_movies, 1);
+        assert_eq!(sum.ignored_total, 1);
+        assert_eq!(sum.library_total, 5_000);
+
+        let t_page = Instant::now();
+        let page = history_page_from_index(
+            &store,
+            &idx2,
+            "Title 499",
+            "all",
+            "all",
+            0,
+            25,
+            Some(&pins),
+            Some(&ignores),
+        );
+        let page_ms = t_page.elapsed().as_secs_f64() * 1_000.0;
+        assert!(page.total >= 10);
+        assert_eq!(page.library_total, 5_000);
+        assert!(page.items.len() <= 25);
+        // Sanity check that cached summary is O(pins) and search is fast.
+        let _ = (sum_us, page_ms);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

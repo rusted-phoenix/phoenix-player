@@ -215,7 +215,10 @@ class RecommendationsSettingsSection extends ConsumerWidget {
     final enabled = info.writable && !s.applying;
     final weights = scopeWeights(draft, s.scope);
     final overridden = scopeOverridden(draft, s.scope);
-    final historySummary = editor.history(pageSize: 1);
+    final summary = s.historySummary;
+    final pinnedMovies = summary?.pinnedMovies ?? 0;
+    final pinnedShows = summary?.pinnedShows ?? 0;
+    final ignoredTotal = summary?.ignoredTotal ?? draft.ignored.length;
 
     final controlsColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,10 +339,10 @@ class RecommendationsSettingsSection extends ConsumerWidget {
                       const SizedBox(height: 4),
                       Text(
                         l.recHistoryCounts(
-                          historySummary.pinnedMovies,
-                          historySummary.pinnedShows,
+                          pinnedMovies,
+                          pinnedShows,
                           info.maxPinsPerKind,
-                          historySummary.ignoredTotal,
+                          ignoredTotal,
                         ),
                         style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.caption),
                       ),
@@ -579,6 +582,13 @@ class _PreviewPanel extends ConsumerWidget {
                   child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textMuted),
                 ),
               const Spacer(),
+              IconButton(
+                onPressed: state.previewBusy ? null : () => unawaited(editor.refreshPreview()),
+                icon: const Icon(Icons.refresh_rounded, size: 18, color: PhoenixColors.textSecondary),
+                tooltip: l.recPreviewRefresh,
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 4),
               _ToggleButton(
                 label: l.recScopeMovies,
                 selected: !state.previewShows,
@@ -600,7 +610,25 @@ class _PreviewPanel extends ConsumerWidget {
           ],
           const SizedBox(height: 12),
           if (picks.isEmpty && !state.previewBusy)
-            Text(l.recPreviewEmpty, style: _mutedStyle)
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  preview != null && preview.candidates == 0 && preview.historyConsidered > 0
+                      ? l.recPreviewCold
+                      : l.recPreviewEmpty,
+                  style: _mutedStyle,
+                ),
+                if (preview != null && preview.candidates == 0 && preview.historyConsidered > 0)
+                  TextButton(
+                    style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textPrimary),
+                    onPressed: () => unawaited(editor.refreshPreview()),
+                    child: Text(l.recPreviewRefresh),
+                  ),
+              ],
+            )
           else
             LayoutBuilder(
               builder: (context, c) {
@@ -764,11 +792,62 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
   String _kind = 'all';
   String _action = 'all';
   int _pageSize = 30;
+  Timer? _searchDebounce;
+  int _loadSeq = 0;
+  RecHistoryPage? _page;
+  bool _loading = true;
+  String? _loadedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadPage);
+  }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPage() async {
+    final seq = ++_loadSeq;
+    if (mounted) setState(() => _loading = true);
+    try {
+      final editor = ref.read(recommendationEditorProvider.notifier);
+      final page = await editor.history(
+        query: _query,
+        kind: _kind,
+        action: _action,
+        pageSize: _pageSize,
+      );
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _page = page;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  void _scheduleSearch(String value) {
+    _query = value;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) unawaited(_loadPage());
+    });
+  }
+
+  void _updateFilter({String? kind, String? action, int? pageSize}) {
+    setState(() {
+      if (kind != null) _kind = kind;
+      if (action != null) _action = action;
+      if (pageSize != null) _pageSize = pageSize;
+    });
+    unawaited(_loadPage());
   }
 
   @override
@@ -777,14 +856,16 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     final s = ref.watch(recommendationEditorProvider);
     final editor = ref.read(recommendationEditorProvider.notifier);
     final info = s.info;
+    final draft = s.draft;
     final maxPins = info?.maxPinsPerKind ?? 8;
-    final page = editor.history(
-      query: _query,
-      kind: _kind,
-      action: _action,
-      pageSize: _pageSize,
-    );
-    final allCount = editor.history(pageSize: 1).total;
+    final draftKey = '${draft?.pinned.join(",") ?? ""}|${draft?.ignored.join(",") ?? ""}';
+    if (_loadedKey != null && _loadedKey != draftKey) {
+      _loadedKey = draftKey;
+      Future.microtask(_loadPage);
+    }
+    _loadedKey ??= draftKey;
+    final page = _page;
+    final allCount = page?.libraryTotal ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -808,7 +889,12 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
           ],
         ),
         Text(
-          l.recHistoryCounts(page.pinnedMovies, page.pinnedShows, maxPins, page.ignoredTotal),
+          l.recHistoryCounts(
+            page?.pinnedMovies ?? s.historySummary?.pinnedMovies ?? 0,
+            page?.pinnedShows ?? s.historySummary?.pinnedShows ?? 0,
+            maxPins,
+            page?.ignoredTotal ?? s.historySummary?.ignoredTotal ?? draft?.ignored.length ?? 0,
+          ),
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
         ),
         const SizedBox(height: 4),
@@ -816,7 +902,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
         const SizedBox(height: 12),
         TextField(
           controller: _searchCtrl,
-          onChanged: (v) => setState(() => _query = v),
+          onChanged: _scheduleSearch,
           style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
           decoration: InputDecoration(
             hintText: l.recHistorySearchHint,
@@ -843,59 +929,61 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             _ToggleButton(
               label: l.recHistoryFilterAll,
               selected: _kind == 'all',
-              onPressed: () => setState(() => _kind = 'all'),
+              onPressed: () => _updateFilter(kind: 'all'),
             ),
             _ToggleButton(
               label: l.recScopeMovies,
               selected: _kind == 'movie',
-              onPressed: () => setState(() => _kind = 'movie'),
+              onPressed: () => _updateFilter(kind: 'movie'),
             ),
             _ToggleButton(
               label: l.recScopeShows,
               selected: _kind == 'show',
-              onPressed: () => setState(() => _kind = 'show'),
+              onPressed: () => _updateFilter(kind: 'show'),
             ),
             const SizedBox(width: 8),
             _ToggleButton(
               label: l.recHistoryFilterAll,
               selected: _action == 'all',
-              onPressed: () => setState(() => _action = 'all'),
+              onPressed: () => _updateFilter(action: 'all'),
             ),
             _ToggleButton(
               label: l.recHistoryFilterPinned,
               selected: _action == 'pin',
-              onPressed: () => setState(() => _action = 'pin'),
+              onPressed: () => _updateFilter(action: 'pin'),
             ),
             _ToggleButton(
               label: l.recHistoryFilterIgnored,
               selected: _action == 'ignore',
-              onPressed: () => setState(() => _action = 'ignore'),
+              onPressed: () => _updateFilter(action: 'ignore'),
             ),
           ],
         ),
         const SizedBox(height: 12),
         const Divider(height: 1, color: PhoenixColors.borderSubtle),
         Expanded(
-          child: page.items.isEmpty
-              ? Center(
-                  child: Text(
-                    allCount == 0 ? l.recHistoryEmpty : l.recHistoryNoMatches,
-                    style: _mutedStyle,
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
-                  separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                  itemBuilder: (context, i) {
-                    if (i >= page.items.length) {
-                      return Center(
-                        child: TextButton(
-                          onPressed: () => setState(() => _pageSize += 30),
-                          child: Text(l.recHistoryLoadMore),
-                        ),
-                      );
-                    }
+          child: page == null && _loading
+              ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)))
+              : (page == null || page.items.isEmpty)
+                  ? Center(
+                      child: Text(
+                        allCount == 0 ? l.recHistoryEmpty : l.recHistoryNoMatches,
+                        style: _mutedStyle,
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
+                      separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
+                      itemBuilder: (context, i) {
+                        if (i >= page.items.length) {
+                          return Center(
+                            child: TextButton(
+                              onPressed: () => _updateFilter(pageSize: _pageSize + 30),
+                              child: Text(l.recHistoryLoadMore),
+                            ),
+                          );
+                        }
                     final item = page.items[i];
                     final displayTitle = item.title.isNotEmpty ? item.title : item.imdbId;
                     final meta = [

@@ -11,7 +11,8 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
-import '../../features/recommendations/application/recommendation_editor.dart' show recEditorDirtyProvider;
+import '../../features/recommendations/application/recommendation_editor.dart'
+    show recEditorApplyingProvider, recEditorDirtyProvider, recommendationEditorProvider;
 import '../../features/recommendations/presentation/recommendations_section.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/application/update_providers.dart';
@@ -125,23 +126,27 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   bool get _recDraftDirty => ref.read(recEditorDirtyProvider);
+  bool get _recApplying => ref.read(recEditorApplyingProvider);
 
   /// Shows section [i] (desktop two-pane layout), asking before discarding an
-  /// unsaved Recommendations draft.
+  /// unsaved Recommendations draft and blocking switches during Apply.
   Future<void> _select(int i) async {
-    if (i == _activeSection) return;
+    if (i == _activeSection || _recApplying) return;
     if (_recDraftDirty) {
       final discard = await confirmDiscardRecommendationDraft(context);
       if (!discard || !mounted) return;
+      ref.read(recommendationEditorProvider.notifier).discard();
     }
     setState(() => _activeSection = i);
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _handleBack() async {
+    if (_recApplying) return;
     if (_recDraftDirty) {
       final discard = await confirmDiscardRecommendationDraft(context);
       if (!discard || !mounted) return;
+      ref.read(recommendationEditorProvider.notifier).discard();
     }
     if (mounted) context.pop();
   }

@@ -3351,6 +3351,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Pas encore de suggestions. Regardez ou ajoutez d\'abord un favori.';
 
   @override
+  String get recPreviewCold =>
+      'Aucun aperçu en cache pour l\'instant. Actualisez pour charger des titres du catalogue.';
+
+  @override
+  String get recPreviewRefresh => 'Actualiser l\'aperçu';
+
+  @override
   String get recApply => 'Appliquer';
 
   @override

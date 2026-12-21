@@ -909,6 +909,8 @@
   "recPreview": "Vorschau",
   "recPreviewHint": "Sortiert die Titel neu, die die Startseite schon gefunden hat. Nach dem Übernehmen kann sie weitere finden.",
   "recPreviewEmpty": "Noch keine Vorschläge. Schau oder favorisiere zuerst etwas.",
+  "recPreviewCold": "Noch keine zwischengespeicherte Vorschau. Aktualisiere, um Kandidaten aus deinem Katalog zu laden.",
+  "recPreviewRefresh": "Vorschau aktualisieren",
   "recApply": "Übernehmen",
   "recRestoreDefaults": "Standard wiederherstellen",
   "recNoticeSaved": "Gespeichert. Die Startseite nutzt jetzt diese Einstellungen.",

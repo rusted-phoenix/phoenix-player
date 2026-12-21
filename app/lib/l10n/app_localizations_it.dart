@@ -3337,6 +3337,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Ancora nessun consiglio. Prima guarda o aggiungi un preferito.';
 
   @override
+  String get recPreviewCold =>
+      'Nessuna anteprima in cache. Aggiorna per caricare i candidati dal catalogo.';
+
+  @override
+  String get recPreviewRefresh => 'Aggiorna anteprima';
+
+  @override
   String get recApply => 'Applica';
 
   @override

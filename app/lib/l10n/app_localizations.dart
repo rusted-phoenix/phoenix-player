@@ -5558,6 +5558,18 @@ abstract class AppLocalizations {
   /// **'No picks yet. Watch or favorite something first.'**
   String get recPreviewEmpty;
 
+  /// No description provided for @recPreviewCold.
+  ///
+  /// In en, this message translates to:
+  /// **'No cached preview yet. Refresh to load candidates from your catalog.'**
+  String get recPreviewCold;
+
+  /// No description provided for @recPreviewRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh preview'**
+  String get recPreviewRefresh;
+
   /// No description provided for @recApply.
   ///
   /// In en, this message translates to:

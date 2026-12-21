@@ -107,6 +107,8 @@ type ProfileEntry = (Instant, Duration, Option<Arc<ProfiledTitle>>);
 type ProfileSlot = Arc<tokio::sync::OnceCell<ProfileEntry>>;
 type ProfileMap = HashMap<(ContentKind, String), ProfileSlot>;
 
+type CandidateCache = HashMap<ContentKind, (u64, Instant, Arc<Vec<(TitleProfile, Title)>>)>;
+
 /// Personal recommender (cheap to share; keep one per app).
 pub struct Recommender {
     catalog: Arc<CatalogClient>,
@@ -127,6 +129,9 @@ pub struct Recommender {
     /// Most recent Top Picks IMDb IDs per kind (for soft cross-row overlap
     /// deprioritization in Hidden gems without extra network requests).
     last_picks: Mutex<HashMap<ContentKind, Vec<String>>>,
+    /// Most recent ranked candidate pool per kind (for cache-only preview with
+    /// exact Home parity and zero extra network requests).
+    last_candidates: Mutex<CandidateCache>,
 }
 
 fn cache_get<T>(cache: &Cached<T>, key: &str) -> Option<Arc<T>> {
@@ -433,6 +438,21 @@ pub struct PreviewResult {
 }
 
 impl PreviewSnapshot {
+    /// Empty snapshot constructor for bridge invalidation tests.
+    #[doc(hidden)]
+    pub fn empty_for_test(kind: ContentKind) -> Self {
+        Self {
+            kind,
+            generation: 0,
+            now_unix: 0,
+            history: Vec::new(),
+            activity: Vec::new(),
+            profiles: HashMap::new(),
+            unavailable: HashSet::new(),
+            candidates: Vec::new(),
+        }
+    }
+
     /// Which kind of picks this snapshot is for.
     pub fn kind(&self) -> ContentKind {
         self.kind
@@ -585,6 +605,7 @@ impl Recommender {
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
             last_picks: Mutex::new(HashMap::new()),
+            last_candidates: Mutex::new(HashMap::new()),
         }
     }
 
@@ -617,6 +638,9 @@ impl Recommender {
             g.clear();
         }
         if let Ok(mut g) = self.last_picks.lock() {
+            g.clear();
+        }
+        if let Ok(mut g) = self.last_candidates.lock() {
             g.clear();
         }
     }
@@ -1062,6 +1086,91 @@ impl Recommender {
             .0
     }
 
+    /// Builds a frozen preview strictly from already-cached listings and
+    /// locally cached profiles (**zero network requests**). When Home has
+    /// already refreshed `kind`, reuses the exact cached candidate pool for
+    /// 100% Home parity; on a cold cache returns an empty candidate list with
+    /// honest coverage counts so the UI can offer an explicit Refresh action.
+    pub async fn preview_snapshot_cached(
+        &self,
+        kind: ContentKind,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        activity: Vec<(String, u32, u32)>,
+        settings: &RecommendSettings,
+    ) -> (Vec<Recommendation>, PreviewSnapshot) {
+        let generation = self.sync_generation();
+        let mut profiles: HashMap<String, TitleProfile> = HashMap::new();
+        let mut unavailable: HashSet<String> = HashSet::new();
+        let mut disk_peeks = 0usize;
+        for e in history {
+            if profiles.contains_key(&e.imdb_id) || unavailable.contains(&e.imdb_id) {
+                continue;
+            }
+            if let Some(p) = self.cached_profile(e.kind, &e.imdb_id) {
+                profiles.insert(e.imdb_id.clone(), p);
+            } else if self.is_negatively_cached(e.kind, &e.imdb_id) {
+                unavailable.insert(e.imdb_id.clone());
+            } else if disk_peeks < MAX_DISK_PEEKS {
+                disk_peeks += 1;
+                if let Some(pt) = self.catalog.cached_profiled_title(e.kind, &e.imdb_id).await {
+                    self.remember_profile(e.kind, &pt.profile);
+                    profiles.insert(e.imdb_id.clone(), pt.profile);
+                }
+            }
+        }
+        let candidates: Vec<(TitleProfile, Title)> = self
+            .last_candidates
+            .lock()
+            .ok()
+            .and_then(|g| {
+                g.get(&kind)
+                    .filter(|(gen_id, at, _)| *gen_id == generation && at.elapsed() < LISTING_TTL)
+                    .map(|(_, _, c)| (**c).clone())
+            })
+            .unwrap_or_else(|| {
+                // Fall back to any non-expired cached listings for `kind` at
+                // this generation (still strictly zero network I/O).
+                let prefix = format!("{generation}:{kind:?}:");
+                let mut seen: HashSet<String> = HashSet::new();
+                let mut out: Vec<(TitleProfile, Title)> = Vec::new();
+                if let Ok(g) = self.listings.lock() {
+                    let mut keys: Vec<&String> = g
+                        .iter()
+                        .filter(|(k, (at, ttl, _))| k.starts_with(&prefix) && at.elapsed() < *ttl)
+                        .map(|(k, _)| k)
+                        .collect();
+                    keys.sort_unstable();
+                    for k in keys {
+                        if let Some((_, _, list)) = g.get(k) {
+                            for pt in list.iter() {
+                                if pt.is_rich()
+                                    && pt.title.kind() == kind
+                                    && seen.insert(pt.profile.imdb_id.clone())
+                                {
+                                    out.push((pt.profile.clone(), pt.title.clone()));
+                                }
+                            }
+                        }
+                    }
+                }
+                out
+            });
+        let snapshot = PreviewSnapshot {
+            kind,
+            generation,
+            now_unix,
+            history: history.to_vec(),
+            activity,
+            profiles,
+            unavailable,
+            candidates,
+        };
+        let ranked = snapshot.rank(settings, limit);
+        (ranked.picks, snapshot)
+    }
+
     /// Works out Home's picks once (an ordinary refresh: cached lists and
     /// profiles are reused, so a warm Home costs no requests) and keeps
     /// everything they were ranked from, so drafts of the preferences can be
@@ -1325,6 +1434,22 @@ impl Recommender {
             ?themes,
             "for_you: ranking"
         );
+        let snapshot_candidates: Vec<(TitleProfile, Title)> = candidates
+            .iter()
+            .map(|(p, t)| ((*p).clone(), (*t).clone()))
+            .collect();
+        if self.catalog.generation() == generation
+            && let Ok(mut lc) = self.last_candidates.lock()
+        {
+            lc.insert(
+                kind,
+                (
+                    generation,
+                    Instant::now(),
+                    Arc::new(snapshot_candidates.clone()),
+                ),
+            );
+        }
         let snapshot = capture.then(|| PreviewSnapshot {
             kind,
             generation,
@@ -1336,10 +1461,7 @@ impl Recommender {
                 .map(|(e, p)| (e.imdb_id.clone(), p.clone()))
                 .collect(),
             unavailable: HashSet::new(),
-            candidates: candidates
-                .iter()
-                .map(|(p, t)| ((*p).clone(), (*t).clone()))
-                .collect(),
+            candidates: snapshot_candidates,
         });
         let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()

@@ -341,6 +341,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecHistoryPage dco_decode_rec_history_page(dynamic raw);
 
   @protected
+  RecHistorySummary dco_decode_rec_history_summary(dynamic raw);
+
+  @protected
   RecPreferences dco_decode_rec_preferences(dynamic raw);
 
   @protected
@@ -864,6 +867,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecHistoryPage sse_decode_rec_history_page(SseDeserializer deserializer);
+
+  @protected
+  RecHistorySummary sse_decode_rec_history_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RecPreferences sse_decode_rec_preferences(SseDeserializer deserializer);
@@ -1538,6 +1546,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_rec_history_page(
     RecHistoryPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rec_history_summary(
+    RecHistorySummary self,
     SseSerializer serializer,
   );
 

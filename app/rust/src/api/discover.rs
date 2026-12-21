@@ -268,7 +268,7 @@ fn merge_history(
     by_id.into_values().collect()
 }
 
-pub(crate) fn library_history_from(store: &impl AppStore) -> Vec<HistoryEntry> {
+pub(crate) fn library_history_from(store: &(impl AppStore + ?Sized)) -> Vec<HistoryEntry> {
     merge_history(
         store.list_favorites(),
         store.list_watched(),

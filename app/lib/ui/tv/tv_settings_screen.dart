@@ -10,6 +10,8 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
+import '../../features/recommendations/application/recommendation_editor.dart'
+    show recEditorApplyingProvider, recEditorDirtyProvider, recommendationEditorProvider;
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../l10n/l10n.dart';
@@ -109,6 +111,46 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   }
 
   void _backToSections() => _navNodes[_active].requestFocus();
+
+  Future<void> _handleTvBack() async {
+    if (_inPane) {
+      _backToSections();
+      return;
+    }
+    if (ref.read(recEditorApplyingProvider)) return;
+    if (ref.read(recEditorDirtyProvider)) {
+      final l = context.l10n;
+      final discard = await showTvSidePanel<bool>(
+        context,
+        width: 400,
+        builder: (panelCtx) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l.recDiscardTitle,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.heading,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l.recDiscardBody,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            TvPanelRow(title: l.recKeepEditing, autofocus: true, onPressed: () => Navigator.of(panelCtx).pop(false)),
+            const SizedBox(height: 8),
+            TvPanelRow(title: l.recDiscardAction, onPressed: () => Navigator.of(panelCtx).pop(true)),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+      ref.read(recommendationEditorProvider.notifier).discard();
+    }
+    if (mounted) Navigator.of(context).maybePop();
+  }
 
   /// Keeps the remote inside the pane: Up, Down and Left move only among the
   /// pane's own controls (the app-wide mover could pick a section in the list
@@ -450,12 +492,15 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
     }
     final active = _active.clamp(0, sections.length - 1);
     final section = sections[active];
+    final recDirty = ref.watch(recEditorDirtyProvider);
+    final recApplying = ref.watch(recEditorApplyingProvider);
 
     return PopScope(
-      // Back in the rows returns to the section list first.
-      canPop: !_inPane,
+      // Back in the rows returns to the section list first; unsaved
+      // Recommendations drafts prompt before leaving Settings.
+      canPop: !_inPane && !recDirty && !recApplying,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _backToSections();
+        if (!didPop) unawaited(_handleTvBack());
       },
       child: Scaffold(
         backgroundColor: PhoenixColors.bg,

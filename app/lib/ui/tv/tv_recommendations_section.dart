@@ -97,7 +97,10 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
     final enabled = info.writable && !s.applying;
     final weights = scopeWeights(draft, s.scope);
     final overridden = scopeOverridden(draft, s.scope);
-    final historySummary = editor.history(pageSize: 1);
+    final summary = s.historySummary;
+    final pinnedMovies = summary?.pinnedMovies ?? 0;
+    final pinnedShows = summary?.pinnedShows ?? 0;
+    final ignoredTotal = summary?.ignoredTotal ?? draft.ignored.length;
     final notice = info.writable ? recNoticeText(l, s.notice, maxPins: info.maxPinsPerKind) : l.recNoticeNewer;
     final picks = [
       for (final p in s.preview?.picks ?? const <RecPreviewPick>[])
@@ -215,10 +218,10 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
         TvActionRow(
           title: l.recHistoryTitle,
           subtitle: l.recHistoryCounts(
-            historySummary.pinnedMovies,
-            historySummary.pinnedShows,
+            pinnedMovies,
+            pinnedShows,
             info.maxPinsPerKind,
-            historySummary.ignoredTotal,
+            ignoredTotal,
           ),
           icon: Icons.tune_rounded,
           onPressed: () => unawaited(_openHistoryPanel(enabled, info.maxPinsPerKind)),
@@ -237,6 +240,12 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           options: const [false, true],
           label: (shows) => shows ? l.recScopeShows : l.recScopeMovies,
           onChanged: (shows) => unawaited(editor.setPreviewShows(shows)),
+        ),
+        const SizedBox(height: 10),
+        TvActionRow(
+          title: l.recPreviewRefresh,
+          icon: Icons.refresh_rounded,
+          onPressed: s.previewBusy ? null : () => unawaited(editor.refreshPreview()),
         ),
         const SizedBox(height: 12),
         if (picks.isEmpty && !s.previewBusy)
@@ -473,12 +482,52 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
     }
   }
 
+  int _loadSeq = 0;
+  RecHistoryPage? _page;
+  bool _loading = true;
+  String? _loadedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_loadPage);
+  }
+
+  Future<void> _loadPage() async {
+    final seq = ++_loadSeq;
+    if (mounted) setState(() => _loading = true);
+    try {
+      final editor = ref.read(recommendationEditorProvider.notifier);
+      final page = await editor.history(action: _actionFilter, pageSize: 40);
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _page = page;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  void _setFilter(String filter) {
+    setState(() => _actionFilter = filter);
+    unawaited(_loadPage());
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    ref.watch(recommendationEditorProvider);
+    final s = ref.watch(recommendationEditorProvider);
     final editor = ref.read(recommendationEditorProvider.notifier);
-    final page = editor.history(action: _actionFilter, pageSize: 40);
+    final draft = s.draft;
+    final draftKey = '${draft?.pinned.join(",") ?? ""}|${draft?.ignored.join(",") ?? ""}';
+    if (_loadedKey != null && _loadedKey != draftKey) {
+      _loadedKey = draftKey;
+      Future.microtask(_loadPage);
+    }
+    _loadedKey ??= draftKey;
+    final page = _page;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -492,7 +541,12 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
         ),
         const SizedBox(height: 6),
         Text(
-          l.recHistoryCounts(page.pinnedMovies, page.pinnedShows, widget.maxPins, page.ignoredTotal),
+          l.recHistoryCounts(
+            page?.pinnedMovies ?? s.historySummary?.pinnedMovies ?? 0,
+            page?.pinnedShows ?? s.historySummary?.pinnedShows ?? 0,
+            widget.maxPins,
+            page?.ignoredTotal ?? s.historySummary?.ignoredTotal ?? draft?.ignored.length ?? 0,
+          ),
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
         ),
         const SizedBox(height: 12),
@@ -503,36 +557,38 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
               label: l.recHistoryFilterAll,
               active: _actionFilter == 'all',
               autofocus: true,
-              onPressed: () => setState(() => _actionFilter = 'all'),
+              onPressed: () => _setFilter('all'),
             ),
             TvChip(
               label: l.recHistoryFilterPinned,
               active: _actionFilter == 'pin',
-              onPressed: () => setState(() => _actionFilter = 'pin'),
+              onPressed: () => _setFilter('pin'),
             ),
             TvChip(
               label: l.recHistoryFilterIgnored,
               active: _actionFilter == 'ignore',
-              onPressed: () => setState(() => _actionFilter = 'ignore'),
+              onPressed: () => _setFilter('ignore'),
             ),
           ],
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: page.items.isEmpty
-              ? Center(
-                  child: Text(
-                    l.recHistoryNoMatches,
-                    style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
-                  ),
-                )
-              : ListView.separated(
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  itemCount: page.items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final item = page.items[i];
+          child: page == null && _loading
+              ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)))
+              : (page == null || page.items.isEmpty)
+                  ? Center(
+                      child: Text(
+                        l.recHistoryNoMatches,
+                        style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
+                      ),
+                    )
+                  : ListView.separated(
+                      clipBehavior: Clip.none,
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                      itemCount: page.items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) {
+                        final item = page.items[i];
                     final actionLabel = switch (item.action) {
                       'pin' => l.recHistoryActionPin,
                       'ignore' => l.recHistoryActionIgnore,

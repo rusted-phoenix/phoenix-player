@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `engine_settings`, `history_page_from`, `invalid_code`, `prefs_in`, `prefs_out`, `preview_out`, `status_only`, `to_u32`, `weights_in`, `weights_out`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `current_preview_version`, `engine_settings`, `history_page_from_index`, `invalid_code`, `load_history_index`, `prefs_in`, `prefs_out`, `preview_out`, `resolve_actions`, `status_only`, `summary_from_index`, `to_u32`, `weights_in`, `weights_out`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Saved preferences, defaults and limits for the editor.
 RecSettingsInfo recommendationSettings() =>
@@ -27,14 +27,19 @@ Future<RecApplyOutcome> applyRecommendationPreferences({
       draft: draft,
     );
 
-/// Opens a preview for movie (`is_show` false) or series picks: works Home's
-/// picks out once with the saved preferences (an ordinary refresh; cached
-/// data is reused) and freezes what they were ranked from. The returned
-/// picks are Home's.
-Future<RecPreview> beginRecommendationPreview({required bool isShow}) => RustLib
-    .instance
-    .api
-    .crateApiRecommendationsBeginRecommendationPreview(isShow: isShow);
+/// Opens a preview for movie (`is_show` false) or series picks.
+///
+/// When `allow_network` is `false` (default when opening Settings, switching
+/// preview tabs, or re-opening after Apply), strictly uses already-cached
+/// listings and locally cached profiles with **zero network requests**. Pass
+/// `allow_network: true` only for an explicit user-triggered refresh.
+Future<RecPreview> beginRecommendationPreview({
+  required bool isShow,
+  required bool allowNetwork,
+}) => RustLib.instance.api.crateApiRecommendationsBeginRecommendationPreview(
+  isShow: isShow,
+  allowNetwork: allowNetwork,
+);
 
 /// Re-ranks an open preview for `draft` (no I/O, nothing saved or recorded).
 Future<RecPreview> previewRecommendations({
@@ -53,10 +58,20 @@ void endRecommendationPreview({required PlatformInt64 handle}) => RustLib
     .api
     .crateApiRecommendationsEndRecommendationPreview(handle: handle);
 
+/// Returns O(pins + ignores) summary counts for Settings → Recommendations
+/// backed by the revision-cached history index (never scans on UI isolate).
+Future<RecHistorySummary> recommendationHistorySummary({
+  List<String>? draftPinned,
+  List<String>? draftIgnored,
+}) => RustLib.instance.api.crateApiRecommendationsRecommendationHistorySummary(
+  draftPinned: draftPinned,
+  draftIgnored: draftIgnored,
+);
+
 /// Lists local library history and any stale pinned/ignored ids for the
-/// Recommendations History editor. Purely local (zero network calls), stable
-/// order with IMDb-id tie-break, supports live draft `pinned`/`ignored`.
-RecHistoryPage recommendationHistory({
+/// Recommendations History editor. Purely local (zero network calls),
+/// revision-cached and asynchronous so large libraries never block the UI.
+Future<RecHistoryPage> recommendationHistory({
   required String query,
   required String kind,
   required String action,
@@ -183,6 +198,9 @@ class RecHistoryPage {
   final int pinnedShows;
   final int ignoredTotal;
 
+  /// Total entries in the local history (unfiltered, excluding stale-only items).
+  final int libraryTotal;
+
   const RecHistoryPage({
     required this.items,
     required this.total,
@@ -190,6 +208,7 @@ class RecHistoryPage {
     required this.pinnedMovies,
     required this.pinnedShows,
     required this.ignoredTotal,
+    required this.libraryTotal,
   });
 
   @override
@@ -199,7 +218,8 @@ class RecHistoryPage {
       nextCursor.hashCode ^
       pinnedMovies.hashCode ^
       pinnedShows.hashCode ^
-      ignoredTotal.hashCode;
+      ignoredTotal.hashCode ^
+      libraryTotal.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -211,7 +231,40 @@ class RecHistoryPage {
           nextCursor == other.nextCursor &&
           pinnedMovies == other.pinnedMovies &&
           pinnedShows == other.pinnedShows &&
-          ignoredTotal == other.ignoredTotal;
+          ignoredTotal == other.ignoredTotal &&
+          libraryTotal == other.libraryTotal;
+}
+
+/// Lightweight summary counts for Settings → Recommendations without fetching rows.
+class RecHistorySummary {
+  final int pinnedMovies;
+  final int pinnedShows;
+  final int ignoredTotal;
+  final int libraryTotal;
+
+  const RecHistorySummary({
+    required this.pinnedMovies,
+    required this.pinnedShows,
+    required this.ignoredTotal,
+    required this.libraryTotal,
+  });
+
+  @override
+  int get hashCode =>
+      pinnedMovies.hashCode ^
+      pinnedShows.hashCode ^
+      ignoredTotal.hashCode ^
+      libraryTotal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecHistorySummary &&
+          runtimeType == other.runtimeType &&
+          pinnedMovies == other.pinnedMovies &&
+          pinnedShows == other.pinnedShows &&
+          ignoredTotal == other.ignoredTotal &&
+          libraryTotal == other.libraryTotal;
 }
 
 /// The whole preference set, as saved or as a draft.

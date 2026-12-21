@@ -2583,6 +2583,8 @@
   "recPreview": "Preview",
   "recPreviewHint": "Re-ranks the titles Home already found. After you apply, Home may find others too.",
   "recPreviewEmpty": "No picks yet. Watch or favorite something first.",
+  "recPreviewCold": "No cached preview yet. Refresh to load candidates from your catalog.",
+  "recPreviewRefresh": "Refresh preview",
   "recApply": "Apply",
   "recRestoreDefaults": "Restore defaults",
   "recNoticeSaved": "Saved. Home now uses these settings.",

@@ -11,9 +11,13 @@ abstract class RecommendationApi {
   /// Saves [draft] if the saved revision is still [expectedRevision].
   Future<rust.RecApplyOutcome> apply(int expectedRevision, rust.RecPreferences draft);
 
-  /// Opens a frozen preview of movie or series picks (Home's picks with the
-  /// saved preferences).
-  Future<rust.RecPreview> begin({required bool isShow});
+  /// Opens a frozen preview of movie or series picks.
+  ///
+  /// When [allowNetwork] is `false` (default when opening Settings, switching
+  /// preview tabs, or re-opening after Apply), strictly uses cached data with
+  /// zero network requests. Pass `allowNetwork: true` only for an explicit
+  /// user-triggered refresh.
+  Future<rust.RecPreview> begin({required bool isShow, bool allowNetwork = false});
 
   /// Re-ranks an open preview for [draft]; [request] is echoed back.
   Future<rust.RecPreview> preview(int handle, rust.RecPreferences draft, int request);
@@ -21,9 +25,15 @@ abstract class RecommendationApi {
   /// Closes a preview (safe to call twice).
   void end(int handle);
 
-  /// Lists local library history (and stale pinned/ignored ids) for the History
-  /// choices editor. Purely local (zero network calls).
-  rust.RecHistoryPage history({
+  /// Lightweight O(pins) summary counts backed by the revision-cached index.
+  Future<rust.RecHistorySummary> historySummary({
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  });
+
+  /// Lists local library history (and stale pinned/ignored ids) asynchronously
+  /// from the revision-cached index (zero network calls).
+  Future<rust.RecHistoryPage> history({
     String query = '',
     String kind = 'all',
     String action = 'all',
@@ -46,7 +56,8 @@ class BridgeRecommendationApi implements RecommendationApi {
       rust.applyRecommendationPreferences(expectedRevision: expectedRevision, draft: draft);
 
   @override
-  Future<rust.RecPreview> begin({required bool isShow}) => rust.beginRecommendationPreview(isShow: isShow);
+  Future<rust.RecPreview> begin({required bool isShow, bool allowNetwork = false}) =>
+      rust.beginRecommendationPreview(isShow: isShow, allowNetwork: allowNetwork);
 
   @override
   Future<rust.RecPreview> preview(int handle, rust.RecPreferences draft, int request) =>
@@ -56,7 +67,16 @@ class BridgeRecommendationApi implements RecommendationApi {
   void end(int handle) => rust.endRecommendationPreview(handle: handle);
 
   @override
-  rust.RecHistoryPage history({
+  Future<rust.RecHistorySummary> historySummary({
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  }) => rust.recommendationHistorySummary(
+    draftPinned: draftPinned,
+    draftIgnored: draftIgnored,
+  );
+
+  @override
+  Future<rust.RecHistoryPage> history({
     String query = '',
     String kind = 'all',
     String action = 'all',

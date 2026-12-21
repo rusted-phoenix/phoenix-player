@@ -13,6 +13,7 @@ import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/recommendations.dart';
 import 'package:phoenix/src/rust/api/types.dart' show MovieItem;
+import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
@@ -30,14 +31,19 @@ RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? m
 /// Records calls; preview answers can be held back to test ordering.
 class _FakeApi implements RecommendationApi {
   RecPreferences saved = _prefs();
+  final begins = <(bool isShow, bool allowNetwork)>[];
   final previews = <(int handle, RecPreferences draft, int request)>[];
   final ended = <int>[];
   final applied = <RecPreferences>[];
+  int historyCalls = 0;
+  int summaryCalls = 0;
   String applyStatus = 'saved';
   int _handles = 0;
 
-  /// When set, previews for these request numbers wait on the completer.
+  /// When set, previews for these call indices (1-based) wait on the completer.
   final held = <int, Completer<void>>{};
+  /// When set, `begin` for these call indices (1-based) waits on the completer.
+  final heldBegins = <int, Completer<void>>{};
 
   List<RecHistoryItem> historyItems = const [
     RecHistoryItem(
@@ -124,21 +130,54 @@ class _FakeApi implements RecommendationApi {
   }
 
   @override
-  Future<RecPreview> begin({required bool isShow}) async => _preview(++_handles, 0, 'saved');
+  Future<RecPreview> begin({required bool isShow, bool allowNetwork = false}) async {
+    begins.add((isShow, allowNetwork));
+    final handle = ++_handles;
+    final wait = heldBegins[handle];
+    if (wait != null) await wait.future;
+    return _preview(handle, 0, 'saved$handle');
+  }
 
   @override
   Future<RecPreview> preview(int handle, RecPreferences draft, int request) async {
     previews.add((handle, draft, request));
-    final wait = held[request];
+    final callIndex = previews.length;
+    final wait = held[callIndex] ?? held[request];
     if (wait != null) await wait.future;
-    return _preview(handle, request, 'draft$request');
+    return _preview(handle, request, 'draft$callIndex');
   }
 
   @override
   void end(int handle) => ended.add(handle);
 
   @override
-  RecHistoryPage history({
+  Future<RecHistorySummary> historySummary({
+    List<String>? draftPinned,
+    List<String>? draftIgnored,
+  }) async {
+    summaryCalls++;
+    final pinned = (draftPinned ?? saved.pinned).toSet();
+    final ignored = (draftIgnored ?? saved.ignored).toSet();
+    var pinnedMovies = 0;
+    var pinnedShows = 0;
+    for (final h in historyItems) {
+      if (ignored.contains(h.imdbId) || !pinned.contains(h.imdbId)) continue;
+      if (h.isShow) {
+        pinnedShows++;
+      } else {
+        pinnedMovies++;
+      }
+    }
+    return RecHistorySummary(
+      pinnedMovies: pinnedMovies,
+      pinnedShows: pinnedShows,
+      ignoredTotal: ignored.length,
+      libraryTotal: historyItems.length,
+    );
+  }
+
+  @override
+  Future<RecHistoryPage> history({
     String query = '',
     String kind = 'all',
     String action = 'all',
@@ -146,7 +185,8 @@ class _FakeApi implements RecommendationApi {
     int pageSize = 25,
     List<String>? draftPinned,
     List<String>? draftIgnored,
-  }) {
+  }) async {
+    historyCalls++;
     final pinned = (draftPinned ?? saved.pinned).toSet();
     final ignored = (draftIgnored ?? saved.ignored).toSet();
     final items = <RecHistoryItem>[];
@@ -192,6 +232,7 @@ class _FakeApi implements RecommendationApi {
       pinnedMovies: pinnedMovies,
       pinnedShows: pinnedShows,
       ignoredTotal: ignored.length,
+      libraryTotal: historyItems.length,
     );
   }
 }
@@ -224,7 +265,7 @@ void main() {
     expect(api.applied, isEmpty, reason: 'nothing is saved before Apply');
   });
 
-  test('an older preview answering late does not replace a newer one', () async {
+  test('an older preview answering late does not replace a newer one (bounded concurrency)', () async {
     final api = _FakeApi()..held[1] = Completer<void>();
     final (c, _) = _container(api);
     addTearDown(c.dispose);
@@ -232,14 +273,70 @@ void main() {
     final editor = c.read(recommendationEditorProvider.notifier);
 
     editor.setLevel(RecSignal.themes, 4);
-    await _settle(); // request 1, held
+    await _settle(); // call 1 in flight, held
     editor.setLevel(RecSignal.themes, 0);
-    await _settle(); // request 2 answers
+    await _settle(); // queued behind call 1 (bounded concurrency: at most 1 running)
+    expect(api.previews, hasLength(1));
+
+    api.held[1]!.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(api.previews, hasLength(2));
+    expect(api.previews.last.$2.shared.themes, 0);
     expect(c.read(recommendationEditorProvider).preview?.picks.single.reasonValues, ['draft2']);
+  });
+
+  test('R3: stale initial open cannot overwrite the latest movie preview after Movies -> Series -> Movies', () async {
+    final api = _FakeApi()..heldBegins[1] = Completer<void>();
+    final (c, _) = _container(api);
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+
+    await editor.setPreviewShows(true);
+    await editor.setPreviewShows(false);
+    expect(c.read(recommendationEditorProvider).preview?.handle, 3);
+
+    api.heldBegins[1]!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(recommendationEditorProvider).preview?.handle, 3);
+    expect(api.ended, contains(1), reason: 'superseded handle 1 must be closed');
+  });
+
+  test('R3: a pending draft response completing after Apply cannot overwrite the applied baseline', () async {
+    final api = _FakeApi()..held[1] = Completer<void>();
+    final (c, _) = _container(api);
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+
+    editor.setLevel(RecSignal.themes, 4);
+    await _settle(); // draft call 1 held on handle 1
+    await editor.apply();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(recommendationEditorProvider).preview?.handle, 2);
 
     api.held[1]!.complete();
     await Future<void>.delayed(Duration.zero);
-    expect(c.read(recommendationEditorProvider).preview?.picks.single.reasonValues, ['draft2']);
+    expect(c.read(recommendationEditorProvider).preview?.handle, 2);
+  });
+
+  test('R5: opening, switching tabs and Apply stay cache-only; only Refresh allows network', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+
+    expect(api.begins, [(false, false)]);
+    await editor.setPreviewShows(true);
+    expect(api.begins.last, (true, false));
+    editor.setLevel(RecSignal.themes, 3);
+    await editor.apply();
+    await Future<void>.delayed(Duration.zero);
+    expect(api.begins.last, (true, false));
+    expect(api.begins.every((b) => !b.$2), isTrue);
+
+    await editor.refreshPreview();
+    expect(api.begins.last, (true, true));
   });
 
   test('Apply saves, bumps the Home revision and clears the draft', () async {
@@ -452,7 +549,51 @@ void main() {
     await tester.pump();
     // Apply row surfaces at the top immediately without traversing posters.
     expect(find.text(l.recApply), findsOneWidget);
+    // R5 + R8: focusing/rendering TV Recommendations never requests network or scans full history pages.
+    expect(api.begins.every((b) => !b.$2), isTrue);
+    expect(api.historyCalls, 0);
     await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('R4: folding the phone recommendations category preserves unsaved edits', (tester) async {
+    final api = _FakeApi();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: MobileSettingsSections(
+                initiallyOpen: 0,
+                sections: [
+                  (title: 'Fold me', description: null, icon: Icons.settings, children: [RecommendationsSettingsSection()]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // R8: initial section render uses async summary, zero full history page scans.
+    expect(api.historyCalls, 0);
+    final c = ProviderScope.containerOf(tester.element(find.byType(RecommendationsSettingsSection)));
+    c.read(recommendationEditorProvider.notifier).setLevel(RecSignal.themes, 4);
+    await tester.pumpAndSettle();
+    expect(c.read(recommendationEditorProvider).dirty, isTrue);
+
+    // Fold and reopen: unsaved draft must still be intact.
+    await tester.tap(find.text('Fold me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fold me'));
+    await tester.pumpAndSettle();
+    expect(c.read(recommendationEditorProvider).dirty, isTrue);
+    expect(c.read(recommendationEditorProvider).draft?.shared.themes, 4);
   });
 }
 

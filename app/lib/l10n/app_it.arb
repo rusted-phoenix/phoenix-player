@@ -909,6 +909,8 @@
   "recPreview": "Anteprima",
   "recPreviewHint": "Riordina i titoli già trovati dalla Home. Dopo l'applicazione, la Home può trovarne altri.",
   "recPreviewEmpty": "Ancora nessun consiglio. Prima guarda o aggiungi un preferito.",
+  "recPreviewCold": "Nessuna anteprima in cache. Aggiorna per caricare i candidati dal catalogo.",
+  "recPreviewRefresh": "Aggiorna anteprima",
   "recApply": "Applica",
   "recRestoreDefaults": "Ripristina predefiniti",
   "recNoticeSaved": "Salvato. La Home ora usa queste impostazioni.",
