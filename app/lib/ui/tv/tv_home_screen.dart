@@ -297,8 +297,14 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     ]);
     if (tmdb) {
       add('gems', l.homeHiddenGems, _CardShape.poster, [
-        for (final m in ref.watch(hiddenGemsProvider).value ?? const <MovieItem>[])
-          _movieItem(l, m, l.homeKickerHiddenGems),
+        for (final g in ref.watch(hiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
+          _movieItem(
+            l,
+            g.movie,
+            g.reasonKind != null
+                ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason)
+                : l.homeKickerHiddenGems,
+          ),
       ]);
     }
     add('topRated', topRatedTitle(l, tmdb: ref.watch(usesTmdbProvider)), _CardShape.poster, [

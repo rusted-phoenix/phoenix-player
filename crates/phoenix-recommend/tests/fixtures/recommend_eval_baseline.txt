@@ -216,10 +216,10 @@ legacy movie war-history: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise
    4. tt9100105 Drama
    5. tt9100001 Drama
    6. tt9300030 Drama
-   7. tt9100201 Drama
-   8. tt9100302 Drama
-   9. tt9300028 Drama
-  10. tt9300053 Drama
+   7. tt9300032 Drama
+   8. tt9100201 Drama
+   9. tt9100302 Drama
+  10. tt9300028 Drama
 legacy movie family-animation: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100504 [g2] Based on The Clockwork Fox and Pip and the Moon Kite
    2. tt9101003 [g1] Family · Fantasy
@@ -266,11 +266,11 @@ legacy show fantasy-series: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchi
    8. tt9200003 Drama
    9. tt9200002 Drama
   10. tt9200020 Drama
-legacy movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.333 ndcg10 0.585 franchise-pairs 0 negatives10 0 picks 30
+legacy movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.688 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100903 From Lucy Fenn
-   2. tt9100008 Because you watched Starfall
+   2. tt9100005 [g2] Based on Orbit of Silence and Starfall
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9100005 [g2] Based on Orbit of Silence and Starfall
+   4. tt9100008 Because you watched Starfall
    5. tt9100303 Because you watched Paper Hearts
    6. tt9100004 Because you watched Starfall
    7. tt9300047 Romance
@@ -321,10 +321,10 @@ legacy movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.64
    8. tt9300030 Thriller · Drama
    9. tt9300013 Crime · Drama
   10. tt9300055 Crime · Drama
-legacy movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.951 franchise-pairs 1 negatives10 0 picks 30
+legacy movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Deep Orbit
-   2. tt9100001 [g1] Because you watched Deep Orbit
-   3. tt9100005 [g2] Based on Signal Nine and Deep Orbit
+   2. tt9100005 [g2] Based on Signal Nine and Deep Orbit
+   3. tt9100001 [g1] Because you watched Deep Orbit
    4. tt9100003 space
    5. tt9100006 space
    6. tt9100004 space
@@ -337,6 +337,6 @@ macro averages (Dev split)
 tmdb all       n 16 hit10 1.000 recall20 0.969 mrr 0.756 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
 tmdb movie     n 12 hit10 1.000 recall20 0.958 mrr 0.717 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
 tmdb show      n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000
-legacy all     n 16 hit10 1.000 recall20 0.969 mrr 0.746 ndcg10 0.823 franchise-pairs 0.125 negatives10 0.125
-legacy movie   n 12 hit10 1.000 recall20 0.958 mrr 0.703 ndcg10 0.796 franchise-pairs 0.167 negatives10 0.167
+legacy all     n 16 hit10 1.000 recall20 0.969 mrr 0.756 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
+legacy movie   n 12 hit10 1.000 recall20 0.958 mrr 0.717 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
 legacy show    n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000

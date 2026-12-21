@@ -19,7 +19,7 @@
 //! | Shared top-billed cast (per actor, max 3) | +0.9 each |
 //! | Same franchise (title stem, e.g. "The Dark Knight" → "The Dark Knight Rises") | +1.6 |
 //! | Release-year proximity (Gaussian, σ ≈ 12 years) | 0–1.0 |
-//! | IMDb rating (5.5 → 0, 8.5+ → full); unrated −0.7, below 5 −2.5 and more (knock-offs) | −5.0–1.4 |
+//! | IMDb rating (5.5 → 0, 8.5+ → full); unrated 0 (unknown), below 5 −2.5 and more (knock-offs) | −5.0–1.4 |
 //! | Catalog popularity (log-normalised within the pool) | 0–0.8 |
 //! | Shared production country | +0.3 |
 //! | Found by more than one source | +0.35 per extra source |
@@ -391,7 +391,7 @@ pub(crate) fn rank_similar<T>(
                     q
                 }
             }
-            None => -0.7,
+            None => 0.0,
         };
         if let Some(pop) = p.popularity
             && pop.is_finite()
@@ -788,14 +788,20 @@ mod tests {
         let mut unrated = profile("unrated", "Unknown Epic", &["Action", "Adventure", "Drama"]);
         unrated.rating = None;
         let rated = profile("rated", "Known Epic", &["Action", "Adventure", "Drama"]);
+        let mut poor = profile("poor", "Poor Epic", &["Action", "Adventure", "Drama"]);
+        poor.rating = Some(4.4);
         let ranked = rank_similar(
             &seed,
             &[],
-            vec![cand(unrated, FROM_GENRE), cand(rated, FROM_GENRE)],
+            vec![
+                cand(poor, FROM_GENRE),
+                cand(unrated, FROM_GENRE),
+                cand(rated, FROM_GENRE),
+            ],
             &HashSet::new(),
             10,
         );
-        assert_eq!(ranked, ["rated", "unrated"]);
+        assert_eq!(ranked, ["rated", "unrated", "poor"]);
     }
 
     #[test]

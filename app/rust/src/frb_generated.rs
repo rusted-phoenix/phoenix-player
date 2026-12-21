@@ -4868,6 +4868,22 @@ impl SseDecode for crate::api::types::GenreItem {
     }
 }
 
+impl SseDecode for crate::api::discover::HiddenGemItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_movie = <crate::api::types::MovieItem>::sse_decode(deserializer);
+        let mut var_reason = <String>::sse_decode(deserializer);
+        let mut var_reasonKind = <Option<String>>::sse_decode(deserializer);
+        let mut var_reasonValues = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::discover::HiddenGemItem {
+            movie: var_movie,
+            reason: var_reason,
+            reason_kind: var_reasonKind,
+            reason_values: var_reasonValues,
+        };
+    }
+}
+
 impl SseDecode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4958,6 +4974,20 @@ impl SseDecode for Vec<crate::api::types::GenreItem> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::types::GenreItem>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::discover::HiddenGemItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::discover::HiddenGemItem>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -7066,6 +7096,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::GenreItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::discover::HiddenGemItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.movie.into_into_dart().into_dart(),
+            self.reason.into_into_dart().into_dart(),
+            self.reason_kind.into_into_dart().into_dart(),
+            self.reason_values.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::discover::HiddenGemItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::discover::HiddenGemItem>
+    for crate::api::discover::HiddenGemItem
+{
+    fn into_into_dart(self) -> crate::api::discover::HiddenGemItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::KillSwitchStatusItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -8549,6 +8602,16 @@ impl SseEncode for crate::api::types::GenreItem {
     }
 }
 
+impl SseEncode for crate::api::discover::HiddenGemItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::types::MovieItem>::sse_encode(self.movie, serializer);
+        <String>::sse_encode(self.reason, serializer);
+        <Option<String>>::sse_encode(self.reason_kind, serializer);
+        <Vec<String>>::sse_encode(self.reason_values, serializer);
+    }
+}
+
 impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -8624,6 +8687,16 @@ impl SseEncode for Vec<crate::api::types::GenreItem> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::types::GenreItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::discover::HiddenGemItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::discover::HiddenGemItem>::sse_encode(item, serializer);
         }
     }
 }

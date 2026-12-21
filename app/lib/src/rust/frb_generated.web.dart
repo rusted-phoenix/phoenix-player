@@ -146,6 +146,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GenreItem dco_decode_genre_item(dynamic raw);
 
   @protected
+  HiddenGemItem dco_decode_hidden_gem_item(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -171,6 +174,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GenreItem> dco_decode_list_genre_item(dynamic raw);
+
+  @protected
+  List<HiddenGemItem> dco_decode_list_hidden_gem_item(dynamic raw);
 
   @protected
   List<ManagedTorrentItem> dco_decode_list_managed_torrent_item(dynamic raw);
@@ -607,6 +613,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GenreItem sse_decode_genre_item(SseDeserializer deserializer);
 
   @protected
+  HiddenGemItem sse_decode_hidden_gem_item(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -636,6 +645,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GenreItem> sse_decode_list_genre_item(SseDeserializer deserializer);
+
+  @protected
+  List<HiddenGemItem> sse_decode_list_hidden_gem_item(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ManagedTorrentItem> sse_decode_list_managed_torrent_item(
@@ -1194,6 +1208,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_genre_item(GenreItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_hidden_gem_item(HiddenGemItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1229,6 +1246,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_genre_item(
     List<GenreItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_hidden_gem_item(
+    List<HiddenGemItem> self,
     SseSerializer serializer,
   );
 

@@ -80,6 +80,17 @@ pub struct Recommendation {
     pub reason: Reason,
 }
 
+/// One Home "Hidden gems" card: a qualified gem movie with an optional
+/// truthful personal explanation (`None` for cold-start or general fallback gems).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HiddenGem {
+    /// The qualified gem movie.
+    pub movie: phoenix_core::Movie,
+    /// Truthful personalized reason when scored against the user's taste, or
+    /// `None` for cold-start / general fallback gems.
+    pub reason: Option<Reason>,
+}
+
 /// "Because you watched X" rail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BecauseYouWatched {
@@ -1146,33 +1157,45 @@ impl Recommender {
             return (Vec::new(), snapshot);
         }
 
-        // Candidate pool: popular titles, top genres (2 pages for top 2 genres),
-        // filmographies of favourite directors/creators and actors, plus a
-        // franchise search for the strongest liked title of this kind.
+        // Candidate pool: popular titles, plus only enabled signals' retrieval
+        // paths (top genres when genres > 0, makers when makers > 0, cast when
+        // cast > 0, cached themes when themes > 0, plus top anchor franchise).
         let mut sources = vec![DiscoverSource::Popular {
             genre: None,
             page: 1,
         }];
-        for (i, g) in taste.discovery_genres(4).into_iter().enumerate() {
-            sources.push(DiscoverSource::Popular {
-                genre: Some(g.clone()),
-                page: 1,
-            });
-            if i < 2 {
+        if settings.weights.genres > 0.0 {
+            for (i, g) in taste.discovery_genres(4).into_iter().enumerate() {
                 sources.push(DiscoverSource::Popular {
-                    genre: Some(g),
-                    page: 2,
+                    genre: Some(g.clone()),
+                    page: 1,
                 });
+                if i < 2 {
+                    sources.push(DiscoverSource::Popular {
+                        genre: Some(g),
+                        page: 2,
+                    });
+                }
             }
         }
-        let mut maker_keys = TasteProfile::top_people(&taste.makers, 2, 0.8);
-        if maker_keys.is_empty() {
-            maker_keys = TasteProfile::top_people(&taste.makers, 1, 0.45);
-        }
-        let mut cast_keys = TasteProfile::top_people(&taste.cast, 2, 1.0);
-        if cast_keys.is_empty() {
-            cast_keys = TasteProfile::top_people(&taste.cast, 2, 0.45);
-        }
+        let maker_keys = if settings.weights.makers > 0.0 {
+            let mut k = TasteProfile::top_people(&taste.makers, 2, 0.8);
+            if k.is_empty() {
+                k = TasteProfile::top_people(&taste.makers, 1, 0.45);
+            }
+            k
+        } else {
+            Vec::new()
+        };
+        let cast_keys = if settings.weights.cast > 0.0 {
+            let mut k = TasteProfile::top_people(&taste.cast, 2, 1.0);
+            if k.is_empty() {
+                k = TasteProfile::top_people(&taste.cast, 2, 0.45);
+            }
+            k
+        } else {
+            Vec::new()
+        };
         let mut seen_people: HashSet<String> = HashSet::new();
         let people: Vec<String> = maker_keys
             .into_iter()
@@ -1195,12 +1218,16 @@ impl Recommender {
                 sources.push(DiscoverSource::Search(stem));
             }
         }
-        let themes: Vec<_> = taste
-            .top_themes(taste.themes.len())
-            .into_iter()
-            .filter(|k| CatalogClient::has_theme_source(k))
-            .take(MAX_THEMES)
-            .collect();
+        let themes: Vec<_> = if settings.weights.themes > 0.0 {
+            taste
+                .top_themes(taste.themes.len())
+                .into_iter()
+                .filter(|k| CatalogClient::has_theme_source(k))
+                .take(MAX_THEMES)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (pages, theme_lists) =
             tokio::join!(self.listings(kind, sources, &taste.seen, limit), async {
                 let mut lists = Vec::with_capacity(themes.len());
@@ -1335,17 +1362,27 @@ impl Recommender {
     /// backfills deterministically from remaining qualified gems, and softly
     /// moves titles already in `soft_avoid` (e.g. Top Picks) behind
     /// non-overlapping qualified gems without unrelated padding.
+    ///
+    /// Personalized ranked gems carry their truthful [`Reason`]; cold-start and
+    /// generic fallback gems carry `reason: None` so the UI never fabricates a
+    /// personal explanation.
     pub fn rank_hidden_gems(
         taste: &TasteProfile,
         candidates: Vec<(TitleProfile, phoenix_core::Movie)>,
         limit: usize,
         soft_avoid: &HashSet<String>,
-    ) -> Vec<phoenix_core::Movie> {
+    ) -> Vec<HiddenGem> {
         if limit == 0 || candidates.is_empty() {
             return Vec::new();
         }
-        let ordered: Vec<phoenix_core::Movie> = if taste.is_empty() {
-            candidates.into_iter().map(|(_, m)| m).collect()
+        let ordered: Vec<HiddenGem> = if taste.is_empty() {
+            candidates
+                .into_iter()
+                .map(|(_, movie)| HiddenGem {
+                    movie,
+                    reason: None,
+                })
+                .collect()
         } else {
             let mut by_id: HashMap<String, phoenix_core::Movie> = HashMap::new();
             let mut order_ids: Vec<String> = Vec::with_capacity(candidates.len());
@@ -1362,15 +1399,22 @@ impl Recommender {
             let ranked = rank::rank(taste, pairs, order_ids.len());
             let mut out = Vec::with_capacity(order_ids.len());
             for s in ranked {
-                if let Some(m) = by_id.remove(&s.item) {
-                    out.push(m);
+                if let Some(movie) = by_id.remove(&s.item) {
+                    out.push(HiddenGem {
+                        movie,
+                        reason: Some(s.reason),
+                    });
                 }
             }
-            // Backfill remaining qualified gems deterministically so strict
-            // weights never leave an otherwise valid gem page empty.
+            // Backfill remaining qualified gems deterministically with `reason: None`
+            // so strict weights never leave an otherwise valid gem page empty and
+            // never invent a personalized reason for general fallbacks.
             for id in order_ids {
-                if let Some(m) = by_id.remove(&id) {
-                    out.push(m);
+                if let Some(movie) = by_id.remove(&id) {
+                    out.push(HiddenGem {
+                        movie,
+                        reason: None,
+                    });
                 }
             }
             out
@@ -1382,11 +1426,11 @@ impl Recommender {
         }
         let mut fresh = Vec::with_capacity(ordered.len());
         let mut overlap = Vec::new();
-        for m in ordered {
-            if soft_avoid.contains(&m.imdb_id) {
-                overlap.push(m);
+        for g in ordered {
+            if soft_avoid.contains(&g.movie.imdb_id) {
+                overlap.push(g);
             } else {
-                fresh.push(m);
+                fresh.push(g);
             }
         }
         fresh.into_iter().chain(overlap).take(limit).collect()
@@ -1402,7 +1446,7 @@ impl Recommender {
         limit: usize,
         settings: &RecommendSettings,
         soft_avoid: &HashSet<String>,
-    ) -> Vec<phoenix_core::Movie> {
+    ) -> Vec<HiddenGem> {
         if limit == 0 {
             return Vec::new();
         }
@@ -2068,35 +2112,54 @@ mod tests {
                 movie("tt0000012", "Plain Drama", "Dir Other", "road"),
             ]
         };
-        let picks_a: Vec<String> =
-            Recommender::rank_hidden_gems(&taste_a, pool(), 3, &HashSet::new())
-                .into_iter()
-                .map(|m| m.imdb_id)
-                .collect();
-        let picks_b: Vec<String> =
-            Recommender::rank_hidden_gems(&taste_b, pool(), 3, &HashSet::new())
-                .into_iter()
-                .map(|m| m.imdb_id)
-                .collect();
-        assert_eq!(picks_a[0], "tt0000010");
-        assert_eq!(picks_b[0], "tt0000011");
+        let picks_a = Recommender::rank_hidden_gems(&taste_a, pool(), 3, &HashSet::new());
+        let picks_b = Recommender::rank_hidden_gems(&taste_b, pool(), 3, &HashSet::new());
+        assert_eq!(picks_a[0].movie.imdb_id, "tt0000010");
+        assert!(
+            picks_a[0].reason.is_some(),
+            "personalized gem must carry a truthful reason"
+        );
+        assert_eq!(picks_b[0].movie.imdb_id, "tt0000011");
+        assert!(
+            picks_b[0].reason.is_some(),
+            "personalized gem must carry a truthful reason"
+        );
 
         // Soft cross-row overlap moves tt0000010 behind non-overlapping gems
         // without dropping it when needed to fill qualified slots.
         let avoid = HashSet::from(["tt0000010".to_owned()]);
         let deduped: Vec<String> = Recommender::rank_hidden_gems(&taste_a, pool(), 3, &avoid)
             .into_iter()
-            .map(|m| m.imdb_id)
+            .map(|g| g.movie.imdb_id)
             .collect();
         assert_eq!(deduped.last().map(String::as_str), Some("tt0000010"));
         assert_eq!(deduped.len(), 3);
 
-        // Cold start (empty taste) preserves general qualified gems in order.
-        let cold: Vec<String> =
-            Recommender::rank_hidden_gems(&TasteProfile::default(), pool(), 3, &HashSet::new())
-                .into_iter()
-                .map(|m| m.imdb_id)
-                .collect();
-        assert_eq!(cold, ["tt0000010", "tt0000011", "tt0000012"]);
+        // Cold start (empty taste) preserves general qualified gems in order
+        // and never invents personalized reasons.
+        let cold =
+            Recommender::rank_hidden_gems(&TasteProfile::default(), pool(), 3, &HashSet::new());
+        let cold_ids: Vec<&str> = cold.iter().map(|g| g.movie.imdb_id.as_str()).collect();
+        assert_eq!(cold_ids, ["tt0000010", "tt0000011", "tt0000012"]);
+        assert!(
+            cold.iter().all(|g| g.reason.is_none()),
+            "general fallback gems must not invent personal reasons"
+        );
+
+        // A general backfill gem that didn't qualify personally has `reason: None`.
+        let mut fallback_pool = pool();
+        let (mut unrelated_prof, unrelated_m) = movie("tt0000099", "Far Horizon", "Dir Z", "opera");
+        unrelated_prof.genres = vec!["Music".into()];
+        fallback_pool.push((unrelated_prof, unrelated_m));
+        let with_backfill =
+            Recommender::rank_hidden_gems(&taste_a, fallback_pool, 4, &HashSet::new());
+        let bf = with_backfill
+            .iter()
+            .find(|g| g.movie.imdb_id == "tt0000099")
+            .unwrap();
+        assert!(
+            bf.reason.is_none(),
+            "unmatched backfill gem must stay neutral without invented reason"
+        );
     }
 }

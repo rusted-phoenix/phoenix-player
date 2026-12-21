@@ -186,7 +186,7 @@ abstract class RustLibApi extends BaseApi {
 
   bool crateApiCatalogHasTmdbOwnToken();
 
-  Future<List<MovieItem>> crateApiDiscoverHiddenGemMovies();
+  Future<List<HiddenGemItem>> crateApiDiscoverHiddenGemMovies();
 
   List<String> crateApiDiscoverHiddenRecommendations();
 
@@ -1392,7 +1392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "has_tmdb_own_token", argNames: []);
 
   @override
-  Future<List<MovieItem>> crateApiDiscoverHiddenGemMovies() {
+  Future<List<HiddenGemItem>> crateApiDiscoverHiddenGemMovies() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1405,7 +1405,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_movie_item,
+          decodeSuccessData: sse_decode_list_hidden_gem_item,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiDiscoverHiddenGemMoviesConstMeta,
@@ -4678,6 +4678,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HiddenGemItem dco_decode_hidden_gem_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return HiddenGemItem(
+      movie: dco_decode_movie_item(arr[0]),
+      reason: dco_decode_String(arr[1]),
+      reasonKind: dco_decode_opt_String(arr[2]),
+      reasonValues: dco_decode_list_String(arr[3]),
+    );
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -4735,6 +4749,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<GenreItem> dco_decode_list_genre_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_genre_item).toList();
+  }
+
+  @protected
+  List<HiddenGemItem> dco_decode_list_hidden_gem_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_hidden_gem_item).toList();
   }
 
   @protected
@@ -6149,6 +6169,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  HiddenGemItem sse_decode_hidden_gem_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_movie = sse_decode_movie_item(deserializer);
+    var var_reason = sse_decode_String(deserializer);
+    var var_reasonKind = sse_decode_opt_String(deserializer);
+    var var_reasonValues = sse_decode_list_String(deserializer);
+    return HiddenGemItem(
+      movie: var_movie,
+      reason: var_reason,
+      reasonKind: var_reasonKind,
+      reasonValues: var_reasonValues,
+    );
+  }
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
@@ -6237,6 +6272,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <GenreItem>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_genre_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<HiddenGemItem> sse_decode_list_hidden_gem_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <HiddenGemItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_hidden_gem_item(deserializer));
     }
     return ans_;
   }
@@ -8093,6 +8142,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_hidden_gem_item(
+    HiddenGemItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_movie_item(self.movie, serializer);
+    sse_encode_String(self.reason, serializer);
+    sse_encode_opt_String(self.reasonKind, serializer);
+    sse_encode_list_String(self.reasonValues, serializer);
+  }
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
@@ -8171,6 +8232,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_genre_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_hidden_gem_item(
+    List<HiddenGemItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_hidden_gem_item(item, serializer);
     }
   }
 

@@ -262,7 +262,7 @@ fn independent_support<'a>(
         // A distinct non-franchise strong anchor can still explain a `BasedOn`
         // pairing when it isn't solely repeating the primary anchor's director.
         if fallback_runner_up.is_none() && fit >= 0.60 {
-            let distinct_maker = if sim.pair.shared_makers == 0 {
+            let distinct_maker = if w.makers <= 0.0 || sim.pair.shared_makers == 0 {
                 true
             } else {
                 let mut found = false;
@@ -383,31 +383,47 @@ fn best_in<'a>(keys: &'a [String], map: &HashMap<String, f32>) -> Option<(&'a st
 
 /// Match a coherent combination rather than simply adding favorite genres
 /// from unrelated interests. Normalize within each interest to protect niches.
-fn best_interest(taste: &TasteProfile, norm: &NormalizedTitle) -> (Option<usize>, f32) {
+/// Applies `w.genres` and `w.themes` independently so disabling either signal
+/// removes its contribution completely.
+fn best_interest(
+    taste: &TasteProfile,
+    norm: &NormalizedTitle,
+    w: SignalWeights,
+) -> (Option<usize>, f32) {
+    if w.genres <= 0.0 && w.themes <= 0.0 {
+        return (None, 0.0);
+    }
     taste
         .interests
         .iter()
         .enumerate()
         .map(|(i, g)| {
-            #[allow(clippy::cast_precision_loss)]
-            let genre = norm
-                .genres
-                .iter()
-                .filter_map(|k| g.genres.get(k))
-                .sum::<f32>()
-                / norm.genres.len() as f32;
-            let theme = norm
-                .themes
-                .iter()
-                .filter_map(|k| g.themes.get(k))
-                .copied()
-                .fold(0.0, f32::max);
+            let genre = if w.genres > 0.0 && !norm.genres.is_empty() {
+                #[allow(clippy::cast_precision_loss)]
+                let raw = norm
+                    .genres
+                    .iter()
+                    .filter_map(|k| g.genres.get(k))
+                    .sum::<f32>()
+                    / norm.genres.len() as f32;
+                w.genres * raw
+            } else {
+                0.0
+            };
+            let theme = if w.themes > 0.0 {
+                let raw = norm
+                    .themes
+                    .iter()
+                    .filter_map(|k| g.themes.get(k))
+                    .copied()
+                    .fold(0.0, f32::max);
+                w.themes * 0.65 * raw
+            } else {
+                0.0
+            };
             // A lone weak cross-kind observation is not an established niche.
             let confidence = (g.weight / 1.5).min(1.0);
-            (
-                Some(i),
-                confidence * (genre + 0.65 * theme) / g.weight.max(1e-3),
-            )
+            (Some(i), confidence * (genre + theme) / g.weight.max(1e-3))
         })
         .filter(|(_, v)| *v > 0.0)
         .max_by(|a, b| a.1.total_cmp(&b.1))
@@ -721,10 +737,14 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             let z = (f32::from(y) - mean) / (1.5 * taste.year_std);
             (-(z * z)).exp()
         }
-        _ => 0.4,
+        // Missing year is treated as unknown (neutral 0.0), never rewarded.
+        _ => 0.0,
     };
     let quality = match rating {
-        None => -0.8,
+        // Missing rating is treated as unknown (neutral 0.0): good rated titles
+        // still outrank it positively, known-poor titles score below it, and
+        // the structural < 5.0 floor remains enforced above.
+        None => 0.0,
         Some(r) => match taste.quality_bar {
             Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
             None => ((r - 6.5) / 2.0).clamp(-1.0, 1.0),
@@ -744,8 +764,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .map(|c| taste.countries.get(&key(c)).copied().unwrap_or(0.0))
         .fold(0.0_f32, f32::max);
 
-    let (interest, interest_fit) = best_interest(taste, &norm);
-    let interest_fit = w.genres * interest_fit;
+    let (interest, interest_fit) = best_interest(taste, &norm, w);
     // Era, popularity and rating may break ties, never create a personal link.
     if genre_fit <= 0.0
         && pair_fit <= 0.0
@@ -848,9 +867,13 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         if sim.has_link && sim.total >= 0.45 {
             return true;
         }
-        let close_era = match (valid_year(liked.profile.year), year) {
-            (Some(a), Some(b)) => a.abs_diff(b) <= 30,
-            _ => true,
+        let close_era = if w.era <= 0.0 {
+            true
+        } else {
+            match (valid_year(liked.profile.year), year) {
+                (Some(a), Some(b)) => a.abs_diff(b) <= 30,
+                _ => true,
+            }
         };
         close_era && sim.genre >= 0.80 && sim.total >= 0.42
     };
@@ -891,23 +914,27 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     } else {
         person_or_genre_reason()
     };
+    let discovery_rating_ok = w.rating <= 0.0 || rating.is_some_and(|r| r >= 6.5);
     let discovery = !is_same_franchise
         && factor >= 1.0
-        && rating.is_some_and(|r| r >= 6.5)
+        && discovery_rating_ok
         && ((neighbor_fit >= 0.16 && nearest.is_some_and(|(_, _, liked)| liked.weight >= 0.75))
             || interest_fit >= 0.35
             || theme_fit >= 0.25)
-        && (norm
-            .genres
-            .iter()
-            .any(|k| taste.genres.get(k).copied().unwrap_or_default() < 0.15)
-            || norm
-                .themes
+        && ((w.genres > 0.0
+            && norm
+                .genres
                 .iter()
-                .any(|k| is_concept_key(k) && !taste.themes.contains_key(k))
-            || era_fit < 0.2);
+                .any(|k| taste.genres.get(k).copied().unwrap_or_default() < 0.15))
+            || (w.themes > 0.0
+                && norm
+                    .themes
+                    .iter()
+                    .any(|k| is_concept_key(k) && !taste.themes.contains_key(k)))
+            || (w.era > 0.0 && year.is_some() && era_fit < 0.2));
     let mut special = None;
-    if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && rating.is_some_and(|r| r >= 7.0) {
+    let special_rating_ok = w.rating <= 0.0 || rating.is_some_and(|r| r >= 7.0);
+    if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && special_rating_ok {
         // Require two different genres, each strongly associated with a
         // different cluster. A broad genre repeated across groups isn't two clues.
         let mut first: Option<(usize, &String)> = None;
@@ -937,6 +964,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             }
         }
         if special.is_none()
+            && w.rating > 0.0
             && rating.is_some_and(|r| r >= 7.6)
             && pop_fit > 0.0
             && pop_fit <= 0.55
@@ -1199,13 +1227,19 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
             *times += 1;
         }
         if picked.len() + 1 < limit {
+            let div_weights = SignalWeights {
+                genres: if taste.weights.genres > 0.0 { 1.0 } else { 0.0 },
+                themes: if taste.weights.themes > 0.0 { 1.0 } else { 0.0 },
+                makers: if taste.weights.makers > 0.0 { 1.0 } else { 0.0 },
+                cast: if taste.weights.cast > 0.0 { 1.0 } else { 0.0 },
+                ..SignalWeights::default()
+            };
             for c in &mut pool {
-                let sim =
-                    item_similarity_norm(&chosen.norm, &c.norm, SignalWeights::default()).total;
+                let sim = item_similarity_norm(&chosen.norm, &c.norm, div_weights).total;
                 if sim > c.max_sim {
                     c.max_sim = sim;
                 }
-                if chosen.norm.shares_maker(&c.norm) {
+                if taste.weights.makers > 0.0 && chosen.norm.shares_maker(&c.norm) {
                     c.same_maker += 1;
                 }
                 if same_franchise(&chosen.norm.stem, &c.norm.stem) {
@@ -1956,6 +1990,265 @@ mod tests {
             ),
             "disabled makers/cast/themes must never be cited: {:?}",
             picks[0].reason
+        );
+    }
+
+    #[test]
+    fn r2_disabled_signals_produce_exact_score_reason_and_order_equality() {
+        let mut anchor = prof("tt1", &["Drama", "Sci-Fi"], 7.8);
+        anchor.title = "Orchard".into();
+        anchor.year = Some(2020);
+        anchor.directors = vec!["Dir Alpha".into()];
+        anchor.cast = vec!["Actor One".into(), "Actor Two".into()];
+        anchor.themes = vec!["vampire".into()];
+        let history = vec![(watched("tt1", "Orchard"), anchor)];
+
+        let run_pair = |weights: SignalWeights, a: TitleProfile, b: TitleProfile| {
+            let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+            taste.weights = weights;
+            let sa = rank(&taste, vec![(a.clone(), ())], 10);
+            let sb = rank(&taste, vec![(b.clone(), ())], 10);
+            let both_ab = rank(&taste, vec![(a.clone(), ()), (b.clone(), ())], 10);
+            let both_ba = rank(&taste, vec![(b, ()), (a, ())], 10);
+            (sa, sb, both_ab, both_ba)
+        };
+
+        let base = |id: &str| {
+            let mut p = prof(id, &["Drama"], 7.4);
+            p.title = "Island".into();
+            p.year = Some(2020);
+            p.directors = vec!["Dir Other".into()];
+            p.cast = vec!["Actor Other".into()];
+            p.themes = vec!["heist".into()];
+            p.popularity = Some(5_000.0);
+            p
+        };
+
+        // 1) Themes Off (exact R2 reproduction: vampire vs heist must match bit-for-bit).
+        let mut t_match = base("tt2");
+        t_match.themes = vec!["vampire".into()];
+        let t_other = base("tt3");
+        let off = SignalWeights {
+            themes: 0.0,
+            ..SignalWeights::default()
+        };
+        let (sa, sb, _, _) = run_pair(off, t_match.clone(), t_other.clone());
+        assert_eq!(sa.len(), 1);
+        assert_eq!(sb.len(), 1);
+        assert_eq!(sa[0].score, sb[0].score, "themes Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "themes Off leaked into reason");
+        // Verify min < default < max progression when enabled.
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    themes: w,
+                    ..SignalWeights::default()
+                },
+                t_match.clone(),
+                t_other.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "themes weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+
+        // 2) Genres Off: two maker-matched candidates differing only in genres score identically.
+        let mut g_match = base("tt2");
+        g_match.directors = vec!["Dir Alpha".into()];
+        g_match.genres = vec!["Drama".into(), "Sci-Fi".into()];
+        let mut g_other = base("tt3");
+        g_other.directors = vec!["Dir Alpha".into()];
+        g_other.genres = vec!["Western".into()];
+        let (sa, sb, _, _) = run_pair(
+            SignalWeights {
+                genres: 0.0,
+                ..SignalWeights::default()
+            },
+            g_match.clone(),
+            g_other.clone(),
+        );
+        assert_eq!(sa[0].score, sb[0].score, "genres Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "genres Off leaked into reason");
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    genres: w,
+                    ..SignalWeights::default()
+                },
+                g_match.clone(),
+                g_other.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "genres weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+
+        // 3) Makers Off: differing only in director must score and order identically.
+        let mut m_match = base("tt2");
+        m_match.directors = vec!["Dir Alpha".into()];
+        let m_other = base("tt3");
+        let (sa, sb, _, _) = run_pair(
+            SignalWeights {
+                makers: 0.0,
+                ..SignalWeights::default()
+            },
+            m_match.clone(),
+            m_other.clone(),
+        );
+        assert_eq!(sa[0].score, sb[0].score, "makers Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "makers Off leaked into reason");
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    makers: w,
+                    ..SignalWeights::default()
+                },
+                m_match.clone(),
+                m_other.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "makers weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+
+        // 4) Cast Off: differing only in cast must score and explain identically.
+        let mut c_match = base("tt2");
+        c_match.cast = vec!["Actor One".into(), "Actor Two".into()];
+        let c_other = base("tt3");
+        let (sa, sb, _, _) = run_pair(
+            SignalWeights {
+                cast: 0.0,
+                ..SignalWeights::default()
+            },
+            c_match.clone(),
+            c_other.clone(),
+        );
+        assert_eq!(sa[0].score, sb[0].score, "cast Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "cast Off leaked into reason");
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    cast: w,
+                    ..SignalWeights::default()
+                },
+                c_match.clone(),
+                c_other.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "cast weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+
+        // 5) Era Off: 2020 vs 1960 must score and explain identically.
+        let mut e_near = base("tt2");
+        e_near.year = Some(2020);
+        let mut e_far = base("tt3");
+        e_far.year = Some(1960);
+        let (sa, sb, _, _) = run_pair(
+            SignalWeights {
+                era: 0.0,
+                ..SignalWeights::default()
+            },
+            e_near.clone(),
+            e_far.clone(),
+        );
+        assert_eq!(sa[0].score, sb[0].score, "era Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "era Off leaked into reason");
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    era: w,
+                    ..SignalWeights::default()
+                },
+                e_near.clone(),
+                e_far.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "era weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+
+        // 6) Rating Off: 6.0 vs 8.4 (both >= 5.0 structural floor) must score
+        //    and explain identically (no Gem promotion leak), while < 5.0 is still dropped.
+        let mut r_hi = base("tt2");
+        r_hi.rating = Some(8.4);
+        let mut r_mid = base("tt3");
+        r_mid.rating = Some(6.0);
+        let mut r_bad = base("tt4");
+        r_bad.rating = Some(4.2);
+        let rating_off = SignalWeights {
+            rating: 0.0,
+            ..SignalWeights::default()
+        };
+        let (sa, sb, _, _) = run_pair(rating_off, r_hi.clone(), r_mid.clone());
+        assert_eq!(sa[0].score, sb[0].score, "rating Off leaked into score");
+        assert_eq!(sa[0].reason, sb[0].reason, "rating Off leaked into reason");
+        let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        taste.weights = rating_off;
+        assert!(
+            rank(&taste, vec![(r_bad, ())], 10).is_empty(),
+            "structural < 5.0 floor must still drop poor titles with rating Off"
+        );
+        let mut prev = f32::NEG_INFINITY;
+        for w in [0.5_f32, 1.0, 2.0] {
+            let (m, o, _, _) = run_pair(
+                SignalWeights {
+                    rating: w,
+                    ..SignalWeights::default()
+                },
+                r_hi.clone(),
+                r_mid.clone(),
+            );
+            let delta = m[0].score - o[0].score;
+            assert!(
+                delta > prev && delta > 0.0,
+                "rating weight {w}: delta {delta} <= {prev}"
+            );
+            prev = delta;
+        }
+    }
+
+    #[test]
+    fn r7_unknown_rating_is_neutral_below_good_and_above_known_poor() {
+        let anchor = prof("tt1", &["Drama", "Sci-Fi"], 7.6);
+        let taste =
+            TasteProfile::learn(&[(watched("tt1", "Seed"), anchor)], ContentKind::Movie, NOW);
+        let good = prof("tt2", &["Drama", "Sci-Fi"], 7.8);
+        let mut unrated = prof("tt3", &["Drama", "Sci-Fi"], 7.0);
+        unrated.rating = None;
+        let mediocre = prof("tt4", &["Drama", "Sci-Fi"], 5.3);
+        let bad = prof("tt5", &["Drama", "Sci-Fi"], 4.5);
+
+        let picks = rank(
+            &taste,
+            vec![(bad, ()), (mediocre, ()), (unrated, ()), (good, ())],
+            10,
+        );
+        let ids: Vec<&str> = picks.iter().map(|s| s.profile.imdb_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["tt2", "tt3", "tt4"],
+            "good rated > unknown > mediocre; < 5.0 dropped"
         );
     }
 

@@ -9,12 +9,12 @@ space-drama: ndcg10 0.967 shown 20 hard-negatives tt9700005@11 tt9700006@8 tt970
    8. tt9700006 [g0]
    9. tt97009008 [g0]
   10. tt9700008 [g1]
-heist-thriller: ndcg10 0.842 shown 20 hard-negatives tt9710005@- tt9710006@7 tt9710007@8
+heist-thriller: ndcg10 0.830 shown 20 hard-negatives tt9710005@- tt9710006@7 tt9710007@8
    1. tt9710004 [g1]
    2. tt9710001 [g2]
    3. tt9710002 [g2]
-   4. tt9710003 [g2]
-   5. tt9710008 [g1]
+   4. tt9710008 [g1]
+   5. tt9710003 [g2]
    6. tt97109006 [g0]
    7. tt9710006 [g0]
    8. tt9710007 [g0]
@@ -32,4 +32,4 @@ vampire-horror-with-taste: ndcg10 1.000 shown 19 hard-negatives tt9720005@6 tt97
    9. tt97209007 [g0]
   10. tt97209003 [g0]
 
-macro ndcg10 0.936 over 3 seeds
+macro ndcg10 0.932 over 3 seeds

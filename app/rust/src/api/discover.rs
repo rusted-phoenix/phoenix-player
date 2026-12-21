@@ -94,11 +94,25 @@ fn taste_titles(history: &[HistoryEntry], now: i64) -> Vec<TasteTitle> {
         .collect()
 }
 
+/// A Home "Hidden gems" movie card with an optional truthful personal reason.
+/// Cold-start and general fallback gems leave `reason_kind` as `None`.
+#[derive(Debug, Clone)]
+pub struct HiddenGemItem {
+    pub movie: MovieItem,
+    /// English fallback label (empty when `reason_kind` is `None`).
+    pub reason: String,
+    /// Structured reason id (`because_you_watched`, `from`, `theme`, …), or
+    /// `None` when the gem is a general non-personalized pick.
+    pub reason_kind: Option<String>,
+    /// Title, person, theme key, or genres behind the reason.
+    pub reason_values: Vec<String>,
+}
+
 /// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
 /// recommender history/preferences snapshot, rotates deterministically over up
-/// to 14 full pages, ranks with the shared scorer, and softly deprioritizes
-/// titles already shown in Top Picks.
-pub async fn hidden_gem_movies() -> Result<Vec<MovieItem>> {
+/// to 14 full pages, ranks with the shared scorer, carries truthful personal
+/// reasons when evidence exists, and softly deprioritizes titles in Top Picks.
+pub async fn hidden_gem_movies() -> Result<Vec<HiddenGemItem>> {
     let st = state()?;
     let rec = st.recommender.clone();
     let history = history()?;
@@ -109,10 +123,26 @@ pub async fn hidden_gem_movies() -> Result<Vec<MovieItem>> {
     );
     let soft_avoid = rec.cached_top_pick_ids(ContentKind::Movie);
     run(async move {
-        let movies = rec
+        let gems = rec
             .hidden_gems(&history, now, RAIL_LIMIT, &settings, &soft_avoid)
             .await;
-        Ok(movies.into_iter().map(MovieItem::from).collect())
+        Ok(gems
+            .into_iter()
+            .map(|g| match g.reason {
+                Some(r) => HiddenGemItem {
+                    movie: MovieItem::from(g.movie),
+                    reason: r.label(),
+                    reason_kind: Some(reason_kind(&r).to_owned()),
+                    reason_values: reason_values(r),
+                },
+                None => HiddenGemItem {
+                    movie: MovieItem::from(g.movie),
+                    reason: String::new(),
+                    reason_kind: None,
+                    reason_values: Vec::new(),
+                },
+            })
+            .collect())
     })
     .await
 }

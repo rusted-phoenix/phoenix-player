@@ -9,12 +9,15 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`, `taste_titles`
+// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Followed`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// Home "Hidden gems" (TMDB mode; empty in Legacy mode).
-Future<List<MovieItem>> hiddenGemMovies() =>
+/// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
+/// recommender history/preferences snapshot, rotates deterministically over up
+/// to 14 full pages, ranks with the shared scorer, carries truthful personal
+/// reasons when evidence exists, and softly deprioritizes titles in Top Picks.
+Future<List<HiddenGemItem>> hiddenGemMovies() =>
     RustLib.instance.api.crateApiDiscoverHiddenGemMovies();
 
 /// Local recommendation exclusions, including titles outside the library.
@@ -120,6 +123,46 @@ class BecauseYouWatchedRail {
           anchorImdbId == other.anchorImdbId &&
           movies == other.movies &&
           shows == other.shows;
+}
+
+/// A Home "Hidden gems" movie card with an optional truthful personal reason.
+/// Cold-start and general fallback gems leave `reason_kind` as `None`.
+class HiddenGemItem {
+  final MovieItem movie;
+
+  /// English fallback label (empty when `reason_kind` is `None`).
+  final String reason;
+
+  /// Structured reason id (`because_you_watched`, `from`, `theme`, …), or
+  /// `None` when the gem is a general non-personalized pick.
+  final String? reasonKind;
+
+  /// Title, person, theme key, or genres behind the reason.
+  final List<String> reasonValues;
+
+  const HiddenGemItem({
+    required this.movie,
+    required this.reason,
+    this.reasonKind,
+    required this.reasonValues,
+  });
+
+  @override
+  int get hashCode =>
+      movie.hashCode ^
+      reason.hashCode ^
+      reasonKind.hashCode ^
+      reasonValues.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HiddenGemItem &&
+          runtimeType == other.runtimeType &&
+          movie == other.movie &&
+          reason == other.reason &&
+          reasonKind == other.reasonKind &&
+          reasonValues == other.reasonValues;
 }
 
 /// A card in the Home "New episodes" row: the next episode to watch of a

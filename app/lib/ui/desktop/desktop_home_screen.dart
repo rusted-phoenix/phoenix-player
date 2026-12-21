@@ -343,12 +343,26 @@ class _HomeHiddenGemsSection extends ConsumerWidget {
     if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
     final d = ref.watch(hiddenGemsProvider).value;
     if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    final hasPersonal = d.any((g) => g.reasonKind != null);
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
       child: _HorizontalMovieRow(
-        kicker: context.l10n.homeKickerHiddenGems,
-        title: context.l10n.homeHiddenGems,
-        movies: d,
+        kicker: l.homeKickerHiddenGems,
+        title: l.homeHiddenGems,
+        movies: [for (final g in d) g.movie],
+        subtitles: hasPersonal
+            ? [
+                for (final g in d)
+                  g.reasonKind != null ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+              ]
+            : null,
+        subtitleTooltips: hasPersonal
+            ? [
+                for (final g in d)
+                  g.reasonKind != null ? pickReasonLabel(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+              ]
+            : null,
         library: ref.watch(libraryProvider),
         posterOnly: false,
         ref: ref,

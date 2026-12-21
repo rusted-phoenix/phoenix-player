@@ -1,7 +1,7 @@
-legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.888 negatives10 1 picks 30 requests 17
+legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.961 negatives10 1 picks 30 requests 17
    1. tt9100004 From Ilse Varga
-   2. tt9100008 Because you watched Starfall
-   3. tt9100005 Because you watched Orbit of Silence
+   2. tt9100005 Because you watched Orbit of Silence
+   3. tt9100008 Because you watched Starfall
    4. tt9100101 Thriller
    5. tt9100701 Sci-Fi · Adventure
    6. tt9100801 Thriller · Mystery
@@ -20,9 +20,9 @@ legacy movie heist-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.333 ndcg10
    8. tt9300055 Crime · Drama
    9. tt9300020 Crime · Drama
   10. tt9300030 Thriller · Drama
-legacy movie vampire-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.797 negatives10 1 picks 30 requests 15
-   1. tt9100203 From Mats Orel
-   2. tt9100205 Because you liked The Hollow Bride
+legacy movie vampire-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 negatives10 1 picks 30 requests 15
+   1. tt9100205 Because you liked The Hollow Bride
+   2. tt9100203 From Mats Orel
    3. tt9101001 Fantasy
    4. tt9100006 Horror
    5. tt9300030 Thriller · Drama
@@ -49,10 +49,10 @@ legacy movie war-history: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg
    4. tt9100105 Drama
    5. tt9100001 Drama
    6. tt9300030 Drama
-   7. tt9100201 Drama
-   8. tt9100302 Drama
-   9. tt9300028 Drama
-  10. tt9300053 Drama
+   7. tt9300032 Drama
+   8. tt9100201 Drama
+   9. tt9100302 Drama
+  10. tt9300028 Drama
 legacy movie family-animation: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 negatives10 0 picks 21 requests 13
    1. tt9100504 Because you watched The Clockwork Fox
    2. tt9101003 Family · Fantasy
@@ -132,9 +132,9 @@ legacy movie brand-new: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10
    8. tt9100003 With Mara Quill
    9. tt9101001 Adventure
   10. tt9300056 Drama
-legacy movie favorites-only: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.693 negatives10 0 picks 30 requests 12
-   1. tt9100203 From Mats Orel
-   2. tt9100205 Because you liked Pale Hours
+legacy movie favorites-only: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.920 negatives10 0 picks 30 requests 12
+   1. tt9100205 Because you liked Pale Hours
+   2. tt9100203 From Mats Orel
    3. tt9100202 From Edda Krane
    4. tt9300007 Drama
    5. tt9101001 Fantasy
@@ -166,4 +166,4 @@ legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000
    9. tt9100004 Sci-Fi
   10. tt9100801 Mystery
 
-macro (Dev, legacy retrieval) n 16 pool-recall 0.938 ndcg10 0.770 requests total 215 max 18
+macro (Dev, legacy retrieval) n 16 pool-recall 0.938 ndcg10 0.801 requests total 215 max 18

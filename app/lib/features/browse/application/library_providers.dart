@@ -360,14 +360,15 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   }
 });
 
-/// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode).
-final hiddenGemsProvider = FutureProvider<List<MovieItem>>((ref) async {
+/// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode),
+/// carrying optional truthful personal reasons when scored against taste.
+final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>((ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   try {
-    return _withThemes(await discover.hiddenGemMovies());
+    return await discover.hiddenGemMovies();
   } catch (_) {
     return const [];
   }

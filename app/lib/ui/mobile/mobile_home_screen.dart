@@ -369,9 +369,17 @@ class _MobileHiddenGemsSection extends ConsumerWidget {
     if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
     final d = ref.watch(hiddenGemsProvider).value;
     if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    final hasPersonal = d.any((g) => g.reasonKind != null);
     return _MobilePosterRail(
-      title: context.l10n.homeHiddenGems,
-      items: d,
+      title: l.homeHiddenGems,
+      items: [for (final g in d) g.movie],
+      subtitles: hasPersonal
+          ? [
+              for (final g in d)
+                g.reasonKind != null ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+            ]
+          : null,
       onTap: (m) => context.push('/movie', extra: m),
     );
   }

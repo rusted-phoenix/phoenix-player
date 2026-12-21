@@ -1185,3 +1185,47 @@ fn scaling_0_1_40_500_5000_titles_remains_correct_and_bounded() {
         );
     }
 }
+
+/// R2 retrieval check: when genres, makers, or cast are Off, the recommender
+/// does not issue unnecessary genre-listing or person-search requests.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r2_disabled_signals_skip_unnecessary_genre_and_person_retrieval() {
+    use phoenix_recommend::{RecommendSettings, Recommender};
+
+    let case = cases().into_iter().find(|c| c.name == "space-fan").unwrap();
+    let server = eval_data::server::start().await;
+    let client = phoenix_catalog::CatalogClient::with_options(Some(&server.base), None).unwrap();
+    let rec = Recommender::new(std::sync::Arc::new(client));
+
+    let mut disabled = RecommendSettings::default();
+    disabled.weights.genres = 0.0;
+    disabled.weights.makers = 0.0;
+    disabled.weights.cast = 0.0;
+    let _ = rec
+        .for_you_with_settings(
+            case.kind,
+            &case.history,
+            NOW,
+            LIMIT,
+            case.activity.clone(),
+            &disabled,
+        )
+        .await;
+    let reqs = server.log.lock().unwrap().requests.clone();
+    assert!(
+        reqs.iter().all(|u| !u.contains("genre=")),
+        "genres Off must skip genre catalog fetches: {reqs:?}"
+    );
+    // Person names in `space-fan` must not be searched when makers & cast are Off.
+    let person_searches: Vec<&String> = reqs
+        .iter()
+        .filter(|u| {
+            u.contains("search=")
+                && (u.contains("Voss") || u.contains("Quill") || u.contains("Kahn"))
+        })
+        .collect();
+    assert!(
+        person_searches.is_empty(),
+        "makers+cast Off must skip person searches: {person_searches:?}"
+    );
+}

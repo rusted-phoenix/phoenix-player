@@ -1050,6 +1050,7 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
         const gem = MovieItem(imdbId: 'tt0000003', title: 'Quiet Gem', synopsis: '', genres: [], directors: [], cast: [], sources: []);
+        const personalGem = MovieItem(imdbId: 'tt0000004', title: 'Matched Gem', synopsis: '', genres: ['Drama'], directors: ['Dir Sea'], cast: [], sources: []);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -1060,7 +1061,17 @@ void main() {
               newReleasesProvider.overrideWith((ref) async => const []),
               topRatedMoviesProvider.overrideWith((ref) async => const []),
               usesTmdbProvider.overrideWithValue(tmdb),
-              hiddenGemsProvider.overrideWith((ref) async => const [gem]),
+              hiddenGemsProvider.overrideWith(
+                (ref) async => const [
+                  HiddenGemItem(movie: gem, reason: '', reasonValues: []),
+                  HiddenGemItem(
+                    movie: personalGem,
+                    reason: 'Because you watched Lighthouse',
+                    reasonKind: 'because_you_watched',
+                    reasonValues: ['Lighthouse'],
+                  ),
+                ],
+              ),
             ],
             child: MaterialApp(
               localizationsDelegates: phoenixLocalizationsDelegates,
@@ -1074,6 +1085,9 @@ void main() {
         final shown = tmdb ? findsOneWidget : findsNothing;
         expect(find.text('Hidden gems'), shown);
         expect(find.text('Quiet Gem'), shown);
+        expect(find.text('Matched Gem'), shown);
+        // Personalized gem shows its truthful reason; general fallback gem does not invent one.
+        expect(find.text('Like Lighthouse'), shown);
         // Collections live on the movie page; studios in the browse filter.
         expect(find.text('Complete the collection'), findsNothing);
         expect(find.textContaining('From '), findsNothing);
