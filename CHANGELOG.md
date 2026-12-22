@@ -31,7 +31,7 @@ also its release notes on GitHub.
 
 ### Fixed
 
-- The same viewing history now always gives the same picks. Nearly equal titles could swap places between runs.
+- Nearly equal recommendations no longer swap places when you reopen the app.
 - Turning off themes or genres now also excludes them when grouping the titles you've watched.
 - With a large library, recommendations now learn from more of your titles over time, not only the 40 that matter most.
 - Recommendation previews use cached posters and recover after a failed save or an expired preview.
