@@ -434,7 +434,15 @@ class _TvHistoryPanel extends ConsumerStatefulWidget {
 }
 
 class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
+  /// Titles the list starts with, and adds per Show more.
+  static const _step = 40;
+
+  final _search = TextEditingController();
+  Timer? _searchDebounce;
+  String _query = '';
+  String _kind = 'all';
   String _actionFilter = 'all';
+  int _shown = _step;
 
   Future<void> _pickAction(RecHistoryItem item, RecommendationEditor editor) async {
     final l = context.l10n;
@@ -490,7 +498,23 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
   @override
   void initState() {
     super.initState();
+    _search.addListener(_onSearchChanged);
     Future.microtask(_loadPage);
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged() {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      final query = _search.text.trim();
+      if (mounted && query != _query) _show(query: query);
+    });
   }
 
   Future<void> _loadPage() async {
@@ -498,7 +522,12 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
     if (mounted) setState(() => _loading = true);
     try {
       final editor = ref.read(recommendationEditorProvider.notifier);
-      final page = await editor.history(action: _actionFilter, pageSize: 40);
+      final page = await editor.historyUpTo(
+        _shown,
+        query: _query,
+        kind: _kind,
+        action: _actionFilter,
+      );
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _page = page;
@@ -510,8 +539,19 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
     }
   }
 
-  void _setFilter(String filter) {
-    setState(() => _actionFilter = filter);
+  /// Changes what is listed; a new filter or search starts from the top.
+  void _show({String? query, String? kind, String? action}) {
+    setState(() {
+      _query = query ?? _query;
+      _kind = kind ?? _kind;
+      _actionFilter = action ?? _actionFilter;
+      _shown = _step;
+    });
+    unawaited(_loadPage());
+  }
+
+  void _showMore() {
+    setState(() => _shown += _step);
     unawaited(_loadPage());
   }
 
@@ -549,26 +589,35 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
           ),
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        PhoenixTextField(controller: _search, hintText: l.recHistorySearchHint),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
-            TvChip(
-              label: l.recHistoryFilterAll,
-              active: _actionFilter == 'all',
-              autofocus: true,
-              onPressed: () => _setFilter('all'),
-            ),
-            TvChip(
-              label: l.recHistoryFilterPinned,
-              active: _actionFilter == 'pin',
-              onPressed: () => _setFilter('pin'),
-            ),
-            TvChip(
-              label: l.recHistoryFilterIgnored,
-              active: _actionFilter == 'ignore',
-              onPressed: () => _setFilter('ignore'),
-            ),
+            for (final (action, label) in [
+              ('all', l.recHistoryFilterAll),
+              ('pin', l.recHistoryFilterPinned),
+              ('ignore', l.recHistoryFilterIgnored),
+            ])
+              IntrinsicWidth(
+                child: TvChip(
+                  label: label,
+                  active: _actionFilter == action,
+                  autofocus: action == 'all',
+                  onPressed: () => _show(action: action),
+                ),
+              ),
+            // OK on the active kind shows both again.
+            for (final (kind, label) in [('movie', l.recScopeMovies), ('show', l.recScopeShows)])
+              IntrinsicWidth(
+                child: TvChip(
+                  label: label,
+                  active: _kind == kind,
+                  onPressed: () => _show(kind: _kind == kind ? 'all' : kind),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -583,11 +632,23 @@ class _TvHistoryPanelState extends ConsumerState<_TvHistoryPanel> {
                       ),
                     )
                   : ListView.separated(
-                      clipBehavior: Clip.none,
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                      itemCount: page.items.length,
+                      // A new filter or search starts at the top again.
+                      key: ValueKey((_query, _kind, _actionFilter)),
+                      // Clipped so rows never cover the filters; the padding
+                      // leaves room for the focused row to grow.
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, i) {
+                        // Its row becomes the first new title, so the remote
+                        // stays in place when more load.
+                        if (i >= page.items.length) {
+                          return TvPanelRow(
+                            title: l.recHistoryLoadMore,
+                            icon: Icons.expand_more_rounded,
+                            onPressed: _showMore,
+                          );
+                        }
                         final item = page.items[i];
                     final actionLabel = switch (item.action) {
                       'pin' => l.recHistoryActionPin,

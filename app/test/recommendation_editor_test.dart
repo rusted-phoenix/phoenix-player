@@ -17,6 +17,7 @@ import 'package:phoenix/src/rust/api/recommendations.dart';
 import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem;
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_image.dart';
+import 'package:phoenix/ui/theme/phoenix_theme.dart' show PhoenixTextField;
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
@@ -239,9 +240,13 @@ class _FakeApi implements RecommendationApi {
       if (action != 'all' && updated.action != action) continue;
       items.add(updated);
     }
+    // Like the bridge: at most 100 titles per answer.
+    final page = items.skip(cursor).take(pageSize.clamp(1, 100)).toList();
+    final next = cursor + page.length;
     return RecHistoryPage(
-      items: items.skip(cursor).take(pageSize).toList(),
+      items: page,
       total: items.length,
+      nextCursor: next < items.length ? next : null,
       pinnedMovies: pinnedMovies,
       pinnedShows: pinnedShows,
       ignoredTotal: ignored.length,
@@ -249,6 +254,22 @@ class _FakeApi implements RecommendationApi {
     );
   }
 }
+
+/// A library of [count] titles, newest first: every third is a series.
+List<RecHistoryItem> _library(int count) => [
+  for (var i = 1; i <= count; i++)
+    RecHistoryItem(
+      imdbId: 'tt${i.toString().padLeft(7, '0')}',
+      title: 'Title $i',
+      isShow: i % 3 == 0,
+      knownKind: true,
+      origin: 'watched',
+      activityAt: 100000 - i,
+      action: 'normal',
+      hidden: false,
+      availableLocally: true,
+    ),
+];
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 320));
 
@@ -702,6 +723,120 @@ void main() {
     await press(LogicalKeyboardKey.select);
     expect(guard.blocked, 0);
     expect(find.byType(TvSettingsScreen), findsNothing);
+  });
+
+  test('the history list can grow past the 100 titles one answer holds', () async {
+    final api = _FakeApi()..historyItems = _library(250);
+    final (c, _) = _container(api);
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+
+    final some = await editor.historyUpTo(130);
+    expect(some.items, hasLength(130));
+    expect(some.nextCursor, 130);
+    final all = await editor.historyUpTo(300);
+    expect(all.items.map((i) => i.imdbId).toSet(), hasLength(250));
+    expect(all.nextCursor, isNull);
+    expect(all.total, 250);
+  });
+
+  testWidgets('TV history: Show more, search and kind reach every title with the remote', (tester) async {
+    debugTvUiOverride = true;
+    addTearDown(() => debugTvUiOverride = null);
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _FakeApi()..historyItems = _library(130);
+    final l = AppLocalizationsEn();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          theme: phoenixTheme(),
+          actions: tvAppActions,
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Focus.of(tester.element(find.text(l.recHistoryTitle))).requestFocus();
+    await tester.pump();
+    await press(LogicalKeyboardKey.select);
+    expect(find.text('Title 1'), findsOneWidget);
+    // Filters sit side by side and leave the room to the list.
+    expect(
+      tester.getCenter(find.text(l.recHistoryFilterPinned)).dy,
+      tester.getCenter(find.text(l.recHistoryFilterAll)).dy,
+    );
+
+    // Walk down to the end of the first page: the last row offers more.
+    final more = find.text(l.recHistoryLoadMore);
+    bool onMore() => more.evaluate().isNotEmpty && Focus.of(tester.element(more)).hasFocus;
+    for (var i = 0; i < 60 && !onMore(); i++) {
+      await press(LogicalKeyboardKey.arrowDown);
+    }
+    expect(onMore(), isTrue, reason: 'the remote reaches Show more');
+    await press(LogicalKeyboardKey.select);
+    // The remote stays where it was, now on the first new title.
+    expect(Focus.of(tester.element(find.text('Title 41'))).hasFocus, isTrue);
+
+    // Series only, then a search inside them.
+    await tester.tap(find.text(l.recScopeShows));
+    await tester.pumpAndSettle();
+    expect(find.text('Title 3'), findsOneWidget);
+    expect(find.text('Title 1'), findsNothing);
+    final field = tester.widget<PhoenixTextField>(find.byType(PhoenixTextField));
+    field.controller.text = 'title 129';
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Title 129'), findsOneWidget);
+    expect(find.text('Title 3'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop history: Show more goes past 100 titles', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _FakeApi()..historyItems = _library(130);
+    final l = AppLocalizationsEn();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          theme: phoenixTheme(),
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(l.recHistoryManage));
+    await tester.tap(find.text(l.recHistoryManage));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).last;
+    for (var i = 0; i < 4; i++) {
+      await tester.scrollUntilVisible(find.text(l.recHistoryLoadMore), 600, scrollable: list);
+      await tester.tap(find.text(l.recHistoryLoadMore));
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(find.text('Title 130'), 600, scrollable: list);
+    expect(find.text(l.recHistoryLoadMore), findsNothing);
   });
 
   testWidgets('R4: folding the phone recommendations category preserves unsaved edits', (tester) async {

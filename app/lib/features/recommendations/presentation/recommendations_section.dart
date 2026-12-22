@@ -777,6 +777,9 @@ class _PreviewTile extends StatelessWidget {
 }
 
 /// Local-library History choices editor (search, kind & action filters, Pin/Ignore).
+/// Titles the history list starts with, and adds per Show more.
+const _historyStep = 30;
+
 class _HistoryEditorContent extends ConsumerStatefulWidget {
   const _HistoryEditorContent({required this.enabled});
 
@@ -791,7 +794,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
   String _query = '';
   String _kind = 'all';
   String _action = 'all';
-  int _pageSize = 30;
+  int _shown = _historyStep;
   Timer? _searchDebounce;
   int _loadSeq = 0;
   RecHistoryPage? _page;
@@ -816,12 +819,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     if (mounted) setState(() => _loading = true);
     try {
       final editor = ref.read(recommendationEditorProvider.notifier);
-      final page = await editor.history(
-        query: _query,
-        kind: _kind,
-        action: _action,
-        pageSize: _pageSize,
-      );
+      final page = await editor.historyUpTo(_shown, query: _query, kind: _kind, action: _action);
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _page = page;
@@ -841,11 +839,11 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     });
   }
 
-  void _updateFilter({String? kind, String? action, int? pageSize}) {
+  void _updateFilter({String? kind, String? action, int? shown}) {
     setState(() {
       if (kind != null) _kind = kind;
       if (action != null) _action = action;
-      if (pageSize != null) _pageSize = pageSize;
+      if (shown != null) _shown = shown;
     });
     unawaited(_loadPage());
   }
@@ -979,7 +977,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
                         if (i >= page.items.length) {
                           return Center(
                             child: TextButton(
-                              onPressed: () => _updateFilter(pageSize: _pageSize + 30),
+                              onPressed: () => _updateFilter(shown: _shown + _historyStep),
                               child: Text(l.recHistoryLoadMore),
                             ),
                           );

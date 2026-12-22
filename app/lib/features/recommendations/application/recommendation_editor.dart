@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -373,25 +374,39 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     unawaited(_loadHistorySummary(next));
   }
 
-  /// Queries the local library history asynchronously against the current
-  /// draft's pins/ignores.
-  Future<RecHistoryPage> history({
+  /// The first [count] titles of the history list. One answer holds at most
+  /// 100, so a longer list is read in several, all against the same draft.
+  Future<RecHistoryPage> historyUpTo(
+    int count, {
     String query = '',
     String kind = 'all',
     String action = 'all',
-    int cursor = 0,
-    int pageSize = 25,
-  }) {
+  }) async {
     final d = state.draft;
-    return _api.history(
-      query: query,
-      kind: kind,
-      action: action,
-      cursor: cursor,
-      pageSize: pageSize,
-      draftPinned: d?.pinned,
-      draftIgnored: d?.ignored,
-    );
+    final items = <RecHistoryItem>[];
+    while (true) {
+      final page = await _api.history(
+        query: query,
+        kind: kind,
+        action: action,
+        cursor: items.length,
+        pageSize: min(count - items.length, 100),
+        draftPinned: d?.pinned,
+        draftIgnored: d?.ignored,
+      );
+      items.addAll(page.items);
+      if (page.items.isEmpty || page.nextCursor == null || items.length >= count) {
+        return RecHistoryPage(
+          items: items,
+          total: page.total,
+          nextCursor: page.nextCursor,
+          pinnedMovies: page.pinnedMovies,
+          pinnedShows: page.pinnedShows,
+          ignoredTotal: page.ignoredTotal,
+          libraryTotal: page.libraryTotal,
+        );
+      }
+    }
   }
 
   Future<void> _loadHistorySummary(RecPreferences draft) async {
