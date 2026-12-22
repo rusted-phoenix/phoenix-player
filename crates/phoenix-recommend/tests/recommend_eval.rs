@@ -1366,3 +1366,78 @@ async fn r5_cold_preview_snapshot_cached_makes_zero_requests_and_warm_matches_ho
         assert_eq!(rerank_ids, home_ids);
     }
 }
+
+/// With Cinemeta, Home adds the Wikidata themes this device already knows to
+/// the watched titles. The cached preview must learn from the same themes, also
+/// for a title the draft stops ignoring.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cached_preview_uses_the_same_local_themes_as_home() {
+    use phoenix_recommend::{RecommendSettings, Recommender};
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let subjects = ["Q496523", "Q468478", "Q180046"];
+    let facets: Vec<String> = catalog()
+        .iter()
+        .map(|t| {
+            let pick = t.genres.first().map_or(0, |g| g.len()) % subjects.len();
+            format!("\"{}\":[{now},[\"s:{}\"]]", t.id, subjects[pick])
+        })
+        .collect();
+    let store = format!("{{\"titles\":{{{}}},\"labels\":{{}}}}", facets.join(","));
+
+    for (i, case) in cases()
+        .iter()
+        .filter(|c| c.split == Split::Dev)
+        .take(3)
+        .enumerate()
+    {
+        let dir =
+            std::env::temp_dir().join(format!("phoenix-preview-themes-{}-{i}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("wikidata_themes.json"), &store).unwrap();
+        let server = eval_data::server::start().await;
+        let client =
+            phoenix_catalog::CatalogClient::with_options(Some(&server.base), Some(dir.clone()))
+                .unwrap();
+        let rec = Recommender::new(std::sync::Arc::new(client));
+        let ids = |v: &[phoenix_recommend::Recommendation]| -> Vec<String> {
+            v.iter().map(|r| r.title.imdb_id().to_owned()).collect()
+        };
+
+        let normal = RecommendSettings::default();
+        let mut ignoring = RecommendSettings::default();
+        ignoring.ignored.insert(case.history[0].imdb_id.clone());
+        let activity = || case.activity.clone();
+        // First run fills the caches; the second is what Home shows from them.
+        for _ in 0..2 {
+            rec.for_you_with_settings(case.kind, &case.history, NOW, LIMIT, activity(), &normal)
+                .await;
+        }
+        let home = rec
+            .for_you_with_settings(case.kind, &case.history, NOW, LIMIT, activity(), &normal)
+            .await;
+        let (cached, _) = rec
+            .preview_snapshot_cached(case.kind, &case.history, NOW, LIMIT, activity(), &normal)
+            .await;
+        let (_, refreshed) = rec
+            .preview_snapshot(case.kind, &case.history, NOW, LIMIT, activity(), &ignoring)
+            .await;
+        // The same candidates again, this time read back from the cache.
+        let (_, same_pool) = rec
+            .preview_snapshot_cached(case.kind, &case.history, NOW, LIMIT, activity(), &normal)
+            .await;
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert!(!home.is_empty(), "{}: no picks", case.name);
+        assert_eq!(ids(&cached), ids(&home), "{}: cached preview", case.name);
+        assert_eq!(
+            ids(&refreshed.rank(&normal, LIMIT).picks),
+            ids(&same_pool.rank(&normal, LIMIT).picks),
+            "{}: draft that stops ignoring a title",
+            case.name
+        );
+    }
+}

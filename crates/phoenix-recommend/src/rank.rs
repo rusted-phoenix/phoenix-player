@@ -50,7 +50,8 @@ pub enum Reason {
     Gem(String),
     /// A genre seen repeatedly in the last two weeks.
     Recent(String),
-    /// Matches the user's favourite genres (best first, at most 2).
+    /// Matches the user's favourite genres (best first, at most 2). Empty
+    /// when genres are turned off and no other clue has a caption.
     Genres(Vec<String>),
 }
 
@@ -485,7 +486,12 @@ fn stem_bucket(stem: &str) -> Option<&str> {
 }
 
 impl<'a> ExtraAnchorIndex<'a> {
-    fn build(anchors: &'a [LikedTitle], norms: &'a [NormalizedTitle]) -> Self {
+    /// Indexes only the signals `w` leaves on, so a shared actor or director
+    /// can't bring an anchor into play while that signal is off.
+    fn build(anchors: &'a [LikedTitle], norms: &'a [NormalizedTitle], w: SignalWeights) -> Self {
+        fn on(weight: f32, keys: &[String]) -> &[String] {
+            if weight > 0.0 { keys } else { &[] }
+        }
         let mut by_maker: HashMap<&'a str, Vec<usize>> = HashMap::new();
         let mut by_cast: HashMap<&'a str, Vec<usize>> = HashMap::new();
         let mut by_writer: HashMap<&'a str, Vec<usize>> = HashMap::new();
@@ -493,16 +499,16 @@ impl<'a> ExtraAnchorIndex<'a> {
         let mut by_stem_prefix: HashMap<&'a str, Vec<usize>> = HashMap::new();
         let mut by_rare_genre: HashMap<&'a str, Vec<usize>> = HashMap::new();
         for (idx, n) in norms.iter().enumerate() {
-            for k in &n.makers {
+            for k in on(w.makers, &n.makers) {
                 by_maker.entry(k.as_str()).or_default().push(idx);
             }
-            for k in &n.cast {
+            for k in on(w.cast, &n.cast) {
                 by_cast.entry(k.as_str()).or_default().push(idx);
             }
-            for k in &n.writers {
+            for k in on(w.makers, &n.writers) {
                 by_writer.entry(k.as_str()).or_default().push(idx);
             }
-            for k in &n.themes {
+            for k in on(w.themes, &n.themes) {
                 let list = by_theme.entry(k.as_str()).or_default();
                 if list.len() < MAX_EXTRA_THEME_POSTINGS {
                     list.push(idx);
@@ -511,7 +517,7 @@ impl<'a> ExtraAnchorIndex<'a> {
             if let Some(bucket) = stem_bucket(&n.stem) {
                 by_stem_prefix.entry(bucket).or_default().push(idx);
             }
-            for g in &n.genres {
+            for g in on(w.genres, &n.genres) {
                 if genre_weight(g) >= 1.15 {
                     let list = by_rare_genre.entry(g.as_str()).or_default();
                     if list.len() < MAX_EXTRA_GENRE_POSTINGS {
@@ -854,8 +860,26 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             && let Some((k, _)) = best_in(&norm.cast, &taste.cast).filter(|_| cast_fit >= 0.40)
         {
             Reason::Starring(taste.display(k))
-        } else {
+        } else if w.genres > 0.0 {
             genre_reason()
+        } else {
+            // Genres are off, so they can't be the reason: name the clue that
+            // did count, however small, or say nothing.
+            let person = |weight: f32, keys, map| {
+                (weight > 0.0)
+                    .then(|| best_in(keys, map))
+                    .flatten()
+                    .map(|(k, _)| taste.display(k))
+            };
+            person(w.makers, &norm.makers, &taste.makers)
+                .map(Reason::From)
+                .or_else(|| person(w.cast, &norm.cast, &taste.cast).map(Reason::Starring))
+                .or_else(|| {
+                    nearest
+                        .filter(|(_, sim, _)| sim.has_link)
+                        .map(|(_, _, liked)| title_reason(liked))
+                })
+                .unwrap_or_else(|| Reason::Genres(Vec::new()))
         }
     };
 
@@ -1032,7 +1056,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         .iter()
         .map(|l| NormalizedTitle::from_profile(&l.profile))
         .collect();
-    let extra = ExtraAnchorIndex::build(&taste.extra_anchors, &extra_norms);
+    let extra = ExtraAnchorIndex::build(&taste.extra_anchors, &extra_norms, taste.weights);
     let mut seen_mark = vec![0u32; extra.anchors.len()];
     let mut hit_buf: Vec<usize> = Vec::new();
     let mut support_scratch = SupportScratch::default();
@@ -2230,6 +2254,123 @@ mod tests {
             );
             prev = delta;
         }
+    }
+
+    #[test]
+    fn signal_off_ignores_matches_beyond_the_twenty_strongest_titles() {
+        // Twenty-four favorites fill the strongest anchors; the one watched
+        // title that shares a person or theme sits in the extra index.
+        let mut history: Vec<_> = (0..24)
+            .map(|i| {
+                let id = format!("tt1{i:02}");
+                let mut p = prof(&id, &["Crime", "Mystery"], 7.4);
+                p.title = format!("Night Case {i}");
+                (favorited(&id, &p.title), p)
+            })
+            .collect();
+        let mut far = prof("tt200", &["Crime", "Drama", "Mystery"], 7.4);
+        far.title = "Harbor Lights".into();
+        far.directors = vec!["Dir Alpha".into()];
+        far.writers = vec!["Writer Alpha".into()];
+        far.cast = vec!["Actor One".into(), "Actor Two".into()];
+        far.themes = vec!["heist".into()];
+        history.push((watched("tt200", "Harbor Lights"), far.clone()));
+
+        let run = |weights: SignalWeights, p: &TitleProfile| {
+            let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+            assert!(
+                taste
+                    .extra_anchors
+                    .iter()
+                    .any(|l| l.profile.imdb_id == "tt200"),
+                "fixture: Harbor Lights must be an extra anchor"
+            );
+            taste.weights = weights;
+            rank(&taste, vec![(p.clone(), ())], 10)
+        };
+        let mut plain = prof("tt300", &["Crime", "Drama", "Mystery"], 7.8);
+        plain.title = "Island".into();
+        plain.directors = vec!["Dir Other".into()];
+        plain.popularity = Some(5_000.0);
+        let on = SignalWeights::default();
+        let with = |edit: &dyn Fn(&mut TitleProfile)| {
+            let mut p = plain.clone();
+            edit(&mut p);
+            p
+        };
+        let cases = [
+            (
+                "directors",
+                SignalWeights { makers: 0.0, ..on },
+                with(&|p| p.directors.clone_from(&far.directors)),
+            ),
+            (
+                "writers",
+                SignalWeights { makers: 0.0, ..on },
+                with(&|p| p.writers.clone_from(&far.writers)),
+            ),
+            (
+                "cast",
+                SignalWeights { cast: 0.0, ..on },
+                with(&|p| p.cast.clone_from(&far.cast)),
+            ),
+            (
+                "themes",
+                SignalWeights { themes: 0.0, ..on },
+                with(&|p| p.themes.clone_from(&far.themes)),
+            ),
+        ];
+        for (name, off, matching) in cases {
+            assert_ne!(
+                run(on, &matching)[0].score,
+                run(on, &plain)[0].score,
+                "{name}: the match must count while the signal is on"
+            );
+            let (a, b) = (run(off, &matching), run(off, &plain));
+            assert_eq!(a[0].score, b[0].score, "{name} Off leaked into score");
+            assert_eq!(a[0].reason, b[0].reason, "{name} Off leaked into reason");
+        }
+    }
+
+    #[test]
+    fn genres_off_never_explains_a_pick_with_genres() {
+        let mut seed = prof("tt1", &["Action", "Adventure", "Fantasy"], 8.0);
+        seed.cast = vec!["Actor One".into()];
+        // One actor seen once, long ago, is too weak for a person caption.
+        let mut long_ago = watched("tt1", "Seed");
+        long_ago.signals.last_activity = NOW - 5 * 365 * 86_400;
+        let mut taste = TasteProfile::learn(&[(long_ago, seed)], ContentKind::Movie, NOW);
+        let mut pick = prof("tt2", &["Action", "Adventure", "Drama"], 8.6);
+        pick.cast = vec!["Actor One".into(), "Actor Two".into()];
+        pick.popularity = Some(9_000.0);
+
+        let on = rank(&taste, vec![(pick.clone(), ())], 10);
+        assert!(
+            matches!(&on[0].reason, Reason::Genres(g) if !g.is_empty()),
+            "got {:?}",
+            on[0].reason
+        );
+
+        taste.weights.genres = 0.0;
+        let off = rank(&taste, vec![(pick, ())], 10);
+        assert_eq!(off[0].reason, Reason::Starring("Actor One".into()));
+    }
+
+    #[test]
+    fn genres_off_leaves_the_caption_empty_without_another_clue() {
+        // Linked only by a raw keyword, which has no name to show.
+        let keyword = || vec!["Q7001".to_owned()];
+        let mut seed = prof("tt1", &["Action", "Fantasy"], 8.0);
+        seed.themes = keyword();
+        let mut taste =
+            TasteProfile::learn(&[(watched("tt1", "Seed"), seed)], ContentKind::Movie, NOW);
+        taste.weights.genres = 0.0;
+        let mut pick = prof("tt2", &["Drama"], 8.6);
+        pick.themes = keyword();
+        pick.popularity = Some(9_000.0);
+        let off = rank(&taste, vec![(pick, ())], 10);
+        assert_eq!(off[0].reason, Reason::Genres(Vec::new()));
+        assert_eq!(off[0].reason.label(), "");
     }
 
     #[test]

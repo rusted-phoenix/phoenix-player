@@ -1119,7 +1119,7 @@ impl Recommender {
                 }
             }
         }
-        let candidates: Vec<(TitleProfile, Title)> = self
+        let mut candidates: Vec<(TitleProfile, Title)> = self
             .last_candidates
             .lock()
             .ok()
@@ -1156,6 +1156,13 @@ impl Recommender {
                 }
                 out
             });
+        self.attach_local_themes(
+            profiles
+                .values_mut()
+                .chain(candidates.iter_mut().map(|(p, _)| p))
+                .collect(),
+        )
+        .await;
         let snapshot = PreviewSnapshot {
             kind,
             generation,
@@ -1208,7 +1215,22 @@ impl Recommender {
                 }
             }
         }
+        self.attach_local_themes(snapshot.profiles.values_mut().collect())
+            .await;
         (picks, snapshot)
+    }
+
+    /// Adds the themes this device already knows, as Home does when it ranks,
+    /// so a preview learns from the same metadata. Themes can arrive after Home
+    /// ranked. Uses only the local theme store, and is safe to repeat.
+    async fn attach_local_themes(&self, profiles: Vec<&mut TitleProfile>) {
+        let ids: Vec<String> = profiles.iter().map(|p| p.imdb_id.clone()).collect();
+        let known = self.catalog.local_theme_keys(&ids).await;
+        for p in profiles {
+            if let Some(keys) = known.get(&p.imdb_id) {
+                enrich(p, keys.clone());
+            }
+        }
     }
 
     /// A still-valid cached profile (from the full cache or compact long-tail
@@ -1978,6 +2000,71 @@ mod tests {
         let taste_hist = settings.taste_history(&history);
         let ignored_pin = select_history_with(&taste_hist, ContentKind::Movie, now, &settings);
         assert!(!ignored_pin.iter().any(|e| e.imdb_id == "tt0000059"));
+    }
+
+    #[tokio::test]
+    async fn cached_preview_gives_candidates_the_themes_learned_since_home_ranked() {
+        let kind = ContentKind::Movie;
+        let (seen, plain, themed) = ("tt0000001", "tt0000002", "tt0000003");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let dir = std::env::temp_dir().join(format!("phoenix-late-themes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("wikidata_themes.json"),
+            format!(
+                r#"{{"titles":{{"{seen}":[{now},["s:Q496523"]],"{themed}":[{now},["s:Q496523"]]}},"labels":{{}}}}"#
+            ),
+        )
+        .unwrap();
+        let client = CatalogClient::with_options(None, Some(dir.clone())).unwrap();
+        let rec = Recommender::new(Arc::new(client));
+        rec.profiles.lock().unwrap().insert(
+            (kind, seen.into()),
+            Arc::new(tokio::sync::OnceCell::new_with(Some((
+                Instant::now(),
+                PROFILE_TTL,
+                Some(Arc::new(dummy_profiled(seen))),
+            )))),
+        );
+        // Home ranked these two before their themes had arrived.
+        let candidates = [plain, themed].map(|id| {
+            let p = dummy_profiled(id);
+            (p.profile, p.title)
+        });
+        rec.last_candidates.lock().unwrap().insert(
+            kind,
+            (
+                rec.catalog.generation(),
+                Instant::now(),
+                Arc::new(candidates.to_vec()),
+            ),
+        );
+        let history = [HistoryEntry {
+            imdb_id: seen.into(),
+            kind,
+            title: "Seen".into(),
+            signals: Signals {
+                watched: true,
+                last_activity: i64::try_from(now).unwrap(),
+                ..Signals::default()
+            },
+        }];
+        let (picks, _) = rec
+            .preview_snapshot_cached(
+                kind,
+                &history,
+                i64::try_from(now).unwrap(),
+                10,
+                Vec::new(),
+                &RecommendSettings::default(),
+            )
+            .await;
+        std::fs::remove_dir_all(&dir).ok();
+        let ids: Vec<&str> = picks.iter().map(|r| r.title.imdb_id()).collect();
+        assert_eq!(ids, [themed, plain], "the shared theme must count");
     }
 
     #[tokio::test]
