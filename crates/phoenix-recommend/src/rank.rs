@@ -7,6 +7,7 @@
 //! | Genre-pair fit (sub-genre, e.g. Sci-Fi + Thriller) | 1.5 |
 //! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise, themes) | 3.0 |
 //! | Theme fit (the user's favourite themes: vampires, heists, time travel…) | 2.0 |
+//! | Repeated subject (with TMDB: how many favourites share it × how rare it is) | 2.0 |
 //! | Favourite director/creator | 2.0 |
 //! | Favourite actors | 1.2 |
 //! | Favourite writers (non-makers) | 0.6 |
@@ -615,10 +616,39 @@ fn normalized(taste: &TasteProfile, p: &TitleProfile) -> NormalizedTitle {
     }
 }
 
+/// Share of the favourites with one subject from which it counts fully.
+const REPEATED_SHARE: f32 = 0.4;
+
+/// Subjects at least two favourites share, 0 to 1: how many share it and how
+/// rare it is. Four courtroom films say more than their genre. Only with TMDB,
+/// where the rarity of a subject is known.
+fn repeated_subjects(taste: &TasteProfile) -> HashMap<&str, f32> {
+    let mut titles: HashMap<&str, u16> = HashMap::new();
+    if taste.theme_weights.is_empty() {
+        return HashMap::new();
+    }
+    for l in &taste.liked {
+        for t in l.profile.themes.iter().collect::<HashSet<_>>() {
+            *titles.entry(t).or_default() += 1;
+        }
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let all = taste.liked.len() as f32;
+    titles
+        .into_iter()
+        .filter(|(_, n)| *n >= 2)
+        .filter_map(|(t, n)| {
+            let share = (f32::from(n) / all / REPEATED_SHARE).min(1.0);
+            Some((t, taste.theme_weights.get(t)? * share))
+        })
+        .collect()
+}
+
 /// Scores one candidate; `None` if it must not be recommended.
 #[allow(clippy::too_many_arguments)]
 fn score_one<'a, P: Borrow<TitleProfile>, T>(
     taste: &'a TasteProfile,
+    repeated: &HashMap<&str, f32>,
     liked_norms: &'a [NormalizedTitle],
     extra: &ExtraAnchorIndex<'a>,
     seen_mark: &mut [u32],
@@ -717,6 +747,12 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .sum();
     let w = taste.weights;
     let theme_fit = w.themes * saturate(theme_sum, 0.35);
+    let repeated_fit = w.themes
+        * norm
+            .themes
+            .iter()
+            .filter_map(|k| repeated.get(k.as_str()))
+            .fold(0.0, |a: f32, b| a.max(*b));
     let maker_fit = w.makers * saturate(maker_sum, 2.0);
     let cast_fit = w.cast * saturate(cast_sum, 2.0);
     let writer_fit = w.makers * saturate(writer_sum, 2.0);
@@ -832,6 +868,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         + 1.5 * pair_fit
         + neighbor_term
         + 2.0 * theme_fit
+        + 2.0 * repeated_fit
         + 2.0 * maker_fit
         + 1.2 * cast_fit
         + 0.6 * writer_fit
@@ -1102,6 +1139,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     let mut support_scratch = SupportScratch::default();
     let mut epoch = 0u32;
 
+    let repeated = repeated_subjects(taste);
     let mut seen_ids: HashSet<String> = HashSet::with_capacity(candidates.len());
     let mut pool: Vec<RankedCandidate<P, T>> = candidates
         .into_iter()
@@ -1114,6 +1152,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
             }
             score_one(
                 taste,
+                &repeated,
                 &liked_norms,
                 &extra,
                 &mut seen_mark,
@@ -1457,6 +1496,40 @@ mod tests {
         assert_eq!(ids(&rank(&taste, pool.clone(), 2))[0], "common");
         taste.theme_weights = HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.15)]);
         assert_eq!(ids(&rank(&taste, pool, 2))[0], "rare");
+    }
+
+    #[test]
+    fn a_subject_several_favourites_share_beats_a_famous_title_of_the_genre() {
+        let title = |id: &str, genres: &[&str], subject: &str, rating| {
+            let mut p = prof(id, genres, rating);
+            p.themes = vec![subject.to_owned()];
+            p
+        };
+        // Three courtroom films in different genres and three thrillers.
+        let mut history = Vec::new();
+        for (i, genre) in ["Comedy", "Romance", "History"].iter().enumerate() {
+            let id = format!("court{i}");
+            history.push((
+                watched(&id, &id),
+                title(&id, &["Drama", genre], "kw:court", 7.5),
+            ));
+        }
+        for i in 0..3 {
+            let (id, subject) = (format!("crime{i}"), format!("kw:{i}"));
+            history.push((
+                watched(&id, &id),
+                title(&id, &["Crime", "Thriller"], &subject, 7.5),
+            ));
+        }
+        let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        taste.theme_weights = HashMap::from([("kw:court".to_owned(), 0.8)]);
+        let mut famous = title("famous", &["Crime", "Thriller"], "kw:other", 8.9);
+        famous.popularity = Some(30_000.0);
+        let court = title("new", &["Drama", "Comedy"], "kw:court", 6.8);
+        assert_eq!(
+            ids(&rank(&taste, vec![(famous, ()), (court, ())], 2))[0],
+            "new"
+        );
     }
 
     #[test]
