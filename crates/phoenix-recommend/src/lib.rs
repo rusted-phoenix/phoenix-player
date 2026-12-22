@@ -714,8 +714,9 @@ impl Recommender {
                     local_tail.insert(e.imdb_id.clone(), p.profile);
                     continue;
                 }
-            }
-            if !self.is_negatively_cached(e.kind, &e.imdb_id) {
+                // Only a title known to be missing from disk may use a fetch
+                // slot. One not looked up yet may be there already, and would
+                // take the same slots again after every restart.
                 unresolved_tail.push(e);
             }
         }
@@ -2146,6 +2147,81 @@ mod tests {
             MAX_HISTORY + LONG_TAIL_BATCH * 2
         );
         bg.abort();
+    }
+
+    #[tokio::test]
+    async fn a_large_library_keeps_filling_in_after_restarts() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let bg = tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("");
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|f| f.strip_suffix(".json"))
+                    .unwrap_or("tt0000000");
+                let body = format!(
+                    r#"{{"meta":{{"id":"{id}","name":"Film {id}","type":"movie","genres":["Drama"]}}}}"#
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("phoenix-tail-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let now = 1_800_000_000;
+        // Ids in no particular order, like a real library.
+        let history: Vec<HistoryEntry> = (0..400)
+            .map(|i| HistoryEntry {
+                imdb_id: format!("tt{:07}", 1000 + (i * 7919) % 99_991),
+                kind: ContentKind::Movie,
+                title: format!("Film {i}"),
+                signals: Signals {
+                    watched: true,
+                    last_activity: now - i * 86_400,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        let settings = RecommendSettings::default();
+        let mut learned = 0;
+        for _start in 0..10 {
+            // A new client and recommender: only the disk cache survives.
+            let client =
+                CatalogClient::with_options(Some(&format!("http://{addr}")), Some(dir.clone()))
+                    .unwrap();
+            let rec = Recommender::new(Arc::new(client));
+            for _refresh in 0..2 {
+                learned = rec
+                    .history_profiles(&history, ContentKind::Movie, now, &settings)
+                    .await
+                    .len();
+            }
+            // Cache files are written in the background: let them land.
+            for _ in 0..200 {
+                let files = std::fs::read_dir(&dir).map_or(0, |d| {
+                    d.flatten()
+                        .filter(|f| f.path().extension().is_some_and(|e| e == "cache"))
+                        .count()
+                });
+                if files >= learned {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+        bg.abort();
+        std::fs::remove_dir_all(&dir).ok();
+        // Each start's second refresh adds one batch.
+        assert_eq!(learned, MAX_HISTORY + 10 * LONG_TAIL_BATCH);
     }
 
     #[tokio::test]

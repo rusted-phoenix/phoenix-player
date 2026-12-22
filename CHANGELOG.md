@@ -33,6 +33,7 @@ also its release notes on GitHub.
 
 - The same viewing history now always gives the same picks. Nearly equal titles could swap places between runs.
 - Turning off themes or genres now also excludes them when grouping the titles you've watched.
+- With a large library, recommendations now learn from more of your titles over time, not only the 40 that matter most.
 - Recommendation previews use cached posters and recover after a failed save or an expired preview.
 - On Android TV, discarding recommendation changes now closes Settings without freezing.
 - Retrying a failed playback save no longer counts a first viewing as a rewatch. Launching playback with a valid IMDb ID also saves progress.
