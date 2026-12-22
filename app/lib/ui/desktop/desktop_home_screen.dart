@@ -11,6 +11,7 @@ import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_baked_blur.dart';
 import '../theme/phoenix_image.dart';
@@ -134,6 +135,7 @@ Widget _asyncRailSlot<T>({
   required String title,
   required bool Function(T data) isEmpty,
   required Widget Function(T data) build,
+  Widget? note,
   bool show = true,
 }) {
   if (!show) return const SizedBox.shrink();
@@ -141,7 +143,7 @@ Widget _asyncRailSlot<T>({
     if (!value.isLoading) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
-      child: _RailPlaceholder(kicker: kicker, title: title),
+      child: _RailPlaceholder(kicker: kicker, title: title, note: note),
     );
   }
   final data = value.requireValue;
@@ -232,10 +234,12 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
       value: forYouMovies,
       kicker: context.l10n.homeKickerForYou,
       title: context.l10n.homeTopPicks,
+      note: const LibraryProgressLine(),
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeTopPicks,
+        note: const LibraryProgressLine(),
         movies: [for (final r in d) r.movie],
         trackActivity: true,
         subtitles: [
@@ -477,11 +481,15 @@ class _EditorialSectionHeader extends StatelessWidget {
   const _EditorialSectionHeader({
     required this.kicker,
     required this.title,
+    this.note,
     this.trailing,
   });
 
   final String kicker;
   final String title;
+
+  /// Small status next to the title.
+  final Widget? note;
   final Widget? trailing;
 
   @override
@@ -506,7 +514,18 @@ class _EditorialSectionHeader extends StatelessWidget {
             ),
           ],
         ),
-        const Spacer(),
+        if (note != null) ...[
+          const SizedBox(width: 20),
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              heightFactor: 1,
+              child: Padding(padding: const EdgeInsets.only(bottom: 3), child: note),
+            ),
+          ),
+          const SizedBox(width: 20),
+        ] else
+          const Spacer(),
         ?trailing,
       ],
     );
@@ -954,11 +973,13 @@ class _HorizontalMovieRow extends StatefulWidget {
     required this.ref,
     this.subtitles,
     this.subtitleTooltips,
+    this.note,
     this.trackActivity = false,
   });
 
   final String kicker;
   final String title;
+  final Widget? note;
   final List<MovieItem> movies;
   final LibraryState library;
   final bool posterOnly;
@@ -1009,6 +1030,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
         _EditorialSectionHeader(
           kicker: widget.kicker,
           title: widget.title,
+          note: widget.note,
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
@@ -1526,17 +1548,18 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
 /// Header + spinner shown while a rail's first load is running, so rails
 /// below don't jump when it arrives.
 class _RailPlaceholder extends StatelessWidget {
-  const _RailPlaceholder({required this.kicker, required this.title});
+  const _RailPlaceholder({required this.kicker, required this.title, this.note});
 
   final String kicker;
   final String title;
+  final Widget? note;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _EditorialSectionHeader(kicker: kicker, title: title),
+        _EditorialSectionHeader(kicker: kicker, title: title, note: note),
         const SizedBox(height: 14),
         const SizedBox(
           height: 292,

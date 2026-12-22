@@ -11,7 +11,7 @@ import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Followed`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
 /// recommender history/preferences snapshot, rotates deterministically over up
@@ -60,6 +60,12 @@ Future<BigInt> waitLibraryLearned({required BigInt knownRevision}) => RustLib
     .instance
     .api
     .crateApiDiscoverWaitLibraryLearned(knownRevision: knownRevision);
+
+/// Resolves once the progress differs from `seen` (`None` at start) and
+/// returns it. `None` means there is nothing to show: no big lookup is running
+/// or the source doesn't answer.
+Future<LibraryProgress?> waitLibraryProgress({LibraryProgress? seen}) =>
+    RustLib.instance.api.crateApiDiscoverWaitLibraryProgress(seen: seen);
 
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.
 Future<List<MovieItem>> newReleaseMovies() =>
@@ -171,6 +177,37 @@ class HiddenGemItem {
           reason == other.reason &&
           reasonKind == other.reasonKind &&
           reasonValues == other.reasonValues;
+}
+
+/// How far a big first lookup of the user's library is, for the line next to
+/// Top picks.
+class LibraryProgress {
+  /// Titles the picks can learn from by now.
+  final int known;
+
+  /// `known` plus the titles the metadata source doesn't have.
+  final int checked;
+
+  /// Library titles that can shape the picks.
+  final int total;
+
+  const LibraryProgress({
+    required this.known,
+    required this.checked,
+    required this.total,
+  });
+
+  @override
+  int get hashCode => known.hashCode ^ checked.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryProgress &&
+          runtimeType == other.runtimeType &&
+          known == other.known &&
+          checked == other.checked &&
+          total == other.total;
 }
 
 /// A card in the Home "New episodes" row: the next episode to watch of a

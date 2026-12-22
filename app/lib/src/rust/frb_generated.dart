@@ -82,7 +82,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -215479355;
+  int get rustContentHash => -341121160;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -535,6 +535,10 @@ abstract class RustLibApi extends BaseApi {
 
   Future<BigInt> crateApiDiscoverWaitLibraryLearned({
     required BigInt knownRevision,
+  });
+
+  Future<LibraryProgress?> crateApiDiscoverWaitLibraryProgress({
+    LibraryProgress? seen,
   });
 
   Future<MetadataProviderInfo> crateApiCatalogWaitMetadataProviderChange({
@@ -4422,6 +4426,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LibraryProgress?> crateApiDiscoverWaitLibraryProgress({
+    LibraryProgress? seen,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_library_progress(seen, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 132,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_library_progress,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiDiscoverWaitLibraryProgressConstMeta,
+        argValues: [seen],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDiscoverWaitLibraryProgressConstMeta =>
+      const TaskConstMeta(
+        debugName: "wait_library_progress",
+        argNames: ["seen"],
+      );
+
+  @override
   Future<MetadataProviderInfo> crateApiCatalogWaitMetadataProviderChange({
     required BigInt knownGeneration,
   }) {
@@ -4433,7 +4470,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 133,
             port: port_,
           );
         },
@@ -4470,7 +4507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 133,
+            funcId: 134,
             port: port_,
           );
         },
@@ -4564,6 +4601,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
+  }
+
+  @protected
+  LibraryProgress dco_decode_box_autoadd_library_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_library_progress(raw);
   }
 
   @protected
@@ -4807,6 +4850,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return KillSwitchStatusItem(
       watchedInterface: dco_decode_opt_String(arr[0]),
       tripped: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
+  LibraryProgress dco_decode_library_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LibraryProgress(
+      known: dco_decode_u_32(arr[0]),
+      checked: dco_decode_u_32(arr[1]),
+      total: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -5143,6 +5199,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+  }
+
+  @protected
+  LibraryProgress? dco_decode_opt_box_autoadd_library_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_library_progress(raw);
   }
 
   @protected
@@ -6059,6 +6121,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LibraryProgress sse_decode_box_autoadd_library_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_library_progress(deserializer));
+  }
+
+  @protected
   MovieCollectionItem sse_decode_box_autoadd_movie_collection_item(
     SseDeserializer deserializer,
   ) {
@@ -6315,6 +6385,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return KillSwitchStatusItem(
       watchedInterface: var_watchedInterface,
       tripped: var_tripped,
+    );
+  }
+
+  @protected
+  LibraryProgress sse_decode_library_progress(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_known = sse_decode_u_32(deserializer);
+    var var_checked = sse_decode_u_32(deserializer);
+    var var_total = sse_decode_u_32(deserializer);
+    return LibraryProgress(
+      known: var_known,
+      checked: var_checked,
+      total: var_total,
     );
   }
 
@@ -6873,6 +6956,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_i_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  LibraryProgress? sse_decode_opt_box_autoadd_library_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_library_progress(deserializer));
     } else {
       return null;
     }
@@ -8047,6 +8143,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_library_progress(
+    LibraryProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_library_progress(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_movie_collection_item(
     MovieCollectionItem self,
     SseSerializer serializer,
@@ -8302,6 +8407,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_String(self.watchedInterface, serializer);
     sse_encode_bool(self.tripped, serializer);
+  }
+
+  @protected
+  void sse_encode_library_progress(
+    LibraryProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.known, serializer);
+    sse_encode_u_32(self.checked, serializer);
+    sse_encode_u_32(self.total, serializer);
   }
 
   @protected
@@ -8787,6 +8903,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_i_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_library_progress(
+    LibraryProgress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_library_progress(self, serializer);
     }
   }
 

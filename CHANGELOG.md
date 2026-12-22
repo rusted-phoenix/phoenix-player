@@ -15,6 +15,7 @@ also its release notes on GitHub.
 - Choose TMDB, your own TMDB token or Cinemeta under **Settings → Sources & addons → Metadata source**. Phoenix checks your token with TMDB and saves it in secure storage.
 - With TMDB, **Hidden gems** highlights highly rated, lesser-known films on Home and explains why each fits your taste. Movie pages show other films in the same collection in release order. More Like This leaves those films out.
 - With TMDB, sort movies and series by Popular, Top rated, Newest or Oldest. Filter by genre, studio or network, and year or decade to find picks like top-rated horror from the 1980s.
+- The first time Phoenix looks up a large library, a small progress line next to **Top picks for you** shows how many titles your picks already learn from.
 - When a metadata source stops responding, Home names the service and offers a retry, a shortcut to settings and, for Cinemeta, a quick switch to TMDB.
 
 ### Changed

@@ -22,6 +22,7 @@ mod library;
 pub mod rank;
 pub mod taste;
 
+pub use library::LibraryProgress;
 pub use rank::Reason;
 pub use taste::{
     HistoryEntry, LikeOrigin, SignalWeights, Signals, TasteProfile, engagement,
@@ -633,6 +634,13 @@ impl Recommender {
     /// out again then learn from more titles.
     pub fn library_revision(&self) -> u64 {
         self.library.revision()
+    }
+
+    /// How far a big first lookup of the user's library is. `None` when nothing
+    /// (or only a few titles) is left to look up, or while the source doesn't
+    /// answer.
+    pub fn library_progress(&self) -> Option<LibraryProgress> {
+        self.library.progress()
     }
 
     /// [`Self::clear_cache`] plus the saved details of the user's library.
@@ -2160,6 +2168,75 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("still filling");
+    }
+
+    /// Everything `progress()` said during one run over `movies` new titles.
+    async fn progress_seen(base: &str, name: &str, movies: usize) -> Vec<LibraryProgress> {
+        let dir = std::env::temp_dir().join(format!("phoenix-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let client = Arc::new(CatalogClient::with_options(Some(base), None).unwrap());
+        let library = Arc::new(
+            library::Library::new(client, Some(dir.clone())).with_pace(Duration::from_millis(10)),
+        );
+        library.load().await;
+        let wanted: Vec<library::Key> = (0..movies)
+            .map(|i| (ContentKind::Movie, format!("tt2000{i:03}")))
+            .collect();
+        let keep = wanted.iter().cloned().collect();
+        library.fill(wanted.clone(), &keep, 1_800_000_000);
+        let mut seen = Vec::new();
+        for _ in 0..1_000 {
+            if !library.is_filling() {
+                break;
+            }
+            seen.extend(library.progress());
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        assert_eq!(library.progress(), None, "nothing shown without a run");
+        // Everything is known now: another start has nothing to show.
+        library.fill(wanted, &keep, 1_800_000_000);
+        assert_eq!(library.progress(), None);
+        std::fs::remove_dir_all(&dir).ok();
+        seen
+    }
+
+    #[tokio::test]
+    async fn a_big_library_lookup_reports_its_progress_title_by_title() {
+        let (base, _, server) = meta_server().await;
+        // 100 titles, and one of them (…99) isn't in the catalog.
+        let seen = progress_seen(&base, "progress", 100).await;
+        let steps: HashSet<usize> = seen.iter().map(|p| p.known).collect();
+        assert!(steps.len() > 20, "the count moves smoothly: {steps:?}");
+        assert!(seen.iter().all(|p| p.total == 100 && p.known <= p.checked));
+        assert!(seen.windows(2).all(|w| w[0].known <= w[1].known));
+        assert!(
+            seen.iter().all(|p| p.checked < p.total),
+            "gone when finished"
+        );
+
+        // A few new titles are nothing to tell the user about.
+        assert_eq!(progress_seen(&base, "progress-few", 10).await, []);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn no_progress_is_shown_while_the_source_does_not_answer() {
+        let client = Arc::new(
+            // Nothing listens here.
+            CatalogClient::with_options(Some("http://127.0.0.1:9"), None).unwrap(),
+        );
+        let library = Arc::new(library::Library::new(client, None).without_pauses());
+        library.load().await;
+        let wanted: Vec<library::Key> = (0..100)
+            .map(|i| (ContentKind::Movie, format!("tt2000{i:03}")))
+            .collect();
+        let keep = wanted.iter().cloned().collect();
+        library.fill(wanted, &keep, 1_800_000_000);
+        for _ in 0..50 {
+            assert_eq!(library.progress(), None);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(library.is_filling(), "it waits and tries again");
     }
 
     #[tokio::test]

@@ -365,6 +365,36 @@ class LibraryLearnedNotifier extends Notifier<int> {
 /// See [LibraryLearnedNotifier].
 final libraryLearnedProvider = NotifierProvider<LibraryLearnedNotifier, int>(LibraryLearnedNotifier.new);
 
+/// How far a big first lookup of the user's library is; `null` when there is
+/// nothing to show.
+class LibraryProgressNotifier extends Notifier<discover.LibraryProgress?> {
+  @override
+  discover.LibraryProgress? build() {
+    if (!RustLib.instance.initialized) return null;
+    var alive = true;
+    ref.onDispose(() => alive = false);
+    unawaited(_follow(() => alive));
+    return null;
+  }
+
+  Future<void> _follow(bool Function() alive) async {
+    discover.LibraryProgress? seen;
+    while (alive()) {
+      try {
+        seen = await discover.waitLibraryProgress(seen: seen);
+      } catch (_) {
+        if (alive()) state = null;
+        return;
+      }
+      if (alive()) state = seen;
+    }
+  }
+}
+
+/// See [LibraryProgressNotifier].
+final libraryProgressProvider =
+    NotifierProvider<LibraryProgressNotifier, discover.LibraryProgress?>(LibraryProgressNotifier.new);
+
 /// Personal movie picks learned on-device from this user's own activity only.
 final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
   ref.watch(tasteSignatureProvider);

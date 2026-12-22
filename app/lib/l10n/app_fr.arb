@@ -221,6 +221,7 @@
   "homeTrendingSeries": "Séries tendance",
   "homeKickerForYou": "Pour vous",
   "homeTopPicks": "Sélection pour vous",
+  "homeLearningLibrary": "Découverte de votre bibliothèque : {known} sur {total}",
   "homeKickerJustReleased": "Tout juste sortis",
   "homeNewReleases": "Nouveautés",
   "becauseYouWatched": "Parce que vous avez regardé {title}",

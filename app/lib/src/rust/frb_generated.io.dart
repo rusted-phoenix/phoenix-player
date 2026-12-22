@@ -70,6 +70,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  LibraryProgress dco_decode_box_autoadd_library_progress(dynamic raw);
+
+  @protected
   MovieCollectionItem dco_decode_box_autoadd_movie_collection_item(dynamic raw);
 
   @protected
@@ -157,6 +160,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KillSwitchStatusItem dco_decode_kill_switch_status_item(dynamic raw);
+
+  @protected
+  LibraryProgress dco_decode_library_progress(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -282,6 +288,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  LibraryProgress? dco_decode_opt_box_autoadd_library_progress(dynamic raw);
 
   @protected
   MovieCollectionItem? dco_decode_opt_box_autoadd_movie_collection_item(
@@ -520,6 +529,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  LibraryProgress sse_decode_box_autoadd_library_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MovieCollectionItem sse_decode_box_autoadd_movie_collection_item(
     SseDeserializer deserializer,
   );
@@ -629,6 +643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KillSwitchStatusItem sse_decode_kill_switch_status_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  LibraryProgress sse_decode_library_progress(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -792,6 +809,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  LibraryProgress? sse_decode_opt_box_autoadd_library_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   MovieCollectionItem? sse_decode_opt_box_autoadd_movie_collection_item(
@@ -1088,6 +1110,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_library_progress(
+    LibraryProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_movie_collection_item(
     MovieCollectionItem self,
     SseSerializer serializer,
@@ -1228,6 +1256,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_kill_switch_status_item(
     KillSwitchStatusItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_progress(
+    LibraryProgress self,
     SseSerializer serializer,
   );
 
@@ -1447,6 +1481,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_library_progress(
+    LibraryProgress? self,
     SseSerializer serializer,
   );
 

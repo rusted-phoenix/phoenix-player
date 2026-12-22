@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +12,7 @@ import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_image.dart';
 import '../../../ui/theme/phoenix_menu.dart';
 import '../../../ui/theme/phoenix_theme.dart';
-import '../../browse/application/library_providers.dart' show recommendationFeedbackProvider;
+import '../../browse/application/library_providers.dart' show libraryProgressProvider, recommendationFeedbackProvider;
 import '../application/recommendation_editor.dart';
 
 /// Shared label helpers reused by desktop, phone, and TV Recommendations UIs.
@@ -548,10 +549,17 @@ class _PreviewPanel extends ConsumerWidget {
       for (final p in preview?.picks ?? const <RecPreviewPick>[])
         if (!hidden.contains(previewPickId(p))) p,
     ];
+    // The preview is only worked out again every so often; count along meanwhile.
+    final live = ref.watch(libraryProgressProvider);
+    final known = preview == null
+        ? 0
+        : live != null && live.total == preview.historyEligible
+        ? math.max(live.known, preview.historyProfiled)
+        : preview.historyProfiled;
     final coverageText = preview != null && preview.historyEligible > 0
         ? (preview.historyPending > 0
               ? l.recPreviewCoveragePending(
-                  preview.historyProfiled,
+                  known,
                   preview.historyEligible,
                   preview.historyPending,
                 )

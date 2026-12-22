@@ -1430,6 +1430,12 @@ abstract class AppLocalizations {
   /// **'Top picks for you'**
   String get homeTopPicks;
 
+  /// No description provided for @homeLearningLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Learning your library: {known} of {total}'**
+  String homeLearningLibrary(int known, int total);
+
   /// No description provided for @homeKickerJustReleased.
   ///
   /// In en, this message translates to:

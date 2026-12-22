@@ -7,12 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider;
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
 import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/discover.dart' show LibraryProgress;
 import 'package:phoenix/src/rust/api/recommendations.dart';
 import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem;
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
@@ -41,6 +42,15 @@ class _Learned extends LibraryLearnedNotifier {
   int build() => 0;
 
   void more() => state++;
+}
+
+class _Progress extends LibraryProgressNotifier {
+  _Progress(this.value);
+
+  final LibraryProgress? value;
+
+  @override
+  LibraryProgress? build() => value;
 }
 
 class _FakeApi implements RecommendationApi {
@@ -663,6 +673,30 @@ void main() {
     expect(container.read(recommendationEditorProvider).draft!.pinned, ['tt0000001']);
     await tester.pump(const Duration(seconds: 1));
   });
+
+  for (final (total, known, shown) in [(4, 3, 3), (4, 2, 3), (9, 7, 3)]) {
+    testWidgets('the preview counts along with a lookup of the same titles ($known of $total)', (tester) async {
+      // The fake preview knows 3 of 4 titles.
+      final live = LibraryProgress(known: known, checked: known, total: total);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(_FakeApi()),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          libraryProgressProvider.overrideWith(() => _Progress(live)),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SingleChildScrollView(child: SizedBox(width: 960, child: RecommendationsSettingsSection())),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(AppLocalizationsEn().recPreviewCoveragePending(shown, 4, 1)), findsOneWidget);
+    });
+  }
 
   testWidgets('TV Recommendations section fits 540 dp and steps with Left/Right keys', (tester) async {
     tester.view.physicalSize = const Size(960, 540);

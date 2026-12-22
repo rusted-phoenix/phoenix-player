@@ -7,6 +7,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/details/application/show_route.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
@@ -601,13 +602,19 @@ class _TvRow extends StatelessWidget {
             height: _rowTitleHeight,
             child: Padding(
               padding: const EdgeInsets.only(left: TvMetrics.pageInset),
-              child: Text(
-                row.title,
-                style: TextStyle(
-                  color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
-                  fontSize: PhoenixType.lead,
-                  fontWeight: FontWeight.w700,
-                ),
+              child: Row(
+                children: [
+                  Text(
+                    row.title,
+                    style: TextStyle(
+                      color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
+                      fontSize: PhoenixType.lead,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (row.id == 'picks')
+                    const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
+                ],
               ),
             ),
           ),

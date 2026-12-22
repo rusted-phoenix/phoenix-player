@@ -36,6 +36,11 @@ const FILL_PACE: Duration = Duration::from_millis(100);
 const FILL_STEP: usize = 200;
 /// Failures in a row (offline, rate limit) that pause a run.
 const MAX_FAILURES: usize = 8;
+/// New titles from which a run reports [`Library::progress`]: fewer are done
+/// in a moment and not worth showing.
+const SHOW_FROM: usize = 25;
+/// Failures in a row that hide the progress (it isn't moving).
+const HIDE_AFTER: usize = 3;
 /// Wait before going on after that, and how often in one run.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 const MAX_RETRIES: usize = 10;
@@ -130,6 +135,25 @@ impl SavedTitle {
     }
 }
 
+/// How far the lookup of the user's library is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibraryProgress {
+    /// Titles whose details are known, so the picks can learn from them.
+    pub known: usize,
+    /// `known` plus the titles the catalog turned out not to have.
+    pub checked: usize,
+    /// Library titles that can shape the picks.
+    pub total: usize,
+}
+
+/// A run worth showing, see [`Library::progress`].
+struct Shown {
+    generation: u64,
+    wanted: Vec<Key>,
+    /// Lookups are being answered.
+    moving: bool,
+}
+
 struct Known {
     /// When the details were looked up, unix seconds.
     at: i64,
@@ -152,6 +176,7 @@ pub(crate) struct Library {
     pace: Duration,
     state: Mutex<State>,
     filling: AtomicBool,
+    shown: Mutex<Option<Shown>>,
     /// Goes up whenever a run added titles.
     revision: AtomicU64,
 }
@@ -161,6 +186,9 @@ struct Filling(Arc<Library>);
 
 impl Drop for Filling {
     fn drop(&mut self) {
+        if let Ok(mut shown) = self.0.shown.lock() {
+            *shown = None;
+        }
         self.0.filling.store(false, Ordering::Release);
     }
 }
@@ -173,13 +201,19 @@ impl Library {
             pace: FILL_PACE,
             state: Mutex::new(State::default()),
             filling: AtomicBool::new(false),
+            shown: Mutex::new(None),
             revision: AtomicU64::new(0),
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn without_pauses(mut self) -> Self {
-        self.pace = Duration::ZERO;
+    pub(crate) fn without_pauses(self) -> Self {
+        self.with_pace(Duration::ZERO)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_pace(mut self, pace: Duration) -> Self {
+        self.pace = pace;
         self
     }
 
@@ -190,6 +224,35 @@ impl Library {
 
     pub(crate) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
+    }
+
+    /// How far a big lookup of new titles is; `None` when there is none, it is
+    /// finished or the source doesn't answer.
+    pub(crate) fn progress(&self) -> Option<LibraryProgress> {
+        let shown = self.shown.lock().ok()?;
+        let run = shown.as_ref().filter(|r| r.moving)?;
+        let s = self.state.lock().ok()?;
+        if s.generation != Some(run.generation) || self.catalog.generation() != run.generation {
+            return None;
+        }
+        let known = run.wanted.iter().filter(|k| s.known.contains_key(k));
+        let missing = run.wanted.iter().filter(|k| s.unavailable.contains_key(k));
+        let known = known.count();
+        let progress = LibraryProgress {
+            known,
+            checked: known + missing.count(),
+            total: run.wanted.len(),
+        };
+        (progress.checked < progress.total).then_some(progress)
+    }
+
+    /// Says whether the active run is getting answers.
+    fn set_moving(&self, moving: bool) {
+        if let Ok(mut shown) = self.shown.lock()
+            && let Some(run) = shown.as_mut()
+        {
+            run.moving = moving;
+        }
     }
 
     /// The file for the active source. A custom catalog has none.
@@ -308,9 +371,10 @@ impl Library {
     /// Looks up the `wanted` titles that are missing or old in the background
     /// and forgets those no longer in the library (`keep`). Does nothing while
     /// a run is active.
-    pub(crate) fn fill(self: &Arc<Self>, wanted: Vec<Key>, keep: &HashSet<Key>, now: i64) {
+    pub(crate) fn fill(self: &Arc<Self>, mut wanted: Vec<Key>, keep: &HashSet<Key>, now: i64) {
         let generation = self.catalog.generation();
-        let missing: Vec<Key> = {
+        wanted.truncate(MAX_TITLES);
+        let (missing, new) = {
             let Ok(mut s) = self.state.lock() else { return };
             if s.generation != Some(generation) {
                 return;
@@ -320,19 +384,33 @@ impl Library {
             s.unavailable
                 .retain(|k, until| keep.contains(k) && *until > now);
             s.changed |= s.known.len() + s.unavailable.len() != before;
-            wanted
-                .into_iter()
-                .take(MAX_TITLES)
-                .filter(|k| {
-                    !s.unavailable.contains_key(k)
-                        && s.known.get(k).is_none_or(|v| now - v.at > FRESH_SECS)
-                })
-                .collect()
+            // Titles never looked up first, then those to refresh.
+            let (mut missing, known): (Vec<&Key>, Vec<&Key>) = wanted
+                .iter()
+                .filter(|k| !s.unavailable.contains_key(*k))
+                .partition(|k| !s.known.contains_key(*k));
+            let new = missing.len();
+            missing.extend(
+                known
+                    .into_iter()
+                    .filter(|k| s.known.get(*k).is_some_and(|v| now - v.at > FRESH_SECS)),
+            );
+            (missing.into_iter().cloned().collect::<Vec<Key>>(), new)
         };
         if self.filling.swap(true, Ordering::AcqRel) {
             return;
         }
         let running = Filling(Arc::clone(self));
+        if new >= SHOW_FROM
+            && let Ok(mut shown) = self.shown.lock()
+        {
+            *shown = Some(Shown {
+                generation,
+                wanted,
+                // Until the first answer, the app may just as well be offline.
+                moving: false,
+            });
+        }
         tokio::spawn(async move {
             running.0.run(missing, generation, now).await;
         });
@@ -393,6 +471,9 @@ impl Library {
                     }
                 }
                 Err(_) => failures += 1,
+            }
+            if failures == 0 || failures >= HIDE_AFTER {
+                self.set_moving(failures == 0);
             }
             if added >= FILL_STEP {
                 added = 0;

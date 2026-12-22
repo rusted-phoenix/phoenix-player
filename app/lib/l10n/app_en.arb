@@ -573,6 +573,13 @@
   "homeTrendingSeries": "Trending series",
   "homeKickerForYou": "For you",
   "homeTopPicks": "Top picks for you",
+  "homeLearningLibrary": "Learning your library: {known} of {total}",
+  "@homeLearningLibrary": {
+    "placeholders": {
+      "known": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
   "homeKickerJustReleased": "Just released",
   "homeNewReleases": "New releases",
   "becauseYouWatched": "Because you watched {title}",

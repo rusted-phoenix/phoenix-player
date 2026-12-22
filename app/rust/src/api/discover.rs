@@ -371,6 +371,43 @@ pub async fn wait_library_learned(known_revision: u64) -> Result<u64> {
     .await
 }
 
+/// How far a big first lookup of the user's library is, for the line next to
+/// Top picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibraryProgress {
+    /// Titles the picks can learn from by now.
+    pub known: u32,
+    /// `known` plus the titles the metadata source doesn't have.
+    pub checked: u32,
+    /// Library titles that can shape the picks.
+    pub total: u32,
+}
+
+/// Resolves once the progress differs from `seen` (`None` at start) and
+/// returns it. `None` means there is nothing to show: no big lookup is running
+/// or the source doesn't answer.
+pub async fn wait_library_progress(
+    seen: Option<LibraryProgress>,
+) -> Result<Option<LibraryProgress>> {
+    let rec = state()?.recommender.clone();
+    let pause = std::time::Duration::from_millis(if seen.is_some() { 400 } else { 1_000 });
+    run(async move {
+        loop {
+            let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            let now = rec.library_progress().map(|p| LibraryProgress {
+                known: count(p.known),
+                checked: count(p.checked),
+                total: count(p.total),
+            });
+            if now != seen {
+                return Ok(now);
+            }
+            tokio::time::sleep(pause).await;
+        }
+    })
+    .await
+}
+
 fn movies_only(titles: Vec<Title>) -> Vec<MovieItem> {
     titles
         .into_iter()

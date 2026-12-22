@@ -10,6 +10,7 @@ import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
@@ -188,10 +189,11 @@ Widget _mobileAsyncRailSlot<T>({
   required bool Function(T data) isEmpty,
   required Widget Function(T data) build,
   bool hasSubtitles = false,
+  Widget? note,
 }) {
   if (!value.hasValue) {
     if (!value.isLoading) return const SizedBox.shrink();
-    return _MobileRailPlaceholder(title: title, height: hasSubtitles ? 224 : 206);
+    return _MobileRailPlaceholder(title: title, height: hasSubtitles ? 224 : 206, note: note);
   }
   final data = value.requireValue;
   if (isEmpty(data)) return const SizedBox.shrink();
@@ -296,13 +298,18 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(hasTasteHistoryProvider)) return const SizedBox.shrink();
     final picks = ref.watch(recommendedMoviesProvider);
+    const note = LibraryProgressLine(
+      padding: EdgeInsets.fromLTRB(kMobilePagePadding, 6, kMobilePagePadding, 0),
+    );
     return _mobileAsyncRailSlot(
+      note: note,
       value: picks,
       title: context.l10n.homeTopPicks,
       hasSubtitles: true,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
         title: context.l10n.homeTopPicks,
+        note: note,
         items: [for (final r in d) r.movie],
         trackActivity: true,
         subtitles: [
@@ -503,9 +510,10 @@ class _MobileTopRatedSection extends ConsumerWidget {
 }
 
 class _MobileRailPlaceholder extends StatelessWidget {
-  const _MobileRailPlaceholder({required this.title, required this.height});
+  const _MobileRailPlaceholder({required this.title, required this.height, this.note});
 
   final String title;
+  final Widget? note;
   final double height;
 
   @override
@@ -519,6 +527,7 @@ class _MobileRailPlaceholder extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: MobileSectionTitle(title),
           ),
+          ?note,
           const SizedBox(height: 12),
           SizedBox(
             height: height,
@@ -690,10 +699,14 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.note,
     this.trackActivity = false,
   });
 
   final String title;
+
+  /// Small status under the title.
+  final Widget? note;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
@@ -711,6 +724,7 @@ class _MobilePosterRail extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: MobileSectionTitle(title),
           ),
+          ?note,
           const SizedBox(height: 12),
           SizedBox(
             height: hasSubtitles ? 224 : 206,

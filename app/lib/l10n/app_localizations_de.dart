@@ -767,6 +767,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get homeTopPicks => 'Top-Tipps für dich';
 
   @override
+  String homeLearningLibrary(int known, int total) {
+    return 'Lerne deine Bibliothek kennen: $known von $total';
+  }
+
+  @override
   String get homeKickerJustReleased => 'Neu erschienen';
 
   @override
