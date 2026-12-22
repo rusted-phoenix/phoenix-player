@@ -105,6 +105,8 @@ fn valid_year(y: Option<u16>) -> Option<u16> {
 #[derive(Debug, Clone, Copy)]
 struct ItemSim {
     total: f32,
+    /// The part of `total` that needs no link: genres, faint themes and plot.
+    loose: f32,
     genre: f32,
     has_link: bool,
     same_franchise: bool,
@@ -151,7 +153,8 @@ fn item_similarity_norm(a: &NormalizedTitle, b: &NormalizedTitle, w: SignalWeigh
     if pair.same_franchise {
         s += 0.25;
     }
-    s += w.themes * theme_term(&pair, 1.0);
+    let theme = w.themes * theme_term(&pair, 1.0);
+    s += theme;
     let theme_link = w.themes > 0.0
         && match pair.theme_fit {
             Some(fit) => fit >= LINKING_THEME_FIT,
@@ -160,9 +163,12 @@ fn item_similarity_norm(a: &NormalizedTitle, b: &NormalizedTitle, w: SignalWeigh
     let maker_link = w.makers > 0.0 && (pair.shared_makers > 0 || pair.shared_writers > 0);
     // A lone shared actor with zero genre overlap is a cameo, not a substantive link.
     let cast_link = w.cast > 0.0 && (shared_cast >= 2 || (shared_cast == 1 && genre > 0.0));
-    s *= pair.format_factor(0.30, 0.25);
+    let format = pair.format_factor(0.30, 0.25);
+    s *= format;
+    let loose = w.genres * 0.52 * genre + if theme_link { 0.0 } else { theme };
     ItemSim {
         total: s,
+        loose: loose * format,
         genre,
         has_link: maker_link || cast_link || pair.same_franchise || theme_link,
         same_franchise: pair.same_franchise,
@@ -773,6 +779,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .max(1e-3);
     let plot_scores = plots.scores(&p.plot);
     let mut nearest: Option<(f32, ItemSim, &LikedTitle)> = None;
+    let mut loose_fit = 0.0_f32;
     support_scratch.links.clear();
     let better = |fit: f32, l: &LikedTitle, cur: &(f32, ItemSim, &LikedTitle)| -> bool {
         fit.total_cmp(&cur.0)
@@ -787,9 +794,12 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             if plot >= 0.45 {
                 sim.has_link = true;
                 sim.plot_link = true;
+            } else {
+                sim.loose += 0.32 * plot;
             }
         }
         let fit = sim.total * (l.weight / max_liked).sqrt();
+        loose_fit = loose_fit.max(sim.loose * (l.weight / max_liked).sqrt());
         if nearest.is_none_or(|n| better(fit, l, &n)) {
             nearest = Some((fit, sim, l));
         }
@@ -804,6 +814,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             let l_norm = &extra.norms[idx];
             let sim = item_similarity_norm(l_norm, &norm, w);
             let fit = sim.total * (l.weight / max_liked).sqrt();
+            loose_fit = loose_fit.max(sim.loose * (l.weight / max_liked).sqrt());
             if nearest.is_none_or(|n| better(fit, l, &n)) {
                 nearest = Some((fit, sim, l));
             }
@@ -818,7 +829,8 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         independent_support(&norm, w, max_liked, support_scratch);
     let neighbor_term = if has_specific_link {
         // Unified bounded multi-title link for all specifically-linked candidates.
-        4.5 * multi_link
+        // A weak link never counts less than the closest title without one.
+        (4.5 * multi_link).max(3.0 * loose_fit)
     } else {
         3.0 * neighbor_fit
     };
@@ -1536,6 +1548,37 @@ mod tests {
             ids(&rank(&taste, vec![(famous, ()), (court, ())], 2))[0],
             "new"
         );
+    }
+
+    #[test]
+    fn one_more_thing_in_common_never_lowers_a_score() {
+        // The closest favourite shares three genres; another shares one, and
+        // has the actor, director and theme the candidate may have as well.
+        let close = prof("close", &["Drama", "Romance", "War"], 7.5);
+        let mut other = prof("other", &["Drama", "Comedy", "Music"], 7.5);
+        other.cast = vec!["Sam Star".into()];
+        other.directors = vec!["Ada Vale".into()];
+        other.themes = vec!["heist".into()];
+        let history = [
+            (favorited("close", "Close"), close),
+            (watched("other", "Other"), other.clone()),
+        ];
+        let plain = prof("new", &["Drama", "Romance", "War"], 7.5);
+        let mut actor = plain.clone();
+        actor.cast = other.cast;
+        let mut director = plain.clone();
+        director.directors = other.directors;
+        let mut theme = plain.clone();
+        theme.themes = other.themes;
+        for genres in [1.0, 2.0] {
+            let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+            taste.weights.genres = genres;
+            let score = |p: &TitleProfile| rank(&taste, vec![(p.clone(), ())], 1)[0].score;
+            for more in [&actor, &director, &theme] {
+                let (less, more) = (score(&plain), score(more));
+                assert!(more > less, "genres {genres}: {less} -> {more}");
+            }
+        }
     }
 
     #[test]
