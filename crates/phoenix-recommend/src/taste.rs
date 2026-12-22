@@ -386,6 +386,10 @@ const MAX_INTERESTS: usize = 6;
 const MIN_THEME_BACKGROUND: usize = 20;
 /// Titles beyond the plot anchors kept for item-to-item matching.
 const MAX_EXTRA_ANCHORS: usize = 100;
+/// Titles from which a theme recurs in a large library, and how many of the
+/// recurring ones are counted.
+const RECURRING_TITLES: u32 = 3;
+const MAX_COUNTED: usize = 150;
 /// Share of the history from which an interest counts fully.
 const ESTABLISHED_SHARE: f32 = 0.20;
 /// Bounded engagement multiplier for a user-pinned eligible positive title.
@@ -509,8 +513,31 @@ fn group_interests(
 /// titles, fully from 100. In a small library every title says something; in a
 /// large one, one-off watches and everyday keywords turn up by the dozen.
 #[allow(clippy::cast_precision_loss)]
-fn large_library(liked: usize) -> f32 {
+pub(crate) fn large_library(liked: usize) -> f32 {
     ((liked as f32 - 40.0) / 60.0).clamp(0.0, 1.0)
+}
+
+/// The themes that recur in a large library, given the ones of each title: the
+/// most frequent first, as many as are worth counting. None in a small library.
+pub(crate) fn recurring_themes<'a>(library: impl Iterator<Item = &'a [String]>) -> Vec<&'a str> {
+    let mut all = 0;
+    let mut titles: HashMap<&str, u32> = HashMap::new();
+    for themes in library {
+        all += 1;
+        for t in themes.iter().collect::<HashSet<_>>() {
+            *titles.entry(t).or_default() += 1;
+        }
+    }
+    if large_library(all) <= 0.0 {
+        return Vec::new();
+    }
+    let mut v: Vec<(&str, u32)> = titles
+        .into_iter()
+        .filter(|(_, n)| *n >= RECURRING_TITLES)
+        .collect();
+    v.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    v.truncate(MAX_COUNTED);
+    v.into_iter().map(|(t, _)| t).collect()
 }
 
 /// Lowers the weight of anchors outside the user's interests and keeps the
@@ -609,6 +636,12 @@ pub struct TasteProfile {
     /// How telling each theme is, 0 to 1 (`CatalogClient::theme_weights`).
     /// Empty when the source can't say; every theme then counts by kind.
     pub theme_weights: HashMap<String, f32>,
+    /// How much people in general watch about a theme (`CatalogClient::theme_fame`).
+    pub theme_fame: HashMap<String, f32>,
+    /// Liked titles of this kind in the whole library.
+    pub(crate) liked_titles: usize,
+    /// How many of them have each theme.
+    pub(crate) theme_titles: HashMap<String, u32>,
     /// Production-country share of positive engagement (0–1).
     pub countries: HashMap<String, f32>,
     /// Weighted mean release year of liked titles.
@@ -883,6 +916,12 @@ impl TasteProfile {
                     rating_sum += w * r;
                 }
                 if let Some(origin) = entry.signals.like_origin() {
+                    if entry.kind == target {
+                        t.liked_titles += 1;
+                        for th in profile.themes.iter().collect::<HashSet<_>>() {
+                            *t.theme_titles.entry(th.clone()).or_default() += 1;
+                        }
+                    }
                     let title = if entry.title.trim().is_empty() {
                         profile.title.clone()
                     } else {
@@ -1019,6 +1058,39 @@ impl TasteProfile {
                 self.pick_adjustments.insert(id, adjustment);
             }
         }
+    }
+
+    /// Themes a large library has clearly more titles about than others of its
+    /// size, and how much each says (0 to 1), strongest first. The middle
+    /// recurring theme shows what is usual, so the superheroes in every big
+    /// collection of hits don't count, fifteen heist films do.
+    #[allow(clippy::cast_precision_loss)] // title counts
+    pub(crate) fn standing_themes(&self) -> Vec<(&String, f32)> {
+        let counted: Vec<(&String, f32, f32)> = self
+            .theme_titles
+            .iter()
+            .filter(|(_, n)| **n >= RECURRING_TITLES)
+            .filter_map(|(k, n)| Some((k, *n as f32, *self.theme_fame.get(k)?)))
+            .collect();
+        let mut ratios: Vec<f32> = counted.iter().map(|(_, n, fame)| n / fame).collect();
+        ratios.sort_by(f32::total_cmp);
+        let Some(usual) = ratios.get(ratios.len() / 2) else {
+            return Vec::new();
+        };
+        let large = large_library(self.liked_titles);
+        let mut v: Vec<(&String, f32)> = counted
+            .iter()
+            .filter_map(|(k, n, fame)| {
+                let expected = usual * fame;
+                // In standard deviations, so three titles by chance say little.
+                let above = (n - expected) / (expected + 1.0).sqrt();
+                let clear = ((above - 1.0) / 3.0).clamp(0.0, 1.0);
+                let weight = clear * large * self.theme_weights.get(*k)?;
+                (weight > 0.0).then_some((*k, weight))
+            })
+            .collect();
+        v.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        v
     }
 
     /// Adds extra IMDb ids (e.g. watched history beyond the hydration cap, or

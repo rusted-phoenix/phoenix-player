@@ -37,6 +37,8 @@ const TASTE_ANCHORS: usize = 10;
 const TASTE_SEARCHES: usize = 60;
 const TASTE_TITLES: usize = 48;
 const TASTE_EACH: usize = 2;
+/// Titles added for the subjects that stand out in the viewer's library.
+const LIBRARY_TITLES: usize = 24;
 /// Longest Top picks wait for them.
 const TASTE_BUDGET: Duration = Duration::from_millis(3500);
 /// Keyword searches at the same time.
@@ -202,13 +204,16 @@ impl TmdbProvider {
 
     /// Titles for a viewer who likes `anchors` (IMDb ids, favourites first):
     /// the ones sharing the most distinctive keywords with one of them, best
-    /// first and without `seen`. Only keyword ids are sent. Answers with what
+    /// first and without `seen`, led by titles about the `subjects` that stand
+    /// out in the whole library (theme keys and how much each counts, 0 to 1).
+    /// Only keyword ids are sent. Answers with what
     /// is ready within [`TASTE_BUDGET`]; the rest finishes in the background
     /// and is there next time.
     pub(crate) async fn taste_titles(
         self: &Arc<Self>,
         kind: ContentKind,
         anchors: &[String],
+        subjects: &[(String, f32)],
         seen: &HashSet<String>,
     ) -> Vec<crate::ProfiledTitle> {
         let k = kind_of(kind);
@@ -245,14 +250,24 @@ impl TmdbProvider {
         let mut wanted: Vec<(u64, (usize, usize))> = wanted.into_iter().collect();
         wanted.sort_by_key(|(id, (shared, place))| (std::cmp::Reverse(*shared), *place, *id));
         wanted.truncate(TASTE_SEARCHES);
+        let mut wanted: Vec<u64> = wanted.into_iter().map(|(id, _)| id).collect();
+        let subjects: Vec<(Vec<u64>, f32)> = subjects
+            .iter()
+            .map(|(key, weight)| (self.subject_keywords(key), *weight))
+            .collect();
+        for id in subjects.iter().flat_map(|(ids, _)| ids) {
+            if !wanted.contains(id) {
+                wanted.push(*id);
+            }
+        }
         let searches = Arc::new(tokio::sync::Semaphore::new(SEARCHES));
         let mut set = tokio::task::JoinSet::new();
-        for (id, _) in wanted {
+        for id in wanted {
             let this = Arc::clone(self);
             let searches = Arc::clone(&searches);
             set.spawn(async move {
                 let _permit = searches.acquire_owned().await.ok();
-                Some((id, this.keyword_page(k, id).await?))
+                Some((id, this.keyword_page(k, id).await.ok()?))
             });
         }
         let lists: HashMap<u64, phoenix_tmdb::Page<ListItem>> = collect_until(set, deadline)
@@ -322,12 +337,36 @@ impl TmdbProvider {
             .map(|(id, (a, b))| (id, a + 0.5 * b))
             .collect();
         overall.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        // Titles about the library's subjects: on several of them, then on the
+        // strongest one.
+        let mut about: HashMap<u64, f64> = HashMap::new();
+        for (ids, weight) in &subjects {
+            let mut found = HashSet::new();
+            let pages = ids.iter().filter_map(|id| lists.get(id));
+            for page in pages.filter(|p| keywords::finds_candidates(p.total_results)) {
+                for (rank, row) in page.results.iter().enumerate() {
+                    if row.adult != Some(true) && !known.contains(&row.id) && found.insert(row.id) {
+                        #[allow(clippy::cast_precision_loss)] // at most 20
+                        let place = 1.0 - 0.02 * rank as f64;
+                        *about.entry(row.id).or_default() += f64::from(*weight) * place;
+                    }
+                }
+            }
+        }
+        let mut about: Vec<(u64, f64)> = about.into_iter().collect();
+        about.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        about.truncate(LIBRARY_TITLES);
+
         let mut picked = HashSet::new();
-        let ids: Vec<(Kind, u64)> = (0..TASTE_EACH)
+        let own = (0..TASTE_EACH)
             .flat_map(|i| order.iter().filter_map(move |o| o.get(i).copied()))
-            .chain(overall.into_iter().map(|(id, _)| id))
+            .chain(overall.into_iter().map(|(id, _)| id));
+        let ids: Vec<(Kind, u64)> = about
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(own)
             .filter(|id| picked.insert(*id))
-            .take(TASTE_TITLES)
+            .take(TASTE_TITLES + about.len())
             .map(|id| (k, id))
             .collect();
         let (details, _) = self.hydrate(&ids, Some(deadline)).await;
@@ -339,13 +378,14 @@ impl TmdbProvider {
     }
 
     /// The best-known titles with one keyword and how many known titles have it.
-    async fn keyword_page(&self, kind: Kind, id: u64) -> Option<phoenix_tmdb::Page<ListItem>> {
-        let url = keyword_url(kind, id);
-        let page: phoenix_tmdb::Page<ListItem> = self.get_json(&url, STABLE).await.ok()?;
-        if let Ok(mut titles) = self.keyword_titles.lock() {
-            titles.insert((kind, id), page.total_results);
-        }
-        Some(page)
+    pub(super) async fn keyword_page(
+        &self,
+        kind: Kind,
+        id: u64,
+    ) -> Result<phoenix_tmdb::Page<ListItem>, CatalogError> {
+        let page = self.get_json(&keyword_url(kind, id), STABLE).await?;
+        self.remember_count(kind, id, &page);
+        Ok(page)
     }
 
     /// Cached IMDb IDs from TMDB's `/recommendations` first page for `imdb_id`,
@@ -554,7 +594,7 @@ impl TmdbProvider {
             let searches = Arc::clone(&searches);
             set.spawn(async move {
                 let _permit = searches.acquire_owned().await.ok();
-                let page = this.keyword_page(k, id).await;
+                let page = this.keyword_page(k, id).await.ok();
                 Hits {
                     flag: FROM_THEME,
                     keyword: page.as_ref().map(|p| (id, p.total_results)),

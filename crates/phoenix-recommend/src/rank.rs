@@ -620,13 +620,14 @@ fn normalized(taste: &TasteProfile, p: &TitleProfile) -> NormalizedTitle {
 const REPEATED_SHARE: f32 = 0.4;
 
 /// Subjects at least two favourites share, 0 to 1: how many share it and how
-/// rare it is. Four courtroom films say more than their genre. Only with TMDB,
+/// rare it is. Four courtroom films say more than their genre. In a large
+/// library also the subjects that stand out in all of it. Only with TMDB,
 /// where the rarity of a subject is known.
 fn repeated_subjects(taste: &TasteProfile) -> HashMap<&str, f32> {
-    let mut titles: HashMap<&str, u16> = HashMap::new();
     if taste.theme_weights.is_empty() {
         return HashMap::new();
     }
+    let mut titles: HashMap<&str, u16> = HashMap::new();
     for l in &taste.liked {
         for t in l.profile.themes.iter().collect::<HashSet<_>>() {
             *titles.entry(t).or_default() += 1;
@@ -634,14 +635,19 @@ fn repeated_subjects(taste: &TasteProfile) -> HashMap<&str, f32> {
     }
     #[allow(clippy::cast_precision_loss)]
     let all = taste.liked.len() as f32;
-    titles
+    let mut subjects: HashMap<&str, f32> = titles
         .into_iter()
         .filter(|(_, n)| *n >= 2)
         .filter_map(|(t, n)| {
             let share = (f32::from(n) / all / REPEATED_SHARE).min(1.0);
             Some((t, taste.theme_weights.get(t)? * share))
         })
-        .collect()
+        .collect();
+    for (t, weight) in taste.standing_themes() {
+        let w = subjects.entry(t).or_default();
+        *w = w.max(weight);
+    }
+    subjects
 }
 
 /// Scores one candidate; `None` if it must not be recommended.
@@ -1530,6 +1536,56 @@ mod tests {
             ids(&rank(&taste, vec![(famous, ()), (court, ())], 2))[0],
             "new"
         );
+    }
+
+    #[test]
+    fn a_subject_that_stands_out_in_a_large_library_counts_but_not_what_everybody_watches() {
+        let title = |id: &str, genres: &[&str], subjects: &[&str]| {
+            let mut p = prof(id, genres, 7.5);
+            p.themes = subjects.iter().map(|s| (*s).to_owned()).collect();
+            p
+        };
+        // 160 titles: 40 with superheroes, everyday subjects, and twelve old
+        // heist films, none of them among the strongest favourites.
+        let genres = [["Action", "Crime"], ["Comedy", "Drama"]];
+        let mut history = Vec::new();
+        for i in 0..160_u16 {
+            let id = format!("t{i}");
+            let everyday = format!("kw:{}", i % 9);
+            let mut subjects = vec![everyday.as_str()];
+            if i % 4 == 0 {
+                subjects.push("superhero");
+            }
+            if i >= 148 {
+                subjects.push("kw:heist");
+            }
+            let mut entry = watched(&id, &id);
+            entry.signals.last_activity = NOW - i64::from(i) * 5 * 86_400;
+            history.push((entry, title(&id, &genres[usize::from(i % 2)], &subjects)));
+        }
+        let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        taste.theme_weights =
+            HashMap::from([("kw:heist".to_owned(), 0.8), ("superhero".to_owned(), 0.5)]);
+        let plain = taste.clone();
+        assert!(plain.standing_themes().is_empty(), "nothing counted yet");
+        // Superheroes are in 40 titles, but in as many of anybody's.
+        taste.theme_fame = (0..9).map(|i| (format!("kw:{i}"), 18.0)).collect();
+        taste.theme_fame.insert("superhero".into(), 40.0);
+        taste.theme_fame.insert("kw:heist".into(), 3.0);
+        let standing: Vec<&str> = taste
+            .standing_themes()
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        assert_eq!(standing, ["kw:heist"]);
+
+        let mut famous = title("famous", &["Action", "Crime"], &["kw:other"]);
+        famous.popularity = Some(30_000.0);
+        famous.rating = Some(8.3);
+        let heist = title("heist", &["Action", "Crime"], &["kw:heist"]);
+        let pool = vec![(famous, ()), (heist, ())];
+        assert_eq!(ids(&rank(&plain, pool.clone(), 2))[0], "famous");
+        assert_eq!(ids(&rank(&taste, pool, 2))[0], "heist");
     }
 
     #[test]

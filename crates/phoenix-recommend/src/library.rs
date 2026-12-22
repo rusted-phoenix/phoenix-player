@@ -7,8 +7,9 @@
 //! background ([`Library::fill`]) and only refreshed after [`FRESH_SECS`].
 //! Titles that leave the library are removed from the file.
 
+use crate::taste::recurring_themes;
 use phoenix_catalog::plot::Plot;
-use phoenix_catalog::{CatalogClient, MetadataProvider, TitleProfile, without_cache};
+use phoenix_catalog::{CatalogClient, MetadataProvider, SubjectFacts, TitleProfile, without_cache};
 use phoenix_core::ContentKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -34,6 +35,8 @@ const FILL_CONCURRENCY: usize = 4;
 const FILL_PACE: Duration = Duration::from_millis(100);
 /// Titles after which progress is saved and announced.
 const FILL_STEP: usize = 200;
+/// Subjects counted after which they are saved.
+const SUBJECT_STEP: usize = 40;
 /// Failures in a row (offline, rate limit) that pause a run.
 const MAX_FAILURES: usize = 8;
 /// New titles from which a run reports [`Library::progress`]: fewer are done
@@ -56,6 +59,9 @@ struct SavedFile {
     plot_check: Vec<u64>,
     titles: Vec<SavedTitle>,
     unavailable: Vec<(bool, String, i64)>,
+    /// How many titles TMDB has about the library's recurring subjects.
+    #[serde(default)]
+    subjects: Vec<SubjectFacts>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -299,6 +305,7 @@ impl Library {
             ..State::default()
         };
         if let Some(saved) = saved {
+            self.catalog.learn_subjects(&saved.subjects);
             let plots_match = saved.plot_check == Plot::new(PLOT_CHECK).words();
             s.known.extend(
                 saved
@@ -406,17 +413,17 @@ impl Library {
         {
             *shown = Some(Shown {
                 generation,
-                wanted,
+                wanted: wanted.clone(),
                 // Until the first answer, the app may just as well be offline.
                 moving: false,
             });
         }
         tokio::spawn(async move {
-            running.0.run(missing, generation, now).await;
+            running.0.run(missing, wanted, generation, now).await;
         });
     }
 
-    async fn run(self: &Arc<Self>, missing: Vec<Key>, generation: u64, now: i64) {
+    async fn run(self: &Arc<Self>, missing: Vec<Key>, wanted: Vec<Key>, generation: u64, now: i64) {
         let mut queue: VecDeque<(Key, u8)> = missing.into_iter().map(|k| (k, 1)).collect();
         let mut lookups = tokio::task::JoinSet::new();
         let (mut added, mut failures, mut retries) = (0usize, 0usize, 0usize);
@@ -481,14 +488,95 @@ impl Library {
                 self.revision.fetch_add(1, Ordering::AcqRel);
             }
         }
+        let counted = self.count_subjects(&wanted, generation).await;
         self.save(generation).await;
-        if added > 0 {
+        if added > 0 || counted {
             self.revision.fetch_add(1, Ordering::AcqRel);
         }
     }
 
+    /// Looks up how common the subjects are that recur in a large library, to
+    /// tell its own from the ones everybody watches. `true` if any was new.
+    async fn count_subjects(&self, wanted: &[Key], generation: u64) -> bool {
+        let mut queue = self.recurring(wanted).into_iter();
+        let mut lookups = tokio::task::JoinSet::new();
+        let (mut counted, mut failures) = (0usize, 0usize);
+        loop {
+            while lookups.len() < FILL_CONCURRENCY && failures < MAX_FAILURES {
+                let Some((kind, theme, example)) = queue.next() else {
+                    break;
+                };
+                if self.catalog.subject_counted(kind, &theme) {
+                    continue;
+                }
+                let catalog = Arc::clone(&self.catalog);
+                lookups.spawn(async move {
+                    without_cache(catalog.count_subject(kind, &theme, &example)).await
+                });
+                tokio::time::sleep(self.pace).await;
+            }
+            let Some(done) = lookups.join_next().await else {
+                break;
+            };
+            if self.catalog.generation() != generation {
+                return false;
+            }
+            if !matches!(done, Ok(Ok(()))) {
+                failures += 1;
+                continue;
+            }
+            failures = 0;
+            counted += 1;
+            if let Ok(mut s) = self.state.lock() {
+                s.changed = true;
+            }
+            if counted % SUBJECT_STEP == 0 {
+                self.save(generation).await;
+            }
+        }
+        counted > 0
+    }
+
+    /// The recurring subjects of the `wanted` titles, per kind, each with a
+    /// title that has it.
+    fn recurring(&self, wanted: &[Key]) -> Vec<(ContentKind, String, String)> {
+        let Ok(s) = self.state.lock() else {
+            return Vec::new();
+        };
+        let mut subjects = Vec::new();
+        for kind in [ContentKind::Movie, ContentKind::Show] {
+            let profiles = || {
+                wanted
+                    .iter()
+                    .filter(|k| k.0 == kind)
+                    .filter_map(|k| s.known.get(k))
+                    .map(|k| k.profile.as_ref())
+            };
+            let mut examples: HashMap<&str, &str> = HashMap::new();
+            for p in profiles() {
+                for t in &p.themes {
+                    examples.entry(t).or_insert(&p.imdb_id);
+                }
+            }
+            for t in recurring_themes(profiles().map(|p| p.themes.as_slice())) {
+                subjects.push((kind, t.to_owned(), examples[t].to_owned()));
+            }
+        }
+        subjects
+    }
+
     async fn save(&self, generation: u64) {
         let Some(file) = self.file() else { return };
+        let library: Vec<Key> = match self.state.lock() {
+            Ok(s) => s.known.keys().cloned().collect(),
+            Err(_) => return,
+        };
+        let recurring = self.recurring(&library);
+        let mut subjects = Vec::new();
+        for kind in [ContentKind::Movie, ContentKind::Show] {
+            let themes = recurring.iter().filter(|r| r.0 == kind).map(|r| &r.1);
+            subjects.extend(self.catalog.subject_facts(kind, themes));
+        }
         let saved = {
             let Ok(mut s) = self.state.lock() else { return };
             if !s.changed || s.generation != Some(generation) {
@@ -510,6 +598,7 @@ impl Library {
                     .iter()
                     .map(|((kind, id), until)| (*kind == ContentKind::Show, id.clone(), *until))
                     .collect(),
+                subjects,
             }
         };
         let written = tokio::task::spawn_blocking(move || write(&file, &saved)).await;

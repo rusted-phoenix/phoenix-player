@@ -34,6 +34,7 @@ pub use similar::{
     genre_weight, same_franchise,
 };
 pub use themes::is_concept_key;
+pub use tmdb::SubjectFacts;
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
@@ -898,16 +899,18 @@ impl CatalogClient {
     }
 
     /// Titles that share the most distinctive subjects with the ones a viewer
-    /// likes (`anchors`, IMDb ids, favourites first), without `seen`. TMDB
-    /// only, which is asked for the subjects; empty with Cinemeta.
+    /// likes (`anchors`, IMDb ids, favourites first) or are about the `subjects`
+    /// that stand out in the whole library (theme keys, 0 to 1), without `seen`.
+    /// TMDB only, which is asked for the subjects; empty with Cinemeta.
     pub async fn taste_titles(
         &self,
         kind: ContentKind,
         anchors: &[String],
+        subjects: &[(String, f32)],
         seen: &std::collections::HashSet<String>,
     ) -> Vec<ProfiledTitle> {
         match self.active_tmdb() {
-            Some(t) => t.taste_titles(kind, anchors, seen).await,
+            Some(t) => t.taste_titles(kind, anchors, subjects, seen).await,
             None => Vec::new(),
         }
     }
@@ -923,6 +926,58 @@ impl CatalogClient {
         self.active_tmdb().map_or_else(Default::default, |t| {
             t.theme_weights(tmdb::kind_of(kind), keys)
         })
+    }
+
+    /// How much people in general watch titles about each of these themes, to
+    /// see which ones stand out in a library. Only comparable with each other
+    /// and only for themes already counted ([`Self::count_subject`]); empty with
+    /// Cinemeta. Looks nothing up.
+    pub fn theme_fame<'a>(
+        &self,
+        kind: ContentKind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> std::collections::HashMap<String, f32> {
+        self.active_tmdb().map_or_else(Default::default, |t| {
+            t.theme_fame(tmdb::kind_of(kind), keys)
+        })
+    }
+
+    /// Asks TMDB how many titles are about a theme, unless that is known.
+    /// `example` is a title (IMDb id) that has it.
+    pub async fn count_subject(
+        &self,
+        kind: ContentKind,
+        key: &str,
+        example: &str,
+    ) -> Result<(), CatalogError> {
+        match self.active_tmdb() {
+            Some(t) => t.count_subject(tmdb::kind_of(kind), key, example).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether [`Self::count_subject`] has nothing to ask, as always with
+    /// Cinemeta.
+    pub fn subject_counted(&self, kind: ContentKind, key: &str) -> bool {
+        self.active_tmdb()
+            .is_none_or(|t| t.subject_counted(tmdb::kind_of(kind), key))
+    }
+
+    /// What [`Self::count_subject`] found for these themes, to be saved.
+    pub fn subject_facts<'a>(
+        &self,
+        kind: ContentKind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> Vec<SubjectFacts> {
+        self.active_tmdb()
+            .map_or_else(Vec::new, |t| t.subject_facts(tmdb::kind_of(kind), keys))
+    }
+
+    /// Takes back saved [`Self::subject_facts`].
+    pub fn learn_subjects(&self, facts: &[SubjectFacts]) {
+        if let Some(t) = self.active_tmdb() {
+            t.learn_subjects(facts);
+        }
     }
 
     /// Looks up, in the background, the themes of titles the user is looking

@@ -65,6 +65,8 @@ const MAX_HYDRATE: usize = 16;
 const MAX_THEMES: usize = 2;
 /// Theme-list titles hydrated per request.
 const MAX_THEME_HYDRATE: usize = 12;
+/// Subjects that stand out in a large library searched for candidates.
+const MAX_STANDING: usize = 12;
 /// Soft per-stage limits. A cold history and a sparse catalog still get their
 /// usual timeouts. Once a full page exists, do not wait 8 s for one actor.
 const OPTIONAL_WAIT: Duration = Duration::from_millis(1500);
@@ -417,6 +419,8 @@ pub struct PreviewSnapshot {
     candidates: Vec<(TitleProfile, Title)>,
     /// How telling each theme was when the candidates were gathered.
     theme_weights: HashMap<String, f32>,
+    /// Same for how much people watch about each theme.
+    theme_fame: HashMap<String, f32>,
 }
 
 /// A preview ranking and how much of the history it could use.
@@ -448,6 +452,7 @@ impl PreviewSnapshot {
             unavailable: HashSet::new(),
             candidates: Vec::new(),
             theme_weights: HashMap::new(),
+            theme_fame: HashMap::new(),
         }
     }
 
@@ -491,6 +496,7 @@ impl PreviewSnapshot {
             settings,
         );
         taste.theme_weights.clone_from(&self.theme_weights);
+        taste.theme_fame.clone_from(&self.theme_fame);
         let picks = if taste.is_empty() {
             Vec::new()
         } else {
@@ -1172,6 +1178,9 @@ impl Recommender {
                 .chain(candidates.iter().map(|(p, _)| p))
                 .flat_map(|p| &p.themes),
         );
+        let theme_fame = self
+            .catalog
+            .theme_fame(kind, profiles.values().flat_map(|p| &p.themes));
         let snapshot = PreviewSnapshot {
             kind,
             generation,
@@ -1182,6 +1191,7 @@ impl Recommender {
             unavailable,
             candidates,
             theme_weights,
+            theme_fame,
         };
         let ranked = snapshot.rank(settings, limit);
         (ranked.picks, snapshot)
@@ -1215,6 +1225,7 @@ impl Recommender {
             unavailable: HashSet::new(),
             candidates: Vec::new(),
             theme_weights: HashMap::new(),
+            theme_fame: HashMap::new(),
         });
         // Profiles of every other history title this device has cached, so a
         // draft that stops ignoring a title can still use it (never fetched).
@@ -1295,6 +1306,7 @@ impl Recommender {
                 unavailable: HashSet::new(),
                 candidates: Vec::new(),
                 theme_weights: HashMap::new(),
+                theme_fame: HashMap::new(),
             });
             return (Vec::new(), snapshot);
         }
@@ -1379,6 +1391,17 @@ impl Recommender {
         } else {
             Vec::new()
         };
+        taste.theme_weights = self.catalog.theme_weights(kind, taste.theme_titles.keys());
+        taste.theme_fame = self.catalog.theme_fame(kind, taste.theme_titles.keys());
+        let subjects: Vec<(String, f32)> = if settings.weights.themes > 0.0 {
+            let standing = taste.standing_themes().into_iter();
+            standing
+                .take(MAX_STANDING)
+                .map(|(k, w)| (k.clone(), w))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (pages, theme_lists, subject_hits) = tokio::join!(
             self.listings(kind, sources, &taste.seen, limit),
             async {
@@ -1388,7 +1411,8 @@ impl Recommender {
                 }
                 lists
             },
-            self.catalog.taste_titles(kind, &favourites, &taste.seen)
+            self.catalog
+                .taste_titles(kind, &favourites, &subjects, &taste.seen)
         );
 
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
@@ -1517,6 +1541,7 @@ impl Recommender {
             unavailable: HashSet::new(),
             candidates: snapshot_candidates,
             theme_weights: taste.theme_weights.clone(),
+            theme_fame: taste.theme_fame.clone(),
         });
         let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()
@@ -2237,6 +2262,105 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(library.is_filling(), "it waits and tries again");
+    }
+
+    /// A small TMDB: films with one of nine subjects or a mood, 80 titles each.
+    async fn tmdb_server() -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/3", server.local_addr().unwrap());
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&asked);
+        let task = tokio::spawn(async move {
+            while let Ok((mut s, _)) = server.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let id = |after: &str| -> u64 {
+                    let rest = path.split(after).nth(1).unwrap_or("");
+                    let digits = rest.chars().take_while(char::is_ascii_digit);
+                    digits.collect::<String>().parse().unwrap_or(0)
+                };
+                let body = if path.contains("/find/tt") {
+                    format!(
+                        r#"{{"movie_results":[{{"id":{}}}],"tv_results":[]}}"#,
+                        id("/find/tt")
+                    )
+                } else if path.contains("/3/movie/") {
+                    let id = id("/3/movie/");
+                    format!(
+                        r#"{{"id":{id},"imdb_id":"tt{id:07}","title":"Film {id}","genres":[{{"id":18,"name":"Drama"}}],"vote_average":7.0,"vote_count":900,"keywords":{{"keywords":[{{"id":{},"name":"{}"}}]}},"credits":{{"cast":[],"crew":[]}}}}"#,
+                        700 + id % 10,
+                        // The last one says nothing about the subject.
+                        [
+                            "lighthouse",
+                            "orchard",
+                            "violin",
+                            "glacier",
+                            "circus",
+                            "chess",
+                            "beekeeper",
+                            "submarine",
+                            "bakery",
+                            "suspenseful"
+                        ][usize::try_from(id % 10).unwrap()]
+                    )
+                } else {
+                    r#"{"page":1,"total_pages":4,"total_results":80,"results":[{"id":5000,"genre_ids":[18],"vote_count":400}]}"#
+                        .to_owned()
+                };
+                log.lock().unwrap().push(path);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        (base, asked, task)
+    }
+
+    #[tokio::test]
+    async fn the_subjects_of_a_large_library_are_counted_once_and_remembered() {
+        let (base, asked, server) = tmdb_server().await;
+        let dir = std::env::temp_dir().join(format!("phoenix-subjects-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let wanted: Vec<library::Key> = (1..=60)
+            .map(|i| (ContentKind::Movie, format!("tt{i:07}")))
+            .collect();
+        let keep: HashSet<library::Key> = wanted.iter().cloned().collect();
+        let subjects: Vec<String> = (0..10).map(|i| format!("kw:{}", 700 + i)).collect();
+        // One start of the app: how many subjects are known when it opens and
+        // after the background lookup.
+        let start = async || {
+            let client = CatalogClient::with_tmdb_base("t", &base, None, false).unwrap();
+            let client = Arc::new(client);
+            let library = library::Library::new(Arc::clone(&client), Some(dir.clone()));
+            let library = Arc::new(library.without_pauses());
+            library.load().await;
+            let known = || client.theme_fame(ContentKind::Movie, subjects.iter()).len();
+            let before = known();
+            library.fill(wanted.clone(), &keep, 1_800_000_000);
+            while library.is_filling() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            (before, known())
+        };
+        assert_eq!(start().await, (0, 9));
+        asked.lock().unwrap().clear();
+        assert_eq!(start().await, (9, 9));
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+
+        // A library saved before subjects were counted gets them too.
+        let file = dir.join("library-tmdb.json");
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(saved.as_object_mut().unwrap().remove("subjects").is_some());
+        std::fs::write(&file, saved.to_string()).unwrap();
+        assert_eq!(start().await, (0, 9));
+        server.abort();
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

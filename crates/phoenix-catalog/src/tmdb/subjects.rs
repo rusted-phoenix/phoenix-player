@@ -1,0 +1,265 @@
+//! What a viewer watches more of than others do. Superheroes turn up in every
+//! large library, because the best-known films are full of them; fifteen heist
+//! films don't. So the number of titles about a subject is compared with how
+//! much is watched about it in general: its *fame*, from the votes of its
+//! best-known titles.
+
+use super::{TmdbProvider, keywords};
+use crate::{CatalogError, themes};
+use phoenix_tmdb::{Kind, ListItem, Page};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Keywords counted for one curated theme ("prison", "prison escape"…).
+const THEME_KEYWORDS: usize = 3;
+/// A count is looked up again after this.
+const FRESH_SECS: i64 = 60 * 86_400;
+/// Fame grows more slowly than votes: a viewer sees many smaller titles too.
+const FAME_POWER: f32 = 0.6;
+/// How fast votes fall from one title of a subject to the next, by place.
+const FALL: f32 = 1.2;
+
+/// What was counted for one keyword.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Counted {
+    /// Known titles that have it.
+    pub(super) titles: u32,
+    fame: f32,
+    at: i64,
+}
+
+/// A counted TMDB keyword, to be kept with the user's library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubjectFacts {
+    show: bool,
+    id: u64,
+    name: String,
+    titles: u32,
+    fame: f32,
+    /// When it was counted; 0 for a mood, which only its name is kept of.
+    at: i64,
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .unwrap_or(0)
+}
+
+/// How much people watch titles like these: the votes of the best-known ones
+/// (`votes`, most first), and an estimate for the rest of `titles`.
+#[allow(clippy::cast_precision_loss)] // an estimate
+fn fame(votes: &[u32], titles: u32) -> f32 {
+    let listed: f32 = votes
+        .iter()
+        .map(|v| (*v as f32).powf(FAME_POWER))
+        .sum::<f32>();
+    let Some(last) = votes.last().filter(|_| titles as usize > votes.len()) else {
+        return listed;
+    };
+    let from = votes.len() as f32;
+    let left = 1.0 - FALL * FAME_POWER;
+    let rest = from / left * ((titles as f32 / from).powf(left) - 1.0);
+    listed + (*last as f32).powf(FAME_POWER) * rest
+}
+
+impl TmdbProvider {
+    /// Remembers the count of keyword `id` from its first list page.
+    pub(super) fn remember_count(&self, kind: Kind, id: u64, page: &Page<ListItem>) {
+        let votes: Vec<u32> = page
+            .results
+            .iter()
+            .map(|r| r.vote_count.unwrap_or(0))
+            .collect();
+        if let Ok(mut counts) = self.keyword_counts.lock() {
+            counts.insert(
+                (kind, id),
+                Counted {
+                    titles: page.total_results,
+                    fame: fame(&votes, page.total_results),
+                    at: now(),
+                },
+            );
+        }
+    }
+
+    /// The TMDB keywords seen for theme `key`.
+    fn theme_ids(&self, key: &str) -> Vec<u64> {
+        match key.strip_prefix(themes::KEYWORD_PREFIX) {
+            Some(id) => id.parse().into_iter().collect(),
+            None => self
+                .theme_keywords
+                .lock()
+                .map_or_else(|_| Vec::new(), |c| c.get(key).cloned().unwrap_or_default()),
+        }
+    }
+
+    /// The keywords that stand for theme `key`, the plainest names first.
+    /// None for moods and unknown keywords.
+    pub(super) fn subject_keywords(&self, key: &str) -> Vec<u64> {
+        let ids = self.theme_ids(key);
+        let Ok(names) = self.keyword_names.lock() else {
+            return Vec::new();
+        };
+        let mut named: Vec<(usize, u64)> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let name = names.get(&id)?;
+                (keywords::relevance(name) >= 0.5).then_some((name.len(), id))
+            })
+            .collect();
+        named.sort_unstable();
+        named.truncate(THEME_KEYWORDS);
+        named.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// The keywords of theme `key` that aren't counted yet, or long ago.
+    fn uncounted(&self, kind: Kind, key: &str) -> Vec<u64> {
+        let old = now() - FRESH_SECS;
+        let ids = self.subject_keywords(key);
+        let Ok(counts) = self.keyword_counts.lock() else {
+            return Vec::new();
+        };
+        ids.into_iter()
+            .filter(|id| counts.get(&(kind, *id)).is_none_or(|c| c.at < old))
+            .collect()
+    }
+
+    /// Whether the keywords behind theme `key` were seen since the app started.
+    fn knows_subject(&self, key: &str) -> bool {
+        match key.strip_prefix(themes::KEYWORD_PREFIX) {
+            Some(id) => id.parse().is_ok_and(|id| {
+                self.keyword_names
+                    .lock()
+                    .is_ok_and(|names| names.contains_key(&id))
+            }),
+            None => self
+                .theme_keywords
+                .lock()
+                .is_ok_and(|concepts| concepts.contains_key(key)),
+        }
+    }
+
+    /// Whether [`Self::count_subject`] has nothing to ask.
+    pub(crate) fn subject_counted(&self, kind: Kind, key: &str) -> bool {
+        self.knows_subject(key) && self.uncounted(kind, key).is_empty()
+    }
+
+    /// Counts the titles about theme `key` unless that is known. `example` is
+    /// a title (IMDb id) that has the theme.
+    pub(crate) async fn count_subject(
+        &self,
+        kind: Kind,
+        key: &str,
+        example: &str,
+    ) -> Result<(), CatalogError> {
+        if !self.knows_subject(key) {
+            let id = self.tmdb_id(kind, example).await?;
+            self.details(kind, id).await?;
+        }
+        for id in self.uncounted(kind, key) {
+            self.keyword_page(kind, id).await?;
+        }
+        Ok(())
+    }
+
+    /// How much people watch titles about each theme, where it was counted.
+    /// Only comparable with each other.
+    pub(crate) fn theme_fame<'a>(
+        &self,
+        kind: Kind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> HashMap<String, f32> {
+        keys.filter_map(|key| {
+            let ids = self.subject_keywords(key);
+            let counts = self.keyword_counts.lock().ok()?;
+            let (sum, most) = ids
+                .iter()
+                .filter_map(|id| counts.get(&(kind, *id)))
+                .fold((0.0, 0.0_f32), |(s, m), c| (s + c.fame, m.max(c.fame)));
+            // The lists of related keywords share many titles.
+            (most > 0.0).then(|| (key.clone(), f32::midpoint(most, sum)))
+        })
+        .collect()
+    }
+
+    /// What was counted for these themes. Moods are listed too, so that a later
+    /// run of the app knows them without looking up a title that has them.
+    pub(crate) fn subject_facts<'a>(
+        &self,
+        kind: Kind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> Vec<SubjectFacts> {
+        let ids: Vec<(u64, bool)> = keys
+            .flat_map(|key| {
+                let counted = self.subject_keywords(key);
+                let mood = counted.is_empty();
+                let ids = if mood { self.theme_ids(key) } else { counted };
+                ids.into_iter().map(move |id| (id, mood))
+            })
+            .collect();
+        let (Ok(counts), Ok(names)) = (self.keyword_counts.lock(), self.keyword_names.lock())
+        else {
+            return Vec::new();
+        };
+        ids.into_iter()
+            .filter_map(|(id, mood)| {
+                let (titles, fame, at) = if mood {
+                    (0, 0.0, 0)
+                } else {
+                    let c = counts.get(&(kind, id))?;
+                    (c.titles, c.fame, c.at)
+                };
+                Some(SubjectFacts {
+                    show: kind == Kind::Tv,
+                    id,
+                    name: names.get(&id)?.clone(),
+                    titles,
+                    fame,
+                    at,
+                })
+            })
+            .collect()
+    }
+
+    /// Takes back what [`Self::subject_facts`] gave.
+    pub(crate) fn learn_subjects(&self, facts: &[SubjectFacts]) {
+        let names: Vec<phoenix_tmdb::Keyword> = facts
+            .iter()
+            .map(|f| phoenix_tmdb::Keyword {
+                id: f.id,
+                name: f.name.clone(),
+            })
+            .collect();
+        self.learn_keywords(&names);
+        if let Ok(mut counts) = self.keyword_counts.lock() {
+            for f in facts.iter().filter(|f| f.at > 0) {
+                let kind = if f.show { Kind::Tv } else { Kind::Movie };
+                counts.entry((kind, f.id)).or_insert(Counted {
+                    titles: f.titles,
+                    fame: f.fame,
+                    at: f.at,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subject_of_hits_is_more_famous_than_one_with_more_titles() {
+        let hits = fame(&[30_000; 20], 120);
+        let many = fame(&[1_500; 20], 700);
+        assert!(hits > 2.0 * many, "{hits} {many}");
+        // Titles beyond the listed ones count, each less than the last listed.
+        let listed = fame(&[1_500; 20], 20);
+        assert!(many > listed && many < listed * 35.0, "{many} {listed}");
+        assert!(fame(&[], 0).abs() < f32::EPSILON);
+    }
+}

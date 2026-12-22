@@ -14,6 +14,9 @@ pub(crate) mod map;
 mod rows;
 mod similar;
 mod studios;
+mod subjects;
+
+pub use subjects::SubjectFacts;
 
 pub(crate) use lists::genre_list;
 pub(crate) use studios::studio_list;
@@ -107,10 +110,10 @@ pub(crate) struct TmdbProvider {
     ids: Mutex<HashMap<String, (Kind, u64)>>,
     /// Curated theme key → TMDB keyword ids seen for it.
     theme_keywords: Mutex<HashMap<String, Vec<u64>>>,
-    /// Keyword id → how much this kind of keyword says (`keywords::relevance`).
-    keyword_relevance: Mutex<HashMap<u64, f32>>,
-    /// How many known titles have a keyword, from its list.
-    keyword_titles: Mutex<HashMap<(Kind, u64), u32>>,
+    /// Names of the keywords seen.
+    keyword_names: Mutex<HashMap<u64, String>>,
+    /// How many known titles have a keyword and how famous they are.
+    keyword_counts: Mutex<HashMap<(Kind, u64), subjects::Counted>>,
     /// Built "More Like This" pools (movies).
     pub(crate) movie_pools: PoolCache<Movie>,
     /// Built "More Like This" pools (shows).
@@ -154,8 +157,8 @@ impl TmdbProvider {
             rejected: AtomicBool::new(false),
             ids: Mutex::new(HashMap::new()),
             theme_keywords: Mutex::new(HashMap::new()),
-            keyword_relevance: Mutex::new(HashMap::new()),
-            keyword_titles: Mutex::new(HashMap::new()),
+            keyword_names: Mutex::new(HashMap::new()),
+            keyword_counts: Mutex::new(HashMap::new()),
             movie_pools: PoolCache::default(),
             show_pools: PoolCache::default(),
         }
@@ -278,11 +281,9 @@ impl TmdbProvider {
         let Ok(mut g) = self.theme_keywords.lock() else {
             return;
         };
-        if let Ok(mut names) = self.keyword_relevance.lock() {
+        if let Ok(mut names) = self.keyword_names.lock() {
             for k in list {
-                names
-                    .entry(k.id)
-                    .or_insert_with(|| keywords::relevance(&k.name));
+                names.entry(k.id).or_insert_with(|| k.name.clone());
             }
         }
         for k in list {
@@ -304,18 +305,18 @@ impl TmdbProvider {
         kind: Kind,
         keys: impl Iterator<Item = &'a String>,
     ) -> HashMap<String, f32> {
-        let (Ok(concepts), Ok(names), Ok(titles)) = (
+        let (Ok(concepts), Ok(names), Ok(counts)) = (
             self.theme_keywords.lock(),
-            self.keyword_relevance.lock(),
-            self.keyword_titles.lock(),
+            self.keyword_names.lock(),
+            self.keyword_counts.lock(),
         ) else {
             return HashMap::new();
         };
         let weight = |id: u64| {
             keywords::telling(
                 kind,
-                names.get(&id).copied().unwrap_or(1.0),
-                titles.get(&(kind, id)).copied(),
+                names.get(&id).map_or(1.0, |n| keywords::relevance(n)),
+                counts.get(&(kind, id)).map(|c| c.titles),
             )
         };
         keys.map(|key| {
@@ -981,7 +982,7 @@ mod tests {
         let ids = |v: Vec<crate::ProfiledTitle>| -> Vec<String> {
             v.into_iter().map(|p| p.profile.imdb_id).collect()
         };
-        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &seen).await);
+        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &[], &seen).await);
         assert_eq!(
             found.first().map(String::as_str),
             Some("tt0000002"),
@@ -1000,13 +1001,60 @@ mod tests {
         assert!(w["kw:20"] > 1.3 * w["superhero"], "{w:?}");
 
         seen.insert("tt0000002".into());
-        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &seen).await);
+        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &[], &seen).await);
         assert!(!found.contains(&"tt0000002".to_owned()), "{found:?}");
         assert!(
-            p.taste_titles(ContentKind::Movie, &[], &seen)
+            p.taste_titles(ContentKind::Movie, &[], &[], &seen)
                 .await
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn a_subject_of_the_library_brings_titles_no_favourite_does() {
+        let (p, _) = stage_actor().await;
+        let liked = ["tt0000002".to_owned()];
+        let seen = liked.iter().cloned().collect();
+        // The favourite has nothing to do with superheroes, the library does.
+        p.details(Kind::Movie, 3).await.unwrap();
+        let hero = [("superhero".to_owned(), 0.5)];
+        for (subjects, expected) in [(&[][..], false), (&hero[..], true)] {
+            let found = p
+                .taste_titles(ContentKind::Movie, &liked, subjects, &seen)
+                .await;
+            let hit = found.iter().any(|t| t.profile.imdb_id == "tt0000004");
+            assert_eq!(hit, expected, "{subjects:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_subject_is_counted_once_from_a_title_that_has_it_and_can_be_saved() {
+        let (p, canned) = stage_actor().await;
+        let keys = ["kw:20".to_owned(), "superhero".to_owned()];
+        assert!(!p.subject_counted(Kind::Movie, &keys[0]));
+        assert!(p.theme_fame(Kind::Movie, keys.iter()).is_empty());
+        for key in &keys {
+            // Nothing is known about the keyword but a title that has it.
+            p.count_subject(Kind::Movie, key, "tt0000001")
+                .await
+                .unwrap();
+            assert!(p.subject_counted(Kind::Movie, key), "{key}");
+        }
+        let fame = p.theme_fame(Kind::Movie, keys.iter());
+        assert!(fame["superhero"] > 10.0 * fame["kw:20"], "{fame:?}");
+        let asked = canned.asked.lock().unwrap().len();
+        p.count_subject(Kind::Movie, &keys[0], "tt0000001")
+            .await
+            .unwrap();
+        assert_eq!(canned.asked.lock().unwrap().len(), asked);
+
+        let saved = p.subject_facts(Kind::Movie, keys.iter());
+        let (other, canned) = stage_actor().await;
+        other.learn_subjects(&saved);
+        assert_eq!(other.theme_fame(Kind::Movie, keys.iter()), fame);
+        assert!(other.subject_counted(Kind::Movie, &keys[1]));
+        assert!(!other.subject_counted(Kind::Tv, &keys[1]));
+        assert!(canned.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
