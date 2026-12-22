@@ -114,13 +114,13 @@ legacy movie niche-amid-blockbusters: pool-recall 0.500 hit10 0 recall20 0.500 r
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
    3. tt9100704 From Max Rourke
-   4. tt9300017 Action
+   4. tt9300057 Comedy
    5. tt9100101 Because you watched Silent Witness Seoul
-   6. tt9100004 Sci-Fi · Adventure
-   7. tt9300059 Action
-   8. tt9100402 Action
-   9. tt9300003 Action
-  10. tt9100001 Sci-Fi · Adventure
+   6. tt9300017 Action
+   7. tt9100004 Sci-Fi · Adventure
+   8. tt9300022 Comedy
+   9. tt9100007 Sci-Fi + Thriller
+  10. tt9300059 Action
 legacy movie brand-new: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.820 negatives10 0 picks 30 requests 12
    1. tt9100002 Because you watched Starfall
    2. tt9100008 Because you watched Starfall

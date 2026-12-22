@@ -114,12 +114,12 @@ tmdb movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.254
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
    3. tt9100704 [g1] From Max Rourke
-   4. tt9300017 Action
-   5. tt9100004 Sci-Fi · Adventure
+   4. tt9300057 Comedy
+   5. tt9300017 Action
    6. tt9100101 Because you watched Silent Witness Seoul
-   7. tt9300038 Action
-   8. tt9100402 Action
-   9. tt9300059 Action
+   7. tt9100004 Sci-Fi · Adventure
+   8. tt9300022 Comedy
+   9. tt9300038 Action
   10. tt9100802 [g2] Thriller
 tmdb movie brand-new: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Starfall
@@ -281,12 +281,12 @@ legacy movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.2
    1. tt9100008 Because you watched Titan Force
    2. tt9100104 Because you watched Night Warden
    3. tt9100704 [g1] From Max Rourke
-   4. tt9300017 Action
-   5. tt9100101 Because you watched Silent Witness Seoul
-   6. tt9100004 Sci-Fi · Adventure
-   7. tt9300059 Action
-   8. tt9100402 Action
-   9. tt9300003 Action
+   4. tt9300057 Comedy
+   5. tt9300017 Action
+   6. tt9100101 Because you watched Silent Witness Seoul
+   7. tt9100004 Sci-Fi · Adventure
+   8. tt9300022 Comedy
+   9. tt9300059 Action
   10. tt9100802 [g2] Thriller
 legacy movie brand-new: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Starfall

@@ -19,6 +19,7 @@ also its release notes on GitHub.
 
 ### Changed
 
+- Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
 - More Like This makes fewer requests to TMDB while keeping personalized ranking.
 - TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
 - With Cinemeta, Featured now follows Popular in the Sort menu.
@@ -30,6 +31,7 @@ also its release notes on GitHub.
 
 ### Fixed
 
+- The same viewing history now always gives the same picks. Nearly equal titles could swap places between runs.
 - Turning off themes or genres now also excludes them when grouping the titles you've watched.
 - Recommendation previews use cached posters and recover after a failed save or an expired preview.
 - On Android TV, discarding recommendation changes now closes Settings without freezing.

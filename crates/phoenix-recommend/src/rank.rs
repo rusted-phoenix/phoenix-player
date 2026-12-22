@@ -427,7 +427,7 @@ fn best_interest(
                 0.0
             };
             // A lone weak cross-kind observation is not an established niche.
-            let confidence = (g.weight / 1.5).min(1.0);
+            let confidence = (g.weight / 1.5).min(1.0) * g.established;
             (Some(i), confidence * (genre + theme) / g.weight.max(1e-3))
         })
         .filter(|(_, v)| *v > 0.0)
@@ -1192,6 +1192,7 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 && let Some(group) = c.interest
                 && last != Some(group)
                 && taste.interests[group].weight >= 0.75
+                && taste.interests[group].established >= 0.5
                 && counts[group] <= least
                 && (counts[group] < least || underrepresented.is_none_or(|(_, score)| val > score))
             {
@@ -1664,6 +1665,47 @@ mod tests {
         assert_eq!(ids(&rank(&t, pool(), 30)), ["b", "a"]);
         t.apply_pick_activity(vec![("a".into(), 5, 2)]);
         assert_eq!(ids(&rank(&t, pool(), 30)), ["a", "b"]);
+    }
+
+    /// Twenty crime thrillers plus two war films, ranked against more of both.
+    /// Returns how many war films reach the first twelve picks.
+    fn war_picks_with(war_directors: [&str; 2]) -> usize {
+        let mut history = Vec::new();
+        for i in 0..20 {
+            let id = format!("crime{i}");
+            let mut p = prof(&id, &["Crime", "Thriller"], 7.5);
+            p.directors = vec![format!("Crime Director {i}")];
+            history.push((watched(&id, &id), p));
+        }
+        for (i, director) in war_directors.into_iter().enumerate() {
+            let id = format!("war{i}");
+            let mut p = prof(&id, &["War", "History"], 7.5);
+            p.directors = vec![director.into()];
+            history.push((watched(&id, &id), p));
+        }
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let mut pool = Vec::new();
+        for i in 0..20 {
+            pool.push((
+                prof(&format!("new-crime{i}"), &["Crime", "Thriller"], 7.5),
+                (),
+            ));
+            pool.push((prof(&format!("new-war{i}"), &["War", "History"], 7.5), ()));
+        }
+        ids(&rank(&taste, pool, 12))
+            .iter()
+            .filter(|id| id.starts_with("new-war"))
+            .count()
+    }
+
+    #[test]
+    fn a_few_stray_titles_do_not_claim_turns_from_the_main_taste() {
+        assert_eq!(war_picks_with(["Some Director", "Other Director"]), 0);
+    }
+
+    #[test]
+    fn a_small_interest_tied_by_one_director_keeps_its_turns() {
+        assert!(war_picks_with(["Same Director", "Same Director"]) >= 2);
     }
 
     #[test]

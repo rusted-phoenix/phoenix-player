@@ -122,13 +122,21 @@ fn lower_set(items: &[String]) -> HashSet<String> {
         .collect()
 }
 
+/// Sums weights smallest first. Sets iterate in random order, and a float sum
+/// in another order can differ in its last digits and flip an exact tie.
+fn sum_in_order(weights: impl Iterator<Item = f32>) -> f32 {
+    let mut weights: Vec<f32> = weights.collect();
+    weights.sort_by(f32::total_cmp);
+    weights.iter().sum()
+}
+
 /// Weighted Jaccard similarity over pre-lowercased genre sets (0.0–1.0).
 pub fn genre_similarity_sets(a: &HashSet<String>, b: &HashSet<String>) -> f32 {
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
-    let inter: f32 = a.intersection(b).map(|g| genre_weight(g)).sum();
-    let union: f32 = a.union(b).map(|g| genre_weight(g)).sum();
+    let inter = sum_in_order(a.intersection(b).map(|g| genre_weight(g)));
+    let union = sum_in_order(a.union(b).map(|g| genre_weight(g)));
     if union <= 0.0 { 0.0 } else { inter / union }
 }
 
@@ -625,6 +633,16 @@ mod tests {
                 > genre_similarity(&war_seed, &strs(&["Drama", "Romance"]))
         );
         assert!(genre_similarity(&seed, &[]).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn genre_similarity_is_identical_on_every_call() {
+        let a = strs(&["Drama", "War", "Comedy", "Western", "Sci-Fi", "Music"]);
+        let b = strs(&["Western", "Drama", "Crime", "Music", "Horror", "Sci-Fi"]);
+        let first = genre_similarity(&a, &b);
+        for _ in 0..500 {
+            assert_eq!(first.to_bits(), genre_similarity(&a, &b).to_bits());
+        }
     }
 
     #[test]

@@ -374,9 +374,16 @@ pub struct Interest {
     pub(crate) themes: HashMap<String, f32>,
     pub(crate) makers: HashMap<String, f32>,
     pub(crate) weight: f32,
+    /// How sure we are that this is a real interest, `0..=1`: its share of the
+    /// history (full at [`ESTABLISHED_SHARE`]) or, if higher, the part of the
+    /// group that shares one director or creator. A few unrelated titles stay
+    /// low, two films by one director don't.
+    pub(crate) established: f32,
 }
 
 const MAX_INTERESTS: usize = 6;
+/// Share of the history from which an interest counts fully.
+const ESTABLISHED_SHARE: f32 = 0.20;
 /// Bounded engagement multiplier for a user-pinned eligible positive title.
 const PIN_WEIGHT_BOOST: f32 = 1.35;
 
@@ -417,6 +424,7 @@ fn group_interests(
     let mut interests = Vec::new();
     for g in &mut groups {
         let mut interest = Interest::default();
+        let mut maker_titles: HashMap<String, u32> = HashMap::new();
         for l in g.iter() {
             interest.weight += l.weight;
             for genre in l
@@ -436,15 +444,34 @@ fn group_interests(
             } else {
                 &l.profile.directors
             };
-            for m in makers.iter().take(4) {
-                let mk = key(m);
+            for mk in makers
+                .iter()
+                .take(4)
+                .map(|m| key(m))
+                .collect::<HashSet<_>>()
+            {
                 if !mk.is_empty() {
+                    *maker_titles.entry(mk.clone()).or_default() += 1;
                     *interest.makers.entry(mk).or_default() += l.weight;
                 }
             }
         }
+        if signals.makers > 0.0 {
+            let tied = interest
+                .makers
+                .iter()
+                .filter(|(mk, _)| maker_titles.get(*mk).is_some_and(|n| *n >= 2))
+                .map(|(_, weight)| *weight)
+                .fold(0.0, f32::max);
+            interest.established = tied / interest.weight.max(1e-3);
+        }
         interests.push(interest);
         g.reverse();
+    }
+    let total: f32 = interests.iter().map(|i| i.weight).sum();
+    for i in &mut interests {
+        let share = i.weight / total.max(1e-3);
+        i.established = i.established.max(share / ESTABLISHED_SHARE).min(1.0);
     }
     while liked.len() < phoenix_catalog::plot::MAX_ANCHORS {
         let before = liked.len();
@@ -822,7 +849,11 @@ impl TasteProfile {
         }
 
         // Genre preference = share of engagement, lifted by how rare the genre is.
-        let mass_total: f32 = genre_mass.values().map(|v| v.max(0.0)).sum();
+        // Sorted, because a float sum in random map order differs in its last
+        // digits and could swap two nearly equal picks between runs.
+        let mut masses: Vec<f32> = genre_mass.values().map(|v| v.max(0.0)).collect();
+        masses.sort_by(f32::total_cmp);
+        let mass_total: f32 = masses.iter().sum();
         if mass_total > 0.0 {
             for (g, m) in genre_mass {
                 let lifted = (m / mass_total) / genre_prior(&g).sqrt();
@@ -1396,6 +1427,33 @@ mod tests {
         let expired = TasteProfile::learn(&history, ContentKind::Movie, NOW + 15 * D);
         assert_eq!(expired.recent_share, 0.0);
         assert!(expired.genres.contains_key("crime"));
+    }
+
+    #[test]
+    fn learning_the_same_history_twice_gives_identical_genre_weights() {
+        let genres = [
+            "Drama", "Comedy", "Action", "Thriller", "Romance", "Crime", "Horror", "Mystery",
+            "Sci-Fi", "Fantasy", "Family", "History", "War", "Sport", "Western",
+        ];
+        let history: Vec<_> = (0..90)
+            .map(|i| {
+                let id = format!("t{i}");
+                let p = prof(
+                    &id,
+                    &[genres[i % 15], genres[(i * 7 + 3) % 15], genres[i * i % 15]],
+                );
+                let days = 3 + 11 * i64::try_from(i).unwrap();
+                (
+                    entry(&id, ContentKind::Movie, sig(i % 9 == 0, true, days)),
+                    p,
+                )
+            })
+            .collect();
+        let first = TasteProfile::learn(&history, ContentKind::Movie, NOW).genres;
+        for _ in 0..50 {
+            let again = TasteProfile::learn(&history, ContentKind::Movie, NOW).genres;
+            assert_eq!(first, again);
+        }
     }
 
     #[test]
