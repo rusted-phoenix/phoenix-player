@@ -82,7 +82,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1115510631;
+  int get rustContentHash => -215479355;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -532,6 +532,10 @@ abstract class RustLibApi extends BaseApi {
   Future<UpdateDownloadStatus> crateApiUpdateUpdateDownloadStatus();
 
   void crateApiDiagnosticsVideoInitialized();
+
+  Future<BigInt> crateApiDiscoverWaitLibraryLearned({
+    required BigInt knownRevision,
+  });
 
   Future<MetadataProviderInfo> crateApiCatalogWaitMetadataProviderChange({
     required BigInt knownGeneration,
@@ -4385,6 +4389,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "video_initialized", argNames: []);
 
   @override
+  Future<BigInt> crateApiDiscoverWaitLibraryLearned({
+    required BigInt knownRevision,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(knownRevision, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 131,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_64,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiDiscoverWaitLibraryLearnedConstMeta,
+        argValues: [knownRevision],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDiscoverWaitLibraryLearnedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wait_library_learned",
+        argNames: ["knownRevision"],
+      );
+
+  @override
   Future<MetadataProviderInfo> crateApiCatalogWaitMetadataProviderChange({
     required BigInt knownGeneration,
   }) {
@@ -4396,7 +4433,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 131,
+            funcId: 132,
             port: port_,
           );
         },
@@ -4433,7 +4470,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 133,
             port: port_,
           );
         },

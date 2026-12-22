@@ -25,6 +25,20 @@ const MAX_DISK_ENTRY_BYTES: u64 = crate::MAX_HTTP_BODY_BYTES as u64;
 
 static PART_SEQ: AtomicU64 = AtomicU64::new(1);
 
+tokio::task_local! {
+    static KEEP_NOTHING: ();
+}
+
+/// Runs catalog lookups that may use cached answers but don't store new ones,
+/// so a long background sweep can't push out what the screens need.
+pub async fn without_cache<F: Future>(lookups: F) -> F::Output {
+    KEEP_NOTHING.scope((), lookups).await
+}
+
+fn keeps_nothing() -> bool {
+    KEEP_NOTHING.try_with(|()| ()).is_ok()
+}
+
 type InFlightTx = watch::Sender<Option<Option<Arc<[u8]>>>>;
 type InFlightRx = watch::Receiver<Option<Option<Arc<[u8]>>>>;
 
@@ -81,7 +95,9 @@ impl InFlightGuard<'_> {
     fn finish(mut self, value: Option<Arc<[u8]>>, ttl: Duration, max_entries: usize) {
         if let Ok(mut g) = self.inner.lock() {
             g.in_flight.remove(&self.key);
-            if let Some(ref bytes) = value {
+            if let Some(ref bytes) = value
+                && !keeps_nothing()
+            {
                 insert_bounded(
                     &mut g,
                     self.key.clone(),
@@ -387,7 +403,9 @@ impl ResponseCache {
                 }
                 match fetch().await {
                     Ok(bytes) => {
-                        if let Some(ref dir) = self.disk_dir {
+                        if let Some(ref dir) = self.disk_dir
+                            && !keeps_nothing()
+                        {
                             let dir = dir.clone();
                             let k = key.to_owned();
                             let to_write = Arc::clone(&bytes);

@@ -2659,14 +2659,14 @@
     }
   },
   "recPreviewNew": "New",
-  "recPreviewCoverage": "Using {profiled} of {eligible} cached library titles.",
+  "recPreviewCoverage": "Using {profiled} of {eligible} library titles.",
   "@recPreviewCoverage": {
     "placeholders": {
       "profiled": {"type": "int"},
       "eligible": {"type": "int"}
     }
   },
-  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles, strongest and most recent first.",
+  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles so far. Phoenix is looking up the rest.",
   "@recPreviewCoveragePending": {
     "placeholders": {
       "profiled": {"type": "int"},

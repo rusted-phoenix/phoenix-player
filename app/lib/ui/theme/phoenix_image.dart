@@ -23,11 +23,12 @@ const phoenixImageFadeIn = Duration(milliseconds: 160);
 
 /// Preview artwork must never trigger a download, including a stale-file
 /// refresh. Read the cached file directly and leave missing artwork blank.
+///
+/// See [PhoenixPosterFile] for its sharpness.
 class PhoenixCachedPoster extends StatefulWidget {
-  const PhoenixCachedPoster({super.key, required this.imageUrl, required this.memCacheWidth});
+  const PhoenixCachedPoster({super.key, required this.imageUrl});
 
   final String imageUrl;
-  final int memCacheWidth;
 
   @override
   State<PhoenixCachedPoster> createState() => _PhoenixCachedPosterState();
@@ -52,13 +53,31 @@ class _PhoenixCachedPosterState extends State<PhoenixCachedPoster> {
       if (snapshot.connectionState != ConnectionState.done || info == null) {
         return const SizedBox.expand();
       }
-      return Image.file(
-        File(info.file.path),
-        fit: BoxFit.cover,
-        cacheWidth: widget.memCacheWidth,
-        errorBuilder: (_, _, _) => const SizedBox.expand(),
-      );
+      return PhoenixPosterFile(file: File(info.file.path));
     },
+  );
+}
+
+/// A poster file, decoded at twice the width it is drawn at: like the posters
+/// on Home, that keeps small lettering sharp.
+class PhoenixPosterFile extends StatelessWidget {
+  const PhoenixPosterFile({super.key, required this.file});
+
+  final File file;
+
+  /// In steps, so resizing the window doesn't decode the poster every frame.
+  static int? _decodeWidth(double pixels) =>
+      pixels.isFinite && pixels > 0 ? (pixels / 60).ceil() * 60 : null;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Image.file(
+      file,
+      fit: BoxFit.cover,
+      cacheWidth: _decodeWidth(2 * box.maxWidth * MediaQuery.devicePixelRatioOf(context)),
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => const SizedBox.expand(),
+    ),
   );
 }
 

@@ -17,6 +17,7 @@
 //!
 //! Weights and their rationale are documented in the module headers.
 
+mod library;
 pub mod rank;
 pub mod taste;
 
@@ -31,7 +32,8 @@ use phoenix_catalog::{
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -53,13 +55,7 @@ const MAX_CACHED_SIMILAR: usize = 64;
 const MAX_HISTORY: usize = 40;
 /// Active pins given deterministic priority slots per target kind.
 const MAX_PIN_SLOTS: usize = 8;
-/// Additional unresolved long-tail history titles fetched per refresh when
-/// foreground hydration leaves room in the existing budget.
-const LONG_TAIL_BATCH: usize = 4;
-/// Compact in-memory per-generation history profiles retained across refreshes
-/// so large libraries (up to 5,000 titles) contribute beyond the 40-title cap.
-const MAX_LONG_TAIL_PROFILES: usize = 5_000;
-/// Maximum disk-cache peeks for uncached long-tail titles per refresh.
+/// Maximum disk-cache peeks for history titles when a preview opens.
 const MAX_DISK_PEEKS: usize = 120;
 /// Thin people/franchise search hits hydrated per request.
 const MAX_HYDRATE: usize = 16;
@@ -117,11 +113,9 @@ pub struct Recommender {
     cached_generation: AtomicU64,
     /// Full metadata per title (history and hydrated search hits), TTL-bounded.
     profiles: Mutex<ProfileMap>,
-    /// Compact long-tail profiles (per generation) accumulated from ordinary
-    /// catalog reads and disk peeks so old history beyond 40 contributes immediately.
-    known_profiles: Mutex<HashMap<(ContentKind, String), Arc<TitleProfile>>>,
-    /// Stable rotation cursor over unresolved long-tail history IDs.
-    tail_cursor: AtomicUsize,
+    /// Details of every title in the user's library, filled in the background
+    /// and saved, so the whole history shapes the picks.
+    library: Arc<library::Library>,
     // Shared across rails. Only the first caller for a missing ID takes a permit.
     hydration: Arc<tokio::sync::Semaphore>,
     listings: Cached<Vec<ProfiledTitle>>,
@@ -591,15 +585,24 @@ fn enrich(profile: &mut TitleProfile, keys: HashSet<String>) {
 }
 
 impl Recommender {
-    /// Recommender over `catalog`.
+    /// Recommender over `catalog` that keeps nothing between runs.
     pub fn new(catalog: Arc<CatalogClient>) -> Self {
+        Self::build(catalog, None)
+    }
+
+    /// Recommender that saves the details of the user's library in `dir`, so
+    /// they are looked up once and not after every start.
+    pub fn with_library_dir(catalog: Arc<CatalogClient>, dir: PathBuf) -> Self {
+        Self::build(catalog, Some(dir))
+    }
+
+    fn build(catalog: Arc<CatalogClient>, dir: Option<PathBuf>) -> Self {
         let generation = catalog.generation();
         Self {
+            library: Arc::new(library::Library::new(Arc::clone(&catalog), dir)),
             catalog,
             cached_generation: AtomicU64::new(generation),
             profiles: Mutex::new(HashMap::new()),
-            known_profiles: Mutex::new(HashMap::new()),
-            tail_cursor: AtomicUsize::new(0),
             hydration: Arc::new(tokio::sync::Semaphore::new(12)),
             listings: Mutex::new(HashMap::new()),
             similar: Mutex::new(HashMap::new()),
@@ -616,20 +619,49 @@ impl Recommender {
         let prev = self.cached_generation.swap(current, Ordering::AcqRel);
         if prev != current {
             self.clear_cache();
+            self.library.clear();
         }
         current
     }
 
-    /// Clears cached title profiles, listings, and similar-title results
-    /// (called when the user resets recommendations or switches metadata catalog).
+    /// Goes up whenever more of the library has been looked up: picks worked
+    /// out again then learn from more titles.
+    pub fn library_revision(&self) -> u64 {
+        self.library.revision()
+    }
+
+    /// [`Self::clear_cache`] plus the saved details of the user's library.
+    pub fn reset(&self) {
+        self.clear_cache();
+        self.library.delete();
+    }
+
+    /// Looks up the rest of the user's library in the background.
+    fn fill_library(&self, history: &[HistoryEntry], now_unix: i64, settings: &RecommendSettings) {
+        let wanted_history = settings.taste_history(history);
+        // A title counts most for its own kind, so this covers both rows.
+        let mut wanted: Vec<library::Key> = Vec::new();
+        for kind in [ContentKind::Movie, ContentKind::Show] {
+            wanted.extend(
+                eligible_history(&wanted_history, kind, now_unix, settings)
+                    .into_iter()
+                    .filter(|e| e.kind == kind)
+                    .map(|e| (kind, e.imdb_id.clone())),
+            );
+        }
+        let keep = history
+            .iter()
+            .map(|e| (e.kind, e.imdb_id.clone()))
+            .collect();
+        self.library.fill(wanted, &keep, now_unix);
+    }
+
+    /// Clears cached title profiles, listings, and similar-title results. The
+    /// details of the user's library stay ([`Self::reset`] drops them too).
     pub fn clear_cache(&self) {
         if let Ok(mut g) = self.profiles.lock() {
             g.clear();
         }
-        if let Ok(mut g) = self.known_profiles.lock() {
-            g.clear();
-        }
-        self.tail_cursor.store(0, Ordering::Release);
         if let Ok(mut g) = self.listings.lock() {
             g.clear();
         }
@@ -657,19 +689,12 @@ impl Recommender {
             .unwrap_or_default()
     }
 
-    /// Stores a lightweight profile copy in the per-generation long-tail cache.
-    fn remember_profile(&self, kind: ContentKind, profile: &TitleProfile) {
-        if let Ok(mut map) = self.known_profiles.lock() {
-            let key = (kind, profile.imdb_id.clone());
-            if map.contains_key(&key) || map.len() < MAX_LONG_TAIL_PROFILES {
-                map.insert(key, Arc::new(profile.clone()));
-            }
-        }
-    }
-
     /// True if `(kind, id)` currently has a live negative-cache entry (failed
     /// lookup still within `NEGATIVE_TTL`).
     fn is_negatively_cached(&self, kind: ContentKind, id: &str) -> bool {
+        if self.library.is_unavailable(kind, id) {
+            return true;
+        }
         let Ok(cache) = self.profiles.lock() else {
             return false;
         };
@@ -679,10 +704,9 @@ impl Recommender {
             .is_some_and(|(at, ttl, p)| at.elapsed() < *ttl && p.is_none())
     }
 
-    /// Catalog metadata for the history titles: fetches up to `MAX_HISTORY`
-    /// foreground titles plus up to `LONG_TAIL_BATCH` rotating unresolved
-    /// long-tail titles within the same budget, and folds in every locally
-    /// cached profile beyond 40 immediately without extra network traffic.
+    /// Catalog metadata for the history titles: everything already known, plus
+    /// the up to `MAX_HISTORY` strongest titles, which are fetched now if they
+    /// aren't. [`Self::fill_library`] adds the others in the background.
     async fn history_profiles(
         &self,
         history: &[HistoryEntry],
@@ -691,56 +715,22 @@ impl Recommender {
         settings: &RecommendSettings,
     ) -> Vec<(HistoryEntry, TitleProfile)> {
         let _ = self.sync_generation();
-        let foreground = select_history_with(history, target, now_unix, settings);
-        let fg_ids: HashSet<&str> = foreground.iter().map(|e| e.imdb_id.as_str()).collect();
+        self.library.load().await;
         let all_eligible = eligible_history(history, target, now_unix, settings);
-
-        // Reuse every locally available long-tail profile immediately (memory, then disk peek).
-        let mut local_tail: HashMap<String, TitleProfile> = HashMap::new();
-        let mut unresolved_tail: Vec<&HistoryEntry> = Vec::new();
-        let mut disk_peeks = 0usize;
+        let mut loaded: HashMap<String, TitleProfile> = HashMap::new();
         for e in &all_eligible {
-            if fg_ids.contains(e.imdb_id.as_str()) {
-                continue;
-            }
             if let Some(p) = self.cached_profile(e.kind, &e.imdb_id) {
-                local_tail.insert(e.imdb_id.clone(), p);
-                continue;
-            }
-            if disk_peeks < MAX_DISK_PEEKS && !self.is_negatively_cached(e.kind, &e.imdb_id) {
-                disk_peeks += 1;
-                if let Some(p) = self.catalog.cached_profiled_title(e.kind, &e.imdb_id).await {
-                    self.remember_profile(e.kind, &p.profile);
-                    local_tail.insert(e.imdb_id.clone(), p.profile);
-                    continue;
-                }
-                // Only a title known to be missing from disk may use a fetch
-                // slot. One not looked up yet may be there already, and would
-                // take the same slots again after every restart.
-                unresolved_tail.push(e);
+                loaded.insert(e.imdb_id.clone(), p);
             }
         }
-
-        // Count foreground misses so long-tail incremental fetches stay within MAX_HISTORY.
-        let fg_uncached = foreground
-            .iter()
-            .filter(|e| self.cached_profile(e.kind, &e.imdb_id).is_none())
-            .count();
-        let tail_slots = if fg_uncached + LONG_TAIL_BATCH <= MAX_HISTORY {
-            LONG_TAIL_BATCH.min(unresolved_tail.len())
-        } else {
-            0
-        };
-        let mut fetch_list: Vec<&HistoryEntry> = foreground;
-        if tail_slots > 0 {
-            unresolved_tail.sort_unstable_by(|a, b| a.imdb_id.cmp(&b.imdb_id));
-            let n = unresolved_tail.len();
-            let start = self.tail_cursor.fetch_add(tail_slots, Ordering::AcqRel) % n;
-            for offset in 0..tail_slots {
-                fetch_list.push(unresolved_tail[(start + offset) % n]);
-            }
-        }
-
+        let fetch_list: Vec<&HistoryEntry> =
+            select_history_with(history, target, now_unix, settings)
+                .into_iter()
+                .filter(|e| {
+                    !loaded.contains_key(&e.imdb_id)
+                        && !self.library.is_unavailable(e.kind, &e.imdb_id)
+                })
+                .collect();
         let ids_for = |kind| {
             fetch_list
                 .iter()
@@ -756,9 +746,8 @@ impl Recommender {
             self.hydrate(ContentKind::Show, &shows, false),
             self.catalog.local_theme_keys(&theme_ids)
         );
-        let mut loaded: HashMap<String, TitleProfile> = local_tail;
         for p in movies.iter().chain(&shows) {
-            self.remember_profile(p.title.kind(), &p.profile);
+            self.library.remember(p.title.kind(), &p.profile, now_unix);
             loaded.insert(p.profile.imdb_id.clone(), p.profile.clone());
         }
         all_eligible
@@ -974,7 +963,6 @@ impl Recommender {
         let mut seen = HashSet::new();
         {
             let cache_guard = self.profiles.lock().ok();
-            let known_guard = self.known_profiles.lock().ok();
             for e in &filtered {
                 if !seen.insert((e.kind, e.imdb_id.clone())) {
                     continue;
@@ -986,11 +974,8 @@ impl Recommender {
                     }
                     Some(p.as_ref()?.profile.clone())
                 });
-                let prof = from_mem.or_else(|| {
-                    known_guard
-                        .as_ref()
-                        .and_then(|k| k.get(&(e.kind, e.imdb_id.clone())).map(|p| (**p).clone()))
-                });
+                let prof =
+                    from_mem.or_else(|| self.library.get(e.kind, &e.imdb_id).map(|p| (*p).clone()));
                 if let Some(p) = prof {
                     profiles.push((e.clone(), p));
                 }
@@ -1081,9 +1066,11 @@ impl Recommender {
         activity: Vec<(String, u32, u32)>,
         settings: &RecommendSettings,
     ) -> Vec<Recommendation> {
-        self.for_you_inner(kind, history, now_unix, limit, activity, settings, false)
-            .await
-            .0
+        let (picks, _) = self
+            .for_you_inner(kind, history, now_unix, limit, activity, settings, false)
+            .await;
+        self.fill_library(history, now_unix, settings);
+        picks
     }
 
     /// Builds a frozen preview strictly from already-cached listings and
@@ -1101,6 +1088,7 @@ impl Recommender {
         settings: &RecommendSettings,
     ) -> (Vec<Recommendation>, PreviewSnapshot) {
         let generation = self.sync_generation();
+        self.library.load().await;
         let mut profiles: HashMap<String, TitleProfile> = HashMap::new();
         let mut unavailable: HashSet<String> = HashSet::new();
         let mut disk_peeks = 0usize;
@@ -1115,7 +1103,7 @@ impl Recommender {
             } else if disk_peeks < MAX_DISK_PEEKS {
                 disk_peeks += 1;
                 if let Some(pt) = self.catalog.cached_profiled_title(e.kind, &e.imdb_id).await {
-                    self.remember_profile(e.kind, &pt.profile);
+                    self.library.remember(e.kind, &pt.profile, now_unix);
                     profiles.insert(e.imdb_id.clone(), pt.profile);
                 }
             }
@@ -1194,6 +1182,7 @@ impl Recommender {
         let (picks, snapshot) = self
             .for_you_inner(kind, history, now_unix, limit, activity, settings, true)
             .await;
+        self.fill_library(history, now_unix, settings);
         let generation = self.sync_generation();
         let mut snapshot = snapshot.unwrap_or_else(|| PreviewSnapshot {
             kind,
@@ -1245,8 +1234,7 @@ impl Recommender {
         {
             return Some(profiled.profile.clone());
         }
-        let known = self.known_profiles.lock().ok()?;
-        known.get(&(kind, id.to_owned())).map(|p| (**p).clone())
+        self.library.get(kind, id).map(|p| (*p).clone())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2068,121 +2056,82 @@ mod tests {
         assert_eq!(ids, [themed, plain], "the shared theme must count");
     }
 
-    #[tokio::test]
-    async fn incremental_long_tail_cursor_bounds_requests_and_reuses_cached_beyond_40() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let requested: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = server.local_addr().unwrap();
-        let req_bg = Arc::clone(&requested);
-        let bg = tokio::spawn(async move {
-            while let Ok((mut s, _)) = server.accept().await {
-                let mut buf = [0u8; 2048];
-                let n = s.read(&mut buf).await.unwrap_or(0);
-                let line = String::from_utf8_lossy(&buf[..n])
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
-                req_bg.lock().unwrap().push(path.clone());
-                let id = path
-                    .rsplit('/')
-                    .next()
-                    .and_then(|f| f.strip_suffix(".json"))
-                    .unwrap_or("tt0000000");
-                let body = format!(
-                    r#"{{"meta":{{"id":"{id}","name":"Film {id}","type":"movie","genres":["Drama"]}}}}"#
-                );
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = s.write_all(resp.as_bytes()).await;
-            }
-        });
-
-        let client =
-            Arc::new(CatalogClient::with_options(Some(&format!("http://{addr}")), None).unwrap());
-        let rec = Recommender::new(Arc::clone(&client));
-        let now = 1_800_000_000;
-        let history: Vec<HistoryEntry> = (0..50)
-            .map(|i| HistoryEntry {
-                imdb_id: format!("tt10000{i:02}"),
-                kind: ContentKind::Movie,
-                title: format!("Film {i}"),
-                signals: Signals {
-                    watched: true,
-                    last_activity: now - i64::from(i) * 86_400,
-                    ..Default::default()
-                },
-            })
-            .collect();
-        let settings = RecommendSettings::default();
-
-        // Cold refresh 1: fetches only the 40 foreground titles (never sweeps all 50).
-        let p1 = rec
-            .history_profiles(&history, ContentKind::Movie, now, &settings)
-            .await;
-        assert_eq!(p1.len(), MAX_HISTORY);
-        assert_eq!(requested.lock().unwrap().len(), MAX_HISTORY);
-
-        // Refresh 2: foreground is warm, so cursor incrementally fetches LONG_TAIL_BATCH (4) more.
-        let p2 = rec
-            .history_profiles(&history, ContentKind::Movie, now, &settings)
-            .await;
-        assert_eq!(p2.len(), MAX_HISTORY + LONG_TAIL_BATCH);
-        assert_eq!(
-            requested.lock().unwrap().len(),
-            MAX_HISTORY + LONG_TAIL_BATCH
-        );
-
-        // Refresh 3: next 4 long-tail titles fetched, all 48 contribute immediately.
-        let p3 = rec
-            .history_profiles(&history, ContentKind::Movie, now, &settings)
-            .await;
-        assert_eq!(p3.len(), MAX_HISTORY + LONG_TAIL_BATCH * 2);
-        assert_eq!(
-            requested.lock().unwrap().len(),
-            MAX_HISTORY + LONG_TAIL_BATCH * 2
-        );
-        bg.abort();
-    }
-
-    #[tokio::test]
-    async fn a_large_library_keeps_filling_in_after_restarts() {
+    /// Answers every `/meta/` request with a small film or series (ids ending
+    /// in `99` don't exist) and lists the requests.
+    async fn meta_server() -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = server.local_addr().unwrap();
-        let bg = tokio::spawn(async move {
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&asked);
+        let task = tokio::spawn(async move {
             while let Ok((mut s, _)) = server.accept().await {
                 let mut buf = [0u8; 2048];
                 let n = s.read(&mut buf).await.unwrap_or(0);
                 let request = String::from_utf8_lossy(&buf[..n]).into_owned();
                 let path = request.split_whitespace().nth(1).unwrap_or("");
-                let id = path
-                    .rsplit('/')
-                    .next()
-                    .and_then(|f| f.strip_suffix(".json"))
-                    .unwrap_or("tt0000000");
-                let body = format!(
-                    r#"{{"meta":{{"id":"{id}","name":"Film {id}","type":"movie","genres":["Drama"]}}}}"#
-                );
+                let mut status = "200 OK";
+                let mut body = r#"{"metas":[]}"#.to_owned();
+                if path.contains("/meta/") {
+                    let id = path.rsplit('/').next().unwrap().replace(".json", "");
+                    let kind = if path.contains("/series/") {
+                        "series"
+                    } else {
+                        "movie"
+                    };
+                    body = format!(
+                        r#"{{"meta":{{"id":"{id}","name":"Film {id}","type":"{kind}","genres":["Drama"],"description":"An orchard keeper restores a violin","director":["Ada Vale"]}}}}"#
+                    );
+                    if id.ends_with("99") {
+                        status = "404 Not Found";
+                    }
+                    log.lock().unwrap().push(id);
+                }
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = s.write_all(resp.as_bytes()).await;
             }
         });
-        let dir = std::env::temp_dir().join(format!("phoenix-tail-{}", std::process::id()));
+        (base, asked, task)
+    }
+
+    fn recommender_in(base: &str, dir: &std::path::Path) -> Recommender {
+        let client = Arc::new(
+            CatalogClient::with_options(Some(base), Some(dir.join("catalog_cache"))).unwrap(),
+        );
+        let mut rec = Recommender::with_library_dir(Arc::clone(&client), dir.to_owned());
+        rec.library =
+            Arc::new(library::Library::new(client, Some(dir.to_owned())).without_pauses());
+        rec
+    }
+
+    async fn filled(rec: &Recommender) {
+        for _ in 0..3_000 {
+            if !rec.library.is_filling() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("still filling");
+    }
+
+    #[tokio::test]
+    async fn every_title_of_a_large_library_is_learned_from_and_remembered() {
+        let (base, asked, server) = meta_server().await;
+        let dir = std::env::temp_dir().join(format!("phoenix-library-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         let now = 1_800_000_000;
-        // Ids in no particular order, like a real library.
-        let history: Vec<HistoryEntry> = (0..400)
+        // 543 synced titles, movies and series; five don't exist in the catalog.
+        let mut history: Vec<HistoryEntry> = (0..543i64)
             .map(|i| HistoryEntry {
-                imdb_id: format!("tt{:07}", 1000 + (i * 7919) % 99_991),
-                kind: ContentKind::Movie,
+                imdb_id: format!("tt1000{i:03}"),
+                kind: if i % 3 == 0 {
+                    ContentKind::Show
+                } else {
+                    ContentKind::Movie
+                },
                 title: format!("Film {i}"),
                 signals: Signals {
                     watched: true,
@@ -2192,36 +2141,102 @@ mod tests {
             })
             .collect();
         let settings = RecommendSettings::default();
-        let mut learned = 0;
-        for _start in 0..10 {
-            // A new client and recommender: only the disk cache survives.
-            let client =
-                CatalogClient::with_options(Some(&format!("http://{addr}")), Some(dir.clone()))
-                    .unwrap();
-            let rec = Recommender::new(Arc::new(client));
-            for _refresh in 0..2 {
-                learned = rec
-                    .history_profiles(&history, ContentKind::Movie, now, &settings)
-                    .await
-                    .len();
-            }
-            // Cache files are written in the background: let them land.
-            for _ in 0..200 {
-                let files = std::fs::read_dir(&dir).map_or(0, |d| {
-                    d.flatten()
-                        .filter(|f| f.path().extension().is_some_and(|e| e == "cache"))
-                        .count()
-                });
-                if files >= learned {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        }
-        bg.abort();
+        let rec = recommender_in(&base, &dir);
+        rec.for_you_with_settings(ContentKind::Movie, &history, now, 20, Vec::new(), &settings)
+            .await;
+        // The picks came back after the strongest titles only.
+        assert!(rec.library_revision() == 0);
+        filled(&rec).await;
+        assert!(rec.library_revision() > 0, "the screens hear about it");
+        let (_, snapshot) = rec
+            .preview_snapshot_cached(ContentKind::Movie, &history, now, 20, Vec::new(), &settings)
+            .await;
+        let coverage = snapshot.rank(&settings, 20).coverage;
+        assert_eq!((coverage.profiled, coverage.eligible), (538, 543));
+
+        // The sweep doesn't crowd out the catalog cache the screens use.
+        let cached = std::fs::read_dir(dir.join("catalog_cache")).map_or(0, |d| {
+            d.flatten()
+                .filter(|f| f.path().extension().is_some_and(|e| e == "cache"))
+                .count()
+        });
+        assert!(cached < 100, "{cached} files");
+
+        // After a restart nothing is looked up again, not even missing titles.
+        asked.lock().unwrap().clear();
+        let rec = recommender_in(&base, &dir);
+        let learned = rec
+            .history_profiles(&history, ContentKind::Movie, now, &settings)
+            .await;
+        assert_eq!(learned.len(), 538);
+        assert!(!learned[0].1.plot.words().is_empty() && learned[0].1.directors == ["Ada Vale"]);
+        rec.for_you_with_settings(ContentKind::Show, &history, now, 20, Vec::new(), &settings)
+            .await;
+        filled(&rec).await;
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
+
+        // A title removed from the library is forgotten, a new one is added.
+        let removed = history.remove(300).imdb_id;
+        history.push(HistoryEntry {
+            imdb_id: "tt2000001".into(),
+            kind: ContentKind::Movie,
+            title: "New".into(),
+            signals: Signals {
+                watched: true,
+                last_activity: now - 900 * 86_400,
+                ..Default::default()
+            },
+        });
+        rec.for_you_with_settings(ContentKind::Movie, &history, now, 20, Vec::new(), &settings)
+            .await;
+        filled(&rec).await;
+        let file = dir.join("library-custom.json");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(!saved.contains(&removed) && saved.contains("tt2000001"));
+        assert_eq!(*asked.lock().unwrap(), ["tt2000001"]);
+        server.abort();
         std::fs::remove_dir_all(&dir).ok();
-        // Each start's second refresh adds one batch.
-        assert_eq!(learned, MAX_HISTORY + 10 * LONG_TAIL_BATCH);
+    }
+
+    #[tokio::test]
+    async fn a_damaged_library_file_is_replaced_and_reset_deletes_it() {
+        let (base, _, server) = meta_server().await;
+        let dir = std::env::temp_dir().join(format!("phoenix-library-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("library-custom.json");
+        std::fs::write(&file, "{\"format\":1,\"titles\":[").unwrap();
+        let history = [HistoryEntry {
+            imdb_id: "tt1000001".into(),
+            kind: ContentKind::Movie,
+            title: "Film".into(),
+            signals: Signals {
+                watched: true,
+                last_activity: 1_799_000_000,
+                ..Default::default()
+            },
+        }];
+        let settings = RecommendSettings::default();
+        let rec = recommender_in(&base, &dir);
+        rec.for_you_with_settings(
+            ContentKind::Movie,
+            &history,
+            1_800_000_000,
+            20,
+            Vec::new(),
+            &settings,
+        )
+        .await;
+        filled(&rec).await;
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("tt1000001")
+        );
+        rec.reset();
+        assert!(!file.exists());
+        assert!(rec.library.get(ContentKind::Movie, "tt1000001").is_none());
+        server.abort();
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

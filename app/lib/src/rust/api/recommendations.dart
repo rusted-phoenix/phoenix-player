@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `current_preview_version`, `engine_settings`, `history_page_from_index`, `invalid_code`, `load_history_index`, `prefs_in`, `prefs_out`, `preview_out`, `resolve_actions`, `status_only`, `summary_from_index`, `to_u32`, `weights_in`, `weights_out`
+// These functions are ignored because they are not marked as `pub`: `apply_blocking`, `checked_preview`, `current_preview_version`, `engine_settings`, `history_page_from_index`, `invalid_code`, `load_history_index`, `prefs_in`, `prefs_out`, `preview_out`, `resolve_actions`, `status_only`, `summary_from_index`, `to_u32`, `weights_in`, `weights_out`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Saved preferences, defaults and limits for the editor.

@@ -3516,12 +3516,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String recPreviewCoverage(int profiled, int eligible) {
-    return 'Usa $profiled di $eligible titoli nella cache locale.';
+    return 'Usa $profiled di $eligible titoli della tua libreria.';
   }
 
   @override
   String recPreviewCoveragePending(int profiled, int eligible, int pending) {
-    return 'Usa $profiled di $eligible titoli, a partire dai più significativi e recenti.';
+    return 'Usa per ora $profiled di $eligible titoli della tua libreria. Phoenix sta cercando gli altri.';
   }
 
   @override

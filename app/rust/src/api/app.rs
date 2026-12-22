@@ -205,7 +205,10 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let ffmpeg = transcoder.as_ref().map(|t| t.tools().clone());
     let trakt = super::accounts::build_initial_trakt(secrets.clone());
     let oscom = super::accounts::build_initial_oscom(secrets.as_ref());
-    let recommender = Arc::new(phoenix_recommend::Recommender::new(catalog.clone()));
+    let recommender = Arc::new(phoenix_recommend::Recommender::with_library_dir(
+        catalog.clone(),
+        data_root.join("recommendations"),
+    ));
     let _ = STATE.set(AppState {
         runtime,
         catalog,

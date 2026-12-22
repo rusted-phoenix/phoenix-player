@@ -697,7 +697,6 @@ class _PreviewTile extends StatelessWidget {
     final poster = pick.movie?.poster ?? pick.show_?.poster;
     final reason = pickReasonShort(l, pick.reasonKind, pick.reasonValues, '');
     final fullReason = pickReasonLabel(l, pick.reasonKind, pick.reasonValues, title);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     final deltaLabel = switch (rankDelta) {
       null => null,
       0 => l.recPreviewNew,
@@ -726,7 +725,7 @@ class _PreviewTile extends StatelessWidget {
                         color: PhoenixColors.glassFill,
                         child: poster == null
                             ? const SizedBox.expand()
-                            : PhoenixCachedPoster(imageUrl: poster, memCacheWidth: (120 * dpr).round()),
+                            : PhoenixCachedPoster(imageUrl: poster),
                       ),
                     ),
                     if (deltaLabel != null)

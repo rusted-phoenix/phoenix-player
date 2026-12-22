@@ -25,6 +25,7 @@ mod themes;
 mod tmdb;
 mod wikidata;
 
+pub use cache::without_cache;
 pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
 pub use matching::{NormalizedTitle, PairMatch, match_titles, normalize_key, shared_keys};
@@ -146,6 +147,18 @@ pub enum CatalogError {
     /// The metadata source rejected the access token.
     #[error("metadata source rejected the access token")]
     Unauthorized,
+}
+
+impl CatalogError {
+    /// The source answered, but has no usable entry for the title. Asking
+    /// again soon won't help, unlike after a network failure.
+    pub fn is_missing_title(&self) -> bool {
+        match self {
+            Self::NotFound | Self::Parse(_) => true,
+            Self::Http(e) => e.status() == Some(reqwest::StatusCode::NOT_FOUND),
+            _ => false,
+        }
+    }
 }
 
 /// A title from the user's own history, for the TMDB Home rows (ADR 0055).

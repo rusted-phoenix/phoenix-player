@@ -1897,12 +1897,9 @@ mod tests {
             decisive,
         ));
         let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
-        // Lexical plot anchors stay bounded at 20 while every remaining positive title stays indexed.
+        // Twenty plot anchors and the hundred strongest others are compared one by one.
         assert_eq!(taste.liked.len(), phoenix_catalog::plot::MAX_ANCHORS);
-        assert_eq!(
-            taste.extra_anchors.len(),
-            5_000 - phoenix_catalog::plot::MAX_ANCHORS
-        );
+        assert_eq!(taste.extra_anchors.len(), 100);
 
         let mut target = prof("tt8880002", &["Western"], 8.0);
         target.directors = vec!["Rare Auteur".into()];

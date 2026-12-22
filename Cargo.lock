@@ -2409,6 +2409,8 @@ version = "1.0.0"
 dependencies = [
  "phoenix-catalog",
  "phoenix-core",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]

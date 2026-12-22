@@ -53,6 +53,14 @@ Future<void> recordPickActivity({
 Future<void> resetRecommendations() =>
     RustLib.instance.api.crateApiDiscoverResetRecommendations();
 
+/// Resolves once more of the user's library has been looked up than at
+/// `known_revision` (0 at start) and returns the new value. Picks and previews
+/// worked out again then learn from more titles.
+Future<BigInt> waitLibraryLearned({required BigInt knownRevision}) => RustLib
+    .instance
+    .api
+    .crateApiDiscoverWaitLibraryLearned(knownRevision: knownRevision);
+
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.
 Future<List<MovieItem>> newReleaseMovies() =>
     RustLib.instance.api.crateApiDiscoverNewReleaseMovies();

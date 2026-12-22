@@ -354,7 +354,6 @@ class _TvPreviewPosterState extends State<_TvPreviewPoster> {
     final l = context.l10n;
     final title = widget.pick.movie?.title ?? widget.pick.show_?.title ?? '';
     final poster = widget.pick.movie?.poster ?? widget.pick.show_?.poster;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     final deltaLabel = switch (widget.rankDelta) {
       null => null,
       0 => l.recPreviewNew,
@@ -381,7 +380,7 @@ class _TvPreviewPosterState extends State<_TvPreviewPoster> {
                     color: PhoenixColors.glassFill,
                     child: poster == null
                         ? const SizedBox.expand()
-                        : PhoenixCachedPoster(imageUrl: poster, memCacheWidth: (96 * dpr).round()),
+                        : PhoenixCachedPoster(imageUrl: poster),
                   ),
                   if (deltaLabel != null)
                     Positioned(

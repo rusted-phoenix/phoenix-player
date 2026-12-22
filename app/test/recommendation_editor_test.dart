@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider;
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
@@ -36,6 +36,13 @@ RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? m
 );
 
 /// Records calls; preview answers can be held back to test ordering.
+class _Learned extends LibraryLearnedNotifier {
+  @override
+  int build() => 0;
+
+  void more() => state++;
+}
+
 class _FakeApi implements RecommendationApi {
   RecPreferences saved = _prefs();
   final begins = <(bool isShow, bool allowNetwork)>[];
@@ -614,6 +621,48 @@ void main() {
       expect(api.begins, [(false, false)]);
     });
   }
+
+  testWidgets('preview posters are decoded at twice the width they are drawn at', (tester) async {
+    for (final (width, dpr) in [(155.0, 1.0), (155.0, 1.5), (96.0, 2.0), (340.0, 3.0)]) {
+      tester.view.devicePixelRatio = dpr;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: MediaQueryData(devicePixelRatio: dpr),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: width, height: 60, child: PhoenixPosterFile(file: File('missing.jpg'))),
+          ),
+        ),
+      ));
+      final image = tester.widget<Image>(find.byType(Image)).image as ResizeImage;
+      expect(image.width, greaterThanOrEqualTo(2 * width * dpr), reason: '$width at $dpr');
+      expect(image.width, lessThan(2 * width * dpr + 60), reason: '$width at $dpr');
+    }
+  });
+
+  testWidgets('the preview counts more titles as the library is looked up, and keeps the draft', (tester) async {
+    final api = _FakeApi();
+    final container = ProviderContainer(overrides: [
+      recommendationApiProvider.overrideWithValue(api),
+      recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+      libraryLearnedProvider.overrideWith(_Learned.new),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(recommendationEditorProvider, (_, _) {});
+    await tester.pump();
+    await tester.pump();
+    expect(api.begins, [(false, false)]);
+    container.read(recommendationEditorProvider.notifier).setTitleAction('tt0000001', 'pin');
+    (container.read(libraryLearnedProvider.notifier) as _Learned).more();
+    await tester.pump();
+    expect(container.read(recommendationEditorProvider).preview, isNotNull, reason: 'no empty flash');
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.begins, [(false, false), (false, false)]);
+    expect(container.read(recommendationEditorProvider).draft!.pinned, ['tt0000001']);
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('TV Recommendations section fits 540 dp and steps with Left/Right keys', (tester) async {
     tester.view.physicalSize = const Size(960, 540);

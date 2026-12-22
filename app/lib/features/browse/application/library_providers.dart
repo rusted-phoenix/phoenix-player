@@ -337,12 +337,41 @@ final hasTasteHistoryProvider = Provider<bool>((ref) {
   }
 });
 
+/// Goes up while the app looks up the rest of the user's library in the
+/// background: the picks then learn from more titles.
+class LibraryLearnedNotifier extends Notifier<int> {
+  @override
+  int build() {
+    if (!RustLib.instance.initialized) return 0;
+    var alive = true;
+    ref.onDispose(() => alive = false);
+    unawaited(_follow(() => alive));
+    return 0;
+  }
+
+  Future<void> _follow(bool Function() alive) async {
+    var known = BigInt.zero;
+    while (alive()) {
+      try {
+        known = await discover.waitLibraryLearned(knownRevision: known);
+      } catch (_) {
+        return;
+      }
+      if (alive()) state = known.toInt();
+    }
+  }
+}
+
+/// See [LibraryLearnedNotifier].
+final libraryLearnedProvider = NotifierProvider<LibraryLearnedNotifier, int>(LibraryLearnedNotifier.new);
+
 /// Personal movie picks learned on-device from this user's own activity only.
 final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
+  ref.watch(libraryLearnedProvider);
   try {
     return await discover.recommendedMovies();
   } catch (_) {
@@ -356,6 +385,7 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
+  ref.watch(libraryLearnedProvider);
   try {
     return await discover.recommendedShows();
   } catch (_) {

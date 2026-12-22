@@ -112,7 +112,8 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 - Requests go straight from your device to the catalog, subtitle, Trakt and addon
   addresses you set up. Nothing passes through a server of ours.
 - Phoenix ranks picks on your device. To look up missing details, it can ask
-  the catalog for individual titles from your history. Your recommendation
+  the catalog for individual titles from your history, and it keeps those
+  details on your device. Your recommendation
   settings, pins and ignored titles stay on your device.
 - In Cinemeta mode, Phoenix asks Wikidata (`query.wikidata.org`) about themes
   using IMDb IDs from titles you open, More Like This candidates and public

@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../browse/application/library_providers.dart'
-    show recommendationFeedbackProvider, recommendationResetEpochProvider;
+    show libraryLearnedProvider, recommendationFeedbackProvider, recommendationResetEpochProvider;
 import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
 import '../../diagnostics/application/error_report.dart';
 import '../data/recommendation_api.dart';
@@ -284,6 +284,10 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     _api = ref.read(recommendationApiProvider);
     _dirtyFlag = ref.read(recEditorDirtyProvider.notifier);
     _applyingFlag = ref.read(recEditorApplyingProvider.notifier);
+    // More of the library is known: re-open quietly, keeping what is shown.
+    ref.listen(libraryLearnedProvider, (_, _) {
+      if (!_disposed) unawaited(_openPreview(state.previewShows, allowNetwork: false));
+    });
     if (RustLib.instance.initialized) {
       ref.listen(recommendationFeedbackProvider, (_, _) => invalidatePreview());
       ref.listen(recommendationResetEpochProvider, (_, _) => invalidatePreview());

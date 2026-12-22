@@ -76,6 +76,19 @@ impl Plot {
         words.sort_unstable();
         Self(words.into())
     }
+
+    /// The hashed words, sorted. The hash may differ between app builds.
+    pub fn words(&self) -> &[u64] {
+        &self.0
+    }
+
+    /// Rebuilds what [`Self::words`] returned.
+    pub fn from_words(mut words: Vec<u64>) -> Self {
+        words.sort_unstable();
+        words.dedup();
+        words.truncate(48);
+        Self(words.into())
+    }
 }
 
 #[derive(Default)]

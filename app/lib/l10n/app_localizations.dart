@@ -5872,13 +5872,13 @@ abstract class AppLocalizations {
   /// No description provided for @recPreviewCoverage.
   ///
   /// In en, this message translates to:
-  /// **'Using {profiled} of {eligible} cached library titles.'**
+  /// **'Using {profiled} of {eligible} library titles.'**
   String recPreviewCoverage(int profiled, int eligible);
 
   /// No description provided for @recPreviewCoveragePending.
   ///
   /// In en, this message translates to:
-  /// **'Using {profiled} of {eligible} library titles, strongest and most recent first.'**
+  /// **'Using {profiled} of {eligible} library titles so far. Phoenix is looking up the rest.'**
   String recPreviewCoveragePending(int profiled, int eligible, int pending);
 
   /// No description provided for @recNoticeTooManyPinsMovies.

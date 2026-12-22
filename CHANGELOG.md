@@ -33,7 +33,8 @@ also its release notes on GitHub.
 
 - Nearly equal recommendations no longer swap places when you reopen the app.
 - Turning off themes or genres now also excludes them when grouping the titles you've watched.
-- With a large library, recommendations now learn from more of your titles over time, not only the 40 that matter most.
+- Recommendations now learn from your whole library, including titles synced from Trakt, not only the 40 that matter most. Phoenix looks up large libraries once in the background and remembers them after a restart.
+- Posters in the recommendation preview are sharp.
 - Recommendation previews use cached posters and recover after a failed save or an expired preview.
 - On Android TV, discarding recommendation changes now closes Settings without freezing.
 - Retrying a failed playback save no longer counts a first viewing as a rewatch. Launching playback with a valid IMDb ID also saves progress.

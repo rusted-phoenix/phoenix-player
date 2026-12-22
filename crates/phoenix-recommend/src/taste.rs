@@ -382,6 +382,10 @@ pub struct Interest {
 }
 
 const MAX_INTERESTS: usize = 6;
+/// Recurring themes needed before one can be compared with the usual one.
+const MIN_THEME_BACKGROUND: usize = 20;
+/// Titles beyond the plot anchors kept for item-to-item matching.
+const MAX_EXTRA_ANCHORS: usize = 100;
 /// Share of the history from which an interest counts fully.
 const ESTABLISHED_SHARE: f32 = 0.20;
 /// Bounded engagement multiplier for a user-pinned eligible positive title.
@@ -499,6 +503,49 @@ fn group_interests(
             .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
     });
     (interests, extra)
+}
+
+/// How far the rules for large libraries apply: not at all up to 40 liked
+/// titles, fully from 100. In a small library every title says something; in a
+/// large one, one-off watches and everyday keywords turn up by the dozen.
+#[allow(clippy::cast_precision_loss)]
+fn large_library(liked: usize) -> f32 {
+    ((liked as f32 - 40.0) / 60.0).clamp(0.0, 1.0)
+}
+
+/// Lowers the weight of anchors outside the user's interests and keeps the
+/// strongest [`MAX_EXTRA_ANCHORS`]. Among hundreds of titles some stray one
+/// resembles almost any candidate, so on its own it is weak evidence.
+fn weigh_extra_anchors(extra: &mut Vec<LikedTitle>, interests: &[Interest], large: f32) {
+    if large <= 0.0 {
+        return;
+    }
+    for l in extra.iter_mut() {
+        let genres: HashSet<String> = l.profile.genres.iter().map(|g| key(g)).collect();
+        #[allow(clippy::cast_precision_loss)]
+        let count = genres.len().max(1) as f32;
+        let fit = interests
+            .iter()
+            .map(|i| {
+                // Sorted: a float sum in random set order isn't repeatable.
+                let mut shares: Vec<f32> = genres
+                    .iter()
+                    .filter_map(|g| i.genres.get(g).copied())
+                    .collect();
+                shares.sort_by(f32::total_cmp);
+                shares.iter().sum::<f32>() / count / i.weight.max(1e-3) * i.established
+            })
+            .fold(0.0, f32::max);
+        let trust = 0.3 + 0.7 * (1.5 * fit).min(1.0);
+        // Ranking uses the square root of the weight.
+        l.weight *= (1.0 - large * (1.0 - trust)).powi(2);
+    }
+    extra.sort_by(|a, b| {
+        b.weight
+            .total_cmp(&a.weight)
+            .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
+    });
+    extra.truncate(MAX_EXTRA_ANCHORS);
 }
 
 /// How much each kind of evidence counts when ranking: `1.0` is the
@@ -882,6 +929,21 @@ impl TasteProfile {
             for (c, m) in country_mass {
                 t.countries.insert(c, m / positive_total);
             }
+            // A favourite theme stands out from the ones that recur in every
+            // large library: compare it with the middle recurring theme.
+            let large = large_library(t.liked.len());
+            let mut recurring_masses: Vec<f32> = theme_mass
+                .values()
+                .filter(|(_, n)| *n >= 2)
+                .map(|(m, _)| *m)
+                .collect();
+            recurring_masses.sort_by(f32::total_cmp);
+            let usual = recurring_masses
+                .get(recurring_masses.len() / 2)
+                .map_or(1e-3, |m| m.max(1e-3));
+            // With only a few themes the real share is telling enough; only
+            // the lift for small shares below has to be earned.
+            let many_themes = recurring_masses.len() >= MIN_THEME_BACKGROUND;
             for (th, (m, n)) in theme_mass {
                 let factor = if phoenix_catalog::is_concept_key(&th) {
                     1.0
@@ -900,11 +962,16 @@ impl TasteProfile {
                         // diluted near zero in large libraries; small/medium
                         // libraries keep their exact `share`.
                         let support = (m / (m + 10.0)).min(0.25);
-                        share.max(support)
+                        let stands_out = ((m / usual - 1.0) / 3.0).clamp(0.0, 1.0);
+                        let trust = 1.0 - large * (1.0 - stands_out);
+                        let share = if many_themes { share * trust } else { share };
+                        share.max(support * trust)
                     } else {
                         share
                     };
-                    t.themes.insert(th, effective * factor);
+                    if effective > 0.0 {
+                        t.themes.insert(th, effective * factor);
+                    }
                 }
             }
             t.animation_share = anim / positive_total;
@@ -927,7 +994,9 @@ impl TasteProfile {
                 .total_cmp(&a.weight)
                 .then_with(|| a.profile.imdb_id.cmp(&b.profile.imdb_id))
         });
-        let (interests, extra) = group_interests(&mut t.liked, signals);
+        let large = large_library(t.liked.len());
+        let (interests, mut extra) = group_interests(&mut t.liked, signals);
+        weigh_extra_anchors(&mut extra, &interests, large);
         t.interests = interests;
         t.extra_anchors = extra;
         t
@@ -1427,6 +1496,77 @@ mod tests {
         let expired = TasteProfile::learn(&history, ContentKind::Movie, NOW + 15 * D);
         assert_eq!(expired.recent_share, 0.0);
         assert!(expired.genres.contains_key("crime"));
+    }
+
+    /// 200 horror films by day, each with two of forty everyday keywords; one
+    /// subject in 24 of them; and `strays` unrelated one-off westerns.
+    fn large_library(strays: usize) -> Vec<(HistoryEntry, TitleProfile)> {
+        (0..200 + strays)
+            .map(|i| {
+                let id = format!("tt{i:07}");
+                let stray = i >= 200;
+                let mut themes = vec![format!("kw:{}", i % 40), format!("kw:{}", (i * 7 + 3) % 40)];
+                if !stray && i % 8 == 0 {
+                    themes.push("vampire".into());
+                }
+                themes.sort();
+                themes.dedup();
+                let genres: &[&str] = if stray {
+                    &["Western"]
+                } else {
+                    &["Horror", "Thriller"]
+                };
+                (
+                    entry(
+                        &id,
+                        ContentKind::Movie,
+                        sig(false, true, i64::try_from(i).unwrap() + 20),
+                    ),
+                    TitleProfile {
+                        imdb_id: id.clone(),
+                        title: id,
+                        genres: genres.iter().map(|g| (*g).to_owned()).collect(),
+                        themes,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn everyday_keywords_in_a_large_library_are_not_favourite_themes() {
+        let t = TasteProfile::learn(&large_library(0), ContentKind::Movie, NOW);
+        let vampire = t.themes["vampire"];
+        let everyday = (0..40)
+            .filter_map(|i| t.themes.get(&format!("kw:{i}")))
+            .copied()
+            .fold(0.0, f32::max);
+        assert!(vampire > 0.1, "a returning subject counts: {vampire}");
+        assert!(
+            everyday < vampire * 0.25,
+            "keywords every title shares must not: {everyday} vs {vampire}"
+        );
+    }
+
+    #[test]
+    fn a_stray_title_in_a_large_library_is_a_weaker_match_than_a_typical_one() {
+        let history = large_library(3);
+        let t = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let ratio = |id: &str| {
+            let raw = history.iter().find(|(e, _)| e.imdb_id == id).unwrap();
+            let raw = target_weight_with(&raw.0, ContentKind::Movie, NOW, 0.0, 1.0);
+            t.extra_anchors
+                .iter()
+                .find(|l| l.profile.imdb_id == id)
+                .map_or(0.0, |l| l.weight / raw)
+        };
+        assert!(t.extra_anchors.len() <= MAX_EXTRA_ANCHORS);
+        // The strongest titles outside the main twenty stay as they are.
+        assert!(ratio("tt0000040") > 0.95, "{}", ratio("tt0000040"));
+        for id in ["tt0000200", "tt0000201", "tt0000202"] {
+            assert!(ratio(id) < 0.3, "{id} {}", ratio(id));
+        }
     }
 
     #[test]

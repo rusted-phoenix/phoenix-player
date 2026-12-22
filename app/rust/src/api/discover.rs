@@ -352,9 +352,23 @@ pub async fn reset_recommendations() -> Result<()> {
     st.runtime
         .spawn_blocking(move || store.clear_pick_activity())
         .await??;
-    st.recommender.clear_cache();
+    st.recommender.reset();
     crate::previews::clear();
     Ok(())
+}
+
+/// Resolves once more of the user's library has been looked up than at
+/// `known_revision` (0 at start) and returns the new value. Picks and previews
+/// worked out again then learn from more titles.
+pub async fn wait_library_learned(known_revision: u64) -> Result<u64> {
+    let rec = state()?.recommender.clone();
+    run(async move {
+        while rec.library_revision() == known_revision {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        Ok(rec.library_revision())
+    })
+    .await
 }
 
 fn movies_only(titles: Vec<Title>) -> Vec<MovieItem> {
