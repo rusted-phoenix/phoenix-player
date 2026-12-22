@@ -1,18 +1,20 @@
 //! "More Like This" on TMDB: candidates from TMDB's own filters (the seed's
-//! genres, its makers' and lead actors' credits, its collection and franchise,
-//! titles sharing its keywords), hydrated and scored by the same ranking as
-//! with Cinemeta (`similar::rank_similar` through `cinemeta::rank_pool`).
+//! genres, its makers' credits, its collection and franchise, and above all
+//! titles sharing its keywords), hydrated and ranked by `similar::rank_similar`
+//! with what only TMDB knows ([`TmdbFit`]).
 
+use super::keywords::{self, SeedKeywords};
 use super::map::{self, FromDetails};
 use super::{Details, LIST_TTL, TmdbProvider, kind_of};
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
+use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
-    FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS, SimilarPreferences,
+    FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS, SimilarPreferences, TmdbFit,
     franchise_stem,
 };
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
-use phoenix_tmdb::{Collection, Kind, ListItem, PersonCredits, urls};
+use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, urls};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,25 +27,77 @@ const TITLE_TAKE: usize = 10;
 const MAX_CANDIDATES: usize = 72;
 /// How long building a pool may take before ranking what arrived.
 const BUILD_BUDGET: Duration = Duration::from_secs(5);
-/// Lead actors whose credits are searched.
-const LEAD_CAST: usize = 3;
 /// Makers (directors, creators) whose credits are searched.
 const MAKERS: usize = 2;
 /// Votes a genre candidate needs (keeps out obscure titles).
 const GENRE_VOTES: u32 = 50;
+/// Favourites whose keywords are searched for Top picks, the searches for
+/// all of them, the titles looked up and how many each favourite is sure of.
+const TASTE_ANCHORS: usize = 10;
+const TASTE_SEARCHES: usize = 60;
+const TASTE_TITLES: usize = 48;
+const TASTE_EACH: usize = 2;
+/// Longest Top picks wait for them.
+const TASTE_BUDGET: Duration = Duration::from_millis(3500);
+/// Keyword searches at the same time.
+const SEARCHES: usize = 12;
 /// Person credits and collections change rarely.
 const STABLE: Duration = Duration::from_secs(7 * 24 * 3600);
 
-/// What a seed offers to search with: genre ids, makers, lead actors,
-/// collection, keywords and plot.
-type SeedSearch = (
-    Vec<u32>,
-    Vec<u64>,
-    Vec<u64>,
-    Option<u64>,
-    Vec<(u64, String)>,
-    Option<String>,
-);
+/// What a seed offers to search with.
+struct SeedSearch<'a> {
+    genres: Vec<u32>,
+    makers: Vec<u64>,
+    collection: Option<u64>,
+    language: Option<&'a str>,
+    keywords: &'a [Keyword],
+    overview: Option<&'a str>,
+}
+
+impl<'a> SeedSearch<'a> {
+    fn new(d: &'a Details) -> Self {
+        let ids = |genres: &[phoenix_tmdb::NamedId]| {
+            genres
+                .iter()
+                .filter_map(|g| u32::try_from(g.id).ok())
+                .collect()
+        };
+        match d {
+            Details::Movie(d) => Self {
+                genres: ids(&d.genres),
+                makers: d
+                    .credits
+                    .iter()
+                    .flat_map(|c| &c.crew)
+                    .filter(|c| c.did("Director"))
+                    .map(|c| c.id)
+                    .take(MAKERS)
+                    .collect(),
+                collection: d.belongs_to_collection.as_ref().map(|c| c.id),
+                language: d.original_language.as_deref(),
+                keywords: d.keyword_list(),
+                overview: d.overview.as_deref(),
+            },
+            Details::Tv(d) => Self {
+                genres: ids(&d.genres),
+                makers: d.created_by.iter().map(|c| c.id).take(MAKERS).collect(),
+                collection: None,
+                language: d.original_language.as_deref(),
+                keywords: d.keyword_list(),
+                overview: d.overview.as_deref(),
+            },
+        }
+    }
+}
+
+/// One answered candidate search.
+#[derive(Default)]
+struct Hits {
+    flag: u8,
+    /// The keyword searched for and how many known titles have it.
+    keyword: Option<(u64, u32)>,
+    rows: Vec<ListItem>,
+}
 
 /// A candidate row with the sources that found it.
 struct Found {
@@ -52,20 +106,16 @@ struct Found {
     /// Best rank in any source (0 = top).
     rank: usize,
     row: ListItem,
-    /// Theme keys of the keyword lists that found it.
-    themes: HashSet<String>,
+    /// Added weight of the keywords whose lists have it.
+    keywords: f32,
+    /// How much its plot shares with the seed's.
+    plot: f32,
 }
 
 /// Cheap score to choose which candidates to hydrate.
 fn prescore(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
     let mut s = 0.0;
-    for (flag, w) in [
-        (FROM_TITLE, 4.0),
-        (FROM_PERSON, 3.0),
-        (FROM_THEME, 3.0),
-        (FROM_TMDB_RECS, 3.0),
-        (FROM_GENRE, 1.0),
-    ] {
+    for (flag, w) in [(FROM_TITLE, 1.5), (FROM_PERSON, 0.5), (FROM_TMDB_RECS, 3.0)] {
         if f.flags & flag != 0 {
             s += w;
         }
@@ -74,17 +124,18 @@ fn prescore(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
     let union = seed_genres.union(&row_genres).count().max(1);
     #[allow(clippy::cast_precision_loss)] // small counts
     {
-        s += 3.0 * seed_genres.intersection(&row_genres).count() as f64 / union as f64;
-        s += 0.25 * (1.0 + f64::from(f.row.vote_count.unwrap_or(0))).ln();
-        s -= 0.02 * f.rank as f64;
+        s += 3.6 * seed_genres.intersection(&row_genres).count() as f64 / union as f64;
+        s += 0.07 * (1.0 + f64::from(f.row.vote_count.unwrap_or(0))).ln();
+        s -= 0.002 * f.rank as f64;
     }
+    s += f64::from(f.keywords) + 5.0 * f64::from(f.plot);
     s
 }
 
 /// Minimum reserved slots inside [`MAX_CANDIDATES`] for each specialized
 /// retrieval source so high-vote genre/keyword floods cannot starve out
 /// title, person, theme or TMDB-recommendation candidates before hydration.
-const SOURCE_QUOTA: usize = 12;
+const SOURCE_QUOTA: usize = 8;
 
 /// Selects up to `limit` candidates for hydration with fair per-source
 /// interleaving, keeping the selected list ordered by descending [`prescore`]
@@ -149,30 +200,152 @@ impl TmdbProvider {
         phoenix_tmdb::parse(&body).ok()
     }
 
-    /// The best-known titles with theme `key`, only if this device already
-    /// has that list (a "More Like This" asked for it); never fetched here.
-    pub(crate) async fn known_theme_titles(&self, kind: ContentKind, key: &str) -> Vec<String> {
-        let ids = self.keyword_ids_for(key);
-        if ids.is_empty() {
-            return Vec::new();
-        }
+    /// Titles for a viewer who likes `anchors` (IMDb ids, favourites first):
+    /// the ones sharing the most distinctive keywords with one of them, best
+    /// first and without `seen`. Only keyword ids are sent. Answers with what
+    /// is ready within [`TASTE_BUDGET`]; the rest finishes in the background
+    /// and is there next time.
+    pub(crate) async fn taste_titles(
+        self: &Arc<Self>,
+        kind: ContentKind,
+        anchors: &[String],
+        seen: &HashSet<String>,
+    ) -> Vec<crate::ProfiledTitle> {
         let k = kind_of(kind);
-        let Some(page) = self
-            .peek_json::<phoenix_tmdb::Page<ListItem>>(&theme_list_url(k, &ids), LIST_TTL)
+        let deadline = tokio::time::Instant::now() + TASTE_BUDGET;
+        let mut set = tokio::task::JoinSet::new();
+        for (i, imdb) in anchors.iter().take(TASTE_ANCHORS).cloned().enumerate() {
+            let this = Arc::clone(self);
+            set.spawn(async move {
+                let id = this.tmdb_id(k, &imdb).await.ok()?;
+                Some((i, this.details(k, id).await.ok()?))
+            });
+        }
+        let mut liked: Vec<(usize, Details)> = collect_until(set, deadline)
             .await
-        else {
-            return Vec::new();
-        };
-        let known = self.ids.lock().ok();
-        let Some(known) = known else {
-            return Vec::new();
-        };
-        let by_tmdb: HashMap<(Kind, u64), &String> =
-            known.iter().map(|(imdb, key)| (*key, imdb)).collect();
-        page.results
+            .into_iter()
+            .flatten()
+            .collect();
+        liked.sort_by_key(|(i, _)| *i);
+        let liked: Vec<SeedSearch<'_>> = liked.iter().map(|(_, d)| SeedSearch::new(d)).collect();
+
+        // Keywords several favourites share first, then each one's own in turn.
+        let own: Vec<Vec<u64>> = liked
             .iter()
-            .filter_map(|r| by_tmdb.get(&(k, r.id)).map(|s| (*s).clone()))
+            .map(|s| keywords::searchable(s.keywords))
+            .collect();
+        let mut wanted: HashMap<u64, (usize, usize)> = HashMap::new();
+        for ids in &own {
+            for (place, id) in ids.iter().enumerate() {
+                let e = wanted.entry(*id).or_insert((0, place));
+                e.0 += 1;
+                e.1 = e.1.min(place);
+            }
+        }
+        let mut wanted: Vec<(u64, (usize, usize))> = wanted.into_iter().collect();
+        wanted.sort_by_key(|(id, (shared, place))| (std::cmp::Reverse(*shared), *place, *id));
+        wanted.truncate(TASTE_SEARCHES);
+        let searches = Arc::new(tokio::sync::Semaphore::new(SEARCHES));
+        let mut set = tokio::task::JoinSet::new();
+        for (id, _) in wanted {
+            let this = Arc::clone(self);
+            let searches = Arc::clone(&searches);
+            set.spawn(async move {
+                let _permit = searches.acquire_owned().await.ok();
+                Some((id, this.keyword_page(k, id).await?))
+            });
+        }
+        let lists: HashMap<u64, phoenix_tmdb::Page<ListItem>> = collect_until(set, deadline)
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+        let titles: HashMap<u64, u32> =
+            lists.iter().map(|(id, p)| (*id, p.total_results)).collect();
+
+        let known: HashSet<u64> = self
+            .ids
+            .lock()
+            .map(|ids| {
+                seen.iter()
+                    .filter_map(|imdb| ids.get(imdb).filter(|(kk, _)| *kk == k).map(|(_, id)| *id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Per title: how well it fits each favourite, best and second best.
+        let mut best: HashMap<u64, (f64, f64)> = HashMap::new();
+        let mut order: Vec<Vec<u64>> = Vec::new();
+        for (search, ids) in liked.iter().zip(&own) {
+            let weights = SeedKeywords::new(k, search.keywords, &titles, keywords::FAVOURITES);
+            let mut found: HashMap<u64, Found> = HashMap::new();
+            for id in ids {
+                let Some(page) = lists.get(id) else { continue };
+                if !keywords::finds_candidates(page.total_results) {
+                    continue;
+                }
+                for (rank, row) in page.results.iter().enumerate() {
+                    if row.adult == Some(true) || known.contains(&row.id) {
+                        continue;
+                    }
+                    found
+                        .entry(row.id)
+                        .or_insert_with(|| Found {
+                            kind: k,
+                            flags: FROM_THEME,
+                            rank,
+                            row: row.clone(),
+                            keywords: 0.0,
+                            plot: 0.0,
+                        })
+                        .keywords += weights.weight(*id);
+                }
+            }
+            let genres: HashSet<u32> = search.genres.iter().copied().collect();
+            let mut scored: Vec<(u64, f64)> = found
+                .into_iter()
+                .map(|(id, f)| (id, prescore(&f, &genres)))
+                .collect();
+            scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            for (id, s) in &scored {
+                let e = best.entry(*id).or_default();
+                if *s > e.0 {
+                    *e = (*s, e.0);
+                } else if *s > e.1 {
+                    e.1 = *s;
+                }
+            }
+            order.push(scored.into_iter().map(|(id, _)| id).collect());
+        }
+        // Every favourite brings its closest titles, the best overall fill up.
+        let mut overall: Vec<(u64, f64)> = best
+            .into_iter()
+            .map(|(id, (a, b))| (id, a + 0.5 * b))
+            .collect();
+        overall.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let mut picked = HashSet::new();
+        let ids: Vec<(Kind, u64)> = (0..TASTE_EACH)
+            .flat_map(|i| order.iter().filter_map(move |o| o.get(i).copied()))
+            .chain(overall.into_iter().map(|(id, _)| id))
+            .filter(|id| picked.insert(*id))
+            .take(TASTE_TITLES)
+            .map(|id| (k, id))
+            .collect();
+        let (details, _) = self.hydrate(&ids, Some(deadline)).await;
+        details
+            .iter()
+            .filter_map(map::profiled)
+            .filter(|p| !seen.contains(&p.profile.imdb_id))
             .collect()
+    }
+
+    /// The best-known titles with one keyword and how many known titles have it.
+    async fn keyword_page(&self, kind: Kind, id: u64) -> Option<phoenix_tmdb::Page<ListItem>> {
+        let url = keyword_url(kind, id);
+        let page: phoenix_tmdb::Page<ListItem> = self.get_json(&url, STABLE).await.ok()?;
+        if let Ok(mut titles) = self.keyword_titles.lock() {
+            titles.insert((kind, id), page.total_results);
+        }
+        Some(page)
     }
 
     /// Cached IMDb IDs from TMDB's `/recommendations` first page for `imdb_id`,
@@ -265,86 +438,38 @@ impl TmdbProvider {
         let seed_profiled = map::profiled(&seed_details).ok_or(CatalogError::NotFound)?;
         let seed = seed_profiled.profile;
 
-        // What the seed offers to search with.
-        let (genre_ids, makers, cast, collection, keywords, overview): SeedSearch =
-            match &seed_details {
-                Details::Movie(d) => {
-                    let credits = d.credits.clone().unwrap_or_default();
-                    let mut cast = credits.cast.clone();
-                    cast.sort_by_key(|c| c.order.unwrap_or(u32::MAX));
-                    (
-                        d.genres
-                            .iter()
-                            .filter_map(|g| u32::try_from(g.id).ok())
-                            .collect(),
-                        credits
-                            .crew
-                            .iter()
-                            .filter(|c| c.did("Director"))
-                            .map(|c| c.id)
-                            .take(MAKERS)
-                            .collect(),
-                        cast.iter().map(|c| c.id).take(LEAD_CAST).collect(),
-                        d.belongs_to_collection.as_ref().map(|c| c.id),
-                        d.keyword_list()
-                            .iter()
-                            .map(|k| (k.id, k.name.clone()))
-                            .collect(),
-                        d.overview.clone(),
-                    )
-                }
-                Details::Tv(d) => {
-                    let credits = d.credits.clone().unwrap_or_default();
-                    let mut cast = credits.cast.clone();
-                    cast.sort_by_key(|c| c.order.unwrap_or(u32::MAX));
-                    (
-                        d.genres
-                            .iter()
-                            .filter_map(|g| u32::try_from(g.id).ok())
-                            .collect(),
-                        d.created_by.iter().map(|c| c.id).take(MAKERS).collect(),
-                        cast.iter().map(|c| c.id).take(LEAD_CAST).collect(),
-                        None,
-                        d.keyword_list()
-                            .iter()
-                            .map(|k| (k.id, k.name.clone()))
-                            .collect(),
-                        d.overview.clone(),
-                    )
-                }
-            };
+        let search = SeedSearch::new(&seed_details);
         let seed_themes = themes::seed_themes_from_keywords(
-            keywords.iter().map(|(id, n)| (*id, n.as_str())),
+            search.keywords.iter().map(|k| (k.id, k.name.as_str())),
             &seed.title,
-            overview.as_deref(),
+            search.overview,
         );
 
         // Candidate sources, all at once.
-        let mut set: tokio::task::JoinSet<(u8, Option<String>, Vec<ListItem>)> =
-            tokio::task::JoinSet::new();
+        let mut set: tokio::task::JoinSet<Hits> = tokio::task::JoinSet::new();
         let genre_urls: Vec<String> = {
-            let base = |genres: Vec<u32>, all: bool, page: u32| {
+            let list = |sort: &'static str, page: u32| {
                 urls::discover(
                     k,
                     &urls::Discover {
                         page,
-                        genres,
-                        all_genres: all,
-                        sort: "popularity.desc",
+                        genres: search.genres.clone(),
+                        all_genres: true,
+                        sort,
                         vote_count_gte: Some(GENRE_VOTES),
                         ..urls::Discover::default()
                     },
                 )
             };
-            let mut v = Vec::new();
-            if genre_ids.len() > 1 {
-                v.push(base(genre_ids.clone(), true, 1));
-                v.push(base(genre_ids.clone(), true, 2));
+            if search.genres.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    list("vote_count.desc", 1),
+                    list("vote_count.desc", 2),
+                    list("popularity.desc", 1),
+                ]
             }
-            for g in genre_ids.iter().take(3) {
-                v.push(base(vec![*g], false, 1));
-            }
-            v
         };
         for url in genre_urls {
             let this = Arc::clone(self);
@@ -354,15 +479,14 @@ impl TmdbProvider {
                     .await
                     .map(|p| p.results)
                     .unwrap_or_default();
-                (FROM_GENRE, None, rows)
+                Hits {
+                    flag: FROM_GENRE,
+                    rows,
+                    ..Hits::default()
+                }
             });
         }
-        for person in makers
-            .iter()
-            .chain(&cast)
-            .copied()
-            .collect::<HashSet<u64>>()
-        {
+        for person in search.makers.iter().copied().collect::<HashSet<u64>>() {
             let this = Arc::clone(self);
             set.spawn(async move {
                 let rows = match this
@@ -385,10 +509,14 @@ impl TmdbProvider {
                     }
                     Err(_) => Vec::new(),
                 };
-                (FROM_PERSON, None, rows)
+                Hits {
+                    flag: FROM_PERSON,
+                    rows,
+                    ..Hits::default()
+                }
             });
         }
-        if let Some(cid) = collection {
+        if let Some(cid) = search.collection {
             let this = Arc::clone(self);
             set.spawn(async move {
                 let rows = this
@@ -396,7 +524,11 @@ impl TmdbProvider {
                     .await
                     .map(|c| c.parts)
                     .unwrap_or_default();
-                (FROM_TITLE, None, rows)
+                Hits {
+                    flag: FROM_TITLE,
+                    rows,
+                    ..Hits::default()
+                }
             });
         }
         let stem = franchise_stem(&seed.title);
@@ -409,31 +541,25 @@ impl TmdbProvider {
                     .map(|p| p.results)
                     .unwrap_or_default();
                 rows.truncate(TITLE_TAKE);
-                (FROM_TITLE, None, rows)
+                Hits {
+                    flag: FROM_TITLE,
+                    rows,
+                    ..Hits::default()
+                }
             });
         }
-        for t in themes::search_themes(&seed_themes) {
-            let ids = themes::keyword_ids(&t.qids);
-            if ids.is_empty() {
-                continue;
-            }
-            let url = theme_list_url(k, &ids);
-            let key = t.key.clone();
+        let searches = Arc::new(tokio::sync::Semaphore::new(SEARCHES));
+        for id in keywords::searchable(search.keywords) {
             let this = Arc::clone(self);
+            let searches = Arc::clone(&searches);
             set.spawn(async move {
-                let page = if local_only {
-                    this.peek_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
-                        .await
-                } else {
-                    this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
-                        .await
-                        .ok()
-                };
-                (
-                    FROM_THEME,
-                    Some(key),
-                    page.map(|p| p.results).unwrap_or_default(),
-                )
+                let _permit = searches.acquire_owned().await.ok();
+                let page = this.keyword_page(k, id).await;
+                Hits {
+                    flag: FROM_THEME,
+                    keyword: page.as_ref().map(|p| (id, p.total_results)),
+                    rows: page.map(|p| p.results).unwrap_or_default(),
+                }
             });
         }
         // First page of TMDB's `/recommendations` for this explicitly opened
@@ -450,20 +576,33 @@ impl TmdbProvider {
                         .await
                         .ok()
                 };
-                (
-                    FROM_TMDB_RECS,
-                    None,
-                    page.map(|p| p.results).unwrap_or_default(),
-                )
+                Hits {
+                    flag: FROM_TMDB_RECS,
+                    rows: page.map(|p| p.results).unwrap_or_default(),
+                    ..Hits::default()
+                }
             });
         }
 
+        let mut lists: Vec<Hits> = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            lists.extend(joined.ok());
+        }
+        let titles: HashMap<u64, u32> = lists.iter().filter_map(|l| l.keyword).collect();
+        let seed_keywords = SeedKeywords::new(k, search.keywords, &titles, keywords::ONE_TITLE);
+
         // Merge by TMDB id.
         let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
-        while let Some(joined) = set.join_next().await {
-            let Ok((flag, theme, rows)) = joined else {
+        for Hits {
+            flag,
+            keyword,
+            rows,
+        } in lists
+        {
+            if keyword.is_some_and(|(_, n)| !keywords::finds_candidates(n)) {
                 continue;
-            };
+            }
+            let weight = keyword.map_or(0.0, |(id, _)| seed_keywords.weight(id));
             for (rank, row) in rows.into_iter().enumerate() {
                 if row.adult == Some(true) {
                     continue;
@@ -477,21 +616,29 @@ impl TmdbProvider {
                     flags: 0,
                     rank,
                     row: row.clone(),
-                    themes: HashSet::new(),
+                    keywords: 0.0,
+                    plot: 0.0,
                 });
                 entry.flags |= flag;
                 entry.rank = entry.rank.min(rank);
-                if let Some(t) = &theme {
-                    entry.themes.insert(t.clone());
-                }
+                entry.keywords += weight;
             }
+        }
+        // Rows bring their plot, so it can help choose before any lookup.
+        let mut found: Vec<Found> = found.into_values().collect();
+        let plots: Vec<Plot> = found
+            .iter()
+            .map(|f| Plot::new(f.row.overview.as_deref().unwrap_or_default()))
+            .collect();
+        let index = PlotIndex::new([&seed.plot], &plots);
+        for (f, plot) in found.iter_mut().zip(&plots) {
+            f.plot = index.scores(plot)[0];
         }
 
         // Hydrate the most promising candidates within the budget using fair
         // source interleaving so no single high-vote source starves the others.
-        let seed_genres: HashSet<u32> = genre_ids.iter().copied().collect();
-        let ranked =
-            select_for_hydration(found.into_values().collect(), &seed_genres, MAX_CANDIDATES);
+        let seed_genres: HashSet<u32> = search.genres.iter().copied().collect();
+        let ranked = select_for_hydration(found, &seed_genres, MAX_CANDIDATES);
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();
         let (details, complete) = self.hydrate(&ids, Some(started + BUILD_BUDGET)).await;
         let by_id: HashMap<u64, &Found> = ranked.iter().map(|f| (f.row.id, f)).collect();
@@ -504,14 +651,20 @@ impl TmdbProvider {
                 if profiled.profile.imdb_id == seed.imdb_id {
                     return None;
                 }
-                let mut themes: HashSet<String> = profiled.profile.themes.iter().cloned().collect();
-                themes.extend(f.themes.iter().cloned());
+                let themes: HashSet<String> = profiled.profile.themes.iter().cloned().collect();
+                let own = SeedSearch::new(d);
                 Some(PoolEntry {
                     profile: profiled.profile,
                     sources: f.flags,
                     base_themes: themes.clone(),
                     themes,
                     facets_known: true,
+                    tmdb: Some(TmdbFit {
+                        keywords: seed_keywords.fit(own.keywords),
+                        same_language: own.language == search.language,
+                        same_collection: search.collection.is_some()
+                            && own.collection == search.collection,
+                    }),
                     item: T::from_details(d)?,
                 })
             })
@@ -535,17 +688,34 @@ impl TmdbProvider {
     }
 }
 
-/// The list of best-known titles with any of these keywords (shared by
-/// "More Like This" and [`TmdbProvider::known_theme_titles`], so both use one
-/// cache entry).
-pub(crate) fn theme_list_url(kind: Kind, keyword_ids: &[u64]) -> String {
+/// The best-known titles with one keyword. The vote floor leaves out entries
+/// nobody watched, so the number of titles says how rare the keyword is.
+fn keyword_url(kind: Kind, id: u64) -> String {
     urls::discover(
         kind,
         &urls::Discover {
             page: 1,
-            with_keywords: keyword_ids.to_vec(),
+            with_keywords: vec![id],
             sort: "vote_count.desc",
+            vote_count_gte: Some(match kind {
+                Kind::Movie => 20,
+                Kind::Tv => 10,
+            }),
             ..urls::Discover::default()
         },
     )
+}
+
+/// What `set` finishes by `deadline`. The rest goes on in the background, so
+/// its answers are saved for the next time.
+async fn collect_until<T: Send + 'static>(
+    mut set: tokio::task::JoinSet<T>,
+    deadline: tokio::time::Instant,
+) -> Vec<T> {
+    let mut done = Vec::with_capacity(set.len());
+    while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, set.join_next()).await {
+        done.extend(joined.ok());
+    }
+    set.detach_all();
+    done
 }

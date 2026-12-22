@@ -849,8 +849,7 @@ pub(crate) fn keyword_keys<'a>(
 }
 
 /// The seed's themes from its TMDB keywords plus the word list, strongest
-/// first. A theme's `qids` hold the keyword handles (`kw:<id>`) that find
-/// more titles with it.
+/// first.
 pub(crate) fn seed_themes_from_keywords<'a>(
     keywords: impl IntoIterator<Item = (u64, &'a str)>,
     title: &str,
@@ -859,15 +858,7 @@ pub(crate) fn seed_themes_from_keywords<'a>(
     let mut by_key: Vec<SeedTheme> = Vec::new();
     for (id, name) in keywords {
         if let Some((key, weight)) = keyword_theme(id, name) {
-            // A broad subject ("revenge") still scores, but its keyword list is
-            // every popular film with it (Iron Man 2 and The Beekeeper for Dune:
-            // Part Two), so it never fetches titles, as in Legacy mode.
-            let handles = if GENERIC_SUBJECTS.contains(&key.as_str()) {
-                Vec::new()
-            } else {
-                vec![format!("{KEYWORD_PREFIX}{id}")]
-            };
-            push_theme(&mut by_key, key, weight, handles);
+            push_theme(&mut by_key, key, weight, Vec::new());
         }
     }
     for c in text_concepts(title, description) {
@@ -880,14 +871,6 @@ pub(crate) fn seed_themes_from_keywords<'a>(
     }
     by_key.sort_by(|a, b| b.weight.total_cmp(&a.weight));
     by_key
-}
-
-/// TMDB keyword ids among a theme's search handles.
-pub(crate) fn keyword_ids(handles: &[String]) -> Vec<u64> {
-    handles
-        .iter()
-        .filter_map(|h| h.strip_prefix(KEYWORD_PREFIX)?.parse().ok())
-        .collect()
 }
 
 /// Seed themes worth a Wikidata search for more titles: concepts and niche
@@ -1185,32 +1168,7 @@ mod tests {
             None,
         );
         assert_eq!(seed[0].key, "vampire");
-        assert_eq!(keyword_ids(&seed[0].qids), vec![1]);
-        assert!(
-            search_themes(&seed).iter().all(|t| t.key != "kw:2"),
-            "niche keywords are not searched"
-        );
         assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
         assert_eq!(qids_of_key("Q5"), ["Q5"]);
-    }
-
-    #[test]
-    fn a_broad_keyword_scores_but_fetches_no_titles() {
-        let seed = seed_themes_from_keywords(
-            [(9748, "revenge"), (1, "vampire hunter")],
-            "Dune: Part Two",
-            Some("Paul Atreides on a path of revenge."),
-        );
-        let Some(revenge) = seed.iter().find(|t| t.key == "revenge") else {
-            panic!("revenge is a seed theme: {seed:?}");
-        };
-        assert!(revenge.weight > 0.0, "it still counts as a shared theme");
-        assert!(keyword_ids(&revenge.qids).is_empty());
-        let searched: Vec<&str> = search_themes(&seed)
-            .iter()
-            .map(|t| t.key.as_str())
-            .collect();
-        assert!(!searched.contains(&"revenge"), "{searched:?}");
-        assert!(searched.contains(&"vampire"), "{searched:?}");
     }
 }

@@ -7,6 +7,7 @@
 use crate::similar::{TitleProfile, franchise_stem, genre_weight, same_franchise};
 use crate::themes::is_concept_key;
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 /// 64-bit FNV-1a hash of a normalized lowercase key for fast sorted-merge checks.
 #[inline]
@@ -62,6 +63,8 @@ pub struct NormalizedTitle {
     /// Sorted unique theme keys (concepts + niche ids).
     pub themes: Vec<String>,
     theme_hashes: Vec<(u64, f32)>,
+    /// Added theme weights once they count by rarity ([`Self::weigh_themes`]).
+    theme_mass: Option<f32>,
     /// Whether the title is animated.
     pub is_animation: bool,
     /// Whether the title is a documentary.
@@ -115,8 +118,24 @@ impl NormalizedTitle {
             countries,
             stem: franchise_stem(&p.title),
             theme_hashes,
+            theme_mass: None,
             themes,
         }
+    }
+
+    /// Lets themes count by how telling they are (`weights`, 0 to 1 by theme
+    /// key), so sharing a rare subject says more than sharing a common one.
+    #[must_use]
+    pub fn weigh_themes(mut self, weights: &HashMap<String, f32>) -> Self {
+        self.theme_hashes = self
+            .themes
+            .iter()
+            .map(|t| (fnv64(t), weights.get(t).copied().unwrap_or(0.8)))
+            .filter(|(_, w)| *w > 0.0)
+            .collect();
+        self.theme_hashes.sort_unstable_by_key(|(h, _)| *h);
+        self.theme_mass = Some(self.theme_hashes.iter().map(|(_, w)| *w).sum());
+        self
     }
 
     /// True if `self` and `other` share at least one director/creator.
@@ -224,6 +243,9 @@ pub struct PairMatch {
     pub shared_cast: usize,
     /// Weighted sum of shared theme keys (concept 1.0, niche id 0.5), capped at 2.0.
     pub shared_themes: f32,
+    /// How alike the themes are as a whole, 0 to 1, when both titles count
+    /// them by rarity ([`NormalizedTitle::weigh_themes`]).
+    pub theme_fit: Option<f32>,
     /// Number of shared production countries.
     pub shared_countries: usize,
     /// True when franchise stems match and at least one genre overlaps.
@@ -313,7 +335,15 @@ pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
     let shared_makers = shared_count_u64(&a.maker_hashes, &b.maker_hashes);
     let shared_writers = shared_count_u64(&a.writer_hashes, &b.writer_hashes);
     let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes);
-    let shared_themes = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes).min(2.0);
+    let shared_themes = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes);
+    let theme_fit = a.theme_mass.zip(b.theme_mass).map(|(ma, mb)| {
+        let norm = (ma * mb).sqrt();
+        if norm > 0.0 {
+            (shared_themes / norm).min(1.0)
+        } else {
+            0.0
+        }
+    });
     let shared_countries = shared_count_u64(&a.country_hashes, &b.country_hashes);
     let franchise = genre_overlap > 0.0 && same_franchise(&a.stem, &b.stem);
     PairMatch {
@@ -321,7 +351,8 @@ pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
         shared_makers,
         shared_writers,
         shared_cast,
-        shared_themes,
+        shared_themes: shared_themes.min(2.0),
+        theme_fit,
         shared_countries,
         same_franchise: franchise,
         animation_mismatch: a.is_animation != b.is_animation,
@@ -399,5 +430,24 @@ mod tests {
         let anim_m = match_titles(&a, &anim);
         assert!(anim_m.animation_mismatch);
         assert!((anim_m.format_factor(0.3, 0.2) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_rare_shared_theme_says_more_than_a_common_one() {
+        let themed = |id: &str, themes: &[&str]| {
+            let mut p = profile(id, &["Drama"]);
+            p.themes = themes.iter().map(|t| (*t).to_owned()).collect();
+            NormalizedTitle::from_profile(&p)
+        };
+        let weights = HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.2)]);
+        let seed = themed("A", &["kw:1", "kw:2"]).weigh_themes(&weights);
+        let rare = themed("B", &["kw:1"]).weigh_themes(&weights);
+        let common = themed("C", &["kw:2"]).weigh_themes(&weights);
+        let fit = |o: &NormalizedTitle| match_titles(&seed, o).theme_fit.unwrap_or_default();
+        assert!(fit(&rare) > 1.5 * fit(&common));
+        assert!((fit(&seed) - 1.0).abs() < 1e-5);
+        // Unweighed titles (Cinemeta) keep counting themes by kind.
+        let plain = themed("A", &["kw:1", "kw:2"]);
+        assert_eq!(match_titles(&plain, &plain).theme_fit, None);
     }
 }

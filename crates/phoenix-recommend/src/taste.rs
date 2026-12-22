@@ -606,6 +606,9 @@ pub struct TasteProfile {
     /// Theme preference: share of positive engagement on titles with the theme
     /// (0–1, see the module header).
     pub themes: HashMap<String, f32>,
+    /// How telling each theme is, 0 to 1 (`CatalogClient::theme_weights`).
+    /// Empty when the source can't say; every theme then counts by kind.
+    pub theme_weights: HashMap<String, f32>,
     /// Production-country share of positive engagement (0–1).
     pub countries: HashMap<String, f32>,
     /// Weighted mean release year of liked titles.

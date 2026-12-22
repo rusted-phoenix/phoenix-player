@@ -20,6 +20,12 @@ Phoenix ranks recommendations on the device. Catalog requests still fetch
 titles and ranking metadata, including TMDB keywords or Wikidata themes
 in Cinemeta mode.
 
+With TMDB, one list per keyword (`/discover/{movie|tv}?with_keywords=<id>`, most votes
+first, at least 20 votes for movies and 10 for series) finds titles on the same subject.
+Its `total_results` says how rare the keyword is. TMDB also tags moods ("hopeful"),
+places and production facts ("sequel") as keywords. Phoenix counts the first two
+less and ignores the last.
+
 Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
 real APIs; titles, release names and hashes are replaced with open films (Sintel) or
 made-up ones.

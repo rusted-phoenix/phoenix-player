@@ -111,6 +111,20 @@ struct ItemSim {
     plot_link: bool,
 }
 
+/// Themes this alike link two titles, when themes count by rarity.
+const LINKING_THEME_FIT: f32 = 0.15;
+
+/// What shared themes add to a similarity; `part` of them (0 to 1) counts.
+fn theme_term(pair: &PairMatch, part: f32) -> f32 {
+    match pair.theme_fit {
+        Some(fit) => 0.5 * (fit * part).sqrt(),
+        None => {
+            let shared = (pair.shared_themes * part).min(2.0);
+            0.36 * shared.min(1.0) + 0.18 * (shared - 1.0).max(0.0)
+        }
+    }
+}
+
 /// Content similarity of two pre-normalized titles weighted consistently by
 /// `SignalWeights`: genres, makers, cast, writers, franchise, themes, with
 /// fixed structural format-mismatch guards.
@@ -136,9 +150,12 @@ fn item_similarity_norm(a: &NormalizedTitle, b: &NormalizedTitle, w: SignalWeigh
     if pair.same_franchise {
         s += 0.25;
     }
-    s += w.themes
-        * (0.36 * pair.shared_themes.min(1.0) + 0.18 * (pair.shared_themes - 1.0).max(0.0));
-    let theme_link = w.themes > 0.0 && pair.shared_themes >= 1.0;
+    s += w.themes * theme_term(&pair, 1.0);
+    let theme_link = w.themes > 0.0
+        && match pair.theme_fit {
+            Some(fit) => fit >= LINKING_THEME_FIT,
+            None => pair.shared_themes >= 1.0,
+        };
     let maker_link = w.makers > 0.0 && (pair.shared_makers > 0 || pair.shared_writers > 0);
     // A lone shared actor with zero genre overlap is a cameo, not a substantive link.
     let cast_link = w.cast > 0.0 && (shared_cast >= 2 || (shared_cast == 1 && genre > 0.0));
@@ -323,13 +340,19 @@ fn independent_support<'a>(
         }
         if w.themes > 0.0 && sim.pair.shared_themes > 0.0 {
             let mut new_theme_weight = 0.0_f32;
+            let mut all_theme_weight = 0.0_f32;
             cand_norm.for_each_shared_theme(l_norm, |h, weight| {
+                all_theme_weight += weight;
                 if !scratch.used_themes.contains(&h) {
                     new_theme_weight += weight;
                 }
             });
+            if new_theme_weight > 0.0 && sim.pair.theme_fit.is_some() {
+                novel_specific +=
+                    w.themes * theme_term(&sim.pair, new_theme_weight / all_theme_weight);
+            }
             let new_theme_weight = new_theme_weight.min(2.0);
-            if new_theme_weight > 0.0 {
+            if new_theme_weight > 0.0 && sim.pair.theme_fit.is_none() {
                 novel_specific += w.themes
                     * (0.36 * new_theme_weight.min(1.0) + 0.18 * (new_theme_weight - 1.0).max(0.0));
             }
@@ -582,6 +605,16 @@ impl<'a> ExtraAnchorIndex<'a> {
     }
 }
 
+/// `p` ready to compare, its themes counted as `taste` counts them.
+fn normalized(taste: &TasteProfile, p: &TitleProfile) -> NormalizedTitle {
+    let n = NormalizedTitle::from_profile(p);
+    if taste.theme_weights.is_empty() {
+        n
+    } else {
+        n.weigh_themes(&taste.theme_weights)
+    }
+}
+
 /// Scores one candidate; `None` if it must not be recommended.
 #[allow(clippy::too_many_arguments)]
 fn score_one<'a, P: Borrow<TitleProfile>, T>(
@@ -608,7 +641,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         return None;
     }
 
-    let norm = NormalizedTitle::from_profile(p);
+    let norm = normalized(taste, p);
     if norm.genres.is_empty() {
         return None;
     }
@@ -673,7 +706,14 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     let theme_sum: f32 = norm
         .themes
         .iter()
-        .map(|k| taste.themes.get(k).copied().unwrap_or(0.0))
+        .map(|k| {
+            let telling = if taste.theme_weights.is_empty() {
+                1.0
+            } else {
+                taste.theme_weights.get(k).copied().unwrap_or(0.8)
+            };
+            telling * taste.themes.get(k).copied().unwrap_or(0.0)
+        })
         .sum();
     let w = taste.weights;
     let theme_fit = w.themes * saturate(theme_sum, 0.35);
@@ -1049,12 +1089,12 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
     let liked_norms: Vec<NormalizedTitle> = taste
         .liked
         .iter()
-        .map(|l| NormalizedTitle::from_profile(&l.profile))
+        .map(|l| normalized(taste, &l.profile))
         .collect();
     let extra_norms: Vec<NormalizedTitle> = taste
         .extra_anchors
         .iter()
-        .map(|l| NormalizedTitle::from_profile(&l.profile))
+        .map(|l| normalized(taste, &l.profile))
         .collect();
     let extra = ExtraAnchorIndex::build(&taste.extra_anchors, &extra_norms, taste.weights);
     let mut seen_mark = vec![0u32; extra.anchors.len()];
@@ -1395,6 +1435,28 @@ mod tests {
         );
         assert_eq!(ids(&ranked)[0], "blade-runner");
         assert!(!ids(&ranked).contains(&"dune"));
+    }
+
+    #[test]
+    fn a_rare_shared_subject_beats_a_common_one() {
+        let subject = |id: &str, themes: &[&str]| {
+            let mut p = prof(id, &["Drama"], 7.5);
+            p.themes = themes.iter().map(|t| (*t).to_owned()).collect();
+            p
+        };
+        let liked = subject("liked", &["kw:1", "kw:2"]);
+        let mut taste = TasteProfile::learn(
+            &[(watched("liked", "Liked"), liked)],
+            ContentKind::Movie,
+            NOW,
+        );
+        // "common" is better known, so only the subject can put "rare" first.
+        let mut common = subject("common", &["kw:2"]);
+        common.popularity = Some(4.0);
+        let pool = vec![(common, ()), (subject("rare", &["kw:1"]), ())];
+        assert_eq!(ids(&rank(&taste, pool.clone(), 2))[0], "common");
+        taste.theme_weights = HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.15)]);
+        assert_eq!(ids(&rank(&taste, pool, 2))[0], "rare");
     }
 
     #[test]

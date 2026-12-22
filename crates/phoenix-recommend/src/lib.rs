@@ -6,14 +6,15 @@
 //! - [`taste`]: turns the history into a [`TasteProfile`] (what, how much, how recently).
 //! - [`rank`]: scores catalog candidates against it, explains each pick, diversifies.
 //! - [`Recommender`]: gathers candidates from the catalog (the user's top genres,
-//!   favourite directors/creators and actors, top franchise, popular titles, and the
-//!   best-known titles of their favourite themes when this device already has those
-//!   lists), with an in-memory `Arc`-backed cache so recomputing after every favourite
+//!   favourite directors/creators and actors, top franchise, popular titles, and
+//!   titles that share their favourites' subjects), with an in-memory `Arc`-backed cache so recomputing after every favourite
 //!   toggle is cheap.
 //!
-//! Themes come only from what the device already knows
-//! (`CatalogClient::attach_known_themes`, `known_theme_titles`): picks never ask
-//! Wikidata anything, so it never learns the user's history.
+//! With TMDB, `CatalogClient::taste_titles` searches the keywords of the strongest
+//! favourites; TMDB already serves those titles' details. With Cinemeta, themes come
+//! only from what the device already knows (`CatalogClient::attach_known_themes`,
+//! `known_theme_titles`): picks never ask Wikidata anything, so it never learns the
+//! user's history.
 //!
 //! Weights and their rationale are documented in the module headers.
 
@@ -413,6 +414,8 @@ pub struct PreviewSnapshot {
     /// History ids known to be unavailable (negative-cached) at snapshot time.
     unavailable: HashSet<String>,
     candidates: Vec<(TitleProfile, Title)>,
+    /// How telling each theme was when the candidates were gathered.
+    theme_weights: HashMap<String, f32>,
 }
 
 /// A preview ranking and how much of the history it could use.
@@ -443,6 +446,7 @@ impl PreviewSnapshot {
             profiles: HashMap::new(),
             unavailable: HashSet::new(),
             candidates: Vec::new(),
+            theme_weights: HashMap::new(),
         }
     }
 
@@ -477,7 +481,7 @@ impl PreviewSnapshot {
         }
         let profiled_n = profiled.len();
         let pending_n = eligible_n.saturating_sub(profiled_n + unavailable_n);
-        let taste = personal_taste(
+        let mut taste = personal_taste(
             &profiled,
             &self.history,
             self.kind,
@@ -485,6 +489,7 @@ impl PreviewSnapshot {
             self.activity.clone(),
             settings,
         );
+        taste.theme_weights.clone_from(&self.theme_weights);
         let picks = if taste.is_empty() {
             Vec::new()
         } else {
@@ -1152,6 +1157,13 @@ impl Recommender {
                 .collect(),
         )
         .await;
+        let theme_weights = self.catalog.theme_weights(
+            kind,
+            profiles
+                .values()
+                .chain(candidates.iter().map(|(p, _)| p))
+                .flat_map(|p| &p.themes),
+        );
         let snapshot = PreviewSnapshot {
             kind,
             generation,
@@ -1161,6 +1173,7 @@ impl Recommender {
             profiles,
             unavailable,
             candidates,
+            theme_weights,
         };
         let ranked = snapshot.rank(settings, limit);
         (ranked.picks, snapshot)
@@ -1193,6 +1206,7 @@ impl Recommender {
             profiles: HashMap::new(),
             unavailable: HashSet::new(),
             candidates: Vec::new(),
+            theme_weights: HashMap::new(),
         });
         // Profiles of every other history title this device has cached, so a
         // draft that stops ignoring a title can still use it (never fetched).
@@ -1258,7 +1272,7 @@ impl Recommender {
         } else {
             Vec::new()
         };
-        let taste = personal_taste(&profiled, history, kind, now_unix, activity, settings);
+        let mut taste = personal_taste(&profiled, history, kind, now_unix, activity, settings);
         if taste.is_empty() {
             let snapshot = capture.then(|| PreviewSnapshot {
                 kind,
@@ -1272,6 +1286,7 @@ impl Recommender {
                     .collect(),
                 unavailable: HashSet::new(),
                 candidates: Vec::new(),
+                theme_weights: HashMap::new(),
             });
             return (Vec::new(), snapshot);
         }
@@ -1347,20 +1362,33 @@ impl Recommender {
         } else {
             Vec::new()
         };
-        let (pages, theme_lists) =
-            tokio::join!(self.listings(kind, sources, &taste.seen, limit), async {
+        let favourites: Vec<String> = if settings.weights.themes > 0.0 {
+            taste
+                .liked
+                .iter()
+                .map(|l| l.profile.imdb_id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (pages, theme_lists, subject_hits) = tokio::join!(
+            self.listings(kind, sources, &taste.seen, limit),
+            async {
                 let mut lists = Vec::with_capacity(themes.len());
                 for t in &themes {
                     lists.push((t.clone(), self.catalog.known_theme_titles(kind, t).await));
                 }
                 lists
-            });
+            },
+            self.catalog.taste_titles(kind, &favourites, &taste.seen)
+        );
 
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
         let mut unavailable = HashSet::new();
         let mut unique: Vec<_> = pages
             .iter()
             .flat_map(|p| p.iter())
+            .chain(&subject_hits)
             .filter(|p| {
                 p.is_rich()
                     && p.title.kind() == kind
@@ -1437,6 +1465,14 @@ impl Recommender {
             .into_iter()
             .chain(enriched.iter().map(|(p, t)| (p, *t)))
             .collect();
+        taste.theme_weights = self.catalog.theme_weights(
+            kind,
+            profiled
+                .iter()
+                .map(|(_, p)| p)
+                .chain(candidates.iter().map(|(p, _)| *p))
+                .flat_map(|p| &p.themes),
+        );
         tracing::debug!(
             ?kind,
             pool = candidates.len(),
@@ -1472,6 +1508,7 @@ impl Recommender {
                 .collect(),
             unavailable: HashSet::new(),
             candidates: snapshot_candidates,
+            theme_weights: taste.theme_weights.clone(),
         });
         let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()
@@ -1586,7 +1623,7 @@ impl Recommender {
         let profiled = self
             .history_profiles(&taste_history, ContentKind::Movie, now_unix, settings)
             .await;
-        let taste = personal_taste(
+        let mut taste = personal_taste(
             &profiled,
             history,
             ContentKind::Movie,
@@ -1608,6 +1645,14 @@ impl Recommender {
             .catalog
             .hidden_gem_candidates(&top_genres, &exclude, now_unix, limit)
             .await;
+        taste.theme_weights = self.catalog.theme_weights(
+            ContentKind::Movie,
+            profiled
+                .iter()
+                .map(|(_, p)| p)
+                .chain(candidates.iter().map(|(p, _)| p))
+                .flat_map(|p| &p.themes),
+        );
         Self::rank_hidden_gems(&taste, candidates, limit, soft_avoid)
     }
 

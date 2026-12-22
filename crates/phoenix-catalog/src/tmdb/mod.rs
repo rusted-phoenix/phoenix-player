@@ -8,6 +8,7 @@
 //! IMDb id for are left out.
 
 mod collections;
+mod keywords;
 mod lists;
 pub(crate) mod map;
 mod rows;
@@ -104,8 +105,12 @@ pub(crate) struct TmdbProvider {
     rejected: AtomicBool,
     /// IMDb id → TMDB kind and id (learned from details and `/find`).
     ids: Mutex<HashMap<String, (Kind, u64)>>,
-    /// Curated theme key → TMDB keyword ids seen for it (theme lists).
+    /// Curated theme key → TMDB keyword ids seen for it.
     theme_keywords: Mutex<HashMap<String, Vec<u64>>>,
+    /// Keyword id → how much this kind of keyword says (`keywords::relevance`).
+    keyword_relevance: Mutex<HashMap<u64, f32>>,
+    /// How many known titles have a keyword, from its list.
+    keyword_titles: Mutex<HashMap<(Kind, u64), u32>>,
     /// Built "More Like This" pools (movies).
     pub(crate) movie_pools: PoolCache<Movie>,
     /// Built "More Like This" pools (shows).
@@ -149,6 +154,8 @@ impl TmdbProvider {
             rejected: AtomicBool::new(false),
             ids: Mutex::new(HashMap::new()),
             theme_keywords: Mutex::new(HashMap::new()),
+            keyword_relevance: Mutex::new(HashMap::new()),
+            keyword_titles: Mutex::new(HashMap::new()),
             movie_pools: PoolCache::default(),
             show_pools: PoolCache::default(),
         }
@@ -267,11 +274,18 @@ impl TmdbProvider {
     }
 
     /// Learns which keyword ids stand for which curated themes.
-    fn learn_keywords(&self, keywords: &[api::Keyword]) {
+    fn learn_keywords(&self, list: &[api::Keyword]) {
         let Ok(mut g) = self.theme_keywords.lock() else {
             return;
         };
-        for k in keywords {
+        if let Ok(mut names) = self.keyword_relevance.lock() {
+            for k in list {
+                names
+                    .entry(k.id)
+                    .or_insert_with(|| keywords::relevance(&k.name));
+            }
+        }
+        for k in list {
             if let Some((key, _)) = themes::keyword_theme(k.id, &k.name)
                 && themes::is_concept_key(&key)
             {
@@ -283,19 +297,42 @@ impl TmdbProvider {
         }
     }
 
-    /// Keyword ids for a theme key (`kw:<id>` or a curated concept seen before).
-    pub(crate) fn keyword_ids_for(&self, key: &str) -> Vec<u64> {
-        if let Some(id) = key
-            .strip_prefix(themes::KEYWORD_PREFIX)
-            .and_then(|n| n.parse().ok())
-        {
-            return vec![id];
-        }
-        self.theme_keywords
-            .lock()
-            .ok()
-            .and_then(|g| g.get(key).cloned())
-            .unwrap_or_default()
+    /// How telling each theme of `keys` is, 0 to 1: rare subjects most, moods
+    /// and places less. Uses what this run has seen; nothing is looked up.
+    pub(crate) fn theme_weights<'a>(
+        &self,
+        kind: Kind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> HashMap<String, f32> {
+        let (Ok(concepts), Ok(names), Ok(titles)) = (
+            self.theme_keywords.lock(),
+            self.keyword_relevance.lock(),
+            self.keyword_titles.lock(),
+        ) else {
+            return HashMap::new();
+        };
+        let weight = |id: u64| {
+            keywords::telling(
+                kind,
+                names.get(&id).copied().unwrap_or(1.0),
+                titles.get(&(kind, id)).copied(),
+            )
+        };
+        keys.map(|key| {
+            let one = key
+                .strip_prefix(themes::KEYWORD_PREFIX)
+                .and_then(|n| n.parse().ok());
+            let w = match one {
+                Some(id) => weight(id),
+                // A concept is as common as its most common keyword.
+                None => concepts
+                    .get(key)
+                    .and_then(|ids| ids.iter().map(|id| weight(*id)).min_by(f32::total_cmp))
+                    .unwrap_or_else(|| keywords::telling(kind, 1.0, None)),
+            };
+            (key.clone(), w)
+        })
+        .collect()
     }
 
     /// The TMDB id of an IMDb id (`/find`, cached).
@@ -827,6 +864,148 @@ mod tests {
         assert!(
             !ids.contains(&"tt0000001"),
             "the seed itself is never similar"
+        );
+    }
+
+    /// A movie with these `(id, name)` keywords and genre ids.
+    fn tagged(id: u64, votes: u32, genres: &[u32], keywords: &[(u64, &str)]) -> String {
+        let kw: Vec<String> = keywords
+            .iter()
+            .map(|(id, name)| format!(r#"{{"id":{id},"name":"{name}"}}"#))
+            .collect();
+        let genres: Vec<String> = genres
+            .iter()
+            .map(|g| {
+                format!(
+                    r#"{{"id":{g},"name":"{}"}}"#,
+                    if *g == 18 { "Drama" } else { "Action" }
+                )
+            })
+            .collect();
+        format!(
+            r#"{{"id":{id},"imdb_id":"tt{id:07}","title":"Film {id}","original_language":"en",
+            "release_date":"2015-01-01","genres":[{}],"vote_average":7.0,"vote_count":{votes},
+            "popularity":10.0,"keywords":{{"keywords":[{}]}},"credits":{{"cast":[],"crew":[]}}}}"#,
+            genres.join(","),
+            kw.join(",")
+        )
+    }
+
+    /// A list of `(id, votes, genre)` rows out of `total` titles.
+    fn listed(total: u32, rows: &[(u64, u32, u32)]) -> String {
+        let rows: Vec<String> = rows
+            .iter()
+            .map(|(id, votes, g)| {
+                format!(r#"{{"id":{id},"genre_ids":[{g}],"vote_count":{votes}}}"#)
+            })
+            .collect();
+        format!(
+            r#"{{"page":1,"total_pages":1,"total_results":{total},"results":[{}]}}"#,
+            rows.join(",")
+        )
+    }
+
+    /// A film about a stage actor that mentions superheroes in passing (1),
+    /// one that shares its real subjects (2), superhero hits (3 to 5).
+    async fn stage_actor() -> (Arc<TmdbProvider>, Arc<Canned>) {
+        let hero = (30, "superhero");
+        let stage = [(10, "stage play"), (20, "aging actor"), hero];
+        let seed = tagged(1, 9000, &[18], &stage);
+        let close = tagged(2, 300, &[18], &stage[..2]);
+        let hits: Vec<String> = (3..6)
+            .map(|id| tagged(id, 30_000, &[28], &[hero]))
+            .collect();
+        provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/movie/2?", 200, &close),
+            ("/3/movie/3?", 200, &hits[0]),
+            ("/3/movie/4?", 200, &hits[1]),
+            ("/3/movie/5?", 200, &hits[2]),
+            (
+                "~/3/discover/movie with_keywords=10",
+                200,
+                &listed(90, &[(1, 9000, 18), (2, 300, 18)]),
+            ),
+            (
+                "~/3/discover/movie with_keywords=20",
+                200,
+                &listed(25, &[(2, 300, 18)]),
+            ),
+            (
+                "~/3/discover/movie with_keywords=30",
+                200,
+                &listed(700, &[(3, 30_000, 28), (4, 30_000, 28), (5, 30_000, 28)]),
+            ),
+            (
+                "/3/discover/movie",
+                200,
+                &listed(3, &[(3, 30_000, 18), (4, 30_000, 18), (5, 30_000, 18)]),
+            ),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await
+    }
+
+    #[tokio::test]
+    async fn more_like_this_follows_the_real_subject_not_a_word_in_passing() {
+        let (p, _) = stage_actor().await;
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                4,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids.first(), Some(&"tt0000002"), "{ids:?}");
+    }
+
+    #[tokio::test]
+    async fn taste_titles_search_a_favourites_subjects_and_leave_out_seen_titles() {
+        let (p, canned) = stage_actor().await;
+        let liked = ["tt0000001".to_owned()];
+        let mut seen: std::collections::HashSet<String> = liked.iter().cloned().collect();
+        let ids = |v: Vec<crate::ProfiledTitle>| -> Vec<String> {
+            v.into_iter().map(|p| p.profile.imdb_id).collect()
+        };
+        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &seen).await);
+        assert_eq!(
+            found.first().map(String::as_str),
+            Some("tt0000002"),
+            "{found:?}"
+        );
+        assert!(!found.contains(&"tt0000001".to_owned()), "{found:?}");
+        let asked = canned.asked.lock().unwrap().clone();
+        assert!(
+            asked.iter().all(|a| !a.contains("/recommendations")),
+            "{asked:?}"
+        );
+
+        // Rare subjects now weigh more than common ones in the ranking.
+        let keys = ["kw:20".to_owned(), "superhero".to_owned()];
+        let w = p.theme_weights(Kind::Movie, keys.iter());
+        assert!(w["kw:20"] > 1.3 * w["superhero"], "{w:?}");
+
+        seen.insert("tt0000002".into());
+        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &seen).await);
+        assert!(!found.contains(&"tt0000002".to_owned()), "{found:?}");
+        assert!(
+            p.taste_titles(ContentKind::Movie, &[], &seen)
+                .await
+                .is_empty()
         );
     }
 

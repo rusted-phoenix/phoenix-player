@@ -222,6 +222,7 @@ fn report() -> String {
                 profile: c.profile(),
                 sources: *sources,
                 themes: c.themes.iter().map(|k| (*k).to_owned()).collect(),
+                tmdb: None,
                 item: c.id.to_owned(),
             })
             .collect();
@@ -341,6 +342,7 @@ fn tmdb_recs_source_bit_adds_no_unearned_scoring_bonus() {
                     Candidate {
                         themes: p.themes.iter().cloned().collect(),
                         sources: *src | extra_flag,
+                        tmdb: None,
                         item: p.imdb_id.clone(),
                         profile: p,
                     }

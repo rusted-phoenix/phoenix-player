@@ -971,6 +971,8 @@ pub(crate) struct PoolEntry<T> {
     pub(crate) themes: HashSet<String>,
     /// Whether its Wikidata facets were known when `themes` was made.
     pub(crate) facets_known: bool,
+    /// What only TMDB knows about it; `None` with Cinemeta.
+    pub(crate) tmdb: Option<similar::TmdbFit>,
     pub(crate) item: T,
 }
 
@@ -1224,6 +1226,7 @@ pub(crate) fn rank_pool<T: Clone>(
             profile: e.profile.clone(),
             sources: e.sources,
             themes: e.themes.clone(),
+            tmdb: e.tmdb,
             item: i,
         })
         .collect();
@@ -1485,6 +1488,7 @@ async fn build_pool<T: Send + 'static>(
                 base_themes,
                 themes,
                 facets_known: facets.is_some(),
+                tmdb: None,
                 item,
             })
         })
@@ -1753,6 +1757,7 @@ mod tests {
             base_themes: HashSet::new(),
             themes: HashSet::new(),
             facets_known: true,
+            tmdb: None,
             item: id.to_owned(),
         }
     }

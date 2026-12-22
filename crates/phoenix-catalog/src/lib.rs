@@ -880,8 +880,9 @@ impl CatalogClient {
     /// holds it), only if this device already has that list; never fetched
     /// here. Empty otherwise.
     pub async fn known_theme_titles(&self, kind: ContentKind, key: &str) -> Vec<String> {
-        if let Some(t) = self.active_tmdb() {
-            return t.known_theme_titles(kind, key).await;
+        // `taste_titles` searches with TMDB.
+        if self.active_tmdb().is_some() {
+            return Vec::new();
         }
         let ctx = wikidata::Ctx {
             http: self.http.clone(),
@@ -894,6 +895,34 @@ impl CatalogClient {
             ContentKind::Show => "series",
         };
         wikidata::cached_titles_with(&ctx, &themes::qids_of_key(key), kind).await
+    }
+
+    /// Titles that share the most distinctive subjects with the ones a viewer
+    /// likes (`anchors`, IMDb ids, favourites first), without `seen`. TMDB
+    /// only, which is asked for the subjects; empty with Cinemeta.
+    pub async fn taste_titles(
+        &self,
+        kind: ContentKind,
+        anchors: &[String],
+        seen: &std::collections::HashSet<String>,
+    ) -> Vec<ProfiledTitle> {
+        match self.active_tmdb() {
+            Some(t) => t.taste_titles(kind, anchors, seen).await,
+            None => Vec::new(),
+        }
+    }
+
+    /// How telling each of these themes is, 0 to 1: a rare subject says more
+    /// about a taste than a common one. Empty with Cinemeta, where themes count
+    /// by kind instead. Looks nothing up.
+    pub fn theme_weights<'a>(
+        &self,
+        kind: ContentKind,
+        keys: impl Iterator<Item = &'a String>,
+    ) -> std::collections::HashMap<String, f32> {
+        self.active_tmdb().map_or_else(Default::default, |t| {
+            t.theme_weights(tmdb::kind_of(kind), keys)
+        })
     }
 
     /// Looks up, in the background, the themes of titles the user is looking

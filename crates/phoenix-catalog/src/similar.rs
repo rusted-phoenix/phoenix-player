@@ -83,6 +83,72 @@ pub struct TitleProfile {
     pub themes: Vec<String>,
 }
 
+/// How a candidate compares with the seed on facts only TMDB has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TmdbFit {
+    /// Shared keywords by rarity, 0 (none) to 1 (the same set).
+    pub keywords: f32,
+    /// Made in the same language.
+    pub same_language: bool,
+    /// Part of the same film collection.
+    pub same_collection: bool,
+}
+
+/// Score of a candidate found with TMDB. Checked against what TMDB's audience
+/// watches together: shared keywords, genres and plot tell most, a shared
+/// actor next to nothing.
+fn tmdb_score(
+    fit: TmdbFit,
+    pair: &crate::matching::PairMatch,
+    plot: f32,
+    seed: &TitleProfile,
+    p: &TitleProfile,
+    familiarity: f32,
+) -> f32 {
+    let mut s = 6.0 * fit.keywords.clamp(0.0, 1.0).sqrt() + 3.0 * pair.genre_overlap + 7.0 * plot;
+    for (applies, weight) in [
+        (pair.shared_makers > 0, 0.55),
+        (pair.shared_writers > 0, 0.5),
+        (pair.same_franchise, 1.0),
+        (fit.same_collection, 1.0),
+        (pair.shared_countries > 0, 0.15),
+        (!fit.same_language, -0.7),
+        (pair.animation_mismatch, -0.8),
+        (pair.documentary_mismatch, -2.0),
+        (is_family(seed) != is_family(p), -0.55),
+    ] {
+        if applies {
+            s += weight;
+        }
+    }
+    #[allow(clippy::cast_precision_loss)] // at most 3
+    {
+        s += 0.2 * pair.shared_cast.min(3) as f32;
+    }
+    s += match (seed.year, p.year) {
+        (Some(a), Some(b)) => {
+            let dy = (f32::from(a) - f32::from(b)) / 12.0;
+            0.5 * (-(dy * dy)).exp()
+        }
+        _ => 0.15,
+    };
+    s += match p.rating.filter(|r| (0.0..=10.0).contains(r)) {
+        Some(r) if r < 5.0 => -1.5,
+        Some(r) => 0.8 * ((r - 5.5) / 3.0).clamp(0.0, 1.0),
+        None => -0.5,
+    };
+    if let Some(votes) = p.popularity.filter(|v| v.is_finite() && *v > 0.0) {
+        #[allow(clippy::cast_possible_truncation)] // a small logarithm
+        let known = ((1.0 + votes).ln() / 12.0) as f32;
+        s += 2.0 * (familiarity / 0.8) * known.min(1.0);
+    }
+    s
+}
+
+fn is_family(p: &TitleProfile) -> bool {
+    p.genres.iter().any(|g| g.eq_ignore_ascii_case("family"))
+}
+
 /// A candidate title with the sources that found it and the payload to return.
 #[derive(Debug, Clone)]
 pub(crate) struct Candidate<T> {
@@ -92,6 +158,8 @@ pub(crate) struct Candidate<T> {
     pub sources: u8,
     /// Theme keys (`themes::candidate_keys`).
     pub themes: HashSet<String>,
+    /// What TMDB knows about it and the seed; `None` with Cinemeta.
+    pub tmdb: Option<TmdbFit>,
     /// What the caller gets back (a `Movie`, a `ShowSummary`, …).
     pub item: T,
 }
@@ -312,6 +380,7 @@ pub(crate) fn rank_similar<T>(
         .fold(0.0_f64, f64::max);
     let log_max_pop = (1.0 + max_pop).ln();
 
+    let fam = (0.8 + 0.35 * preferences.familiarity_shift.clamp(-1.0, 1.0)).clamp(0.3, 1.2);
     let mut seen = HashSet::with_capacity(candidates.len());
     let mut scored: Vec<Scored<T>> = Vec::with_capacity(candidates.len());
     for cand in candidates {
@@ -347,7 +416,8 @@ pub(crate) fn rank_similar<T>(
             || shared_writer
             || shared_cast > 0
             || franchise
-            || theme >= themes::THEME_LINK_THRESHOLD;
+            || theme >= themes::THEME_LINK_THRESHOLD
+            || cand.tmdb.is_some_and(|t| t.keywords >= 0.15);
 
         // Relevance gate: no common genre and nothing else in common → noise.
         if genre_sim < 0.15 && !linked {
@@ -408,7 +478,6 @@ pub(crate) fn rank_similar<T>(
         {
             #[allow(clippy::cast_possible_truncation)] // ratio in 0..=1
             let norm = ((1.0 + pop).ln() / log_max_pop) as f32;
-            let fam = (0.8 + 0.35 * preferences.familiarity_shift.clamp(-1.0, 1.0)).clamp(0.3, 1.2);
             s += fam * norm.clamp(0.0, 1.0);
         }
         if pair.shared_countries > 0 {
@@ -418,6 +487,9 @@ pub(crate) fn rank_similar<T>(
         {
             let content_sources = cand.sources & !FROM_TMDB_RECS;
             s += 0.35 * content_sources.count_ones().saturating_sub(1) as f32;
+        }
+        if let Some(fit) = cand.tmdb {
+            s = tmdb_score(fit, &pair, plot, seed, p, fam);
         }
         // Personalize strictly after the seed relevance gate, capped so a
         // favorite genre/person/theme can break ties among relevant matches
@@ -457,7 +529,8 @@ pub(crate) fn rank_similar<T>(
         };
         s += (personal * seed_strength).min(1.65);
         let factor = pair.format_factor(0.3, 0.2);
-        if s > 0.0 {
+        // `tmdb_score` already counts another format against a title.
+        if s > 0.0 && cand.tmdb.is_none() {
             s *= factor;
         }
         let directors: HashSet<String> = cand_norm.makers.into_iter().collect();
@@ -466,7 +539,8 @@ pub(crate) fn rank_similar<T>(
             score: s,
             penalty: 0.0,
             directors,
-            subjects: matched,
+            // Keywords already compare every subject at once.
+            subjects: if cand.tmdb.is_some() { 0 } else { matched },
             weak_rating: rating.is_some_and(|r| r < 5.0),
             sequel: franchise && (shared_dir || shared_cast > 0 || shared_writer),
             id: p.imdb_id.clone(),
@@ -597,6 +671,7 @@ mod tests {
             profile: p,
             sources,
             themes: HashSet::new(),
+            tmdb: None,
             item,
         }
     }

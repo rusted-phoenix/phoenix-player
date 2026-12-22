@@ -20,7 +20,8 @@ also its release notes on GitHub.
 ### Changed
 
 - Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
-- More Like This makes fewer requests to TMDB while keeping personalized ranking.
+- With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films.
+- With TMDB, Top picks searches for titles that share distinctive subjects with your favorites, so more picks fit what you like. A subject few titles share now counts more than a common one.
 - TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
 - With Cinemeta, Featured now follows Popular in the Sort menu.
 

@@ -371,6 +371,9 @@ pub struct MovieDetails {
     /// Title.
     #[serde(default)]
     pub title: String,
+    /// Language code it was made in.
+    #[serde(default)]
+    pub original_language: Option<String>,
     /// Plot.
     #[serde(default)]
     pub overview: Option<String>,
@@ -499,6 +502,9 @@ pub struct TvDetails {
     /// Name.
     #[serde(default)]
     pub name: String,
+    /// Language code it was made in.
+    #[serde(default)]
+    pub original_language: Option<String>,
     /// Plot.
     #[serde(default)]
     pub overview: Option<String>,
