@@ -664,7 +664,10 @@ class _MobileHeroBanner extends ConsumerWidget {
                           radius: PhoenixRadius.sm,
                           blur: true,
                           shadow: false,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          // The narrowest phones need the room for the button beside it.
+                          padding: EdgeInsets.symmetric(
+                            horizontal: MediaQuery.sizeOf(context).width < 360 ? 14 : 20,
+                          ),
                           child: Center(
                             child: Text(
                               context.l10n.details,

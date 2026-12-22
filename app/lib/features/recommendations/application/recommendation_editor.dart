@@ -194,6 +194,12 @@ class RecEditorState {
 
   bool get ready => info != null && draft != null;
 
+  /// There is something to learn from, but Home hasn't found titles to rank yet.
+  bool get previewCold {
+    final p = preview;
+    return p != null && p.candidates == 0 && p.historyConsidered > 0;
+  }
+
   /// The draft differs from what is saved (the revision doesn't count).
   bool get dirty {
     final i = info, d = draft;

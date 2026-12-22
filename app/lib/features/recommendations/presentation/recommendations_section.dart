@@ -623,12 +623,10 @@ class _PreviewPanel extends ConsumerWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  preview != null && preview.candidates == 0 && preview.historyConsidered > 0
-                      ? l.recPreviewCold
-                      : l.recPreviewEmpty,
+                  state.previewCold ? l.recPreviewCold : l.recPreviewEmpty,
                   style: _mutedStyle,
                 ),
-                if (preview != null && preview.candidates == 0 && preview.historyConsidered > 0)
+                if (state.previewCold)
                   TextButton(
                     style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textPrimary),
                     onPressed: () => unawaited(editor.refreshPreview()),

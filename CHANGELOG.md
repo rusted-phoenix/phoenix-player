@@ -42,6 +42,7 @@ also its release notes on GitHub.
 - On Android TV, discarding recommendation changes now closes Settings without freezing.
 - Retrying a failed playback save no longer counts a first viewing as a rewatch. Launching playback with a valid IMDb ID also saves progress.
 - Playing a fully downloaded title with "Keep sharing downloaded files" off could, rarely, leave its stream stuck paused.
+- On very narrow phones, the buttons on the featured movie no longer run over the edge in Spanish.
 
 ## [1.7.0] - 2026-12-19
 

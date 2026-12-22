@@ -65,6 +65,10 @@ class _FakeApi implements RecommendationApi {
   Completer<void>? applying;
   int expiries = 0;
   String? poster;
+
+  /// Home hasn't found any titles yet, or there is nothing watched either.
+  bool cold = false;
+  bool nothingWatched = false;
   int _handles = 0;
 
   /// When set, previews for these call indices (1-based) wait on the completer.
@@ -102,7 +106,7 @@ class _FakeApi implements RecommendationApi {
     request: request,
     status: status,
     picks: [
-      RecPreviewPick(
+      if (!cold && !nothingWatched) RecPreviewPick(
         movie: MovieItem(
           imdbId: 'tt9000001',
           title: 'Alpha $id',
@@ -119,11 +123,11 @@ class _FakeApi implements RecommendationApi {
     ],
     historySelected: 3,
     historyProfiled: 3,
-    historyConsidered: 5,
+    historyConsidered: nothingWatched ? 0 : 5,
     historyEligible: 4,
     historyUnavailable: 0,
     historyPending: 1,
-    candidates: 10,
+    candidates: cold || nothingWatched ? 0 : 10,
   );
 
   @override
@@ -630,6 +634,34 @@ void main() {
       expect(find.byType(PhoenixNetworkImage), findsNothing);
       expect(api.begins, [(false, false)]);
     });
+  }
+
+  for (final tv in [false, true]) {
+    for (final watched in [false, true]) {
+      testWidgets('an empty preview says why (TV $tv, watched $watched)', (tester) async {
+        final api = _FakeApi()
+          ..cold = watched
+          ..nothingWatched = !watched;
+        await tester.pumpWidget(ProviderScope(
+          overrides: [
+            recommendationApiProvider.overrideWithValue(api),
+            recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: SingleChildScrollView(
+              child: tv ? const TvRecommendationsSection() : const RecommendationsSettingsSection(),
+            )),
+          ),
+        ));
+        await tester.pump();
+        await tester.pump();
+        final l = AppLocalizationsEn();
+        expect(find.text(l.recPreviewCold), watched ? findsOneWidget : findsNothing);
+        expect(find.text(l.recPreviewEmpty), watched ? findsNothing : findsOneWidget);
+      });
+    }
   }
 
   testWidgets('preview posters are decoded at twice the width they are drawn at', (tester) async {

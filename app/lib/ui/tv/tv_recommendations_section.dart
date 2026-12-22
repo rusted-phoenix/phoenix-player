@@ -250,7 +250,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
         const SizedBox(height: 12),
         if (picks.isEmpty && !s.previewBusy)
           Text(
-            l.recPreviewEmpty,
+            s.previewCold ? l.recPreviewCold : l.recPreviewEmpty,
             style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
           )
         else ...[
