@@ -961,7 +961,7 @@
   "recPreviewMovedDown": "−{places}",
   "recPreviewNew": "Nuovo",
   "recPreviewCoverage": "Usa {profiled} di {eligible} titoli nella cache locale.",
-  "recPreviewCoveragePending": "Usa {profiled} di {eligible} titoli nella cache locale ({pending} arriveranno ai prossimi aggiornamenti).",
+  "recPreviewCoveragePending": "Usa {profiled} di {eligible} titoli, a partire dai più significativi e recenti.",
   "recNoticeTooManyPinsMovies": "Puoi fissare al massimo {maxPins} film.",
   "recNoticeTooManyPinsShows": "Puoi fissare al massimo {maxPins} serie.",
   "recNoticeTooManyChoices": "Troppi titoli fissati o ignorati.",

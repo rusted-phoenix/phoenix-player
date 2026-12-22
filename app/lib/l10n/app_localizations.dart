@@ -5878,7 +5878,7 @@ abstract class AppLocalizations {
   /// No description provided for @recPreviewCoveragePending.
   ///
   /// In en, this message translates to:
-  /// **'Using {profiled} of {eligible} library titles cached locally ({pending} will load on later refreshes).'**
+  /// **'Using {profiled} of {eligible} library titles, strongest and most recent first.'**
   String recPreviewCoveragePending(int profiled, int eligible, int pending);
 
   /// No description provided for @recNoticeTooManyPinsMovies.

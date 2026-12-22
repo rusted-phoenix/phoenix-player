@@ -961,7 +961,7 @@
   "recPreviewMovedDown": "−{places}",
   "recPreviewNew": "Nouveau",
   "recPreviewCoverage": "Utilise {profiled} sur {eligible} titres en cache local.",
-  "recPreviewCoveragePending": "Utilise {profiled} sur {eligible} titres en cache local ({pending} seront chargés plus tard).",
+  "recPreviewCoveragePending": "Utilise {profiled} titres sur {eligible}, en commençant par les plus marquants et les plus récents.",
   "recNoticeTooManyPinsMovies": "Vous pouvez épingler au plus {maxPins} films.",
   "recNoticeTooManyPinsShows": "Vous pouvez épingler au plus {maxPins} séries.",
   "recNoticeTooManyChoices": "Trop de titres épinglés ou ignorés.",

@@ -961,7 +961,7 @@
   "recPreviewMovedDown": "Baja {places}",
   "recPreviewNew": "Nuevo",
   "recPreviewCoverage": "Usando {profiled} de {eligible} títulos en caché local.",
-  "recPreviewCoveragePending": "Usando {profiled} de {eligible} títulos en caché local ({pending} se cargarán al actualizar).",
+  "recPreviewCoveragePending": "Usando {profiled} de {eligible} títulos, primero los que más pesan y los más recientes.",
   "recNoticeTooManyPinsMovies": "Puedes fijar como máximo {maxPins} películas.",
   "recNoticeTooManyPinsShows": "Puedes fijar como máximo {maxPins} series.",
   "recNoticeTooManyChoices": "Demasiados títulos fijados o ignorados.",

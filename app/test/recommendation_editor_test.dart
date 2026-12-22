@@ -16,6 +16,7 @@ import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/recommendations.dart';
 import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem;
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
+import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/theme/phoenix_image.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart' show PhoenixTextField;
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
@@ -829,6 +830,9 @@ void main() {
     await tester.ensureVisible(find.text(l.recHistoryManage));
     await tester.tap(find.text(l.recHistoryManage));
     await tester.pumpAndSettle();
+    // Frosted like every other dialog, so the page behind can't be read through it.
+    expect(find.ancestor(of: find.byType(TextField), matching: find.byType(PhoenixGlassDialog)), findsOneWidget);
+    expect(find.descendant(of: find.byType(PhoenixGlassDialog), matching: find.text(l.recHistoryTitle)), findsOneWidget);
     final list = find.byType(Scrollable).last;
     for (var i = 0; i < 4; i++) {
       await tester.scrollUntilVisible(find.text(l.recHistoryLoadMore), 600, scrollable: list);

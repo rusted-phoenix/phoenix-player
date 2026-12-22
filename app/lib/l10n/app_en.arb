@@ -2666,7 +2666,7 @@
       "eligible": {"type": "int"}
     }
   },
-  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles cached locally ({pending} will load on later refreshes).",
+  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles, strongest and most recent first.",
   "@recPreviewCoveragePending": {
     "placeholders": {
       "profiled": {"type": "int"},

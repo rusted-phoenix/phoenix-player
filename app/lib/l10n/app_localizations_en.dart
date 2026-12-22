@@ -3488,7 +3488,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String recPreviewCoveragePending(int profiled, int eligible, int pending) {
-    return 'Using $profiled of $eligible library titles cached locally ($pending will load on later refreshes).';
+    return 'Using $profiled of $eligible library titles, strongest and most recent first.';
   }
 
   @override

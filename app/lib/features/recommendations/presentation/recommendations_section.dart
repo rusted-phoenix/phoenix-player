@@ -189,15 +189,14 @@ class RecommendationsSettingsSection extends ConsumerWidget {
     }
     await showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 660, maxHeight: 620),
-          child: Container(
-            decoration: phoenixPanelDecoration(),
-            padding: const EdgeInsets.all(20),
-            child: _HistoryEditorContent(enabled: enabled),
-          ),
+      builder: (_) => PhoenixGlassDialog(
+        icon: Icons.history_rounded,
+        title: context.l10n.recHistoryTitle,
+        closeTooltip: context.l10n.close,
+        maxWidth: 660,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+          child: _HistoryEditorContent(enabled: enabled, header: false),
         ),
       ),
     );
@@ -781,9 +780,12 @@ class _PreviewTile extends StatelessWidget {
 const _historyStep = 30;
 
 class _HistoryEditorContent extends ConsumerStatefulWidget {
-  const _HistoryEditorContent({required this.enabled});
+  const _HistoryEditorContent({required this.enabled, this.header = true});
 
   final bool enabled;
+
+  /// Title and close button; off inside a dialog that has its own.
+  final bool header;
 
   @override
   ConsumerState<_HistoryEditorContent> createState() => _HistoryEditorContentState();
@@ -867,25 +869,26 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                l.recHistoryTitle,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.heading,
-                  fontWeight: FontWeight.w600,
+        if (widget.header)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l.recHistoryTitle,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.heading,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
-              tooltip: l.close,
-            ),
-          ],
-        ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
+                tooltip: l.close,
+              ),
+            ],
+          ),
         Text(
           l.recHistoryCounts(
             page?.pinnedMovies ?? s.historySummary?.pinnedMovies ?? 0,

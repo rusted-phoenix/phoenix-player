@@ -3517,7 +3517,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String recPreviewCoveragePending(int profiled, int eligible, int pending) {
-    return 'Nutzt $profiled von $eligible lokal zwischengespeicherten Titeln ($pending folgen bei späteren Aktualisierungen).';
+    return 'Nutzt $profiled von $eligible Titeln, die prägendsten und neuesten zuerst.';
   }
 
   @override

@@ -961,7 +961,7 @@
   "recPreviewMovedDown": "−{places}",
   "recPreviewNew": "Neu",
   "recPreviewCoverage": "Nutzt {profiled} von {eligible} lokal zwischengespeicherten Titeln.",
-  "recPreviewCoveragePending": "Nutzt {profiled} von {eligible} lokal zwischengespeicherten Titeln ({pending} folgen bei späteren Aktualisierungen).",
+  "recPreviewCoveragePending": "Nutzt {profiled} von {eligible} Titeln, die prägendsten und neuesten zuerst.",
   "recNoticeTooManyPinsMovies": "Höchstens {maxPins} Filme können angeheftet werden.",
   "recNoticeTooManyPinsShows": "Höchstens {maxPins} Serien können angeheftet werden.",
   "recNoticeTooManyChoices": "Zu viele angeheftete oder ignorierte Titel.",
