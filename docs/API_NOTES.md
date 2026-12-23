@@ -26,6 +26,12 @@ Its `total_results` says how rare the keyword is. TMDB also tags moods ("hopeful
 places and production facts ("sequel") as keywords. Phoenix counts the first two
 less and ignores the last.
 
+For a large library, the first page of the same list also shows how well known a subject
+is: the votes of its best-known titles, plus an estimate for the rest. Phoenix compares
+that with how many of the library's titles have the subject, so superheroes don't stand
+out only because hits are full of them. These counts are saved with the library details
+and looked up again after 60 days.
+
 Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
 real APIs; titles, release names and hashes are replaced with open films (Sintel) or
 made-up ones.

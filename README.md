@@ -114,7 +114,8 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
 - Phoenix ranks picks on your device. To look up missing details, it can ask
   the catalog for individual titles from your history, and it keeps those
   details on your device. With TMDB, it also searches for the subjects of your
-  favorites to find similar titles. Your recommendation
+  favorites, and for subjects that recur across your library, to find similar
+  titles. Those searches contain only subject IDs. Your recommendation
   settings, pins and ignored titles stay on your device.
 - In Cinemeta mode, Phoenix asks Wikidata (`query.wikidata.org`) about themes
   using IMDb IDs from titles you open, More Like This candidates and public
