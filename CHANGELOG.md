@@ -40,6 +40,7 @@ also its release notes on GitHub.
 
 - Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first.
 - Turning off themes or genres now also excludes them when grouping the titles you've watched.
+- Captions under picks no longer shorten a title like "Mission: Impossible - Dead Reckoning" to "Mission".
 - Recommendations now learn from your whole library, including titles synced from Trakt, not only the 40 that matter most. Phoenix looks up large libraries once in the background and remembers them after a restart.
 - Posters in the recommendation preview are sharp.
 - Recommendation previews use cached posters and recover after a failed save or an expired preview.

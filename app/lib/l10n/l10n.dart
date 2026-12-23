@@ -261,7 +261,12 @@ String shortTitle(String title) {
       final head = t.substring(0, i).trim();
       // Keep one-word series names that read as a title on their own only when
       // the rest is long ("Mission: Impossible" has a short, meaningful rest).
-      if (t.length - i - sep.length > 12 || head.contains(' ')) return head;
+      final rest = t.substring(i + sep.length);
+      if (head.contains(' ')) return head;
+      // "Mission: Impossible - Dead Reckoning": the short rest still counts.
+      final next = rest.indexOf(RegExp(' [-–—] |: '));
+      if (next >= 3 && next <= 12) return t.substring(0, i + sep.length + next);
+      if (rest.length > 12) return head;
     }
   }
   return t;

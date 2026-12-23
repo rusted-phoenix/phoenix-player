@@ -3167,6 +3167,7 @@ void main() {
           'Wie Dune');
       // Short or one-word main titles keep their subtitle.
       expect(shortTitle('Mission: Impossible'), 'Mission: Impossible');
+      expect(shortTitle('Mission: Impossible - Dead Reckoning'), 'Mission: Impossible');
       expect(shortTitle('Alien: Romulus'), 'Alien: Romulus');
       expect(shortTitle('Spider-Man: Across the Spider-Verse'), 'Spider-Man');
       expect(shortTitle('Star Wars: Episode IV - A New Hope'), 'Star Wars');
