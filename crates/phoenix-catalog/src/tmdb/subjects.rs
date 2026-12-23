@@ -97,9 +97,13 @@ impl TmdbProvider {
         }
     }
 
-    /// The keywords that stand for theme `key`, the plainest names first.
-    /// None for moods and unknown keywords.
+    /// The keywords that stand for theme `key`: the ones that were counted for
+    /// it, or else the plainest names seen. None for moods and unknown keywords.
     pub(super) fn subject_keywords(&self, key: &str) -> Vec<u64> {
+        let counted = self.counted_themes.lock();
+        if let Some(ids) = counted.ok().and_then(|c| c.get(key).cloned()) {
+            return ids;
+        }
         let ids = self.theme_ids(key);
         let Ok(names) = self.keyword_names.lock() else {
             return Vec::new();
@@ -143,9 +147,14 @@ impl TmdbProvider {
         }
     }
 
-    /// Whether [`Self::count_subject`] has nothing to ask.
+    /// Whether [`Self::count_subject`] has nothing to do.
     pub(crate) fn subject_counted(&self, kind: Kind, key: &str) -> bool {
-        self.knows_subject(key) && self.uncounted(kind, key).is_empty()
+        let settled = key.starts_with(themes::KEYWORD_PREFIX)
+            || self
+                .counted_themes
+                .lock()
+                .is_ok_and(|c| c.contains_key(key));
+        settled && self.knows_subject(key) && self.uncounted(kind, key).is_empty()
     }
 
     /// Counts the titles about theme `key` unless that is known. `example` is
@@ -160,8 +169,14 @@ impl TmdbProvider {
             let id = self.tmdb_id(kind, example).await?;
             self.details(kind, id).await?;
         }
+        let ids = self.subject_keywords(key);
         for id in self.uncounted(kind, key) {
             self.keyword_page(kind, id).await?;
+        }
+        if themes::is_concept_key(key)
+            && let Ok(mut counted) = self.counted_themes.lock()
+        {
+            counted.entry(key.to_owned()).or_insert(ids);
         }
         Ok(())
     }
@@ -237,6 +252,19 @@ impl TmdbProvider {
             })
             .collect();
         self.learn_keywords(&names);
+        if let Ok(mut counted) = self.counted_themes.lock() {
+            for f in facts {
+                let Some((key, _)) = themes::keyword_theme(f.id, &f.name) else {
+                    continue;
+                };
+                if themes::is_concept_key(&key) {
+                    let ids = counted.entry(key).or_default();
+                    if f.at > 0 && !ids.contains(&f.id) {
+                        ids.push(f.id);
+                    }
+                }
+            }
+        }
         if let Ok(mut counts) = self.keyword_counts.lock() {
             for f in facts.iter().filter(|f| f.at > 0) {
                 let kind = if f.show { Kind::Tv } else { Kind::Movie };
@@ -267,15 +295,54 @@ mod tests {
         assert!(fame(&[], 0).abs() < f32::EPSILON);
     }
 
-    /// Home ranks picks while the background lookup saves the library.
-    #[test]
-    fn weighing_and_saving_subjects_at_once_never_blocks() {
-        let p = Arc::new(TmdbProvider::with_base(
+    fn offline() -> TmdbProvider {
+        TmdbProvider::with_base(
             phoenix_tmdb::TmdbToken::new("eyJtest-token").unwrap(),
             reqwest::Client::new(),
             None,
             "http://127.0.0.1:9/3",
-        ));
+        )
+    }
+
+    /// Otherwise picks would depend on what else was on screen before.
+    #[test]
+    fn a_counted_subject_keeps_its_keywords_whatever_is_seen_later() {
+        let fact = |id, name: &str| SubjectFacts {
+            show: false,
+            id,
+            name: name.into(),
+            titles: 80,
+            fame: 1.0,
+            at: now(),
+        };
+        let seen = |id, name: &str| phoenix_tmdb::Keyword {
+            id,
+            name: name.into(),
+        };
+        let key = themes::keyword_theme(1, "bank heist").unwrap().0;
+        for (id, name) in [(2, "heist gone wrong"), (3, "heist")] {
+            assert_eq!(themes::keyword_theme(id, name).unwrap().0, key);
+        }
+        let p = offline();
+        // Seen before the library was read, and after.
+        p.learn_keywords(&[seen(3, "heist")]);
+        p.learn_subjects(&[fact(1, "bank heist"), fact(2, "heist gone wrong")]);
+        let chosen = p.subject_keywords(&key);
+        assert_eq!(chosen, [1, 2]);
+        let weight = p.theme_weights(Kind::Movie, [&key].into_iter());
+        // One nobody counted, which weighs less than a rare one.
+        p.learn_keywords(&[seen(4, "art heist")]);
+        assert_eq!(p.subject_keywords(&key), chosen);
+        assert_eq!(p.theme_weights(Kind::Movie, [&key].into_iter()), weight);
+        assert!(weight[&key] > 0.7, "{weight:?}");
+        assert!(p.subject_counted(Kind::Movie, &key));
+        assert_eq!(p.subject_facts(Kind::Movie, [&key].into_iter()).len(), 2);
+    }
+
+    /// Home ranks picks while the background lookup saves the library.
+    #[test]
+    fn weighing_and_saving_subjects_at_once_never_blocks() {
+        let p = Arc::new(offline());
         let facts: Vec<SubjectFacts> = (1..=50)
             .map(|id| SubjectFacts {
                 show: false,

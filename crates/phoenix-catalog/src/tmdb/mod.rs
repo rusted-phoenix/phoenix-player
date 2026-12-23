@@ -113,6 +113,9 @@ pub(crate) struct TmdbProvider {
     library_ids: Mutex<HashMap<(Kind, String), u64>>,
     /// Curated theme key → TMDB keyword ids seen for it.
     theme_keywords: Mutex<HashMap<String, Vec<u64>>>,
+    /// Theme key → the keywords that were counted for it. They stand for it
+    /// from then on, so picks don't depend on what else has been seen.
+    counted_themes: Mutex<HashMap<String, Vec<u64>>>,
     /// Names of the keywords seen.
     keyword_names: Mutex<HashMap<u64, String>>,
     /// How many known titles have a keyword and how famous they are.
@@ -161,6 +164,7 @@ impl TmdbProvider {
             ids: Mutex::new(HashMap::new()),
             library_ids: Mutex::new(HashMap::new()),
             theme_keywords: Mutex::new(HashMap::new()),
+            counted_themes: Mutex::new(HashMap::new()),
             keyword_names: Mutex::new(HashMap::new()),
             keyword_counts: Mutex::new(HashMap::new()),
             movie_pools: PoolCache::default(),
@@ -321,7 +325,7 @@ impl TmdbProvider {
                 && themes::is_concept_key(&key)
             {
                 let ids = g.entry(key).or_default();
-                if !ids.contains(&k.id) && ids.len() < 8 {
+                if !ids.contains(&k.id) {
                     ids.push(k.id);
                 }
             }
@@ -335,7 +339,8 @@ impl TmdbProvider {
         kind: Kind,
         keys: impl Iterator<Item = &'a String>,
     ) -> HashMap<String, f32> {
-        let (Ok(concepts), Ok(names), Ok(counts)) = (
+        let (Ok(counted), Ok(concepts), Ok(names), Ok(counts)) = (
+            self.counted_themes.lock(),
             self.theme_keywords.lock(),
             self.keyword_names.lock(),
             self.keyword_counts.lock(),
@@ -356,8 +361,10 @@ impl TmdbProvider {
             let w = match one {
                 Some(id) => weight(id),
                 // A concept is as common as its most common keyword.
-                None => concepts
+                None => counted
                     .get(key)
+                    .filter(|ids| !ids.is_empty())
+                    .or_else(|| concepts.get(key))
                     .and_then(|ids| ids.iter().map(|id| weight(*id)).min_by(f32::total_cmp))
                     .unwrap_or_else(|| keywords::telling(kind, 1.0, None)),
             };
