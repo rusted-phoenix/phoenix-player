@@ -4,6 +4,7 @@
 //! movies and TV series backed by IMDb/TMDB/Trakt metadata.
 
 use crate::cache::{HostCooldown, ResponseCache};
+use crate::facts::{self, FactFit, Facts};
 use crate::similar::{
     self, Candidate, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, TitleProfile,
 };
@@ -519,39 +520,90 @@ pub(crate) async fn fetch_cached_request(
     make: impl FnOnce() -> reqwest::RequestBuilder,
 ) -> Result<Arc<[u8]>, CatalogError> {
     cache
-        .get_or_fetch_with_ttl(key, ttl, || async {
-            let host = HostCooldown::host_key(url);
-            if let Some(ref h) = host
-                && let Some(rem) = cooldown.remaining_secs(h)
-            {
-                return Err(CatalogError::Upstream(format!(
-                    "{h}: rate-limited (cooldown {rem}s)"
-                )));
-            }
-            let mut req = make();
-            if let Some(t) = timeout {
-                req = req.timeout(t);
-            }
-            let resp = req.send().await?;
-            let status = resp.status();
-            if let Some(ref h) = host {
-                let retry_after = resp
-                    .headers()
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|v| v.to_str().ok());
-                if let Some(dur) = cooldown.record_http_status(h, status, retry_after) {
-                    tracing::warn!(
-                        host = %h,
-                        %status,
-                        cooldown_secs = dur.as_secs(),
-                        "catalog upstream rate-limited or blocked; entering cooldown"
-                    );
-                }
-            }
-            let resp = resp.error_for_status()?;
-            crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
+        .get_or_fetch_with_ttl(key, ttl, || request_bytes(cooldown, url, timeout, make))
+        .await
+}
+
+/// A catalog list page, cached under its URL without what no list shows: a page
+/// of series brings every episode of all of them, four fifths of its size.
+async fn fetch_cached_list(
+    http: &reqwest::Client,
+    cache: &ResponseCache,
+    cooldown: &HostCooldown,
+    url: &str,
+    ttl: Duration,
+    timeout: Option<Duration>,
+) -> Result<Arc<[u8]>, CatalogError> {
+    cache
+        .get_or_fetch_with_ttl(url, ttl, || async {
+            let body = request_bytes(cooldown, url, timeout, || http.get(url)).await?;
+            Ok(lean_list(&body).map_or(body, Arc::from))
         })
         .await
+}
+
+/// A list page with one episode per season (a card shows how many seasons there
+/// are) and without Stremio's own links. `None` when it isn't a list page.
+fn lean_list(body: &[u8]) -> Option<Vec<u8>> {
+    let mut page: serde_json::Value = serde_json::from_slice(body).ok()?;
+    for meta in page.get_mut("metas")?.as_array_mut()? {
+        let Some(meta) = meta.as_object_mut() else {
+            continue;
+        };
+        meta.remove("links");
+        if let Some(videos) = meta.get_mut("videos").and_then(|v| v.as_array_mut()) {
+            let mut seasons: Vec<u64> = videos
+                .iter()
+                .filter_map(|v| v.get("season")?.as_u64())
+                .collect();
+            seasons.sort_unstable();
+            seasons.dedup();
+            *videos = seasons
+                .into_iter()
+                .map(|s| serde_json::json!({ "season": s }))
+                .collect();
+        }
+    }
+    serde_json::to_vec(&page).ok()
+}
+
+/// Sends the request `make` builds, unless `url`'s host asked for a pause.
+async fn request_bytes(
+    cooldown: &HostCooldown,
+    url: &str,
+    timeout: Option<Duration>,
+    make: impl FnOnce() -> reqwest::RequestBuilder,
+) -> Result<Arc<[u8]>, CatalogError> {
+    let host = HostCooldown::host_key(url);
+    if let Some(ref h) = host
+        && let Some(rem) = cooldown.remaining_secs(h)
+    {
+        return Err(CatalogError::Upstream(format!(
+            "{h}: rate-limited (cooldown {rem}s)"
+        )));
+    }
+    let mut req = make();
+    if let Some(t) = timeout {
+        req = req.timeout(t);
+    }
+    let resp = req.send().await?;
+    let status = resp.status();
+    if let Some(ref h) = host {
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        if let Some(dur) = cooldown.record_http_status(h, status, retry_after) {
+            tracing::warn!(
+                host = %h,
+                %status,
+                cooldown_secs = dur.as_secs(),
+                "catalog upstream rate-limited or blocked; entering cooldown"
+            );
+        }
+    }
+    let resp = resp.error_for_status()?;
+    crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
 }
 
 pub(crate) async fn fetch_movies(
@@ -571,7 +623,7 @@ async fn fetch_catalog_metas(
     cooldown: &HostCooldown,
     url: &str,
 ) -> Result<Vec<CinemetaMeta>, CatalogError> {
-    let body = fetch_cached_bytes(http, cache, cooldown, url, CATALOG_LIST_TTL, None).await?;
+    let body = fetch_cached_list(http, cache, cooldown, url, CATALOG_LIST_TTL, None).await?;
     let parsed: CatalogResponse = serde_json::from_slice(&body)?;
     Ok(parsed.metas)
 }
@@ -796,33 +848,45 @@ const SIMILAR_TIMEOUT: Duration = Duration::from_secs(8);
 /// How many results of each people/title search are considered.
 const SEARCH_TAKE: usize = 10;
 /// Max thin search hits hydrated with a full meta request.
-const MAX_HYDRATE: usize = 10;
+const MAX_HYDRATE: usize = 5;
 /// Max theme hits (Wikidata ids only) hydrated with a full meta request.
 const MAX_THEME_HYDRATE: usize = 20;
-/// Least time theme lists get after the seed's themes arrive (see `build_pool`).
-const THEME_LIST_GRACE: Duration = Duration::from_millis(400);
+/// Least time a Wikidata answer gets when it is asked for late (theme lists
+/// after the seed's themes, facts of the titles they add; see `build_pool`).
+const WIKIDATA_GRACE: Duration = Duration::from_millis(400);
+/// How long after the start a rail still waits for what Wikidata says about its
+/// candidates. Most of them are known from titles opened before; what comes
+/// later counts from the next look at the title.
+const FACTS_BUDGET: Duration = Duration::from_millis(1000);
+/// Pages read of each genre list. They are ordered by what is watched this
+/// week, so what goes with the seed is as likely on the fifth as on the first.
+const GENRE_PAGES: usize = 5;
+/// Titles on a page of a Cinemeta list.
+const PAGE_SIZE: usize = 50;
+/// Titles a pool goes on with, the most promising by their metadata: one
+/// Wikidata request says what they are about.
+const POOL_SIZE: usize = 150;
 /// Max concurrent `/meta` hydrations inside `similar_titles` (thin hits and
-/// theme hits share it; ~30 requests, so 10 means about three rounds).
+/// theme hits share it; ~25 requests, so 10 means about three rounds).
 const SIMILAR_HYDRATE_CONCURRENCY: usize = 10;
 
-/// A catalog body's metas; any failure is logged and yields an empty list so
-/// one dead candidate source never breaks the whole rail.
+/// How long the lists and searches behind "More Like This" are good for. What
+/// is watched this week moves titles up and down, but the hundreds a pool takes
+/// from them stay the same.
+const SOURCE_TTL: Duration = Duration::from_secs(24 * 3600);
+
+/// A catalog body's metas, at most `ttl` old; any failure is logged and yields
+/// an empty list so one dead candidate source never breaks the whole rail.
 pub(crate) async fn get_metas(
     http: reqwest::Client,
     cache: Arc<ResponseCache>,
     cooldown: Arc<HostCooldown>,
     url: String,
+    ttl: Duration,
 ) -> Vec<CinemetaMeta> {
     let res = async {
-        let body = fetch_cached_bytes(
-            &http,
-            &cache,
-            &cooldown,
-            &url,
-            CATALOG_LIST_TTL,
-            Some(SIMILAR_TIMEOUT),
-        )
-        .await?;
+        let body =
+            fetch_cached_list(&http, &cache, &cooldown, &url, ttl, Some(SIMILAR_TIMEOUT)).await?;
         let parsed: CatalogResponse = serde_json::from_slice(&body)?;
         Ok::<_, CatalogError>(parsed.metas)
     }
@@ -886,18 +950,17 @@ struct CandidateUrl {
 /// Candidate-source URLs for a seed.
 fn candidate_urls(base: &str, kind: &str, seed: &TitleProfile) -> Vec<CandidateUrl> {
     let mut urls = Vec::new();
-    // Every genre of the seed (not just the first), two pages for the primary one.
-    for (i, g) in seed.genres.iter().take(3).enumerate() {
+    // Every genre of the seed (not just the first).
+    for g in seed.genres.iter().take(3) {
         let g = encode_segment(g);
-        urls.push(CandidateUrl {
-            flag: FROM_GENRE,
-            url: format!("{base}/catalog/{kind}/top/genre={g}.json"),
-            search: false,
-        });
-        if i == 0 {
+        for page in 0..GENRE_PAGES {
+            let skip = match page {
+                0 => String::new(),
+                _ => format!("&skip={}", page * PAGE_SIZE),
+            };
             urls.push(CandidateUrl {
                 flag: FROM_GENRE,
-                url: format!("{base}/catalog/{kind}/top/genre={g}&skip=50.json"),
+                url: format!("{base}/catalog/{kind}/top/genre={g}{skip}.json"),
                 search: false,
             });
         }
@@ -924,21 +987,24 @@ fn candidate_urls(base: &str, kind: &str, seed: &TitleProfile) -> Vec<CandidateU
     urls
 }
 
-/// Round-robin over the theme lists (best known first in each), so every
-/// searched theme gets hydration slots; duplicates dropped.
-fn interleave(lists: &[Vec<String>]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
-    for i in 0..longest {
-        for list in lists {
-            if let Some(id) = list.get(i)
-                && !out.contains(id)
-            {
-                out.push(id.clone());
-            }
+/// Places at the top of a theme list that count about the same.
+const LIST_HEAD: f32 = 20.0;
+
+/// The titles of all theme lists (best known first in each), those worth
+/// looking up first: a place near the top of a list counts, and places on
+/// several lists add up, because such a title shares more than one theme.
+fn merge_lists(lists: &[Vec<String>]) -> Vec<String> {
+    let mut points: HashMap<&String, f32> = HashMap::new();
+    for list in lists {
+        for (place, id) in list.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)] // at most a hundred
+            let place = place as f32;
+            *points.entry(id).or_default() += 1.0 / (LIST_HEAD + place);
         }
     }
-    out
+    let mut merged: Vec<(&String, f32)> = points.into_iter().collect();
+    merged.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    merged.into_iter().map(|(id, _)| id.clone()).collect()
 }
 
 /// A thin hit beyond the search budget still qualifies for a theme slot.
@@ -964,15 +1030,17 @@ const POOL_MAX: usize = 16;
 pub(crate) struct PoolEntry<T> {
     pub(crate) profile: TitleProfile,
     pub(crate) sources: u8,
-    /// Themes from its title and plot (word list) and from the theme lists
-    /// that found it; known without waiting for Wikidata.
+    /// Themes of the theme lists that found it.
+    pub(crate) listed: Vec<String>,
+    /// `listed` and the themes of its title and plot (word list); known
+    /// without waiting for Wikidata.
     pub(crate) base_themes: HashSet<String>,
     /// `base_themes` plus its Wikidata genres and subjects, when known.
     pub(crate) themes: HashSet<String>,
-    /// Whether its Wikidata facets were known when `themes` was made.
-    pub(crate) facets_known: bool,
-    /// What only TMDB knows about it; `None` with Cinemeta.
-    pub(crate) tmdb: Option<similar::TmdbFit>,
+    /// What Wikidata says about it; `None` when not known yet (or with TMDB).
+    pub(crate) facts: Option<Facts>,
+    /// How it compares with the seed by what TMDB knows; `None` with Cinemeta.
+    pub(crate) fit: Option<similar::Fit>,
     pub(crate) item: T,
 }
 
@@ -980,8 +1048,10 @@ pub(crate) struct PoolEntry<T> {
 pub(crate) struct SimilarPool<T> {
     pub(crate) seed: TitleProfile,
     pub(crate) seed_themes: Vec<themes::SeedTheme>,
+    /// What Wikidata says about the seed; `None` when not known (or with TMDB).
+    pub(crate) seed_facts: Option<Facts>,
     pub(crate) entries: Vec<PoolEntry<T>>,
-    /// Some candidates' Wikidata facets were still being fetched.
+    /// Some candidates' Wikidata facts were still being fetched.
     pub(crate) pending: bool,
 }
 
@@ -992,7 +1062,7 @@ impl<T: Clone> SimilarPool<T> {
         let waiting: Vec<String> = self
             .entries
             .iter()
-            .filter(|e| !e.facets_known)
+            .filter(|e| !e.facts.as_ref().is_some_and(Facts::complete))
             .map(|e| e.profile.imdb_id.clone())
             .collect();
         let (known, missing) = store.lookup(&waiting);
@@ -1003,10 +1073,10 @@ impl<T: Clone> SimilarPool<T> {
             .entries
             .iter()
             .map(|e| match known.get(&e.profile.imdb_id) {
-                Some(facets) => {
+                Some(facts) => {
                     let mut e = e.clone();
-                    e.themes = with_facets(&e.base_themes, facets);
-                    e.facets_known = true;
+                    e.themes = with_facets(&e.base_themes, &facts.facets);
+                    e.facts = Facts::new(Some(facts), &e.listed);
                     e
                 }
                 None => e.clone(),
@@ -1015,6 +1085,7 @@ impl<T: Clone> SimilarPool<T> {
         Some(Self {
             seed: self.seed.clone(),
             seed_themes: self.seed_themes.clone(),
+            seed_facts: self.seed_facts.clone(),
             entries,
             pending: !missing.is_empty(),
         })
@@ -1217,16 +1288,19 @@ pub(crate) fn rank_pool<T: Clone>(
     limit: usize,
     preferences: Option<&similar::SimilarPreferences>,
 ) -> Vec<T> {
+    let facts: Vec<Option<&Facts>> = pool.entries.iter().map(|e| e.facts.as_ref()).collect();
     let candidates: Vec<Candidate<usize>> = pool
         .entries
         .iter()
+        .zip(facts::compare(pool.seed_facts.as_ref(), &facts))
         .enumerate()
-        .filter(|(_, e)| !exclude.contains(&e.profile.imdb_id))
-        .map(|(i, e)| Candidate {
+        .filter(|(_, (e, _))| !exclude.contains(&e.profile.imdb_id))
+        .map(|(i, (e, facts))| Candidate {
             profile: e.profile.clone(),
             sources: e.sources,
             themes: e.themes.clone(),
-            tmdb: e.tmdb,
+            fit: e.fit,
+            facts,
             item: i,
         })
         .collect();
@@ -1243,13 +1317,79 @@ pub(crate) fn rank_pool<T: Clone>(
     .collect()
 }
 
+/// Keeps the most promising titles of a large `pool` and returns the others,
+/// which only come back if a theme list has them too.
+fn set_aside(
+    seed: &TitleProfile,
+    description: Option<&str>,
+    pool: &mut HashMap<String, (u8, CinemetaMeta)>,
+) -> HashMap<String, (u8, CinemetaMeta)> {
+    if pool.len() <= POOL_SIZE {
+        return HashMap::new();
+    }
+    let candidates = pool
+        .iter()
+        .filter_map(|(id, (sources, meta))| {
+            let profile = meta_profile(meta)?;
+            Some(Candidate {
+                sources: *sources,
+                themes: profile.themes.iter().cloned().collect(),
+                profile,
+                fit: None,
+                facts: FactFit::default(),
+                item: id.clone(),
+            })
+        })
+        .collect();
+    let themes = themes::seed_themes(&[], &seed.title, description);
+    let keep: HashSet<String> = similar::most_promising(seed, &themes, candidates, POOL_SIZE)
+        .into_iter()
+        .collect();
+    let (kept, spare) = std::mem::take(pool)
+        .into_iter()
+        .partition(|(id, (_, meta))| !has_genres(meta) || keep.contains(id));
+    *pool = kept;
+    spare
+}
+
+/// Theme list titles `ids` in the order of what Wikidata says they have in
+/// common with the seed and how well known they are. `others` (the rest of the
+/// pool) tell which facts are common.
+fn most_alike(
+    seed: Option<&Facts>,
+    ids: Vec<String>,
+    listed: &HashMap<String, HashSet<String>>,
+    others: &[String],
+    store: &wikidata::FacetStore,
+) -> Vec<String> {
+    let (known, _) = store.lookup(&[ids.as_slice(), others].concat());
+    let facts: Vec<Option<Facts>> = ids
+        .iter()
+        .chain(others)
+        .map(|id| {
+            let listed: Vec<String> = listed.get(id).into_iter().flatten().cloned().collect();
+            Facts::new(known.get(id), &listed)
+        })
+        .collect();
+    let facts: Vec<Option<&Facts>> = facts.iter().map(Option::as_ref).collect();
+    let mut order: Vec<(String, f32)> = ids
+        .into_iter()
+        .zip(facts::compare(seed, &facts))
+        .map(|(id, fit)| (id, fit.promise()))
+        .collect();
+    // Stable: what the facts can't tell apart stays in the order of the lists.
+    order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    order.into_iter().map(|(id, _)| id).collect()
+}
+
 /// Gathers and describes every candidate for a seed: Cinemeta lists and
 /// searches and Wikidata theme searches in parallel, hydration of thin hits,
-/// and every candidate's themes. Wikidata never holds Cinemeta up: the seed's
-/// themes and the theme lists together get `wikidata::BUDGET` from the start
-/// (thin hits are hydrated meanwhile), and candidates' own themes are never
-/// waited for. Returns the pool and whether the seed's themes and theme lists
-/// answered in time.
+/// and every candidate's facts. Wikidata never holds Cinemeta up: the seed's
+/// themes, the theme lists and the candidates' facts together get
+/// `wikidata::BUDGET` from the start (thin hits are hydrated meanwhile). Facts
+/// that come later are picked up by a later visit ([`SimilarPool::refreshed`]).
+/// Returns the pool and whether the seed's themes and theme lists answered in
+/// time.
 #[allow(clippy::too_many_lines)]
 async fn build_pool<T: Send + 'static>(
     ctx: &SimilarCtx<'_, T>,
@@ -1266,7 +1406,7 @@ async fn build_pool<T: Send + 'static>(
         let store = Arc::clone(ctx.facets);
         let ids = [seed_id.to_owned()];
         tokio::spawn(async move {
-            wikidata::known_facets(&store, &ids)
+            wikidata::known_facts(&store, &ids)
                 .await
                 .into_values()
                 .next()
@@ -1284,7 +1424,7 @@ async fn build_pool<T: Send + 'static>(
         let cache = Arc::clone(cache);
         let cooldown = Arc::clone(cooldown);
         set.spawn(async move {
-            let mut metas = get_metas(http, cache, cooldown, src.url).await;
+            let mut metas = get_metas(http, cache, cooldown, src.url, SOURCE_TTL).await;
             if src.search {
                 metas.truncate(SEARCH_TAKE);
             }
@@ -1354,6 +1494,8 @@ async fn build_pool<T: Send + 'static>(
         }
     }
 
+    let mut spare = set_aside(&seed, seed_meta.description.as_deref(), &mut pool);
+
     // Hydrate the best thin search hits (people/title searches return only
     // id/name/poster) so they can be scored on genres, rating and credits;
     // Start while Wikidata answers. Interleave searches so the title query
@@ -1374,10 +1516,21 @@ async fn build_pool<T: Send + 'static>(
     let scheduled: HashSet<_> = thin_ids.iter().cloned().collect();
     let thin_tasks = spawn_hydration(ctx, base, kind, thin_ids, &sem);
 
-    let facets = wikidata::wait_until(facets_task, wikidata_deadline).await;
-    let mut complete = facets.is_some() && !partial;
+    // What the candidates are about: one request, so it starts right away.
+    let described: Vec<String> = pool
+        .iter()
+        .filter(|(id, (_, m))| has_genres(m) || scheduled.contains(*id))
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut fills = Vec::new();
+    if !ctx.local_only {
+        fills.push(wikidata::spawn_fill(wctx.clone(), described.clone()));
+    }
+
+    let seed_facts = wikidata::wait_until(facets_task, wikidata_deadline).await;
+    let mut complete = seed_facts.is_some() && !partial;
     let seed_themes = themes::seed_themes(
-        facets.as_deref().unwrap_or_default(),
+        seed_facts.as_ref().map_or(&[], |f| f.facets.as_slice()),
         &seed.title,
         seed_meta.description.as_deref(),
     );
@@ -1402,7 +1555,7 @@ async fn build_pool<T: Send + 'static>(
         })
         .collect();
     // Lists usually come from the cache; one asked for late still gets a moment.
-    let themes_deadline = wikidata_deadline.max(tokio::time::Instant::now() + THEME_LIST_GRACE);
+    let themes_deadline = wikidata_deadline.max(tokio::time::Instant::now() + WIKIDATA_GRACE);
 
     // Theme hits already in the pool just gain the flag; the rest are ids only
     // and need a full meta (best known first, every theme in turn).
@@ -1424,38 +1577,62 @@ async fn build_pool<T: Send + 'static>(
         }
     }
     let mut theme_only: Vec<String> = Vec::new();
-    for id in interleave(&theme_lists) {
+    for id in merge_lists(&theme_lists) {
         if id == seed.imdb_id {
             continue;
+        }
+        if let Some(entry) = spare.remove(&id) {
+            pool.insert(id.clone(), entry);
         }
         if needs_theme_meta(pool.get_mut(&id), scheduled.contains(&id)) {
             theme_only.push(id);
         }
     }
-    theme_only.truncate(MAX_THEME_HYDRATE);
-
-    let theme_tasks = spawn_hydration(ctx, base, kind, theme_only.clone(), &sem);
-
-    // Candidates' Wikidata themes: whatever the store already knows (titles
-    // seen before or prefetched); the rest is fetched in the background
-    // without waiting, and a later visit picks it up (`SimilarPool::refreshed`).
-    let all_ids: Vec<String> = pool
+    // One small request tells what the list titles are about, so only the most
+    // alike get the full look, which costs a request each.
+    let mut added: Vec<String> = pool
         .iter()
-        .filter(|(id, (_, m))| has_genres(m) || scheduled.contains(*id))
+        .filter(|(id, (flags, m))| {
+            flags & FROM_THEME != 0 && has_genres(m) && !scheduled.contains(*id)
+        })
         .map(|(id, _)| id.clone())
-        .chain(theme_only.iter().cloned())
         .collect();
-    let (facets_by_id, missing_facets) = ctx.facets.lookup(&all_ids);
-    let pending = !missing_facets.is_empty();
-    if pending && !ctx.local_only {
-        wikidata::spawn_fill(wctx, missing_facets);
+    theme_only.truncate(wikidata::MAX_BATCH.saturating_sub(added.len()));
+    added.extend(theme_only.iter().cloned());
+    let facts_deadline = started + FACTS_BUDGET;
+    if !ctx.local_only && !added.is_empty() {
+        let fill = wikidata::spawn_fill(wctx, added.clone());
+        if theme_only.len() > MAX_THEME_HYDRATE {
+            wikidata::wait_until(fill, facts_deadline).await;
+        } else {
+            fills.push(fill);
+        }
     }
+    let seed_facts = Facts::new(seed_facts.as_ref(), &[]);
+    if theme_only.len() > MAX_THEME_HYDRATE {
+        theme_only = most_alike(
+            seed_facts.as_ref(),
+            theme_only,
+            &list_themes,
+            &described,
+            ctx.facets,
+        );
+        theme_only.truncate(MAX_THEME_HYDRATE);
+    }
+    let theme_tasks = spawn_hydration(ctx, base, kind, theme_only, &sem);
+
     let deadline = (rich.len() >= 60).then_some(end);
     let ((mut hydrated, thin_done), (theme_hydrated, themes_done)) = tokio::join!(
         join_hydration(thin_tasks, deadline),
         join_hydration(theme_tasks, deadline)
     );
     complete &= thin_done && themes_done;
+    for fill in fills {
+        wikidata::wait_until(fill, facts_deadline).await;
+    }
+    let all_ids: Vec<String> = described.into_iter().chain(added).collect();
+    let (facts_by_id, missing) = ctx.facets.lookup(&all_ids);
+    let pending = !missing.is_empty();
     hydrated.extend(theme_hydrated);
     for (id, full) in hydrated {
         match pool.get_mut(&id) {
@@ -1475,20 +1652,24 @@ async fn build_pool<T: Send + 'static>(
             let profile = meta_profile(&meta)?;
             // The profile already has the plot-blurb themes.
             let mut base_themes: HashSet<String> = profile.themes.iter().cloned().collect();
-            if let Some(keys) = list_themes.get(&id) {
-                base_themes.extend(keys.iter().cloned());
-            }
-            let facets = facets_by_id.get(&id);
-            let themes =
-                facets.map_or_else(|| base_themes.clone(), |f| with_facets(&base_themes, f));
+            let listed = list_themes
+                .remove(&id)
+                .map_or_else(Vec::new, themes::sorted);
+            base_themes.extend(listed.iter().cloned());
+            let facts = facts_by_id.get(&id);
+            let themes = facts.map_or_else(
+                || base_themes.clone(),
+                |f| with_facets(&base_themes, &f.facets),
+            );
             let item = convert(meta)?;
             Some(PoolEntry {
                 profile,
                 sources,
                 base_themes,
                 themes,
-                facets_known: facets.is_some(),
-                tmdb: None,
+                facts: Facts::new(facts, &listed),
+                listed,
+                fit: None,
                 item,
             })
         })
@@ -1505,6 +1686,7 @@ async fn build_pool<T: Send + 'static>(
         SimilarPool {
             seed,
             seed_themes,
+            seed_facts,
             entries,
             pending,
         },
@@ -1754,10 +1936,17 @@ mod tests {
                 ..TitleProfile::default()
             },
             sources: FROM_GENRE,
+            listed: Vec::new(),
             base_themes: HashSet::new(),
             themes: HashSet::new(),
-            facets_known: true,
-            tmdb: None,
+            facts: Facts::new(
+                Some(&wikidata::TitleFacts {
+                    editions: Some(5),
+                    ..wikidata::TitleFacts::default()
+                }),
+                &[],
+            ),
+            fit: None,
             item: id.to_owned(),
         }
     }
@@ -1785,6 +1974,7 @@ mod tests {
                 ..TitleProfile::default()
             },
             seed_themes: Vec::new(),
+            seed_facts: None,
             entries: vec![
                 pool_entry("tt1", 8.0),
                 pool_entry("tt2", 7.0),
@@ -1807,6 +1997,7 @@ mod tests {
         let pool = Arc::new(SimilarPool {
             seed: TitleProfile::default(),
             seed_themes: Vec::new(),
+            seed_facts: None,
             entries: Vec::new(),
             pending: false,
         });
@@ -1821,14 +2012,50 @@ mod tests {
         assert!(cache.get("k").is_none());
     }
 
+    #[test]
+    fn a_kept_list_page_loses_its_episodes_but_not_the_seasons() {
+        let episode = |season: u32, n: u32| serde_json::json!({ "season": season, "episode": n, "overview": "x".repeat(400) });
+        let body = serde_json::json!({ "metas": [{
+            "id": "tt1", "name": "Long Show", "genres": ["Drama"],
+            "links": [{ "name": "8.1", "category": "imdb" }],
+            "videos": [episode(0, 1), episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)],
+        }, { "id": "tt2", "name": "A Film" }] })
+        .to_string();
+        let lean = lean_list(body.as_bytes()).unwrap();
+        assert!(lean.len() * 5 < body.len());
+        let read = |b: &[u8]| -> Vec<ShowSummary> {
+            let page: CatalogResponse = serde_json::from_slice(b).unwrap();
+            page.metas
+                .into_iter()
+                .filter_map(meta_to_show_summary)
+                .collect()
+        };
+        let (before, after) = (read(body.as_bytes()), read(&lean));
+        assert_eq!(after[0].num_seasons, 2);
+        assert_eq!(format!("{before:?}"), format!("{after:?}"));
+        assert!(lean_list(b"<html>").is_none());
+    }
+
+    #[test]
+    fn a_title_on_two_theme_lists_is_looked_up_first() {
+        let list = |ids: &[&str]| ids.iter().map(|i| (*i).to_owned()).collect::<Vec<_>>();
+        let merged = merge_lists(&[
+            list(&["tt1", "tt2", "tt3", "both"]),
+            list(&["tt4", "tt5", "both", "tt6"]),
+        ]);
+        assert_eq!(merged[..3], ["both", "tt1", "tt4"]);
+        assert_eq!(merged.len(), 7);
+    }
+
     #[tokio::test]
     async fn pending_pool_picks_up_themes_found_later() {
         let store = Arc::new(wikidata::FacetStore::new(None));
         let mut waiting = pool_entry("tt5", 7.0);
-        waiting.facets_known = false;
+        waiting.facts = None;
         let pool = SimilarPool {
             seed: TitleProfile::default(),
             seed_themes: Vec::new(),
+            seed_facts: None,
             entries: vec![pool_entry("tt1", 8.0), waiting],
             pending: true,
         };
@@ -1841,7 +2068,7 @@ mod tests {
             .iter()
             .find(|e| e.profile.imdb_id == "tt5")
             .unwrap();
-        assert!(e.facets_known && e.themes.contains("vampire"));
+        assert!(e.facts.as_ref().unwrap().complete() && e.themes.contains("vampire"));
     }
 
     #[test]
@@ -1860,6 +2087,7 @@ mod tests {
         let pool = SimilarPool {
             seed: entries[0].profile.clone(),
             seed_themes: themes::seed_themes(&[], "Ghost", None),
+            seed_facts: None,
             entries,
             pending: false,
         };

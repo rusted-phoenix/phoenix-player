@@ -539,12 +539,13 @@ pub(crate) fn seed_themes_from_keywords<'a>(
     by_key
 }
 
-/// Seed themes worth a Wikidata search for more titles: concepts and niche
-/// genres (not loose subjects), strongest first, at most [`MAX_SEARCH_THEMES`].
+/// Seed themes worth a Wikidata search for more titles, strongest first, at most
+/// [`MAX_SEARCH_THEMES`]: subjects and niche genres, also those outside the table
+/// ("dream world").
 pub(crate) fn search_themes(themes: &[SeedTheme]) -> Vec<&SeedTheme> {
     themes
         .iter()
-        .filter(|t| t.weight >= OTHER_GENRE_WEIGHT && !t.qids.is_empty())
+        .filter(|t| !t.qids.is_empty())
         .take(MAX_SEARCH_THEMES)
         .collect()
 }

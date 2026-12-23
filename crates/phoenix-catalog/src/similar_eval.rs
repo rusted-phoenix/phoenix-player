@@ -9,11 +9,13 @@
 //! Every title and person is invented.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
 
+use crate::facts::{self, Facts};
 use crate::similar::{
     Candidate, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, SimilarPreferences, TitleProfile,
     rank_similar,
 };
 use crate::themes::SeedTheme;
+use crate::wikidata::TitleFacts;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
@@ -215,14 +217,29 @@ fn report() -> String {
                 .find(|(c, _, _)| c.id == id)
                 .map_or(0, |(_, _, g)| *g)
         };
+        // The pool's themes are what Wikidata would say about its titles.
+        let known = |c: &T| {
+            let themes: Vec<String> = c.themes.iter().map(|k| (*k).to_owned()).collect();
+            Facts::new(
+                Some(&TitleFacts {
+                    editions: Some(20),
+                    ..TitleFacts::default()
+                }),
+                &themes,
+            )
+        };
+        let facts: Vec<Option<Facts>> = s.pool.iter().map(|(c, _, _)| known(c)).collect();
+        let facts: Vec<Option<&Facts>> = facts.iter().map(Option::as_ref).collect();
         let candidates: Vec<Candidate<String>> = s
             .pool
             .iter()
-            .map(|(c, sources, _)| Candidate {
+            .zip(facts::compare(known(&s.seed).as_ref(), &facts))
+            .map(|((c, sources, _), facts)| Candidate {
                 profile: c.profile(),
                 sources: *sources,
                 themes: c.themes.iter().map(|k| (*k).to_owned()).collect(),
-                tmdb: None,
+                fit: None,
+                facts,
                 item: c.id.to_owned(),
             })
             .collect();
@@ -342,7 +359,8 @@ fn tmdb_recs_source_bit_adds_no_unearned_scoring_bonus() {
                     Candidate {
                         themes: p.themes.iter().cloned().collect(),
                         sources: *src | extra_flag,
-                        tmdb: None,
+                        fit: None,
+                        facts: crate::facts::FactFit::default(),
                         item: p.imdb_id.clone(),
                         profile: p,
                     }

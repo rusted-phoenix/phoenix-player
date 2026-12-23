@@ -161,6 +161,7 @@ pub(crate) async fn discover(
         Arc::clone(cache),
         Arc::clone(cooldown),
         source_url(base, kind, source),
+        cinemeta::CATALOG_LIST_TTL,
     )
     .await;
     metas

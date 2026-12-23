@@ -8,41 +8,28 @@
 //! share the seed's themes, see `themes.rs`); this module scores and orders that
 //! pool. It is pure (no I/O) so the algorithm is unit-tested.
 //!
-//! With TMDB, where the rarity of every keyword is known, a candidate is scored
-//! by what the evidence says together ([`Evidence::score`]):
+//! A candidate is scored by what the evidence says together
+//! ([`Evidence::score`]), with TMDB and without:
 //!
-//! - **Likeness**: shared keywords by rarity, plus what the two stories have in
-//!   common in words. The same director adds a little, the same film series a
-//!   lot. It counts most, and more is not better above a point.
+//! - **Likeness**: shared subjects by rarity, plus what the two stories have in
+//!   common in words. TMDB has keywords for that (`tmdb/keywords.rs`), Wikidata
+//!   fine genres and main subjects (`facts.rs`). The same director adds a
+//!   little, the same film series a lot. It counts most, and more is not better
+//!   above a point.
 //! - **Genres**: sharing Drama alone says little, sharing three genres a lot.
 //! - **Fame** mostly multiplies the likeness: a well-known title that is alike
-//!   goes first, a well-known one that isn't gains almost nothing.
-//! - Rating, language, years, cast, writer and audience rating break ties; a
-//!   format mismatch (animated, documentary, family) costs points.
+//!   goes first, a well-known one that isn't gains almost nothing. By votes on
+//!   TMDB, by the number of Wikipedias with an article otherwise.
+//! - Rating, language (or country), years, cast, writer and audience rating
+//!   break ties; a format mismatch (animated, documentary, family) costs points.
 //!
-//! With Cinemeta the score of a candidate is a sum (higher is better):
-//!
-//! | Signal | Weight |
-//! |---|---|
-//! | Weighted genre overlap (rare genres such as War or Western count more than Drama) | 0–4.0 |
-//! | Shared themes ("vampire film", "time travel"; strongest full, each next half) | 4.2 per unit, plus up to 1.6 for plot overlap |
-//! | Same director (movies) / creator (shows; Cinemeta lists them as writers) | +2.4 |
-//! | Shared writer | +1.0 |
-//! | Shared top-billed cast (per actor, max 3) | +0.9 each |
-//! | Same franchise (title stem, e.g. "The Dark Knight" → "The Dark Knight Rises") | +1.6 |
-//! | Release-year proximity (Gaussian, σ ≈ 12 years) | 0–1.0 |
-//! | IMDb rating (5.5 → 0, 8.5+ → full); unrated 0 (unknown), below 5 −2.5 and more (knock-offs) | −5.0–1.4 |
-//! | Catalog popularity (log-normalised within the pool) | 0–0.8 |
-//! | Shared production country | +0.3 |
-//! | Found by more than one source | +0.35 per extra source |
-//!
-//! Titles the user has already watched (`exclude`) never appear. Then two
-//! guards: a format mismatch (animated ↔ live action, documentary ↔ fiction)
-//! multiplies the score down hard, and a candidate with no genre in common
-//! *and* no person, franchise or theme link is dropped. Finally a greedy
-//! re-rank lowers titles from a director/franchise already picked, so a single
-//! filmography or franchise can't fill the whole rail.
+//! Titles the user has already watched (`exclude`) never appear, and a
+//! candidate with no genre in common *and* no person, franchise or subject link
+//! is dropped. Finally a greedy re-rank lowers titles from a director/franchise
+//! already picked, so a single filmography or franchise can't fill the whole
+//! rail, and puts badly rated ones (knock-offs) last.
 
+use crate::facts::FactFit;
 use crate::matching::{NormalizedTitle, match_titles};
 use crate::themes::{self, SeedTheme};
 use std::collections::HashSet;
@@ -61,9 +48,6 @@ pub(crate) const FROM_THEME: u8 = 1 << 3;
 pub(crate) const FROM_TMDB_RECS: u8 = 1 << 4;
 /// Bit flag: candidate is in the seed's TMDB collection (with [`FROM_TITLE`]).
 pub(crate) const FROM_COLLECTION: u8 = 1 << 5;
-
-/// Score per unit of shared theme (one shared concept = 1 unit).
-const THEME_WEIGHT: f32 = 4.2;
 
 /// The metadata the ranking looks at, for the seed and every candidate.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -210,44 +194,70 @@ impl Evidence {
 /// Films from before are classics, whose viewers look for others of the time.
 const CLASSIC_BEFORE: f32 = 1981.0;
 
-/// How a candidate compares with the seed on facts only TMDB has.
+/// How a candidate compares with the seed on what its source knows.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TmdbFit {
-    /// Shared genres ([`shared_genres`]) by TMDB's own list.
+pub(crate) struct Fit {
+    /// Shared genres ([`shared_genres`]).
     pub genres: f32,
-    /// Shared keywords by rarity, 0 (none) to 1 (the same set).
-    pub keywords: f32,
-    /// Made in the same language.
+    /// Shared subjects by rarity, 0 (none) to 1 (the same set).
+    pub subjects: f32,
+    /// How well known the candidate is, 0 to 1.
+    pub fame: f32,
+    /// How well it is rated, −1 to 1 ([`quality`]).
+    pub quality: f32,
+    /// Made in the same language (without TMDB: in the same country).
     pub same_language: bool,
-    /// Part of the same film collection.
-    pub same_collection: bool,
+    /// Part of the same film series.
+    pub same_series: bool,
     /// Rated for the same audience, if both ratings are known.
     pub same_certification: Option<bool>,
 }
 
-/// Score of a candidate found with TMDB. Weights are checked against lists of
-/// good answers written by hand and what TMDB's audience watches together.
-fn tmdb_score(
-    fit: TmdbFit,
+impl Fit {
+    /// The fit of a title described by Cinemeta and Wikidata.
+    fn without_tmdb(pair: &crate::matching::PairMatch, facts: FactFit, p: &TitleProfile) -> Self {
+        Self {
+            genres: pair.genre_evidence,
+            subjects: facts.subjects,
+            fame: facts.fame,
+            // Cinemeta doesn't say how many votes a rating has.
+            quality: quality(p.rating, f64::MAX),
+            same_language: pair.shared_countries > 0,
+            // The same words in the title alone can be chance.
+            same_series: facts.same_franchise
+                || pair.same_franchise
+                    && (pair.shared_makers + pair.shared_writers + pair.shared_cast > 0
+                        || facts.subjects >= SUBJECT_LINK),
+            same_certification: None,
+        }
+    }
+}
+
+/// Score of a candidate. `plot` is what the stories have in common and `themes`
+/// the subjects a word list finds in both ([`themes::theme_score`]). Weights are
+/// checked against lists of good answers written by hand and what audiences
+/// watch together.
+fn fit_score(
+    fit: Fit,
     pair: &crate::matching::PairMatch,
     plot: f32,
+    themes: f32,
     seed: &TitleProfile,
     p: &TitleProfile,
     familiarity: f32,
 ) -> f32 {
-    let votes = p.popularity.unwrap_or(0.0);
-    let mut likeness = likeness(fit.keywords, plot);
+    let mut likeness = likeness(fit.subjects, plot) + THEME_LIKENESS * themes.min(1.5);
     if pair.shared_makers > 0 {
         likeness += MAKER_LIKENESS;
     }
-    if fit.same_collection {
+    if fit.same_series {
         likeness += SERIES_LIKENESS;
     }
     let mut s = Evidence {
         genres: fit.genres,
         likeness,
-        fame: fame(votes),
-        quality: quality(p.rating, votes),
+        fame: fit.fame,
+        quality: fit.quality,
         same_language: fit.same_language,
         years: (seed.year, p.year),
         animation_mismatch: pair.animation_mismatch,
@@ -269,6 +279,13 @@ fn tmdb_score(
     }
 }
 
+/// What a subject a word list finds in both stories adds to the likeness.
+/// Little: words mislead, and what is known for sure already counts.
+const THEME_LIKENESS: f32 = 0.2;
+
+/// Shared subjects from which two titles have something to do with each other.
+const SUBJECT_LINK: f32 = 0.15;
+
 /// What the same director or creator adds to the likeness.
 pub const MAKER_LIKENESS: f32 = 0.2;
 
@@ -288,8 +305,10 @@ pub(crate) struct Candidate<T> {
     pub sources: u8,
     /// Theme keys (`themes::candidate_keys`).
     pub themes: HashSet<String>,
-    /// What TMDB knows about it and the seed; `None` with Cinemeta.
-    pub tmdb: Option<TmdbFit>,
+    /// How it compares with the seed by what TMDB knows; `None` without TMDB.
+    pub fit: Option<Fit>,
+    /// The same by what Wikidata knows, for titles without `fit`.
+    pub facts: FactFit,
     /// What the caller gets back (a `Movie`, a `ShowSummary`, …).
     pub item: T,
 }
@@ -427,12 +446,16 @@ pub(crate) fn is_about_people(people_lower: &[String], title: &str) -> bool {
     people_lower.iter().any(|p| t.contains(p.as_str()))
 }
 
+/// Points a title loses for each one before it by the same director or creator.
+/// Little: no more than two in the first eight is variety enough, and more
+/// would only push better matches down.
+const SAME_MAKER: f32 = 0.1;
+/// Points a title loses for each one before it of the same franchise.
+const SAME_FRANCHISE: f32 = 0.3;
+
 struct Scored<T> {
     score: f32,
     penalty: f32,
-    // Bits for the seed's strongest concepts. Used to reward coverage
-    // without scanning theme sets again in each diversity pass.
-    subjects: u16,
     weak_rating: bool,
     sequel: bool,
     id: String,
@@ -491,8 +514,46 @@ pub(crate) fn rank_similar<T>(
     limit: usize,
     preferences: &SimilarPreferences,
 ) -> Vec<T> {
+    let scored = score_all(seed, seed_themes, candidates, exclude, preferences);
+    spread(scored, limit)
+}
+
+/// The `keep` candidates that go best with `seed`, judged by their metadata
+/// alone, and everything that came from more than a genre list.
+pub(crate) fn most_promising<T>(
+    seed: &TitleProfile,
+    seed_themes: &[SeedTheme],
+    candidates: Vec<Candidate<T>>,
+    keep: usize,
+) -> Vec<T> {
+    let (lists, mut found): (Vec<_>, Vec<_>) = candidates
+        .into_iter()
+        .partition(|c| c.sources == FROM_GENRE);
+    let mut scored = score_all(
+        seed,
+        seed_themes,
+        lists,
+        &HashSet::new(),
+        &SimilarPreferences::default(),
+    );
+    scored.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+    scored.truncate(keep.saturating_sub(found.len()));
+    found
+        .drain(..)
+        .map(|c| c.item)
+        .chain(scored.into_iter().map(|s| s.item))
+        .collect()
+}
+
+/// The candidates that go with `seed` at all, with how well.
+fn score_all<T>(
+    seed: &TitleProfile,
+    seed_themes: &[SeedTheme],
+    candidates: Vec<Candidate<T>>,
+    exclude: &HashSet<String>,
+    preferences: &SimilarPreferences,
+) -> Vec<Scored<T>> {
     let seed_norm = NormalizedTitle::from_profile(seed);
-    let seed_distinctive = seed_norm.has_distinctive_genre();
     let seed_people = seed_people_lower(seed);
 
     let plots =
@@ -500,16 +561,7 @@ pub(crate) fn rank_similar<T>(
     let subjects: Vec<_> = seed_themes
         .iter()
         .filter(|t| t.weight >= themes::THEME_LINK_THRESHOLD)
-        .take(u16::BITS as usize)
         .collect();
-    let specific = !subjects.is_empty();
-    let tmdb = candidates.iter().any(|c| c.tmdb.is_some());
-    let max_pop = candidates
-        .iter()
-        .filter_map(|c| c.profile.popularity)
-        .filter(|p| p.is_finite() && *p > 0.0)
-        .fold(0.0_f64, f64::max);
-    let log_max_pop = (1.0 + max_pop).ln();
 
     let fam = (0.8 + 0.35 * preferences.familiarity_shift.clamp(-1.0, 1.0)).clamp(0.3, 1.2);
     let mut seen = HashSet::with_capacity(candidates.len());
@@ -529,99 +581,28 @@ pub(crate) fn rank_similar<T>(
         let cand_norm = NormalizedTitle::from_profile(p);
         let pair = match_titles(&seed_norm, &cand_norm);
         let genre_sim = pair.genre_overlap;
-        let shared_dir = pair.shared_makers > 0;
-        let shared_writer = pair.shared_writers > 0;
-        let shared_cast = pair.shared_cast.min(3);
+        let related = pair.shared_makers > 0 || pair.shared_writers > 0 || pair.shared_cast > 0;
         let franchise = pair.same_franchise;
         let theme = themes::theme_score(seed_themes, &cand.themes);
-        let matched = subjects.iter().enumerate().fold(0u16, |mask, (i, t)| {
-            if cand.themes.contains(&t.key) {
-                mask | (1 << i)
-            } else {
-                mask
-            }
-        });
         let plot = plots.scores(&p.plot)[0];
+        // Keywords already compare every subject at once.
+        let words = if cand.fit.is_some() { 0.0 } else { theme };
+        let fit = cand
+            .fit
+            .unwrap_or_else(|| Fit::without_tmdb(&pair, cand.facts, p));
         let linked = plot >= 0.5
-            || shared_dir
-            || shared_writer
-            || shared_cast > 0
+            || related
             || franchise
+            || fit.same_series
             || theme >= themes::THEME_LINK_THRESHOLD
-            || cand.tmdb.is_some_and(|t| t.keywords >= 0.15);
+            || fit.subjects >= SUBJECT_LINK;
 
         // Relevance gate: no common genre and nothing else in common → noise.
         if genre_sim < 0.15 && !linked {
             continue;
         }
 
-        // A common crew alone is weak evidence when a distinctive subject is known.
-        let mut s = 0.0;
-        if shared_dir {
-            s += 2.4;
-        }
-        if shared_writer {
-            s += 1.0;
-        }
-        #[allow(clippy::cast_precision_loss)] // shared_cast <= 3
-        {
-            s += 0.9 * shared_cast as f32;
-        }
-        if specific && theme < themes::THEME_LINK_THRESHOLD && !franchise && plot < 0.35 {
-            s *= 0.45;
-        }
-        // A single shared subject can be incidental when the genre that
-        // distinguishes the seed (e.g. sci-fi or horror) is missing too.
-        let partial = subjects.len() > 1
-            && matched.count_ones() == 1
-            && seed_distinctive
-            && !seed_norm.shares_distinctive_genre(&cand_norm);
-        s += 4.0 * genre_sim + THEME_WEIGHT * theme * if partial { 0.65 } else { 1.0 } + 1.6 * plot;
-        if franchise {
-            s += 1.6;
-        }
-        s += match (seed.year, p.year) {
-            (Some(a), Some(b)) => {
-                let dy = (f32::from(a) - f32::from(b)) / 12.0;
-                (-(dy * dy)).exp()
-            }
-            _ => 0.3,
-        };
-        let rating = p
-            .rating
-            .filter(|r| r.is_finite() && (0.0..=10.0).contains(r));
-        s += match rating {
-            Some(r) => {
-                let q = ((r - 5.5) / 3.0).clamp(0.0, 1.0) * 1.4;
-                // Knock-offs and same-title mockbusters sit far below 5.
-                if r < 5.0 {
-                    q - 2.5 - (5.0 - r) * 0.5
-                } else {
-                    q
-                }
-            }
-            None => 0.0,
-        };
-        if let Some(pop) = p.popularity
-            && pop.is_finite()
-            && pop > 0.0
-            && max_pop > 0.0
-        {
-            #[allow(clippy::cast_possible_truncation)] // ratio in 0..=1
-            let norm = ((1.0 + pop).ln() / log_max_pop) as f32;
-            s += fam * norm.clamp(0.0, 1.0);
-        }
-        if pair.shared_countries > 0 {
-            s += 0.3;
-        }
-        #[allow(clippy::cast_precision_loss)] // at most 4 content-source bits
-        {
-            let content_sources = cand.sources & !FROM_TMDB_RECS;
-            s += 0.35 * content_sources.count_ones().saturating_sub(1) as f32;
-        }
-        if let Some(fit) = cand.tmdb {
-            s = tmdb_score(fit, &pair, plot, seed, p, fam);
-        }
+        let mut s = fit_score(fit, &pair, plot, words, seed, p, fam);
         // Personalize strictly after the seed relevance gate, capped so a
         // favorite genre/person/theme can break ties among relevant matches
         // but never rescue an unrelated candidate past genuine seed matches.
@@ -659,35 +640,28 @@ pub(crate) fn rank_similar<T>(
             0.4
         };
         s += (personal * seed_strength).min(1.65);
-        let factor = pair.format_factor(0.3, 0.2);
-        // `tmdb_score` already counts another format against a title.
-        if s > 0.0 && cand.tmdb.is_none() {
-            s *= factor;
-        }
         let directors: HashSet<String> = cand_norm.makers.into_iter().collect();
 
         scored.push(Scored {
             score: s,
             penalty: 0.0,
             directors,
-            // Keywords already compare every subject at once.
-            subjects: if cand.tmdb.is_some() { 0 } else { matched },
-            weak_rating: rating.is_some_and(|r| r < 5.0),
-            sequel: franchise && (shared_dir || shared_cast > 0 || shared_writer),
+            weak_rating: p.rating.is_some_and(|r| (0.0..5.0).contains(&r)),
+            sequel: franchise && related,
             id: p.imdb_id.clone(),
             stem: cand_norm.stem,
             item: cand.item,
         });
     }
+    scored
+}
 
+/// The best `limit` titles in order, without one maker or franchise taking over.
+fn spread<T>(mut scored: Vec<Scored<T>>, limit: usize) -> Vec<T> {
     // Incremental greedy diversity re-rank (`O(limit * N)` instead of `O(limit^2 * N)`):
     // each newly picked title adds its director/franchise penalty directly to remaining items.
     let mut picked: Vec<T> = Vec::with_capacity(limit.min(scored.len()));
     let mut maker_counts = std::collections::HashMap::<String, usize>::new();
-    let mut covered = 0u16;
-    // With what TMDB knows, no more than two by one maker in the first eight
-    // is variety enough; more would only push better matches down.
-    let (by_maker, by_franchise) = if tmdb { (0.1, 0.3) } else { (0.6, 1.0) };
     while picked.len() < limit && !scored.is_empty() {
         let mut best_idx = 0;
         let mut best_val = f32::MIN;
@@ -700,15 +674,7 @@ pub(crate) fn rank_similar<T>(
                     .iter()
                     .any(|d| maker_counts.get(d).copied().unwrap_or(0) >= 2);
             let tier = (c.weak_rating, repeated);
-            let coverage = if subjects.len() > 1
-                && (1..8).contains(&picked.len())
-                && c.subjects & !covered != 0
-            {
-                1.4
-            } else {
-                0.0
-            };
-            let val = c.score - c.penalty + coverage;
+            let val = c.score - c.penalty;
             if tier < best_tier
                 || (tier == best_tier
                     && (val > best_val
@@ -720,7 +686,6 @@ pub(crate) fn rank_similar<T>(
             }
         }
         let chosen = scored.swap_remove(best_idx);
-        covered |= chosen.subjects;
         if picked.len() < 8 {
             for d in &chosen.directors {
                 *maker_counts.entry(d.clone()).or_default() += 1;
@@ -729,10 +694,10 @@ pub(crate) fn rank_similar<T>(
         if picked.len() + 1 < limit {
             for c in &mut scored {
                 if !chosen.directors.is_disjoint(&c.directors) {
-                    c.penalty += by_maker;
+                    c.penalty += SAME_MAKER;
                 }
                 if same_franchise(&chosen.stem, &c.stem) {
-                    c.penalty += by_franchise;
+                    c.penalty += SAME_FRANCHISE;
                 }
             }
         }
@@ -857,7 +822,8 @@ mod tests {
             profile: p,
             sources,
             themes: HashSet::new(),
-            tmdb: None,
+            fit: None,
+            facts: FactFit::default(),
             item,
         }
     }
@@ -1016,14 +982,13 @@ mod tests {
 
     #[test]
     fn show_creators_listed_as_writers_count_as_same_maker() {
-        // Regression: Breaking Bad → Better Call Saul only got the small writer bonus.
         let mut seed = profile("bb", "Breaking Bad", &["Crime", "Drama", "Thriller"]);
         seed.writers = strs(&["Vince Gilligan"]);
         let mut saul = profile("saul", "Better Call Saul", &["Crime", "Drama"]);
         saul.writers = strs(&["Vince Gilligan", "Peter Gould"]);
-        let mut wire = profile("wire", "The Wire", &["Crime", "Drama", "Thriller"]);
+        let mut wire = profile("wire", "The Wire", &["Crime", "Drama"]);
         wire.writers = strs(&["David Simon"]);
-        wire.rating = Some(9.3);
+        wire.rating = Some(7.5);
         let ranked = rank_similar(
             &seed,
             &[],
@@ -1031,6 +996,24 @@ mod tests {
             &HashSet::new(),
             10,
         );
+        assert_eq!(ranked, ["saul", "wire"]);
+    }
+
+    #[test]
+    fn a_spin_off_with_another_name_beats_better_rated_shows() {
+        // Regression: Breaking Bad brought up The Wire and Narcos, but not
+        // Better Call Saul, which shares neither its name nor its cast.
+        let mut seed = profile("bb", "Breaking Bad", &["Crime", "Drama", "Thriller"]);
+        seed.writers = strs(&["Vince Gilligan"]);
+        let mut saul = profile("saul", "Better Call Saul", &["Crime", "Drama"]);
+        saul.writers = strs(&["Vince Gilligan", "Peter Gould"]);
+        let mut saul = cand(saul, FROM_PERSON);
+        saul.facts.same_franchise = true;
+        let mut wire = profile("wire", "The Wire", &["Crime", "Drama", "Thriller"]);
+        wire.rating = Some(9.3);
+        let mut wire = cand(wire, FROM_GENRE);
+        wire.facts.subjects = 0.4;
+        let ranked = rank_similar(&seed, &[], vec![wire, saul], &HashSet::new(), 10);
         assert_eq!(ranked, ["saul", "wire"]);
     }
 
@@ -1084,11 +1067,11 @@ mod tests {
     }
 
     #[test]
-    fn diversity_rerank_keeps_one_franchise_from_filling_the_rail() {
+    fn a_franchise_leads_but_a_title_that_is_alike_too_gets_in_between() {
         let mut seed = profile("seed", "Dark Knight", &["Action", "Crime", "Drama"]);
         seed.directors = strs(&["Christopher Nolan"]);
         let mut cands = Vec::new();
-        for i in 0..6 {
+        for i in 0..10 {
             let mut p = profile(
                 &format!("dk{i}"),
                 &format!("Dark Knight {}", i + 2),
@@ -1097,16 +1080,19 @@ mod tests {
             p.directors = strs(&["Christopher Nolan"]);
             cands.push(cand(p, FROM_TITLE | FROM_GENRE));
         }
-        cands.push(cand(
+        let mut other = cand(
             profile("other", "Heat Wave", &["Action", "Crime", "Drama"]),
             FROM_GENRE,
-        ));
-        let ranked = rank_similar(&seed, &[], cands, &HashSet::new(), 5);
-        assert_eq!(ranked.len(), 5);
+        );
+        other.facts.subjects = 0.9;
+        cands.push(other);
+        let ranked = rank_similar(&seed, &[], cands, &HashSet::new(), 8);
+        assert_eq!(ranked.len(), 8);
         // The franchise still leads (it *is* the best match)...
         assert!(ranked[0].starts_with("dk") && ranked[1].starts_with("dk"));
         assert!(ranked.contains(&"other".to_owned()), "got {ranked:?}");
     }
+
     fn vampire_seed() -> (TitleProfile, Vec<SeedTheme>) {
         let mut seed = profile("seed", "Twin Evil", &["Horror", "Drama"]);
         seed.year = Some(2025);
@@ -1119,8 +1105,10 @@ mod tests {
         (seed, themes)
     }
 
+    /// A title that Wikidata says is about `keys` too.
     fn themed(p: TitleProfile, sources: u8, keys: &[&str]) -> Candidate<String> {
         let mut c = cand(p, sources);
+        c.facts.subjects = 0.4;
         c.themes = keys.iter().map(|k| (*k).to_owned()).collect();
         c
     }
@@ -1274,42 +1262,57 @@ mod tests {
     }
 
     #[test]
-    fn first_pick_is_not_a_coverage_slot_for_an_incidental_subject() {
-        let mut seed = profile("s", "Seed", &["Sci-Fi", "Adventure", "Thriller"]);
-        seed.directors = strs(&["Studio One"]);
+    fn a_title_about_both_subjects_leads_those_about_one() {
+        let seed = profile("s", "Seed", &["Sci-Fi", "Thriller"]);
         let themes = themes::seed_themes(&[], "", Some("heist in a dream world"));
-        let mut close = profile("near", "Crossing", &["Sci-Fi", "Adventure"]);
-        close.directors = seed.directors.clone();
-        close.rating = Some(8.5);
-        let mut partial = profile("partial", "Stolen", &["Action", "Adventure", "Thriller"]);
-        partial.rating = Some(6.5);
-        let pool = vec![
-            themed(partial, FROM_THEME, &["heist"]),
-            cand(close, FROM_PERSON),
+        let title = |id: &str, keys: &[&str], subjects: f32| {
+            let mut c = themed(profile(id, id, &["Sci-Fi", "Thriller"]), FROM_GENRE, keys);
+            c.facts.subjects = subjects;
+            c
+        };
+        let mut pool = vec![
+            title("a", &["heist"], 0.3),
+            title("b", &["dreams"], 0.3),
+            title("both", &["heist", "dreams"], 0.6),
         ];
-        assert_eq!(
-            rank_similar(&seed, &themes, pool, &HashSet::new(), 2),
-            ["near", "partial"]
-        );
+        pool[2].profile.rating = Some(6.5);
+        let ids = rank_similar(&seed, &themes, pool, &HashSet::new(), 3);
+        assert_eq!(ids, ["both", "a", "b"]);
     }
 
     #[test]
-    fn early_picks_cover_both_subjects_instead_of_only_the_most_popular() {
-        let seed = profile("s", "Seed", &["Sci-Fi", "Thriller"]);
-        let themes = themes::seed_themes(&[], "", Some("heist in a dream world"));
-        let mut pool = Vec::new();
-        for id in ["a", "b", "c"] {
-            pool.push(themed(
-                profile(id, id, &["Sci-Fi", "Thriller"]),
-                FROM_GENRE,
-                &["heist"],
-            ));
-        }
-        let mut dream = profile("d", "d", &["Sci-Fi", "Thriller"]);
-        dream.rating = Some(6.5);
-        pool.push(themed(dream, FROM_GENRE, &["dreams"]));
-        let ids = rank_similar(&seed, &themes, pool, &HashSet::new(), 2);
-        assert_eq!(ids, ["a", "d"]);
+    fn the_same_words_in_a_title_are_no_series() {
+        // Regression: a 2011 "Kiss Me" was followed by every "Kiss Me …" there is.
+        let seed = profile("s", "Kiss Me", &["Drama", "Romance"]);
+        let chance = profile("chance", "Kiss Me, Stupid", &["Romance", "Comedy"]);
+        let alike = themed(
+            profile("alike", "Her Danish Letter", &["Drama", "Romance"]),
+            FROM_GENRE,
+            &[],
+        );
+        let ranked = rank_similar(
+            &seed,
+            &[],
+            vec![cand(chance, FROM_TITLE), alike],
+            &HashSet::new(),
+            2,
+        );
+        assert_eq!(ranked, ["alike", "chance"]);
+        // With somebody in common it is one.
+        let mut first = profile("a", "Night Shift", &["Horror"]);
+        first.cast = strs(&["Ann Example"]);
+        let mut second = profile("b", "Night Shift 2", &["Horror"]);
+        second.cast = strs(&["Ann Example"]);
+        let mut other = cand(profile("c", "Day Shift", &["Horror"]), FROM_GENRE);
+        other.facts.subjects = 0.5;
+        let ranked = rank_similar(
+            &first,
+            &[],
+            vec![other, cand(second, FROM_TITLE)],
+            &HashSet::new(),
+            2,
+        );
+        assert_eq!(ranked, ["b", "c"]);
     }
 
     #[test]

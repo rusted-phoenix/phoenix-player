@@ -1,7 +1,7 @@
 //! "More Like This" on TMDB: candidates from TMDB's own filters (the seed's
 //! genres, its makers' credits, its collection and franchise, and above all
 //! titles sharing its keywords), hydrated and ranked by `similar::rank_similar`
-//! with what only TMDB knows ([`TmdbFit`]).
+//! with what only TMDB knows ([`Fit`]).
 
 use super::keywords::{self, SeedKeywords};
 use super::map::{self, FromDetails};
@@ -10,7 +10,7 @@ use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, 
 use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
     Evidence, FROM_COLLECTION, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS,
-    MAKER_LIKENESS, SimilarPreferences, TmdbFit, fame, franchise_stem, genre_weight, quality,
+    Fit, MAKER_LIKENESS, SimilarPreferences, fame, franchise_stem, genre_weight, quality,
     shared_genres,
 };
 use crate::{CatalogError, themes};
@@ -799,17 +799,20 @@ impl TmdbProvider {
                 }
                 let themes: HashSet<String> = profiled.profile.themes.iter().cloned().collect();
                 let own = SeedSearch::new(d);
+                let votes = profiled.profile.popularity.unwrap_or(0.0);
                 Some(PoolEntry {
-                    profile: profiled.profile,
                     sources: f.flags,
+                    listed: Vec::new(),
                     base_themes: themes.clone(),
                     themes,
-                    facets_known: true,
-                    tmdb: Some(TmdbFit {
+                    facts: None,
+                    fit: Some(Fit {
                         genres: genre_fit(k, &search.genres, &own.genres),
-                        keywords: seed_keywords.fit(own.keywords),
+                        subjects: seed_keywords.fit(own.keywords),
+                        fame: fame(votes),
+                        quality: quality(profiled.profile.rating, votes),
                         same_language: own.language == search.language,
-                        same_collection: search.collection.is_some()
+                        same_series: search.collection.is_some()
                             && own.collection == search.collection,
                         same_certification: search
                             .certification
@@ -818,6 +821,7 @@ impl TmdbProvider {
                             .map(|(a, b)| a == b),
                     }),
                     item: T::from_details(d)?,
+                    profile: profiled.profile,
                 })
             })
             .collect();
@@ -832,6 +836,7 @@ impl TmdbProvider {
             SimilarPool {
                 seed,
                 seed_themes,
+                seed_facts: None,
                 entries,
                 pending: false,
             },

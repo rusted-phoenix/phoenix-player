@@ -144,33 +144,6 @@ impl NormalizedTitle {
         has_shared_u64(&self.maker_hashes, &other.maker_hashes)
     }
 
-    /// True if `self` has any distinctive genre (`genre_weight >= 1.2`).
-    #[inline]
-    pub fn has_distinctive_genre(&self) -> bool {
-        self.genre_hashes.iter().any(|(_, w)| *w >= 1.2)
-    }
-
-    /// True if `self` and `other` share a distinctive genre (`genre_weight >= 1.2`).
-    #[inline]
-    pub fn shares_distinctive_genre(&self, other: &Self) -> bool {
-        let (a, b) = (&self.genre_hashes, &other.genre_hashes);
-        let (mut i, mut j) = (0, 0);
-        while i < a.len() && j < b.len() {
-            match a[i].0.cmp(&b[j].0) {
-                Ordering::Less => i += 1,
-                Ordering::Greater => j += 1,
-                Ordering::Equal => {
-                    if a[i].1 >= 1.2 {
-                        return true;
-                    }
-                    i += 1;
-                    j += 1;
-                }
-            }
-        }
-        false
-    }
-
     /// Calls `f` with each shared director/creator hash (zero allocation).
     #[inline]
     pub fn for_each_shared_maker(&self, other: &Self, f: impl FnMut(u64)) {

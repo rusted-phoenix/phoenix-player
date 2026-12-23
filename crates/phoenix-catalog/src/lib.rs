@@ -16,6 +16,7 @@ mod cache;
 mod cinemeta;
 mod concepts;
 mod discover;
+mod facts;
 pub mod matching;
 pub mod new_episodes;
 pub mod plot;
@@ -843,13 +844,13 @@ impl CatalogClient {
             return;
         }
         let ids: Vec<String> = items.iter().map(|p| p.profile.imdb_id.clone()).collect();
-        let known = wikidata::known_facets(&self.facets, &ids).await;
+        let known = wikidata::known_facts(&self.facets, &ids).await;
         for p in items {
-            let Some(facets) = known.get(&p.profile.imdb_id) else {
+            let Some(facts) = known.get(&p.profile.imdb_id) else {
                 continue;
             };
             let mut keys: std::collections::HashSet<String> = p.profile.themes.drain(..).collect();
-            keys.extend(themes::profile_keys(facets));
+            keys.extend(themes::profile_keys(&facts.facets));
             p.profile.themes = themes::sorted(keys);
         }
     }
@@ -864,11 +865,11 @@ impl CatalogClient {
         if self.active_tmdb().is_some() {
             return std::collections::HashMap::new();
         }
-        wikidata::known_facets(&self.facets, ids)
+        wikidata::known_facts(&self.facets, ids)
             .await
             .into_iter()
-            .filter_map(|(id, facets)| {
-                let keys = themes::profile_keys(&facets);
+            .filter_map(|(id, facts)| {
+                let keys = themes::profile_keys(&facts.facets);
                 (!keys.is_empty()).then_some((id, keys))
             })
             .collect()

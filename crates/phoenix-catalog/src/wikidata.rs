@@ -1,6 +1,7 @@
 //! Wikidata (`query.wikidata.org`, keyless SPARQL) lookups for title themes:
-//! fine genres (`P136`) and main subjects (`P921`) by IMDb id (`P345`), and
-//! the best-known titles with a given theme. See `themes.rs`.
+//! fine genres (`P136`), main subjects (`P921`) and the media franchise
+//! (`P8345`) by IMDb id (`P345`), how many Wikipedias write about a title (how
+//! well known it is), and the best-known titles with a given theme. See `themes.rs` and `facts.rs`.
 //!
 //! Speed: every title's themes live in a [`FacetStore`] (memory + one JSON
 //! file, 30 days), filled in batches: ahead of time for titles the user is
@@ -42,9 +43,11 @@ const TIMEOUT: Duration = Duration::from_secs(25);
 /// queries sometimes take ~10 s; those finish in the background.
 pub(crate) const BUDGET: Duration = Duration::from_secs(2);
 /// Most titles one theme search returns (best known first).
-pub(crate) const THEME_TITLES_LIMIT: usize = 30;
+pub(crate) const THEME_TITLES_LIMIT: usize = 100;
+/// Titles of a list worth knowing the themes of ahead of time.
+const PREFETCHED_TITLES: usize = 30;
 /// Most IMDb ids per facets batch (~1 s for 100 cold).
-const MAX_BATCH: usize = 150;
+pub(crate) const MAX_BATCH: usize = 150;
 /// Most Wikidata ids per names batch.
 const MAX_LABEL_BATCH: usize = 300;
 
@@ -91,34 +94,72 @@ fn bindings(body: &[u8]) -> Result<Vec<HashMap<String, SparqlValue>>, CatalogErr
     Ok(parsed.results.bindings)
 }
 
-/// Fine genres and main subjects of one title, with their English names (for
-/// one title the names cost little; see [`batch_query`] for many).
+/// What Wikidata says about one title.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TitleFacts {
+    /// Its fine genres and main subjects.
+    pub facets: Vec<Facet>,
+    /// Wikidata ids of the media franchises it belongs to ("Breaking Bad" for
+    /// Better Call Saul).
+    pub franchises: Vec<String>,
+    /// How many Wikipedia editions have an article about it; `None` when an
+    /// older version stored the title without asking.
+    pub editions: Option<u32>,
+}
+
+impl TitleFacts {
+    /// Adds the genre, subject or franchise `qid` (by the letter `kind`) once.
+    fn add(&mut self, kind: &str, qid: &str, label: Option<String>) {
+        if kind == "f" {
+            if !self.franchises.iter().any(|f| f == qid) {
+                self.franchises.push(qid.to_owned());
+            }
+        } else if !self.facets.iter().any(|f| f.qid == qid) {
+            self.facets.push(Facet {
+                qid: qid.to_owned(),
+                label,
+                genre: kind == "g",
+            });
+        }
+    }
+}
+
+/// Reads one row of an answer into `facts`: `?p` says whether `?x` is a genre
+/// (`"g"`), a subject (`"s"`), a franchise (`"f"`) or the number of Wikipedia
+/// editions (`"n"`).
+fn read_fact(facts: &mut TitleFacts, row: &HashMap<String, SparqlValue>, label: Option<String>) {
+    let (Some(kind), Some(x)) = (row.get("p"), row.get("x")) else {
+        return;
+    };
+    if kind.value == "n" {
+        facts.editions = x.value.trim().parse().ok().max(facts.editions);
+    } else if let Some(qid) = qid_of(&x.value) {
+        facts.add(&kind.value, qid, label);
+    }
+}
+
+/// Fine genres, main subjects, franchises and Wikipedia editions of one title,
+/// with the English names (for one title they cost little; see [`batch_query`] for
+/// many).
 pub(crate) fn facets_query(imdb_id: &str) -> Option<String> {
     crate::is_valid_imdb_id(imdb_id).then(|| {
         format!(
             "SELECT ?p ?x ?l WHERE {{ ?item wdt:P345 \"{imdb_id}\" . \
              {{ ?item wdt:P136 ?x . BIND(\"g\" AS ?p) }} UNION \
-             {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} \
+             {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} UNION \
+             {{ ?item wdt:P8345 ?x . BIND(\"f\" AS ?p) }} UNION \
+             {{ ?item wikibase:sitelinks ?x . BIND(\"n\" AS ?p) }} \
              OPTIONAL {{ ?x rdfs:label ?l . FILTER(LANG(?l) = \"en\") }} }}"
         )
     })
 }
 
 /// Parses a [`facets_query`] answer; duplicate ids are dropped.
-pub(crate) fn parse_facets(body: &[u8]) -> Result<Vec<Facet>, CatalogError> {
-    let mut out: Vec<Facet> = Vec::new();
+pub(crate) fn parse_facets(body: &[u8]) -> Result<TitleFacts, CatalogError> {
+    let mut out = TitleFacts::default();
     for b in bindings(body)? {
-        let Some(qid) = b.get("x").and_then(|v| qid_of(&v.value)) else {
-            continue;
-        };
-        if out.iter().any(|f| f.qid == qid) {
-            continue;
-        }
-        out.push(Facet {
-            qid: qid.to_owned(),
-            label: b.get("l").map(|v| v.value.clone()),
-            genre: b.get("p").is_some_and(|v| v.value == "g"),
-        });
+        let label = b.get("l").map(|v| v.value.clone());
+        read_fact(&mut out, &b, label);
     }
     Ok(out)
 }
@@ -163,8 +204,8 @@ pub(crate) fn parse_titles(body: &[u8]) -> Result<Vec<String>, CatalogError> {
     Ok(out)
 }
 
-/// Genres (`?p = "g"`) and subjects (`"s"`) of every title in `imdb_ids`
-/// (invalid ids skipped); no names, which would make it several times slower.
+/// Genres, subjects, franchises and Wikipedia editions of every title in
+/// `imdb_ids` (invalid ids skipped); no names, which would make it several times slower.
 pub(crate) fn batch_query(imdb_ids: &[String]) -> Option<String> {
     let values: Vec<String> = imdb_ids
         .iter()
@@ -178,29 +219,19 @@ pub(crate) fn batch_query(imdb_ids: &[String]) -> Option<String> {
     Some(format!(
         "SELECT ?imdb ?p ?x WHERE {{ VALUES ?imdb {{ {} }} ?item wdt:P345 ?imdb . \
          {{ ?item wdt:P136 ?x . BIND(\"g\" AS ?p) }} UNION \
-         {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} }}",
+         {{ ?item wdt:P921 ?x . BIND(\"s\" AS ?p) }} UNION \
+         {{ ?item wdt:P8345 ?x . BIND(\"f\" AS ?p) }} UNION \
+         {{ ?item wikibase:sitelinks ?x . BIND(\"n\" AS ?p) }} }}",
         values.join(" ")
     ))
 }
 
-/// Parses a [`batch_query`] answer into IMDb id → facets without names.
-pub(crate) fn parse_batch(body: &[u8]) -> Result<HashMap<String, Vec<Facet>>, CatalogError> {
-    let mut out: HashMap<String, Vec<Facet>> = HashMap::new();
+/// Parses a [`batch_query`] answer into IMDb id → facts without names.
+pub(crate) fn parse_batch(body: &[u8]) -> Result<HashMap<String, TitleFacts>, CatalogError> {
+    let mut out: HashMap<String, TitleFacts> = HashMap::new();
     for b in bindings(body)? {
-        let (Some(id), Some(qid)) = (
-            b.get("imdb").map(|v| v.value.trim().to_owned()),
-            b.get("x").and_then(|v| qid_of(&v.value)),
-        ) else {
-            continue;
-        };
-        let genre = b.get("p").is_some_and(|v| v.value == "g");
-        let list = out.entry(id).or_default();
-        if !list.iter().any(|f| f.qid == qid) {
-            list.push(Facet {
-                qid: qid.to_owned(),
-                label: None,
-                genre,
-            });
+        if let Some(id) = b.get("imdb") {
+            read_fact(out.entry(id.value.trim().to_owned()).or_default(), &b, None);
         }
     }
     Ok(out)
@@ -352,23 +383,34 @@ fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// A facet as stored: `"g:Q123"` (genre) or `"s:Q456"` (subject).
-fn encode(f: &Facet) -> String {
-    format!("{}:{}", if f.genre { 'g' } else { 's' }, f.qid)
+/// Facts as stored: `"g:Q123"` (genre), `"s:Q456"` (subject), `"f:Q789"`
+/// (franchise), `"n:57"` (Wikipedia editions).
+fn encode(facts: &TitleFacts) -> Vec<String> {
+    facts
+        .facets
+        .iter()
+        .map(|f| format!("{}:{}", if f.genre { 'g' } else { 's' }, f.qid))
+        .chain(facts.franchises.iter().map(|q| format!("f:{q}")))
+        .chain([format!("n:{}", facts.editions.unwrap_or(0))])
+        .collect()
 }
 
-fn decode(s: &str, labels: &HashMap<String, String>) -> Option<Facet> {
-    let (kind, qid) = s.split_once(':')?;
-    is_qid(qid).then(|| Facet {
-        qid: qid.to_owned(),
-        label: labels.get(qid).filter(|l| !l.is_empty()).cloned(),
-        genre: kind == "g",
-    })
+fn decode(stored: &[String], labels: &HashMap<String, String>) -> TitleFacts {
+    let mut facts = TitleFacts::default();
+    for (kind, value) in stored.iter().filter_map(|s| s.split_once(':')) {
+        if kind == "n" {
+            facts.editions = value.parse().ok();
+        } else if is_qid(value) {
+            let label = labels.get(value).filter(|l| !l.is_empty()).cloned();
+            facts.add(kind, value, label);
+        }
+    }
+    facts
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct DiskFacets {
-    /// IMDb id → (fetched at, encoded facets); empty means "none".
+    /// IMDb id → (fetched at, encoded facts).
     #[serde(default)]
     titles: HashMap<String, (i64, Vec<String>)>,
     /// Wikidata id → English name (empty: Wikidata has none).
@@ -441,9 +483,10 @@ impl FacetStore {
         }
     }
 
-    /// Facets (with known names) of the fresh entries among `ids`, and the
-    /// ids still unknown.
-    pub(crate) fn lookup(&self, ids: &[String]) -> (HashMap<String, Vec<Facet>>, Vec<String>) {
+    /// Facts (with known names) of the fresh entries among `ids`, and the ids
+    /// to ask about: unknown ones, and those stored by a version that didn't
+    /// ask for the Wikipedia editions yet.
+    pub(crate) fn lookup(&self, ids: &[String]) -> (HashMap<String, TitleFacts>, Vec<String>) {
         let now = now_secs();
         let mut known = HashMap::new();
         let mut missing = Vec::new();
@@ -453,11 +496,11 @@ impl FacetStore {
         for id in ids {
             match g.data.titles.get(id) {
                 Some((at, enc)) if now - at < FACET_TTL_SECS => {
-                    let facets = enc
-                        .iter()
-                        .filter_map(|s| decode(s, &g.data.labels))
-                        .collect();
-                    known.insert(id.clone(), facets);
+                    let facts = decode(enc, &g.data.labels);
+                    if facts.editions.is_none() {
+                        missing.push(id.clone());
+                    }
+                    known.insert(id.clone(), facts);
                 }
                 _ => missing.push(id.clone()),
             }
@@ -506,16 +549,15 @@ impl FacetStore {
             .collect()
     }
 
-    /// Remembers a batch answer for `asked` (ids without facets are stored as
-    /// empty) and saves the file in the background.
-    fn remember(self: &Arc<Self>, asked: &[String], found: &HashMap<String, Vec<Facet>>) {
+    /// Remembers a batch answer for `asked` (ids Wikidata doesn't have are
+    /// stored as empty) and saves the file in the background.
+    fn remember(self: &Arc<Self>, asked: &[String], found: &HashMap<String, TitleFacts>) {
         let now = now_secs();
         if let Ok(mut g) = self.inner.lock() {
             for id in asked {
                 let enc = found
                     .get(id)
-                    .map(|fs| fs.iter().map(encode).collect())
-                    .unwrap_or_default();
+                    .map_or_else(|| encode(&TitleFacts::default()), encode);
                 g.data.titles.insert(id.clone(), (now, enc));
             }
             if g.data.titles.len() > FACET_MAX_ENTRIES {
@@ -555,11 +597,15 @@ impl FacetStore {
         let mut found = HashMap::new();
         found.insert(
             imdb_id.to_owned(),
-            vec![Facet {
-                qid: qid.to_owned(),
-                label: None,
-                genre: true,
-            }],
+            TitleFacts {
+                facets: vec![Facet {
+                    qid: qid.to_owned(),
+                    label: None,
+                    genre: true,
+                }],
+                franchises: Vec::new(),
+                editions: Some(1),
+            },
         );
         self.remember(&[imdb_id.to_owned()], &found);
     }
@@ -605,6 +651,11 @@ impl FacetStore {
 async fn fetch_missing(ctx: &Ctx, ids: &[String]) -> bool {
     ctx.store.ensure_loaded().await;
     let claimed = ctx.store.claim(ids);
+    fetch_claimed(ctx, &claimed).await
+}
+
+/// Fetches the facts of `claimed` ids, lets go of them, then gets new names.
+async fn fetch_claimed(ctx: &Ctx, claimed: &[String]) -> bool {
     let mut ok = true;
     let mut new_facets: Vec<Facet> = Vec::new();
     for chunk in claimed.chunks(MAX_BATCH) {
@@ -615,7 +666,7 @@ async fn fetch_missing(ctx: &Ctx, ids: &[String]) -> bool {
         match res {
             Ok(found) => {
                 ctx.store.remember(chunk, &found);
-                new_facets.extend(found.into_values().flatten());
+                new_facets.extend(found.into_values().flat_map(|f| f.facets));
             }
             Err(e) => {
                 tracing::debug!(n = chunk.len(), error = %e, "wikidata: batch facets failed");
@@ -624,7 +675,7 @@ async fn fetch_missing(ctx: &Ctx, ids: &[String]) -> bool {
             }
         }
     }
-    ctx.store.release(&claimed);
+    ctx.store.release(claimed);
     let unnamed = ctx.store.unnamed(&new_facets);
     if !unnamed.is_empty() {
         fetch_labels(ctx, &unnamed).await;
@@ -677,18 +728,19 @@ async fn fetch_one_with_names(ctx: &Ctx, imdb_id: &str) -> bool {
         // A short, repeatable public query for an explicitly opened title.
         // Use the same cacheable GET path as theme lists. Large batches stay POST.
         Some(q) => get(ctx, &q).await.and_then(|b| parse_facets(&b)),
-        None => Ok(Vec::new()),
+        None => Ok(TitleFacts::default()),
     };
     let ok = match res {
-        Ok(facets) => {
-            let named: Vec<String> = facets.iter().map(|f| f.qid.clone()).collect();
-            let labels: HashMap<String, String> = facets
+        Ok(facts) => {
+            let named: Vec<String> = facts.facets.iter().map(|f| f.qid.clone()).collect();
+            let labels: HashMap<String, String> = facts
+                .facets
                 .iter()
                 .filter_map(|f| f.label.clone().map(|l| (f.qid.clone(), l)))
                 .collect();
             ctx.store.remember_labels(&named, &labels);
             let mut found = HashMap::new();
-            found.insert(imdb_id.to_owned(), facets);
+            found.insert(imdb_id.to_owned(), facts);
             ctx.store.remember(&ids, &found);
             true
         }
@@ -708,7 +760,7 @@ fn has_concept(facets: &[Facet]) -> bool {
 /// Starts getting the open title's facets with names: straight from the store
 /// when it is known (usually, thanks to [`prefetch`]), else one small lookup.
 /// `None` when Wikidata fails.
-pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<Vec<Facet>>> {
+pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<TitleFacts>> {
     tokio::spawn(async move {
         ctx.store.ensure_loaded().await;
         let ids = [imdb_id.clone()];
@@ -716,12 +768,12 @@ pub(crate) fn spawn_seed_facets(ctx: Ctx, imdb_id: String) -> JoinHandle<Option<
             // Make the wait below catch a batch that finishes meanwhile.
             let changed = ctx.store.changed.notified();
             let (mut known, _) = ctx.store.lookup(&ids);
-            if let Some(facets) = known.remove(&imdb_id) {
-                let unnamed = ctx.store.unnamed(&facets);
+            if let Some(facts) = known.remove(&imdb_id) {
+                let unnamed = ctx.store.unnamed(&facts.facets);
                 // A prefetch may already have delivered the actual genres.
                 // Never hold a known subject behind unrelated label lookups.
-                if unnamed.is_empty() || has_concept(&facets) {
-                    return Some(facets);
+                if unnamed.is_empty() || has_concept(&facts.facets) {
+                    return Some(facts);
                 }
                 fetch_labels(&ctx, &unnamed).await;
                 let (mut known, _) = ctx.store.lookup(&ids);
@@ -773,20 +825,38 @@ pub(crate) async fn cached_titles_with(ctx: &Ctx, qids: &[String], kind: &str) -
     }
 }
 
-/// Facets this device already knows for `ids` (nothing is fetched).
-pub(crate) async fn known_facets(
-    store: &FacetStore,
-    ids: &[String],
-) -> HashMap<String, Vec<Facet>> {
+/// Facts this device already knows for `ids` (nothing is fetched).
+pub(crate) async fn known_facts(store: &FacetStore, ids: &[String]) -> HashMap<String, TitleFacts> {
     store.ensure_loaded().await;
     store.lookup(ids).0
 }
 
-/// Starts filling the store for `ids` in the background (nothing waits).
-pub(crate) fn spawn_fill(ctx: Ctx, ids: Vec<String>) {
-    tokio::spawn(async move {
-        fetch_missing(&ctx, &ids).await;
+/// Starts filling the store for `ids` in the background. Done as soon as no
+/// lookup of any of them runs any more, also one somebody else started (new
+/// names may still be on their way: comparing titles doesn't need them).
+pub(crate) fn spawn_fill(ctx: Ctx, ids: Vec<String>) -> JoinHandle<Option<()>> {
+    let store = Arc::clone(&ctx.store);
+    let (started, start) = tokio::sync::oneshot::channel();
+    tokio::spawn({
+        let ids = ids.clone();
+        async move {
+            ctx.store.ensure_loaded().await;
+            let claimed = ctx.store.claim(&ids);
+            let _ = started.send(());
+            fetch_claimed(&ctx, &claimed).await;
+        }
     });
+    tokio::spawn(async move {
+        start.await.ok()?;
+        loop {
+            // Make the wait below catch a batch that finishes meanwhile.
+            let changed = store.changed.notified();
+            if !ids.iter().any(|id| store.is_fetching(id)) {
+                return Some(());
+            }
+            changed.await;
+        }
+    })
 }
 
 /// Looks up the themes of titles the user is looking at (a browse page, a
@@ -800,7 +870,7 @@ pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
         }
         let (known, _) = ctx.store.lookup(&ids);
         let mut concepts: Vec<&'static crate::concepts::Concept> = Vec::new();
-        for f in known.values().flatten() {
+        for f in known.values().flat_map(|f| &f.facets) {
             if let Some(c) = themes::concept_of_qid(&f.qid)
                 && !concepts.iter().any(|k| k.key == c.key)
             {
@@ -812,7 +882,7 @@ pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
             let qids: Vec<String> = c.qids.iter().map(|q| (*q).to_owned()).collect();
             // Cached for a week, so each concept costs one query per week.
             if let Ok(Some(ids)) = spawn_titles_with(ctx.clone(), qids, kind).await {
-                listed.extend(ids);
+                listed.extend(ids.into_iter().take(PREFETCHED_TITLES));
             }
         }
         // Their themes too (public, remembered a month), so personal picks can
@@ -877,9 +947,16 @@ mod tests {
     fn parses_real_batch_answer_with_genre_and_subject() {
         let map = parse_batch(BATCH.as_bytes()).unwrap();
         let interview = &map["tt0110148"];
-        assert!(interview.iter().any(|f| f.qid == "Q2137852" && f.genre)); // vampire film
-        assert!(interview.iter().any(|f| f.qid == "Q46721" && !f.genre)); // vampire
-        assert!(map.values().flatten().all(|f| is_qid(&f.qid)));
+        let has = |qid, genre| {
+            interview
+                .facets
+                .iter()
+                .any(|f| f.qid == qid && f.genre == genre)
+        };
+        assert!(has("Q2137852", true)); // vampire film
+        assert!(has("Q46721", false)); // vampire
+        let mut facets = map.values().flat_map(|f| &f.facets);
+        assert!(facets.all(|f| is_qid(&f.qid)));
     }
 
     #[test]
@@ -905,12 +982,16 @@ mod tests {
         let mut found = HashMap::new();
         found.insert(
             "tt1".to_owned(),
-            vec![facet("Q2137852", true), facet("Q21401869", true)],
+            TitleFacts {
+                facets: vec![facet("Q2137852", true), facet("Q21401869", true)],
+                franchises: vec!["Q1".into()],
+                editions: Some(57),
+            },
         );
         store.remember(&ids, &found);
         store.release(&ids);
         // The concept needs no name; the niche genre does.
-        assert_eq!(store.unnamed(&found["tt1"]), ["Q21401869"]);
+        assert_eq!(store.unnamed(&found["tt1"].facets), ["Q21401869"]);
         let mut names = HashMap::new();
         names.insert("Q21401869".to_owned(), "flashback film".to_owned());
         store.remember_labels(&["Q21401869".to_owned()], &names);
@@ -920,8 +1001,9 @@ mod tests {
             missing.is_empty(),
             "a title without themes is remembered too"
         );
-        assert!(known["tt2"].is_empty());
-        let niche = known["tt1"].iter().find(|f| f.qid == "Q21401869").unwrap();
+        assert!(known["tt2"].facets.is_empty());
+        let known = &known["tt1"].facets;
+        let niche = known.iter().find(|f| f.qid == "Q21401869").unwrap();
         assert_eq!(niche.label.as_deref(), Some("flashback film"));
         assert!(niche.genre);
 
@@ -933,14 +1015,17 @@ mod tests {
             if file.exists() {
                 let s = FacetStore::new(Some(&dir));
                 s.ensure_loaded().await;
-                if s.lookup(&ids).1.is_empty() && s.unnamed(&found["tt1"]).is_empty() {
+                if s.lookup(&ids).1.is_empty() && s.unnamed(&found["tt1"].facets).is_empty() {
                     again = Some(s);
                     break;
                 }
             }
         }
         let again = again.expect("store file read back");
-        assert_eq!(again.lookup(&ids).0["tt1"].len(), 2);
+        let (known, _) = again.lookup(&ids);
+        assert_eq!(known["tt1"].facets.len(), 2);
+        assert_eq!(known["tt1"].editions, Some(57));
+        assert_eq!(known["tt1"].franchises, ["Q1"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -985,7 +1070,8 @@ mod tests {
 
     #[test]
     fn parses_real_one_title_answer_with_names() {
-        let facets = parse_facets(FACETS.as_bytes()).unwrap();
+        let facts = parse_facets(FACETS.as_bytes()).unwrap();
+        let facets = facts.facets;
         let vampire = facets.iter().find(|f| f.qid == "Q2137852").unwrap();
         assert!(vampire.genre);
         assert_eq!(vampire.label.as_deref(), Some("vampire film"));
