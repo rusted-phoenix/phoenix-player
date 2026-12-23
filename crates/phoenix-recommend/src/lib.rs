@@ -2266,6 +2266,13 @@ mod tests {
 
     /// A small TMDB: films with one of nine subjects or a mood, 80 titles each.
     async fn tmdb_server() -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        tmdb_server_with(true).await
+    }
+
+    /// The same, but it may refuse the token once lists are asked for.
+    async fn tmdb_server_with(
+        lists: bool,
+    ) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/3", server.local_addr().unwrap());
@@ -2310,9 +2317,15 @@ mod tests {
                     r#"{"page":1,"total_pages":4,"total_results":80,"results":[{"id":5000,"genre_ids":[18],"vote_count":400}]}"#
                         .to_owned()
                 };
+                let refused = !lists && path.contains("/3/discover/");
+                let status = if refused {
+                    "401 Unauthorized"
+                } else {
+                    "200 OK"
+                };
                 log.lock().unwrap().push(path);
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = s.write_all(resp.as_bytes()).await;
@@ -2359,6 +2372,36 @@ mod tests {
         assert!(saved.as_object_mut().unwrap().remove("subjects").is_some());
         std::fs::write(&file, saved.to_string()).unwrap();
         assert_eq!(start().await, (0, 9));
+        server.abort();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn details_from_tmdb_never_end_up_in_the_cinemeta_file() {
+        let (base, _, server) = tmdb_server_with(false).await;
+        let dir = std::env::temp_dir().join(format!("phoenix-refused-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let wanted: Vec<library::Key> = (1..=60)
+            .map(|i| (ContentKind::Movie, format!("tt{i:07}")))
+            .collect();
+        let keep: HashSet<library::Key> = wanted.iter().cloned().collect();
+        let client = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+        let library = library::Library::new(Arc::clone(&client), Some(dir.clone()));
+        let library = Arc::new(library.without_pauses());
+        library.load().await;
+        library.fill(wanted, &keep, 1_800_000_000);
+        while library.is_filling() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // TMDB refused the token while the subjects were counted.
+        assert_eq!(
+            client.provider(),
+            phoenix_catalog::MetadataProvider::Cinemeta
+        );
+        assert!(!dir.join("library-cinemeta.json").exists());
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("library-tmdb.json")).unwrap()).unwrap();
+        assert_eq!(saved["titles"].as_array().unwrap().len(), 60);
         server.abort();
         std::fs::remove_dir_all(&dir).ok();
     }

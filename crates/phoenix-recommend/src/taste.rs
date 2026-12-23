@@ -542,11 +542,18 @@ pub(crate) fn recurring_themes<'a>(library: impl Iterator<Item = &'a [String]>) 
 
 /// Lowers the weight of anchors outside the user's interests and keeps the
 /// strongest [`MAX_EXTRA_ANCHORS`]. Among hundreds of titles some stray one
-/// resembles almost any candidate, so on its own it is weak evidence.
-fn weigh_extra_anchors(extra: &mut Vec<LikedTitle>, interests: &[Interest], large: f32) {
+/// resembles almost any candidate, so on its own it is weak evidence. Counts
+/// as much as `genres` do, since those tell what is outside.
+fn weigh_extra_anchors(
+    extra: &mut Vec<LikedTitle>,
+    interests: &[Interest],
+    large: f32,
+    genres: f32,
+) {
     if large <= 0.0 {
         return;
     }
+    let strength = large * genres.clamp(0.0, 1.0);
     for l in extra.iter_mut() {
         let genres: HashSet<String> = l.profile.genres.iter().map(|g| key(g)).collect();
         #[allow(clippy::cast_precision_loss)]
@@ -565,7 +572,7 @@ fn weigh_extra_anchors(extra: &mut Vec<LikedTitle>, interests: &[Interest], larg
             .fold(0.0, f32::max);
         let trust = 0.3 + 0.7 * (1.5 * fit).min(1.0);
         // Ranking uses the square root of the weight.
-        l.weight *= (1.0 - large * (1.0 - trust)).powi(2);
+        l.weight *= (1.0 - strength * (1.0 - trust)).powi(2);
     }
     extra.sort_by(|a, b| {
         b.weight
@@ -1038,7 +1045,7 @@ impl TasteProfile {
         });
         let large = large_library(t.liked.len());
         let (interests, mut extra) = group_interests(&mut t.liked, signals);
-        weigh_extra_anchors(&mut extra, &interests, large);
+        weigh_extra_anchors(&mut extra, &interests, large, signals.genres);
         t.interests = interests;
         t.extra_anchors = extra;
         t
@@ -1642,6 +1649,37 @@ mod tests {
         for id in ["tt0000200", "tt0000201", "tt0000202"] {
             assert!(ratio(id) < 0.3, "{id} {}", ratio(id));
         }
+    }
+
+    #[test]
+    fn with_genres_off_the_genres_of_a_large_library_change_no_weight() {
+        let mut plain = large_library(0);
+        plain.truncate(100);
+        // The same titles, but a few have another genre.
+        let mut with_strays = plain.clone();
+        for (_, p) in &mut with_strays[60..65] {
+            p.genres = vec!["Western".into()];
+        }
+        let weights = |history: &[(HistoryEntry, TitleProfile)], genres: f32| {
+            let signals = SignalWeights {
+                genres,
+                ..SignalWeights::default()
+            };
+            TasteProfile::learn_weighted(
+                history,
+                ContentKind::Movie,
+                NOW,
+                signals,
+                1.0,
+                &HashSet::new(),
+            )
+            .extra_anchors
+            .into_iter()
+            .map(|l| (l.profile.imdb_id, l.weight))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(weights(&with_strays, 0.0), weights(&plain, 0.0));
+        assert_ne!(weights(&with_strays, 1.0), weights(&plain, 1.0));
     }
 
     #[test]

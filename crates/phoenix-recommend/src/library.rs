@@ -170,6 +170,9 @@ struct Known {
 struct State {
     /// Catalog generation the details belong to; `None` until loaded.
     generation: Option<u64>,
+    /// Where they are saved. Not looked up again when saving: TMDB can refuse
+    /// the token at any time, and the active source is another one then.
+    file: Option<PathBuf>,
     known: HashMap<Key, Known>,
     /// Titles the catalog doesn't have, and when to ask again.
     unavailable: HashMap<Key, i64>,
@@ -282,7 +285,8 @@ impl Library {
         {
             return;
         }
-        let saved = match self.file() {
+        let file = self.file();
+        let saved = match file.clone() {
             Some(file) => tokio::task::spawn_blocking(move || read(&file))
                 .await
                 .ok()
@@ -301,6 +305,7 @@ impl Library {
         };
         *s = State {
             generation: Some(generation),
+            file,
             changed: !newer.is_empty(),
             ..State::default()
         };
@@ -566,10 +571,12 @@ impl Library {
     }
 
     async fn save(&self, generation: u64) {
-        let Some(file) = self.file() else { return };
-        let library: Vec<Key> = match self.state.lock() {
-            Ok(s) => s.known.keys().cloned().collect(),
-            Err(_) => return,
+        let (file, library): (PathBuf, Vec<Key>) = match self.state.lock() {
+            Ok(s) if s.generation == Some(generation) => match &s.file {
+                Some(file) => (file.clone(), s.known.keys().cloned().collect()),
+                None => return,
+            },
+            _ => return,
         };
         let recurring = self.recurring(&library);
         let mut subjects = Vec::new();
