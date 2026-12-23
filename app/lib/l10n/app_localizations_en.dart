@@ -92,7 +92,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickThemeGhost => 'Ghosts';
 
   @override
-  String get pickThemePossession => 'Possession';
+  String get pickThemePossession => 'Demons';
 
   @override
   String get pickThemeWitch => 'Witchcraft';

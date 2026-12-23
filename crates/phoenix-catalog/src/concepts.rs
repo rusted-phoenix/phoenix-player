@@ -167,8 +167,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &["Q7444356", "Q33130924", "Q46952", "Q18550", "Q1458155"],
         words: "mafia, mob boss, mobster, gangster, crime family, crime boss, \
             organized crime, yakuza, crime syndicate, crime lord, gang war, gangland, \
-            criminal empire, crime world, the mob, loan shark",
-        tags: "mob, underworld, triad",
+            criminal empire, crime world, criminal underworld, the mob, loan shark",
+        tags: "mob, triad",
     },
     Concept {
         key: "gangs",
@@ -397,7 +397,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &["Q1033891", "Q3072042", "Q11417"],
         words: "kung fu, martial arts, martial artist, karate, ninja, dojo, taekwondo, \
             shaolin, judo, hand to hand combat",
-        tags: "",
+        tags: "fighter",
     },
     Concept {
         key: "medieval-warfare",
@@ -485,7 +485,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &[],
         words: "alien invasion, alien invaders, invading aliens, invasion of earth, \
             earth is invaded",
-        tags: "invasion",
+        tags: "",
     },
     Concept {
         key: "aliens",
@@ -578,7 +578,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: "dream world, lucid dream, dreamscape, subconscious, dream sequence, \
             insomnia, inside the mind, dream within a dream, dream sharing, \
             inside dreams, enters dreams, people s dreams",
-        tags: "dream, dreaming, nightmare, sleep",
+        tags: "dream, dreaming, nightmare",
     },
     Concept {
         key: "mind-bending",
@@ -589,7 +589,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
             unreliable narrator, reality unravels, what is real, nonlinear timeline, \
             existentialism, existential, surreal, surrealism, multiple storylines, \
             plot twist, twist ending",
-        tags: "reality, labyrinth",
+        tags: "",
     },
     Concept {
         key: "memory",
@@ -984,7 +984,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &[],
         words: "fugitive, on the run, manhunt, escaped convict, wrongly accused, framed, \
             framed for murder, innocent man, falsely accused",
-        tags: "escape, chase",
+        tags: "escape, chase, hunted",
     },
     Concept {
         key: "deadly-game",
@@ -994,7 +994,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: "death game, deadly game, survival game, battle royale, fight to the death, \
             human hunting, killing game, life or death game, sadistic game, \
             game of survival, survival competition, deadly competition, death match",
-        tags: "hunted",
+        tags: "",
     },
     Concept {
         key: "video-game",
@@ -1012,7 +1012,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: "boxer, boxing, prizefighter, wrestling, wrestler, professional wrestling, \
             mixed martial arts, mma, cage fighting, kickboxing, underground fighting, \
             heavyweight, fight club",
-        tags: "fighter",
+        tags: "",
     },
     Concept {
         key: "sports",
@@ -1023,7 +1023,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
             ice hockey, soccer, coach, quarterback, sports team, olympic games, \
             olympics, athlete, marathon, tennis, golf, championship, tournament, \
             swimmer, figure skating, gymnastics, surfing, skateboarding, cheerleader",
-        tags: "underdog, runner, sports",
+        tags: "underdog, sports",
     },
     Concept {
         key: "music",
@@ -1248,7 +1248,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: "psychological thriller, psychological horror, mind games, \
             psychological torment, psychological manipulation, paranoia, gaslighting, \
             paranoid, mental torture",
-        tags: "obsession, manipulation, psychological",
+        tags: "psychological",
     },
     Concept {
         key: "suicide",

@@ -787,6 +787,29 @@ mod tests {
         }
     }
 
+    /// Films with these keywords are mostly about something else: Bourne is
+    /// hunted, Whiplash is about an obsession, Corpse Bride visits an underworld.
+    #[test]
+    fn a_keyword_does_not_stand_for_a_subject_its_films_do_not_share() {
+        let key = |name: &str| label_concept(name).map(|c| c.key);
+        assert_eq!(key("hunted"), Some("fugitive"));
+        assert_eq!(key("fighter"), Some("martial-arts"));
+        for unclear in [
+            "underworld",
+            "invasion",
+            "obsession",
+            "manipulation",
+            "runner",
+            "reality",
+            "labyrinth",
+            "sleep",
+        ] {
+            assert_eq!(key(unclear), None, "{unclear}");
+        }
+        assert_eq!(key("criminal underworld"), Some("organized-crime"));
+        assert_eq!(key("alien invasion"), Some("alien-invasion"));
+    }
+
     #[test]
     fn the_longest_phrase_wins() {
         let keys =

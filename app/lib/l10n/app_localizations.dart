@@ -251,7 +251,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemePossession.
   ///
   /// In en, this message translates to:
-  /// **'Possession'**
+  /// **'Demons'**
   String get pickThemePossession;
 
   /// No description provided for @pickThemeWitch.
