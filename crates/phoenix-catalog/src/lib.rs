@@ -899,13 +899,14 @@ impl CatalogClient {
     }
 
     /// Titles that share the most distinctive subjects with the ones a viewer
-    /// likes (`anchors`, IMDb ids, favourites first) or are about the `subjects`
+    /// likes (`anchors`, each with its own kind, favourites first; a series can
+    /// lead to movies and the other way round) or are about the `subjects`
     /// that stand out in the whole library (theme keys, 0 to 1), without `seen`.
     /// TMDB only, which is asked for the subjects; empty with Cinemeta.
     pub async fn taste_titles(
         &self,
         kind: ContentKind,
-        anchors: &[String],
+        anchors: &[(ContentKind, String)],
         subjects: &[(String, f32)],
         seen: &std::collections::HashSet<String>,
     ) -> Vec<ProfiledTitle> {
@@ -971,6 +972,25 @@ impl CatalogClient {
     ) -> Vec<SubjectFacts> {
         self.active_tmdb()
             .map_or_else(Vec::new, |t| t.subject_facts(tmdb::kind_of(kind), keys))
+    }
+
+    /// The active source's own id of a title this run has seen, to save with
+    /// the user's library. `None` with Cinemeta, which lists by IMDb id.
+    pub fn source_id(&self, kind: ContentKind, imdb_id: &str) -> Option<u64> {
+        self.active_tmdb()?.known_id(tmdb::kind_of(kind), imdb_id)
+    }
+
+    /// Takes back the saved [`Self::source_id`]s of the whole library (in place
+    /// of earlier ones), so [`Self::taste_titles`] leaves those titles out from
+    /// the start. Never used to look a title up.
+    pub fn set_library_ids(&self, ids: impl IntoIterator<Item = (ContentKind, String, u64)>) {
+        if let Some(t) = self.active_tmdb() {
+            t.set_library_ids(
+                ids.into_iter()
+                    .map(|(kind, imdb, id)| ((tmdb::kind_of(kind), imdb), id))
+                    .collect(),
+            );
+        }
     }
 
     /// Takes back saved [`Self::subject_facts`].

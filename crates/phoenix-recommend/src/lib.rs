@@ -20,6 +20,8 @@
 
 mod library;
 pub mod rank;
+#[cfg(test)]
+mod retrieval_tests;
 pub mod taste;
 
 pub use library::LibraryProgress;
@@ -1382,11 +1384,11 @@ impl Recommender {
         } else {
             Vec::new()
         };
-        let favourites: Vec<String> = if settings.weights.themes > 0.0 {
+        let favourites: Vec<(ContentKind, String)> = if settings.weights.themes > 0.0 {
             taste
                 .liked
                 .iter()
-                .map(|l| l.profile.imdb_id.clone())
+                .map(|l| (l.kind, l.profile.imdb_id.clone()))
                 .collect()
         } else {
             Vec::new()

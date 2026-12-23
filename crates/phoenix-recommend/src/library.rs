@@ -68,6 +68,9 @@ struct SavedFile {
 struct SavedTitle {
     show: bool,
     at: i64,
+    /// TMDB's id. Files from before it was kept don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_id: Option<u64>,
     id: String,
     title: String,
     plot: Vec<u64>,
@@ -91,10 +94,12 @@ fn kind_of(show: bool) -> ContentKind {
 }
 
 impl SavedTitle {
-    fn new(kind: ContentKind, at: i64, p: &TitleProfile) -> Self {
+    fn new(kind: ContentKind, known: &Known) -> Self {
+        let p = &known.profile;
         Self {
             show: kind == ContentKind::Show,
-            at,
+            at: known.at,
+            source_id: known.source_id,
             id: p.imdb_id.clone(),
             title: p.title.clone(),
             plot: p.plot.words().to_vec(),
@@ -135,6 +140,7 @@ impl SavedTitle {
             key,
             Known {
                 at,
+                source_id: self.source_id,
                 profile: Arc::new(profile),
             },
         )
@@ -163,6 +169,8 @@ struct Shown {
 struct Known {
     /// When the details were looked up, unix seconds.
     at: i64,
+    /// The source's own id, once known.
+    source_id: Option<u64>,
     profile: Arc<TitleProfile>,
 }
 
@@ -326,6 +334,11 @@ impl Library {
                 .collect();
         }
         s.known.extend(newer);
+        self.catalog.set_library_ids(
+            s.known
+                .iter()
+                .filter_map(|((kind, id), k)| Some((*kind, id.clone(), k.source_id?))),
+        );
     }
 
     /// Forgets what is in memory (the source changed). The file stays.
@@ -338,6 +351,7 @@ impl Library {
     /// Forgets everything, the saved files included.
     pub(crate) fn delete(&self) {
         self.clear();
+        self.catalog.set_library_ids([]);
         if let Some(dir) = &self.dir {
             for name in [
                 "library-tmdb.json",
@@ -363,6 +377,7 @@ impl Library {
     }
 
     pub(crate) fn remember(&self, kind: ContentKind, profile: &TitleProfile, now: i64) {
+        let source_id = self.catalog.source_id(kind, &profile.imdb_id);
         if let Ok(mut s) = self.state.lock() {
             let key = (kind, profile.imdb_id.clone());
             if s.known.len() >= MAX_TITLES && !s.known.contains_key(&key) {
@@ -374,6 +389,7 @@ impl Library {
                 key,
                 Known {
                     at: now,
+                    source_id,
                     profile: Arc::new(profile.clone()),
                 },
             );
@@ -396,6 +412,13 @@ impl Library {
             s.unavailable
                 .retain(|k, until| keep.contains(k) && *until > now);
             s.changed |= s.known.len() + s.unavailable.len() != before;
+            // An older file has no source ids; searches turn some up.
+            let mut learned = false;
+            for ((kind, id), k) in s.known.iter_mut().filter(|(_, k)| k.source_id.is_none()) {
+                k.source_id = self.catalog.source_id(*kind, id);
+                learned |= k.source_id.is_some();
+            }
+            s.changed |= learned;
             // Titles never looked up first, then those to refresh.
             let (mut missing, known): (Vec<&Key>, Vec<&Key>) = wanted
                 .iter()
@@ -593,7 +616,7 @@ impl Library {
             let mut titles: Vec<SavedTitle> = s
                 .known
                 .iter()
-                .map(|((kind, _), k)| SavedTitle::new(*kind, k.at, &k.profile))
+                .map(|((kind, _), k)| SavedTitle::new(*kind, k))
                 .collect();
             titles.sort_unstable_by(|a, b| a.id.cmp(&b.id));
             SavedFile {

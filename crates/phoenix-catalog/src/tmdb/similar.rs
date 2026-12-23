@@ -14,7 +14,7 @@ use crate::similar::{
 };
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
-use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, urls};
+use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, genres, urls};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +40,8 @@ const TASTE_ANCHORS: usize = 10;
 const TASTE_SEARCHES: usize = 60;
 const TASTE_TITLES: usize = 48;
 const TASTE_EACH: usize = 2;
+/// Extra lookups in place of titles that turn out to be seen already.
+const TASTE_EXTRA: usize = 48;
 /// Titles added for the subjects that stand out in the viewer's library.
 const LIBRARY_TITLES: usize = 24;
 /// Longest Top picks wait for them.
@@ -51,6 +53,7 @@ const STABLE: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// What a seed offers to search with.
 struct SeedSearch<'a> {
+    kind: Kind,
     genres: Vec<u32>,
     makers: Vec<u64>,
     collection: Option<u64>,
@@ -69,6 +72,7 @@ impl<'a> SeedSearch<'a> {
         };
         match d {
             Details::Movie(d) => Self {
+                kind: Kind::Movie,
                 genres: ids(&d.genres),
                 makers: d
                     .credits
@@ -84,6 +88,7 @@ impl<'a> SeedSearch<'a> {
                 overview: d.overview.as_deref(),
             },
             Details::Tv(d) => Self {
+                kind: Kind::Tv,
                 genres: ids(&d.genres),
                 makers: d.created_by.iter().map(|c| c.id).take(MAKERS).collect(),
                 collection: None,
@@ -205,28 +210,28 @@ impl TmdbProvider {
         phoenix_tmdb::parse(&body).ok()
     }
 
-    /// Titles for a viewer who likes `anchors` (IMDb ids, favourites first):
-    /// the ones sharing the most distinctive keywords with one of them, best
-    /// first and without `seen`, led by titles about the `subjects` that stand
-    /// out in the whole library (theme keys and how much each counts, 0 to 1).
-    /// Only keyword ids are sent. Answers with what
+    /// Titles for a viewer who likes `anchors` (their own kind and IMDb id,
+    /// favourites first): the ones sharing the most distinctive keywords with
+    /// one of them, best first and without `seen`, led by titles about the
+    /// `subjects` that stand out in the whole library (theme keys and how much
+    /// each counts, 0 to 1). Only keyword ids are sent. Answers with what
     /// is ready within [`TASTE_BUDGET`]; the rest finishes in the background
     /// and is there next time.
     pub(crate) async fn taste_titles(
         self: &Arc<Self>,
         kind: ContentKind,
-        anchors: &[String],
+        anchors: &[(ContentKind, String)],
         subjects: &[(String, f32)],
         seen: &HashSet<String>,
     ) -> Vec<crate::ProfiledTitle> {
         let k = kind_of(kind);
         let deadline = tokio::time::Instant::now() + TASTE_BUDGET;
         let mut set = tokio::task::JoinSet::new();
-        for (i, imdb) in anchors.iter().take(TASTE_ANCHORS).cloned().enumerate() {
+        for (i, (kind, imdb)) in anchors.iter().take(TASTE_ANCHORS).cloned().enumerate() {
             let this = Arc::clone(self);
             set.spawn(async move {
-                let id = this.tmdb_id(k, &imdb).await.ok()?;
-                Some((i, this.details(k, id).await.ok()?))
+                let id = this.tmdb_id(kind_of(kind), &imdb).await.ok()?;
+                Some((i, this.details(kind_of(kind), id).await.ok()?))
             });
         }
         let mut liked: Vec<(usize, Details)> = collect_until(set, deadline)
@@ -281,15 +286,7 @@ impl TmdbProvider {
         let titles: HashMap<u64, u32> =
             lists.iter().map(|(id, p)| (*id, p.total_results)).collect();
 
-        let known: HashSet<u64> = self
-            .ids
-            .lock()
-            .map(|ids| {
-                seen.iter()
-                    .filter_map(|imdb| ids.get(imdb).filter(|(kk, _)| *kk == k).map(|(_, id)| *id))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let known = self.seen_ids(k, seen);
         // Per title: how well it fits each favourite, best and second best.
         let mut best: HashMap<u64, (f64, f64)> = HashMap::new();
         let mut order: Vec<Vec<u64>> = Vec::new();
@@ -318,7 +315,8 @@ impl TmdbProvider {
                         .keywords += weights.weight(*id);
                 }
             }
-            let genres: HashSet<u32> = search.genres.iter().copied().collect();
+            let genres = genres::translate(search.kind, k, &search.genres);
+            let genres: HashSet<u32> = genres.into_iter().collect();
             let mut scored: Vec<(u64, f64)> = found
                 .into_iter()
                 .map(|(id, f)| (id, prescore(&f, &genres)))
@@ -364,20 +362,30 @@ impl TmdbProvider {
         let own = (0..TASTE_EACH)
             .flat_map(|i| order.iter().filter_map(move |o| o.get(i).copied()))
             .chain(overall.into_iter().map(|(id, _)| id));
-        let ids: Vec<(Kind, u64)> = about
+        let wanted = TASTE_TITLES + about.len();
+        let next: Vec<(Kind, u64)> = about
             .iter()
             .map(|(id, _)| *id)
             .chain(own)
             .filter(|id| picked.insert(*id))
-            .take(TASTE_TITLES + about.len())
+            .take(wanted + TASTE_EXTRA)
             .map(|id| (k, id))
             .collect();
-        let (details, _) = self.hydrate(&ids, Some(deadline)).await;
-        details
-            .iter()
-            .filter_map(map::profiled)
-            .filter(|p| !seen.contains(&p.profile.imdb_id))
-            .collect()
+        let mut next = next.as_slice();
+        // A seen title whose TMDB id wasn't known yet shows only now. The next
+        // ones take its place, and its id is known from here on.
+        let mut titles = Vec::new();
+        while titles.len() < wanted && !next.is_empty() {
+            let (ids, rest) = next.split_at(next.len().min(wanted - titles.len()));
+            next = rest;
+            let (details, complete) = self.hydrate(ids, Some(deadline)).await;
+            let found = details.iter().filter_map(map::profiled);
+            titles.extend(found.filter(|p| !seen.contains(&p.profile.imdb_id)));
+            if !complete {
+                break;
+            }
+        }
+        titles
     }
 
     /// The best-known titles with one keyword and how many known titles have it.

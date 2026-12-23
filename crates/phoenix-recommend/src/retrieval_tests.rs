@@ -1,0 +1,311 @@
+//! Whole-recommender checks of what is searched for and looked up, against a
+//! small TMDB-shaped server. Every title is invented.
+#![allow(clippy::unwrap_used)]
+
+use crate::{HistoryEntry, RecommendSettings, Recommender, Signals, library};
+use phoenix_catalog::CatalogClient;
+use phoenix_core::ContentKind::{self, Movie, Show};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const NOW: i64 = 1_790_000_000;
+type Asked = Arc<Mutex<Vec<String>>>;
+
+/// Answers every path with `body`; returns the base URL and what was asked.
+async fn serve(body: fn(&str) -> Value) -> (String, Asked) {
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/3", server.local_addr().unwrap());
+    let asked = Asked::default();
+    let log = Arc::clone(&asked);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = server.accept().await {
+            let log = Arc::clone(&log);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                log.lock().unwrap().push(path.clone());
+                let body = body(&path);
+                let status = if body.is_null() { 404 } else { 200 };
+                let body = body.to_string();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(format!("{head}{body}").as_bytes()).await;
+            });
+        }
+    });
+    (base, asked)
+}
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("phoenix-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("library-tmdb.json")
+    }
+
+    fn saved(&self) -> Option<Value> {
+        serde_json::from_slice(&std::fs::read(self.file()).ok()?).ok()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn watched(kind: ContentKind, id: usize) -> HistoryEntry {
+    HistoryEntry {
+        imdb_id: format!("tt{id:07}"),
+        kind,
+        title: format!("Story {id}"),
+        signals: Signals {
+            watched: true,
+            last_activity: NOW - 86_400,
+            ..Signals::default()
+        },
+    }
+}
+
+/// The app after a start: nothing in memory, the library in `dir`.
+fn started(base: &str, dir: &Path) -> Recommender {
+    let catalog = Arc::new(CatalogClient::with_tmdb_base("t", base, None, false).unwrap());
+    let mut rec = Recommender::with_library_dir(Arc::clone(&catalog), dir.to_owned());
+    let library = library::Library::new(catalog, Some(dir.to_owned()));
+    rec.library = Arc::new(library.without_pauses());
+    rec
+}
+
+async fn picks(rec: &Recommender, history: &[HistoryEntry]) -> HashSet<String> {
+    let picks = rec.for_you(Movie, history, NOW, 30).await;
+    picks.iter().map(|p| p.title.imdb_id().to_owned()).collect()
+}
+
+/// 70 movies: 1 to 10 are about three subjects, each subject has 20 more. A
+/// subject's list leads with its best-known titles, which this viewer has seen.
+fn three_subjects(path: &str) -> Value {
+    let number = |s: &str| {
+        s.split(['?', '&'])
+            .next()
+            .unwrap_or_default()
+            .parse::<usize>()
+            .unwrap()
+    };
+    if let Some(id) = path.strip_prefix("/3/find/tt") {
+        return json!({"movie_results": [{"id": number(id)}], "tv_results": []});
+    }
+    if let Some(id) = path.strip_prefix("/3/movie/") {
+        let id = number(id);
+        let subjects: Vec<Value> = ["orchard", "lighthouse", "violin"]
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| id <= 10 || (id - 11) / 20 == *j)
+            .map(|(j, name)| json!({"id": 700 + j, "name": name}))
+            .collect();
+        return json!({
+            "id": id, "imdb_id": format!("tt{id:07}"), "title": format!("Story {id}"),
+            "genres": [{"id": 18, "name": "Drama"}], "vote_count": 1000, "vote_average": 7.5,
+            "credits": {"cast": [], "crew": []}, "keywords": {"keywords": subjects}
+        });
+    }
+    if let Some((_, id)) = path.split_once("with_keywords=") {
+        let first = 11 + 20 * (number(id) - 700);
+        let rows: Vec<Value> = (0..20)
+            .map(|i| json!({"id": first + i, "genre_ids": [18], "vote_count": 10_000 - 100 * i}))
+            .collect();
+        return json!({"page": 1, "total_pages": 3, "total_results": 60, "results": rows});
+    }
+    json!({"page": 1, "total_pages": 0, "total_results": 0, "results": []})
+}
+
+/// The best-known 16 of each subject's 20 titles are watched, 12 are left.
+fn seen_the_best_known() -> Vec<HistoryEntry> {
+    (1..=70)
+        .filter(|i| *i <= 10 || (i - 11) % 20 < 16)
+        .map(|i| watched(Movie, i))
+        .collect()
+}
+
+async fn library_saved(dir: &TempDir, titles: usize) {
+    for _ in 0..200 {
+        let saved = dir.saved();
+        if saved.is_some_and(|s| s["titles"].as_array().unwrap().len() == titles) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the library was not saved");
+}
+
+/// How many watched titles' details were asked for.
+fn looked_up_again(asked: &Asked, history: &[HistoryEntry]) -> usize {
+    let seen: HashSet<&str> = history.iter().map(|e| e.imdb_id.as_str()).collect();
+    let asked = asked.lock().unwrap();
+    let ids = asked.iter().filter_map(|p| p.strip_prefix("/3/movie/"));
+    ids.map(|p| format!("tt{:0>7}", p.split('?').next().unwrap()))
+        .filter(|id| seen.contains(id.as_str()))
+        .count()
+}
+
+/// The app works picks out on its own threads.
+#[tokio::test]
+async fn picks_can_be_worked_out_on_any_thread() {
+    let (base, _) = serve(both_kinds).await;
+    let dir = TempDir::new("threads");
+    let rec = started(&base, &dir.0);
+    let found = tokio::spawn(async move { picks(&rec, &[watched(Movie, 1)]).await });
+    assert_eq!(found.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn watched_titles_never_use_up_the_searches_after_a_restart() {
+    let (base, asked) = serve(three_subjects).await;
+    let dir = TempDir::new("restart");
+    let history = seen_the_best_known();
+    let before = picks(&started(&base, &dir.0), &history).await;
+    assert_eq!(before.len(), 12);
+    library_saved(&dir, history.len()).await;
+
+    asked.lock().unwrap().clear();
+    let after = picks(&started(&base, &dir.0), &history).await;
+    assert_eq!(after, before);
+    // Only the ten favourites whose subjects are searched for.
+    assert_eq!(looked_up_again(&asked, &history), 10);
+}
+
+#[tokio::test]
+async fn a_library_saved_before_tmdb_ids_were_kept_still_finds_new_titles() {
+    let (base, _) = serve(three_subjects).await;
+    let dir = TempDir::new("old-library");
+    let history = seen_the_best_known();
+    let before = picks(&started(&base, &dir.0), &history).await;
+    library_saved(&dir, history.len()).await;
+    let mut old = dir.saved().unwrap();
+    for title in old["titles"].as_array_mut().unwrap() {
+        title.as_object_mut().unwrap().remove("source_id").unwrap();
+    }
+    std::fs::write(dir.file(), old.to_string()).unwrap();
+
+    let rec = started(&base, &dir.0);
+    assert_eq!(picks(&rec, &history).await, before);
+    // What was learned on the way is kept for the next start.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let saved = dir.saved().unwrap();
+    let titles = saved["titles"].as_array().unwrap();
+    assert_eq!(titles.len(), history.len());
+    assert!(titles.iter().filter(|t| t["source_id"].is_u64()).count() > 40);
+}
+
+#[tokio::test]
+async fn a_wrong_saved_tmdb_id_never_brings_a_watched_title_back() {
+    let (base, _) = serve(three_subjects).await;
+    let dir = TempDir::new("stale-ids");
+    let history = seen_the_best_known();
+    picks(&started(&base, &dir.0), &history).await;
+    library_saved(&dir, history.len()).await;
+    let mut stale = dir.saved().unwrap();
+    for title in stale["titles"].as_array_mut().unwrap() {
+        title["source_id"] = json!(title["source_id"].as_u64().unwrap() + 5_000);
+    }
+    std::fs::write(dir.file(), stale.to_string()).unwrap();
+
+    let after = picks(&started(&base, &dir.0), &history).await;
+    assert!(!after.is_empty());
+    assert!(history.iter().all(|e| !after.contains(&e.imdb_id)));
+}
+
+/// One watched movie (1) and series (2), one new movie (3) and series (4), all
+/// about a heist.
+fn both_kinds(path: &str) -> Value {
+    let heist = json!([{"id": 101, "name": "heist"}]);
+    if let Some(rest) = path.strip_prefix("/3/find/tt") {
+        let id: u64 = rest[..7].parse().unwrap();
+        let row = json!([{"id": id}]);
+        return if id % 2 == 1 {
+            json!({"movie_results": row, "tv_results": []})
+        } else {
+            json!({"movie_results": [], "tv_results": row})
+        };
+    }
+    for (prefix, odd) in [("/3/movie/", 1), ("/3/tv/", 0)] {
+        let Some(rest) = path.strip_prefix(prefix) else {
+            continue;
+        };
+        let id: u64 = rest.split('?').next().unwrap().parse().unwrap();
+        if id % 2 != odd {
+            return Value::Null;
+        }
+        return json!({
+            "id": id, "title": format!("Story {id}"), "name": format!("Story {id}"),
+            "imdb_id": format!("tt{id:07}"), "external_ids": {"imdb_id": format!("tt{id:07}")},
+            "genres": [{"id": 18, "name": "Drama"}], "vote_count": 1100, "vote_average": 7.8,
+            "credits": {"cast": [], "crew": []},
+            "keywords": {"keywords": heist, "results": heist}
+        });
+    }
+    if path.contains("with_keywords=101") {
+        let id = if path.contains("/discover/tv") { 4 } else { 3 };
+        let rows = json!([{"id": id, "genre_ids": [18], "vote_count": 1100}]);
+        return json!({"page": 1, "total_pages": 1, "total_results": 1, "results": rows});
+    }
+    json!({"page": 1, "total_pages": 0, "total_results": 0, "results": []})
+}
+
+#[tokio::test]
+async fn favourites_of_one_kind_find_titles_of_the_other_about_the_same_subject() {
+    let (base, asked) = serve(both_kinds).await;
+    for (source, target, new) in [
+        (Movie, Movie, "tt0000003"),
+        (Show, Movie, "tt0000003"),
+        (Movie, Show, "tt0000004"),
+        (Show, Show, "tt0000004"),
+    ] {
+        let history = [watched(source, if source == Movie { 1 } else { 2 })];
+        for cross_kind in [0.0, 1.0, 2.0] {
+            let catalog = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+            let rec = Recommender::new(catalog);
+            let settings = RecommendSettings {
+                cross_kind,
+                ..RecommendSettings::default()
+            };
+            asked.lock().unwrap().clear();
+            let picks = rec
+                .for_you_with_settings(target, &history, NOW, 30, Vec::new(), &settings)
+                .await;
+            let ids: Vec<&str> = picks.iter().map(|p| p.title.imdb_id()).collect();
+            let searches: Vec<String> = asked
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|p| p.contains("with_keywords="))
+                .cloned()
+                .collect();
+            if source != target && cross_kind == 0.0 {
+                assert_eq!((ids, searches.len()), (Vec::new(), 0));
+                continue;
+            }
+            assert_eq!(ids, [new], "{source:?} to {target:?}, {cross_kind}");
+            let list = if target == Movie {
+                "/discover/movie"
+            } else {
+                "/discover/tv"
+            };
+            assert!(!searches.is_empty() && searches.iter().all(|p| p.contains(list)));
+        }
+    }
+}

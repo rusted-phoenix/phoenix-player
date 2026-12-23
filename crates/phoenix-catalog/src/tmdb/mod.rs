@@ -31,7 +31,7 @@ use crate::cinemeta::{self, PoolCache};
 use crate::{CatalogError, themes};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
 use phoenix_tmdb::{self as api, Kind, MovieDetails, TmdbError, TmdbToken, TvDetails, urls};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -108,6 +108,9 @@ pub(crate) struct TmdbProvider {
     rejected: AtomicBool,
     /// IMDb id → TMDB kind and id (learned from details and `/find`).
     ids: Mutex<HashMap<String, (Kind, u64)>>,
+    /// The same for the user's library, from its saved file. Only tells which
+    /// titles to leave out of searches: one of these ids can be out of date.
+    library_ids: Mutex<HashMap<(Kind, String), u64>>,
     /// Curated theme key → TMDB keyword ids seen for it.
     theme_keywords: Mutex<HashMap<String, Vec<u64>>>,
     /// Names of the keywords seen.
@@ -156,6 +159,7 @@ impl TmdbProvider {
             cooldown: Arc::new(HostCooldown::default()),
             rejected: AtomicBool::new(false),
             ids: Mutex::new(HashMap::new()),
+            library_ids: Mutex::new(HashMap::new()),
             theme_keywords: Mutex::new(HashMap::new()),
             keyword_names: Mutex::new(HashMap::new()),
             keyword_counts: Mutex::new(HashMap::new()),
@@ -274,6 +278,32 @@ impl TmdbProvider {
             }
             g.insert(imdb.to_owned(), (kind, id));
         }
+    }
+
+    /// The TMDB id of a title this run has seen.
+    pub(crate) fn known_id(&self, kind: Kind, imdb: &str) -> Option<u64> {
+        let ids = self.ids.lock().ok()?;
+        ids.get(imdb).filter(|(k, _)| *k == kind).map(|(_, id)| *id)
+    }
+
+    /// Replaces the ids saved with the user's library.
+    pub(crate) fn set_library_ids(&self, ids: HashMap<(Kind, String), u64>) {
+        if let Ok(mut g) = self.library_ids.lock() {
+            *g = ids;
+        }
+    }
+
+    /// The TMDB ids of the `seen` titles, as far as known without a lookup.
+    fn seen_ids(&self, kind: Kind, seen: &HashSet<String>) -> HashSet<u64> {
+        let (Ok(ids), Ok(library)) = (self.ids.lock(), self.library_ids.lock()) else {
+            return HashSet::new();
+        };
+        seen.iter()
+            .filter_map(|imdb| match ids.get(imdb) {
+                Some((k, id)) => (*k == kind).then_some(*id),
+                None => library.get(&(kind, imdb.clone())).copied(),
+            })
+            .collect()
     }
 
     /// Learns which keyword ids stand for which curated themes.
@@ -1027,8 +1057,8 @@ mod tests {
     #[tokio::test]
     async fn taste_titles_search_a_favourites_subjects_and_leave_out_seen_titles() {
         let (p, canned) = stage_actor().await;
-        let liked = ["tt0000001".to_owned()];
-        let mut seen: std::collections::HashSet<String> = liked.iter().cloned().collect();
+        let liked = [(ContentKind::Movie, "tt0000001".to_owned())];
+        let mut seen = std::collections::HashSet::from(["tt0000001".to_owned()]);
         let ids = |v: Vec<crate::ProfiledTitle>| -> Vec<String> {
             v.into_iter().map(|p| p.profile.imdb_id).collect()
         };
@@ -1061,10 +1091,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saved_library_ids_only_tell_which_titles_are_seen() {
+        let (p, _) = provider(vec![("/3/movie/45745", 200, MOVIE)]).await;
+        let seen = HashSet::from(["tt1727587".to_owned(), "tt0000009".to_owned()]);
+        let saved = |movie, show| {
+            HashMap::from([
+                ((Kind::Movie, "tt1727587".to_owned()), movie),
+                ((Kind::Tv, "tt0000009".to_owned()), show),
+            ])
+        };
+        p.set_library_ids(saved(7, 9));
+        assert_eq!(p.seen_ids(Kind::Movie, &seen), HashSet::from([7]));
+        assert_eq!(p.seen_ids(Kind::Tv, &seen), HashSet::from([9]));
+        // An out of date id is never used to look the title up.
+        assert_eq!(p.known_id(Kind::Movie, "tt1727587"), None);
+        // What TMDB says now wins over what was saved.
+        p.movie_details(45745).await.unwrap();
+        assert_eq!(p.known_id(Kind::Movie, "tt1727587"), Some(45745));
+        assert_eq!(p.seen_ids(Kind::Movie, &seen), HashSet::from([45745]));
+        // Removing the library removes its ids.
+        p.set_library_ids(HashMap::new());
+        assert!(p.seen_ids(Kind::Tv, &seen).is_empty());
+    }
+
+    #[tokio::test]
     async fn a_subject_of_the_library_brings_titles_no_favourite_does() {
         let (p, _) = stage_actor().await;
-        let liked = ["tt0000002".to_owned()];
-        let seen = liked.iter().cloned().collect();
+        let liked = [(ContentKind::Movie, "tt0000002".to_owned())];
+        let seen = HashSet::from(["tt0000002".to_owned()]);
         // The favourite has nothing to do with superheroes, the library does.
         p.details(Kind::Movie, 3).await.unwrap();
         let hero = [("superhero".to_owned(), 0.5)];

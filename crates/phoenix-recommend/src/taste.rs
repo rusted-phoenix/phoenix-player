@@ -356,6 +356,8 @@ pub(crate) fn key(s: &str) -> String {
 /// A title the user watched or favorited, kept for item-to-item matching and reasons.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LikedTitle {
+    /// Movie or show.
+    pub kind: ContentKind,
     /// The liked title's metadata.
     pub profile: TitleProfile,
     /// Display title.
@@ -935,6 +937,7 @@ impl TasteProfile {
                         entry.title.clone()
                     };
                     t.liked.push(LikedTitle {
+                        kind: entry.kind,
                         profile: profile.clone(),
                         title,
                         weight: w,

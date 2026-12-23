@@ -136,6 +136,24 @@ pub fn tmdb_ids(kind: Kind, key: &str) -> Vec<u32> {
         .collect()
 }
 
+/// The genre ids of the other kind that mean the same as `ids` (movies and
+/// shows number and split their genres differently).
+#[must_use]
+pub fn translate(from: Kind, to: Kind, ids: &[u32]) -> Vec<u32> {
+    if from == to {
+        return ids.to_vec();
+    }
+    let mut out = Vec::new();
+    for key in phoenix_keys_of(from, ids.iter().copied()) {
+        for id in tmdb_ids(to, &key) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
 /// Genre keys for the Browse filter.
 #[must_use]
 pub fn filter_keys(kind: Kind) -> &'static [&'static str] {
@@ -159,6 +177,16 @@ mod tests {
         assert_eq!(tmdb_ids(Kind::Tv, "fantasy"), vec![10765]);
         assert_eq!(tmdb_ids(Kind::Movie, "science fiction"), vec![878]);
         assert!(phoenix_keys(Kind::Movie, 1).is_empty());
+    }
+
+    #[test]
+    fn genres_translate_between_kinds() {
+        let to_movies = |ids: &[u32]| translate(Kind::Tv, Kind::Movie, ids);
+        assert_eq!(to_movies(&[10765, 18]), vec![878, 14, 18]);
+        assert_eq!(translate(Kind::Movie, Kind::Tv, &[28, 12, 80]), [10759, 80]);
+        // Horror has no show genre; an id both know stays.
+        assert!(translate(Kind::Movie, Kind::Tv, &[27]).is_empty());
+        assert_eq!(translate(Kind::Tv, Kind::Tv, &[10765]), vec![10765]);
     }
 
     #[test]

@@ -2172,12 +2172,14 @@ mod tests {
         let a_norm = NormalizedTitle::from_profile(&a);
         let u_norm = NormalizedTitle::from_profile(&unrelated);
         let la = LikedTitle {
+            kind: ContentKind::Movie,
             title: a.title.clone(),
             weight: 1.0,
             origin: LikeOrigin::Watched,
             profile: a.clone(),
         };
         let lu = LikedTitle {
+            kind: ContentKind::Movie,
             title: unrelated.title.clone(),
             weight: 1.0,
             origin: LikeOrigin::Watched,
@@ -2223,6 +2225,7 @@ mod tests {
         let liked: Vec<LikedTitle> = anchors
             .iter()
             .map(|p| LikedTitle {
+                kind: ContentKind::Movie,
                 title: p.title.clone(),
                 weight: 1.0,
                 origin: LikeOrigin::Watched,
