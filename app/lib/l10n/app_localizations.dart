@@ -173,7 +173,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemePoliticalConspiracy.
   ///
   /// In en, this message translates to:
-  /// **'Political conspiracies'**
+  /// **'Corruption and conspiracies'**
   String get pickThemePoliticalConspiracy;
 
   /// No description provided for @pickThemeMedievalWarfare.
@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeHeist.
   ///
   /// In en, this message translates to:
-  /// **'Heists'**
+  /// **'Heists and thieves'**
   String get pickThemeHeist;
 
   /// No description provided for @pickThemeSpace.
@@ -305,7 +305,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeCyberpunk.
   ///
   /// In en, this message translates to:
-  /// **'Cyberpunk'**
+  /// **'Hackers and cyberpunk'**
   String get pickThemeCyberpunk;
 
   /// No description provided for @pickThemeDystopia.
@@ -389,7 +389,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeBoxing.
   ///
   /// In en, this message translates to:
-  /// **'Boxing'**
+  /// **'Boxing and wrestling'**
   String get pickThemeBoxing;
 
   /// No description provided for @pickThemeFoundFootage.
@@ -419,7 +419,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeComingOfAge.
   ///
   /// In en, this message translates to:
-  /// **'Coming of age'**
+  /// **'Growing up'**
   String get pickThemeComingOfAge;
 
   /// No description provided for @pickThemeSurvival.
@@ -455,7 +455,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeAristocracy.
   ///
   /// In en, this message translates to:
-  /// **'High society'**
+  /// **'Period pieces'**
   String get pickThemeAristocracy;
 
   /// No description provided for @pickThemeNoir.
@@ -527,7 +527,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeSports.
   ///
   /// In en, this message translates to:
-  /// **'Sports'**
+  /// **'Sports and contests'**
   String get pickThemeSports;
 
   /// No description provided for @pickThemeOccult.
@@ -581,13 +581,13 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeCircus.
   ///
   /// In en, this message translates to:
-  /// **'The circus'**
+  /// **'Clowns and circuses'**
   String get pickThemeCircus;
 
   /// No description provided for @pickThemeConArtist.
   ///
   /// In en, this message translates to:
-  /// **'Con artists'**
+  /// **'Cons and frauds'**
   String get pickThemeConArtist;
 
   /// No description provided for @pickThemeOutbreak.
@@ -599,7 +599,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeCooking.
   ///
   /// In en, this message translates to:
-  /// **'Cooking'**
+  /// **'Food and cooking'**
   String get pickThemeCooking;
 
   /// No description provided for @pickThemeColdCase.
@@ -629,7 +629,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeBodySwap.
   ///
   /// In en, this message translates to:
-  /// **'Body swaps'**
+  /// **'Swapped lives'**
   String get pickThemeBodySwap;
 
   /// No description provided for @pickThemeMagician.

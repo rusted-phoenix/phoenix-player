@@ -803,10 +803,23 @@ mod tests {
             "reality",
             "labyrinth",
             "sleep",
+            "insomnia",
+            "jungle",
+            "maid",
+            "motorcycle",
+            "professor",
+            "prophecy",
+            "restaurant",
+            "secret society",
+            "supernatural horror",
         ] {
             assert_eq!(key(unclear), None, "{unclear}");
         }
         assert_eq!(key("criminal underworld"), Some("organized-crime"));
+        assert_eq!(key("wuxia"), Some("martial-arts"));
+        assert_eq!(key("tournament"), Some("sports"));
+        assert_eq!(key("teenage girl"), Some("coming-of-age"));
+        assert_eq!(key("plane crash"), Some("disaster"));
         assert_eq!(key("alien invasion"), Some("alien-invasion"));
     }
 

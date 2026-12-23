@@ -167,7 +167,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &["Q7444356", "Q33130924", "Q46952", "Q18550", "Q1458155"],
         words: "mafia, mob boss, mobster, gangster, crime family, crime boss, \
             organized crime, yakuza, crime syndicate, crime lord, gang war, gangland, \
-            criminal empire, crime world, criminal underworld, the mob, loan shark",
+            criminal empire, crime world, criminal underworld, the mob",
         tags: "mob, triad",
     },
     Concept {
@@ -267,7 +267,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &["Q2297927", "Q165950"],
         words: "spy, espionage, secret agent, cia, mi6, kgb, intelligence agency, \
             intelligence officer, secret service, cia agent, covert operation, \
-            sleeper agent, mossad, secret mission",
+            sleeper agent, mossad",
         tags: "mole",
     },
     Concept {
@@ -284,8 +284,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "cold-war",
         weight: 1.0,
         qids: &[],
-        words: "cold war, soviet union, iron curtain, berlin wall, east germany, communism, \
-            communist, stasi, soviet",
+        words: "cold war, soviet union, iron curtain, berlin wall, east germany, stasi, \
+            soviet",
         tags: "",
     },
     Concept {
@@ -386,8 +386,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "martial",
         weight: 1.0,
         qids: &[],
-        words: "samurai, ronin, feudal japan, shogun, katana, edo period, jidaigeki, \
-            swordsman, wuxia",
+        words: "samurai, ronin, feudal japan, shogun, katana, edo period, jidaigeki",
         tags: "",
     },
     Concept {
@@ -396,7 +395,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         weight: 1.0,
         qids: &["Q1033891", "Q3072042", "Q11417"],
         words: "kung fu, martial arts, martial artist, karate, ninja, dojo, taekwondo, \
-            shaolin, judo, hand to hand combat",
+            shaolin, judo, hand to hand combat, wuxia",
         tags: "fighter",
     },
     Concept {
@@ -454,18 +453,16 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &[],
         words: "aristocrat, aristocracy, nobleman, noblewoman, victorian, \
             victorian england, regency, regency era, manor, period drama, \
-            costume drama, high society, 19th century, 18th century, countess, \
-            governess, housekeeper, maid",
-        tags: "butler, duke, estate, servant",
+            costume drama, high society, 19th century, 18th century, countess, governess",
+        tags: "duke",
     },
     Concept {
         key: "frontier",
         family: "frontier",
         weight: 1.0,
         qids: &[],
-        words: "cowboy, gunslinger, outlaw, wild west, old west, gunfighter, bounty hunter, \
-            stagecoach, gunfight, cattle, ranch, rancher, saloon, native american, \
-            apache",
+        words: "cowboy, gunslinger, outlaw, wild west, old west, gunfighter, \
+            stagecoach, cattle, ranch, rancher, saloon, native american, apache",
         tags: "frontier",
     },
     Concept {
@@ -576,8 +573,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         weight: 1.0,
         qids: &["Q4425624", "Q36348", "Q181078"],
         words: "dream world, lucid dream, dreamscape, subconscious, dream sequence, \
-            insomnia, inside the mind, dream within a dream, dream sharing, \
-            inside dreams, enters dreams, people s dreams",
+            inside the mind, dream within a dream, dream sharing, inside dreams, \
+            enters dreams, people s dreams",
         tags: "dream, dreaming, nightmare",
     },
     Concept {
@@ -587,8 +584,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &[],
         words: "mind bending, altered memories, distorted reality, alternate timelines, \
             unreliable narrator, reality unravels, what is real, nonlinear timeline, \
-            existentialism, existential, surreal, surrealism, multiple storylines, \
-            plot twist, twist ending",
+            surreal, surrealism, plot twist, twist ending",
         tags: "",
     },
     Concept {
@@ -657,8 +653,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "future",
         weight: 1.0,
         qids: &["Q20443008", "Q101071244", "Q180774"],
-        words: "dystopian, dystopia, totalitarian, totalitarianism, future society, \
-            oppressive, near future, authoritarian",
+        words: "dystopian, dystopia, totalitarian, totalitarianism, future society",
         tags: "",
     },
     Concept {
@@ -678,7 +673,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &["Q1535153", "Q101720774", "Q188784", "Q1047698"],
         words: "superhero, superheroes, superpowers, super power, super villain, \
             supervillain, superhuman, marvel cinematic universe, dc universe, \
-            masked vigilante, superhero team, suicide squad, black widow, dark knight, \
+            masked vigilante, superhero team, suicide squad, dark knight, \
             comic book hero",
         tags: "",
     },
@@ -739,7 +734,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "undead",
         weight: 1.0,
         qids: &["Q5258881", "Q101761418", "Q9410"],
-        words: "werewolf, werewolves, lycan, lycanthrope, lycanthropy, shapeshifter",
+        words: "werewolf, werewolves, lycan, lycanthrope, lycanthropy",
         tags: "",
     },
     Concept {
@@ -767,8 +762,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "haunting",
         weight: 1.0,
         qids: &[],
-        words: "occult, cult, satanism, ritual, secret society, sect, pagan, folk horror, \
-            satanic cult, supernatural horror, human sacrifice, cultists",
+        words: "occult, cult, satanism, ritual, sect, pagan, folk horror, satanic cult, \
+            human sacrifice, cultists",
         tags: "",
     },
     Concept {
@@ -803,7 +798,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         weight: 1.0,
         qids: &[],
         words: "magic, wizard, sorcerer, sorceress, spell, magical, sorcery, \
-            magical creature, magical realism, enchanted, enchantment, mystical",
+            magical creature, magical realism, enchanted, enchantment",
         tags: "",
     },
     Concept {
@@ -820,8 +815,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "magic",
         weight: 1.0,
         qids: &[],
-        words: "dragons, elf, elves, dwarf, dwarves, sword and sorcery, high fantasy, orc, \
-            goblin, chosen one, fantasy world, dark fantasy, epic battle, prophecy",
+        words: "dragons, elf, elves, dwarf, dwarves, sword and sorcery, high fantasy, \
+            orc, goblin, fantasy world, dark fantasy, epic battle",
         tags: "dragon",
     },
     Concept {
@@ -888,8 +883,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "survival",
         weight: 1.0,
         qids: &["Q15898171", "Q104482419"],
-        words: "survival, survivors, castaway, stranded, deserted island, desert island, \
-            wilderness survival, shipwreck, lost at sea, plane crash, \
+        words: "survival, survivors, castaway, stranded, deserted island, \
+            desert island, wilderness survival, shipwreck, lost at sea, \
             fight for survival, struggle for survival, survival horror, \
             fight to survive, struggle to survive, must survive, stranded on",
         tags: "trapped, survive, survivor",
@@ -908,8 +903,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "survival",
         weight: 1.0,
         qids: &["Q846544"],
-        words: "earthquake, tsunami, asteroid, volcano, natural disaster, flood, tornado, \
-            hurricane, sinking ship, disaster movie, meteor",
+        words: "earthquake, tsunami, asteroid, volcano, natural disaster, flood, \
+            tornado, hurricane, sinking ship, disaster movie, meteor, plane crash",
         tags: "disaster, storm",
     },
     Concept {
@@ -927,9 +922,8 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "adventure",
         weight: 1.0,
         qids: &[],
-        words: "expedition, explorer, jungle, treasure, treasure hunt, treasure map, \
-            archaeologist, archaeology, lost city, ancient artifact, adventurer, \
-            lost civilization",
+        words: "expedition, explorer, treasure, treasure hunt, treasure map, \
+            archaeologist, archaeology, lost city, ancient artifact, lost civilization",
         tags: "quest, tomb, relic",
     },
     Concept {
@@ -964,8 +958,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         weight: 1.0,
         qids: &[],
         words: "car race, racing, street racing, race car driver, formula one, nascar, \
-            motor racing, race car, motorcycle, biker, fast cars, car racing, \
-            getaway driver",
+            motor racing, race car, fast cars, car racing, getaway driver",
         tags: "",
     },
     Concept {
@@ -1019,10 +1012,10 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "sport",
         weight: 1.0,
         qids: &[],
-        words: "football, american football, football team, basketball, baseball, hockey, \
-            ice hockey, soccer, coach, quarterback, sports team, olympic games, \
-            olympics, athlete, marathon, tennis, golf, championship, tournament, \
-            swimmer, figure skating, gymnastics, surfing, skateboarding, cheerleader",
+        words: "football, american football, football team, basketball, baseball, \
+            hockey, ice hockey, soccer, coach, quarterback, sports team, olympic games, \
+            olympics, athlete, marathon, tennis, golf, championship, tournament, swimmer, \
+            figure skating, gymnastics, surfing, skateboarding",
         tags: "underdog, sports",
     },
     Concept {
@@ -1033,7 +1026,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         words: "musician, rock band, singer, rock star, rock music, jazz, concert, \
             country music, pop star, songwriter, composer, pianist, hip hop, rapper, \
             orchestra, music industry, opera, guitarist, violin, rock n roll, \
-            punk rock, pop music, piano, record label",
+            punk rock, pop music, record label",
         tags: "band, music",
     },
     Concept {
@@ -1059,7 +1052,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "performance",
         weight: 1.0,
         qids: &[],
-        words: "circus, carnival, clown, freak show, amusement park, ventriloquist",
+        words: "circus, carnival, clown, freak show",
         tags: "",
     },
     Concept {
@@ -1077,8 +1070,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         qids: &[],
         words: "hollywood, filmmaking, film director, movie star, film industry, \
             screenwriter, movie set, movie business, behind the scenes, making a movie, \
-            cinema, filmmaker, film studio, silent film, film within a film, \
-            movie theater, stuntman",
+            cinema, filmmaker, film studio, film within a film, movie theater, stuntman",
         tags: "",
     },
     Concept {
@@ -1151,7 +1143,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "food",
         weight: 1.0,
         qids: &[],
-        words: "chef, restaurant, cooking, cuisine, kitchen, baker, bakery, culinary",
+        words: "chef, cooking, cuisine, kitchen, baker, bakery, culinary",
         tags: "food, cook",
     },
     Concept {
@@ -1169,7 +1161,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         family: "school",
         weight: 1.0,
         qids: &[],
-        words: "college, university, fraternity, sorority, campus, professor, dorm, \
+        words: "college, university, fraternity, sorority, campus, dorm, \
             college student, graduate student",
         tags: "",
     },
@@ -1179,8 +1171,7 @@ pub(crate) const CONCEPTS: &[Concept] = &[
         weight: 0.8,
         qids: &["Q102429885", "Q102430221", "Q681737"],
         words: "coming of age, adolescence, growing up, teen angst, loss of innocence, \
-            adolescent, teenage years, teenager, teenage girl, teenage boy, puberty, \
-            first love",
+            adolescent, teenage years, teenager, teenage girl, teenage boy, puberty, first love",
         tags: "youth, teen",
     },
     Concept {

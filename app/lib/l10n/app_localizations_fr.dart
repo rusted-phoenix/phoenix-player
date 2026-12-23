@@ -53,7 +53,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeAlienInvasion => 'Invasions extraterrestres';
 
   @override
-  String get pickThemePoliticalConspiracy => 'Complots politiques';
+  String get pickThemePoliticalConspiracy => 'Corruption et complots';
 
   @override
   String get pickThemeMedievalWarfare => 'Guerres médiévales';
@@ -107,7 +107,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeTimeTravel => 'Voyages dans le temps';
 
   @override
-  String get pickThemeHeist => 'Braquages';
+  String get pickThemeHeist => 'Braquages et voleurs';
 
   @override
   String get pickThemeSpace => 'Espace';
@@ -119,7 +119,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeRobotsAi => 'Robots et IA';
 
   @override
-  String get pickThemeCyberpunk => 'Cyberpunk';
+  String get pickThemeCyberpunk => 'Hackers et cyberpunk';
 
   @override
   String get pickThemeDystopia => 'Dystopies';
@@ -161,7 +161,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeDisaster => 'Catastrophes';
 
   @override
-  String get pickThemeBoxing => 'Boxe';
+  String get pickThemeBoxing => 'Boxe et lutte';
 
   @override
   String get pickThemeFoundFootage => 'Found footage';
@@ -176,7 +176,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeDreams => 'Rêves';
 
   @override
-  String get pickThemeComingOfAge => 'Passage à l’âge adulte';
+  String get pickThemeComingOfAge => 'Grandir';
 
   @override
   String get pickThemeSurvival => 'Survie';
@@ -194,7 +194,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeEpicFantasy => 'Fantasy épique';
 
   @override
-  String get pickThemeAristocracy => 'Haute société';
+  String get pickThemeAristocracy => 'Histoires d’époque';
 
   @override
   String get pickThemeNoir => 'Film noir';
@@ -230,7 +230,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeExpedition => 'Expéditions';
 
   @override
-  String get pickThemeSports => 'Sport';
+  String get pickThemeSports => 'Sport et compétition';
 
   @override
   String get pickThemeOccult => 'Occultisme';
@@ -257,16 +257,16 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeTimeLoop => 'Boucles temporelles';
 
   @override
-  String get pickThemeCircus => 'Le cirque';
+  String get pickThemeCircus => 'Clowns et cirque';
 
   @override
-  String get pickThemeConArtist => 'Escrocs';
+  String get pickThemeConArtist => 'Arnaques et fraudes';
 
   @override
   String get pickThemeOutbreak => 'Épidémies';
 
   @override
-  String get pickThemeCooking => 'Cuisine';
+  String get pickThemeCooking => 'Cuisine et gastronomie';
 
   @override
   String get pickThemeColdCase => 'Affaires non résolues';
@@ -281,7 +281,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemeVigilante => 'Justiciers';
 
   @override
-  String get pickThemeBodySwap => 'Échanges de corps';
+  String get pickThemeBodySwap => 'Vies échangées';
 
   @override
   String get pickThemeMagician => 'Magiciens';
