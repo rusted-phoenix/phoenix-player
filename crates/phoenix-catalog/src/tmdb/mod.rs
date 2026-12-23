@@ -572,6 +572,8 @@ pub(crate) mod test_server {
         pub routes: Vec<(String, u16, String)>,
         pub asked: Mutex<Vec<String>>,
         pub auth: Mutex<Vec<String>>,
+        /// Answers paths with this prefix only after the wait.
+        pub slow: Option<(String, std::time::Duration)>,
     }
 
     /// Starts the server; returns its base URL (`http://127.0.0.1:port/3`).
@@ -613,6 +615,9 @@ pub(crate) mod test_server {
                             (404, r#"{"status_code":34,"success":false}"#.to_owned()),
                             |(_, s, b)| (*s, b.clone()),
                         );
+                    if let Some((_, wait)) = canned.slow.as_ref().filter(|(p, _)| matches(p)) {
+                        tokio::time::sleep(*wait).await;
+                    }
                     let resp = format!(
                         "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()
@@ -644,11 +649,20 @@ mod tests {
         routes: Vec<(&str, u16, &str)>,
         audience: bool,
     ) -> (Arc<TmdbProvider>, Arc<Canned>) {
+        slow_provider(routes, audience, None).await
+    }
+
+    async fn slow_provider(
+        routes: Vec<(&str, u16, &str)>,
+        audience: bool,
+        slow: Option<(&str, Duration)>,
+    ) -> (Arc<TmdbProvider>, Arc<Canned>) {
         let canned = Arc::new(Canned {
             routes: routes
                 .into_iter()
                 .map(|(p, s, b)| (p.to_owned(), s, b.to_owned()))
                 .collect(),
+            slow: slow.map(|(p, wait)| (p.to_owned(), wait)),
             ..Canned::default()
         });
         let base = start(Arc::clone(&canned)).await;
@@ -866,6 +880,42 @@ mod tests {
             !ids.contains(&"tt0000001"),
             "the seed itself is never similar"
         );
+    }
+
+    #[tokio::test]
+    async fn one_slow_search_does_not_empty_more_like_this() {
+        let rows =
+            r#"{"page":1,"total_pages":1,"results":[{"id":2,"genre_ids":[18],"vote_count":300}]}"#;
+        let (p, _) = slow_provider(
+            vec![
+                (
+                    "/3/find/tt0000001",
+                    200,
+                    r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+                ),
+                ("/3/movie/1?", 200, &movie(1, "Ann Maker", "vampire", 500)),
+                ("/3/movie/2?", 200, &movie(2, "Ann Maker", "vampire", 300)),
+                ("/3/discover/movie", 200, rows),
+                ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+            ],
+            false,
+            // Longer than the whole time a pool may take.
+            Some(("/3/person/", Duration::from_secs(8))),
+        )
+        .await;
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &std::collections::HashSet::new(),
+                3,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
+        assert_eq!(ids, ["tt0000002"]);
     }
 
     /// A movie with these `(id, name)` keywords and genre ids.

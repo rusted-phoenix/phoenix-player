@@ -201,7 +201,9 @@ impl TmdbProvider {
                 ids.into_iter().map(move |id| (id, mood))
             })
             .collect();
-        let (Ok(counts), Ok(names)) = (self.keyword_counts.lock(), self.keyword_names.lock())
+        // Names before counts, as in `theme_weights`: the other way round, the
+        // two could wait for each other forever.
+        let (Ok(names), Ok(counts)) = (self.keyword_names.lock(), self.keyword_counts.lock())
         else {
             return Vec::new();
         };
@@ -249,8 +251,10 @@ impl TmdbProvider {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn a_subject_of_hits_is_more_famous_than_one_with_more_titles() {
@@ -261,5 +265,47 @@ mod tests {
         let listed = fame(&[1_500; 20], 20);
         assert!(many > listed && many < listed * 35.0, "{many} {listed}");
         assert!(fame(&[], 0).abs() < f32::EPSILON);
+    }
+
+    /// Home ranks picks while the background lookup saves the library.
+    #[test]
+    fn weighing_and_saving_subjects_at_once_never_blocks() {
+        let p = Arc::new(TmdbProvider::with_base(
+            phoenix_tmdb::TmdbToken::new("eyJtest-token").unwrap(),
+            reqwest::Client::new(),
+            None,
+            "http://127.0.0.1:9/3",
+        ));
+        let facts: Vec<SubjectFacts> = (1..=50)
+            .map(|id| SubjectFacts {
+                show: false,
+                id,
+                name: format!("subject {id}"),
+                titles: 80,
+                fame: 1.0,
+                at: 1_800_000_000,
+            })
+            .collect();
+        p.learn_subjects(&facts);
+        let keys: Arc<Vec<String>> = Arc::new((1..=50).map(|id| format!("kw:{id}")).collect());
+        let (done, finished) = std::sync::mpsc::channel();
+        for saves in [true, false, true, false] {
+            let (p, keys, done) = (Arc::clone(&p), Arc::clone(&keys), done.clone());
+            std::thread::spawn(move || {
+                for _ in 0..5_000 {
+                    if saves {
+                        assert_eq!(p.subject_facts(Kind::Movie, keys.iter()).len(), 50);
+                    } else {
+                        assert_eq!(p.theme_weights(Kind::Movie, keys.iter()).len(), 50);
+                    }
+                }
+                let _ = done.send(());
+            });
+        }
+        for _ in 0..4 {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("the lookups wait for each other");
+        }
     }
 }

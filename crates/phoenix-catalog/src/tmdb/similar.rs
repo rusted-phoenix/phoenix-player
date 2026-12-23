@@ -27,6 +27,9 @@ const TITLE_TAKE: usize = 10;
 const MAX_CANDIDATES: usize = 72;
 /// How long building a pool may take before ranking what arrived.
 const BUILD_BUDGET: Duration = Duration::from_secs(5);
+/// How much of that the searches may take; the rest is for looking up what
+/// they found.
+const SEARCH_BUDGET: Duration = Duration::from_millis(3500);
 /// Makers (directors, creators) whose credits are searched.
 const MAKERS: usize = 2;
 /// Votes a genre candidate needs (keeps out obscure titles).
@@ -624,10 +627,9 @@ impl TmdbProvider {
             });
         }
 
-        let mut lists: Vec<Hits> = Vec::new();
-        while let Some(joined) = set.join_next().await {
-            lists.extend(joined.ok());
-        }
+        let searched = set.len();
+        let lists: Vec<Hits> = collect_until(set, started + SEARCH_BUDGET).await;
+        let all_answered = lists.len() == searched;
         let titles: HashMap<u64, u32> = lists.iter().filter_map(|l| l.keyword).collect();
         let seed_keywords = SeedKeywords::new(k, search.keywords, &titles, keywords::ONE_TITLE);
 
@@ -680,7 +682,8 @@ impl TmdbProvider {
         let seed_genres: HashSet<u32> = search.genres.iter().copied().collect();
         let ranked = select_for_hydration(found, &seed_genres, MAX_CANDIDATES);
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();
-        let (details, complete) = self.hydrate(&ids, Some(started + BUILD_BUDGET)).await;
+        let (details, hydrated) = self.hydrate(&ids, Some(started + BUILD_BUDGET)).await;
+        let complete = hydrated && all_answered;
         let by_id: HashMap<u64, &Found> = ranked.iter().map(|f| (f.row.id, f)).collect();
 
         let entries: Vec<PoolEntry<T>> = details
