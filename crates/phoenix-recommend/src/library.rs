@@ -14,7 +14,7 @@ use phoenix_catalog::{
 };
 use phoenix_core::ContentKind;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -614,11 +614,20 @@ impl Library {
             },
             _ => return,
         };
-        let recurring = self.recurring(&library);
+        // Of every subject, not only the counted ones: how much a keyword
+        // tells must not depend on what else this run has looked up.
         let mut subjects = Vec::new();
         for kind in [ContentKind::Movie, ContentKind::Show] {
-            let themes = recurring.iter().filter(|r| r.0 == kind).map(|r| &r.1);
-            subjects.extend(self.catalog.subject_facts(kind, themes));
+            let themes: BTreeSet<String> = match self.state.lock() {
+                Ok(s) => library
+                    .iter()
+                    .filter(|k| k.0 == kind)
+                    .filter_map(|k| s.known.get(k))
+                    .flat_map(|k| k.profile.themes.iter().cloned())
+                    .collect(),
+                Err(_) => return,
+            };
+            subjects.extend(self.catalog.subject_facts(kind, themes.iter()));
         }
         let saved = {
             let Ok(mut s) = self.state.lock() else { return };

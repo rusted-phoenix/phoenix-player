@@ -8,7 +8,7 @@ use super::{TmdbProvider, keywords};
 use crate::{CatalogError, themes};
 use phoenix_tmdb::{Kind, ListItem, Page};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Keywords counted for one curated theme ("prison", "prison escape"…).
@@ -39,6 +39,10 @@ pub struct SubjectFacts {
     fame: f32,
     /// When it was counted; 0 for a mood, which only its name is kept of.
     at: i64,
+    /// Whether it stands for the curated subject its name belongs to, and not
+    /// only for itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    subject: bool,
 }
 
 fn now() -> i64 {
@@ -208,14 +212,20 @@ impl TmdbProvider {
         kind: Kind,
         keys: impl Iterator<Item = &'a String>,
     ) -> Vec<SubjectFacts> {
-        let ids: Vec<(u64, bool)> = keys
-            .flat_map(|key| {
-                let counted = self.subject_keywords(key);
-                let mood = counted.is_empty();
-                let ids = if mood { self.theme_ids(key) } else { counted };
-                ids.into_iter().map(move |id| (id, mood))
-            })
-            .collect();
+        // Each keyword once, though it may stand for itself and for a subject.
+        let mut ids: BTreeMap<u64, (bool, bool)> = BTreeMap::new();
+        for key in keys {
+            let chosen = self.subject_keywords(key);
+            let mood = chosen.is_empty();
+            let subject = self
+                .counted_themes
+                .lock()
+                .is_ok_and(|c| c.contains_key(key));
+            for id in if mood { self.theme_ids(key) } else { chosen } {
+                let known = ids.entry(id).or_insert((mood, subject));
+                known.1 |= subject;
+            }
+        }
         // Names before counts, as in `theme_weights`: the other way round, the
         // two could wait for each other forever.
         let (Ok(names), Ok(counts)) = (self.keyword_names.lock(), self.keyword_counts.lock())
@@ -223,7 +233,7 @@ impl TmdbProvider {
             return Vec::new();
         };
         ids.into_iter()
-            .filter_map(|(id, mood)| {
+            .filter_map(|(id, (mood, subject))| {
                 let (titles, fame, at) = if mood {
                     (0, 0.0, 0)
                 } else {
@@ -237,6 +247,7 @@ impl TmdbProvider {
                     titles,
                     fame,
                     at,
+                    subject,
                 })
             })
             .collect()
@@ -253,7 +264,7 @@ impl TmdbProvider {
             .collect();
         self.learn_keywords(&names);
         if let Ok(mut counted) = self.counted_themes.lock() {
-            for f in facts {
+            for f in facts.iter().filter(|f| f.subject) {
                 let Some((key, _)) = themes::keyword_theme(f.id, &f.name) else {
                     continue;
                 };
@@ -314,6 +325,7 @@ mod tests {
             titles: 80,
             fame: 1.0,
             at: now(),
+            subject: true,
         };
         let seen = |id, name: &str| phoenix_tmdb::Keyword {
             id,
@@ -339,6 +351,44 @@ mod tests {
         assert_eq!(p.subject_facts(Kind::Movie, [&key].into_iter()).len(), 2);
     }
 
+    /// Keywords of a subject are saved for themselves too, when many titles of
+    /// the library have them. They don't stand for the subject then.
+    #[test]
+    fn a_saved_subject_comes_back_with_the_keywords_it_was_counted_with() {
+        let named = |id, name: &str| phoenix_tmdb::Keyword {
+            id,
+            name: name.into(),
+        };
+        let page = |titles| Page {
+            page: 1,
+            results: Vec::new(),
+            total_pages: 1,
+            total_results: titles,
+        };
+        let key = themes::keyword_theme(1, "heist").unwrap().0;
+        let own = format!("{}9", themes::KEYWORD_PREFIX);
+        let first = offline();
+        first.learn_keywords(&[named(1, "heist"), named(9, "heist gone wrong")]);
+        first.remember_count(Kind::Movie, 1, &page(80));
+        first.remember_count(Kind::Movie, 9, &page(4_000));
+        first
+            .counted_themes
+            .lock()
+            .unwrap()
+            .insert(key.clone(), vec![1]);
+        let keys = [&key, &own];
+        let saved = first.subject_facts(Kind::Movie, keys.into_iter());
+        assert_eq!(saved.len(), 2);
+        let next = offline();
+        next.learn_subjects(&saved);
+        assert_eq!(next.subject_keywords(&key), [1]);
+        assert_eq!(
+            next.theme_weights(Kind::Movie, keys.into_iter()),
+            first.theme_weights(Kind::Movie, keys.into_iter())
+        );
+        assert_eq!(next.subject_facts(Kind::Movie, keys.into_iter()), saved);
+    }
+
     /// Home ranks picks while the background lookup saves the library.
     #[test]
     fn weighing_and_saving_subjects_at_once_never_blocks() {
@@ -351,6 +401,7 @@ mod tests {
                 titles: 80,
                 fame: 1.0,
                 at: 1_800_000_000,
+                subject: false,
             })
             .collect();
         p.learn_subjects(&facts);

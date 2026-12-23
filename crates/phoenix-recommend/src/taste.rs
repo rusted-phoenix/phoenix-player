@@ -536,13 +536,16 @@ pub(crate) fn recurring_themes<'a>(library: impl Iterator<Item = &'a [String]>) 
     if large_library(all) <= 0.0 {
         return Vec::new();
     }
-    let mut v: Vec<(&str, u32)> = titles
-        .into_iter()
-        .filter(|(_, n)| *n >= RECURRING_TITLES)
-        .collect();
+    let most = most_recurring(titles.into_iter());
+    most.into_iter().map(|(t, _)| t).collect()
+}
+
+/// The themes most titles have, as many as are counted.
+fn most_recurring<'a>(titles: impl Iterator<Item = (&'a str, u32)>) -> Vec<(&'a str, u32)> {
+    let mut v: Vec<(&str, u32)> = titles.filter(|(_, n)| *n >= RECURRING_TITLES).collect();
     v.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     v.truncate(MAX_COUNTED);
-    v.into_iter().map(|(t, _)| t).collect()
+    v
 }
 
 /// Lowers the weight of anchors outside the user's interests and keeps the
@@ -1080,11 +1083,14 @@ impl TasteProfile {
     /// collection of hits don't count, fifteen heist films do.
     #[allow(clippy::cast_precision_loss)] // title counts
     pub(crate) fn standing_themes(&self) -> Vec<(&String, f32)> {
-        let counted: Vec<(&String, f32, f32)> = self
-            .theme_titles
-            .iter()
-            .filter(|(_, n)| **n >= RECURRING_TITLES)
-            .filter_map(|(k, n)| Some((k, *n as f32, *self.theme_fame.get(k)?)))
+        // Others may be known by chance, from a page that was opened.
+        let most = most_recurring(self.theme_titles.iter().map(|(k, n)| (k.as_str(), *n)));
+        let counted: Vec<(&String, f32, f32)> = most
+            .into_iter()
+            .filter_map(|(k, n)| {
+                let (key, fame) = self.theme_fame.get_key_value(k)?;
+                Some((key, n as f32, *fame))
+            })
             .collect();
         let mut ratios: Vec<f32> = counted.iter().map(|(_, n, fame)| n / fame).collect();
         ratios.sort_by(f32::total_cmp);
@@ -1276,6 +1282,41 @@ fn normalize_clamped(map: &mut HashMap<String, f32>) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    /// Subjects beyond the counted ones are known only if something else, such
+    /// as an opened page, looked them up. That must not change the picks.
+    #[test]
+    fn standing_themes_ignore_subjects_that_are_not_counted_for_the_library() {
+        let mut taste = super::TasteProfile {
+            liked_titles: 400,
+            ..Default::default()
+        };
+        let mut weights = std::collections::HashMap::new();
+        for i in 0..super::MAX_COUNTED {
+            let key = format!("kw:{i:03}");
+            let titles = if i < 3 { 30 } else { 5 };
+            taste.theme_titles.insert(key.clone(), titles);
+            taste.theme_fame.insert(key.clone(), 40.0);
+            weights.insert(key, 1.0);
+        }
+        for i in 0..400 {
+            let key = format!("kw:rare{i}");
+            taste.theme_titles.insert(key.clone(), 3);
+            weights.insert(key, 1.0);
+        }
+        taste.theme_weights = weights.into();
+        let before: Vec<(String, f32)> = own(&taste);
+        assert_eq!(before.len(), 3, "{before:?}");
+        for i in 0..400 {
+            taste.theme_fame.insert(format!("kw:rare{i}"), 1.0);
+        }
+        assert_eq!(own(&taste), before);
+    }
+
+    fn own(taste: &super::TasteProfile) -> Vec<(String, f32)> {
+        let standing = taste.standing_themes().into_iter();
+        standing.map(|(k, w)| (k.clone(), w)).collect()
+    }
+
     use super::*;
 
     const NOW: i64 = 1_795_737_600;
