@@ -44,6 +44,16 @@ impl Title {
     }
 }
 
+/// What this device knows about a title beyond its details, without asking.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalFacts {
+    /// Keys for `TitleProfile::themes`.
+    pub themes: HashSet<String>,
+    /// How well known the title is, in the votes a title like it has on TMDB:
+    /// Cinemeta's popularity only says what is watched this week.
+    pub popularity: f64,
+}
+
 /// A listed title together with the metadata rankers look at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfiledTitle {

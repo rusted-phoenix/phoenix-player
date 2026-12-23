@@ -7,7 +7,7 @@
 //! | Genre-pair fit (sub-genre, e.g. Sci-Fi + Thriller) | 1.5 |
 //! | Nearest liked title (item-to-item: genres, maker, cast, writer, franchise, themes) | 3.0 |
 //! | Theme fit (the user's favourite themes: vampires, heists, time travel…) | 2.0 |
-//! | Repeated subject (with TMDB: how many favourites share it × how rare it is) | 2.0 |
+//! | Repeated subject (how many favourites share it × how rare it is) | 2.0 |
 //! | Favourite director/creator | 2.0 |
 //! | Favourite actors | 1.2 |
 //! | Favourite writers (non-makers) | 0.6 |
@@ -183,7 +183,7 @@ const GOOD_EVIDENCE: f32 = 10.0;
 
 impl ItemSim {
     /// Weighs the similarity of pick `p` and a liked title the way More Like
-    /// This does. Needs the rarity of subjects, so only with TMDB.
+    /// This does. Without the rarity of subjects it stays as it is.
     fn weigh_evidence(
         &mut self,
         plot: f32,
@@ -530,6 +530,8 @@ const REAL_LINK: f32 = 0.6;
 /// title. Checked against what audiences watch together: below it, fewer than
 /// half of the named titles have anything to do with the pick.
 const NAMED_EVIDENCE: f32 = 0.65;
+/// The same when themes are Wikidata's few facts ([`phoenix_catalog::ThemeWeights::are_facts`]).
+const NAMED_BY_FACTS: f32 = 0.8;
 
 struct RankedCandidate<P, T> {
     interest: Option<usize>,
@@ -692,8 +694,8 @@ const REPEATED_SHARE: f32 = 0.4;
 
 /// Subjects at least two favourites share, 0 to 1: how many share it and how
 /// rare it is. Four courtroom films say more than their genre. In a large
-/// library also the subjects that stand out in all of it. Only with TMDB,
-/// where the rarity of a subject is known.
+/// library also the subjects that stand out in all of it. None when the rarity
+/// of subjects isn't known.
 fn repeated_subjects(taste: &TasteProfile) -> HashMap<&str, f32> {
     if taste.theme_weights.is_empty() {
         return HashMap::new();
@@ -817,7 +819,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
             let telling = if taste.theme_weights.is_empty() {
                 1.0
             } else {
-                taste.theme_weights.get(k).copied().unwrap_or(0.8)
+                taste.theme_weights.get(k).unwrap_or(0.8)
             };
             telling * taste.themes.get(k).copied().unwrap_or(0.0)
         })
@@ -1062,10 +1064,10 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     // 4. Favorite director/creator or actor.
     // 5. Top matching genres (honest fallback for broader taste fits).
     let strong_title_match = |sim: ItemSim| -> bool {
-        let enough = if sim.pair.theme_fit.is_some() {
-            NAMED_EVIDENCE
-        } else {
-            0.45
+        let enough = match sim.pair.theme_fit {
+            Some(_) if taste.theme_weights.are_facts() => NAMED_BY_FACTS,
+            Some(_) => NAMED_EVIDENCE,
+            None => 0.45,
         };
         sim.has_link && (sim.same_franchise || sim.total >= enough)
     };
@@ -1568,7 +1570,8 @@ mod tests {
         common.popularity = Some(4.0);
         let pool = vec![(common, ()), (subject("rare", &["kw:1"]), ())];
         assert_eq!(ids(&rank(&taste, pool.clone(), 2))[0], "common");
-        taste.theme_weights = HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.15)]);
+        taste.theme_weights =
+            HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.15)]).into();
         assert_eq!(ids(&rank(&taste, pool, 2))[0], "rare");
     }
 
@@ -1596,7 +1599,7 @@ mod tests {
             ));
         }
         let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
-        taste.theme_weights = HashMap::from([("kw:court".to_owned(), 0.8)]);
+        taste.theme_weights = HashMap::from([("kw:court".to_owned(), 0.8)]).into();
         let mut famous = title("famous", &["Crime", "Thriller"], "kw:other", 8.9);
         famous.popularity = Some(30_000.0);
         let court = title("new", &["Drama", "Comedy"], "kw:court", 6.8);
@@ -1664,7 +1667,7 @@ mod tests {
         }
         let mut taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
         taste.theme_weights =
-            HashMap::from([("kw:heist".to_owned(), 0.8), ("superhero".to_owned(), 0.5)]);
+            HashMap::from([("kw:heist".to_owned(), 0.8), ("superhero".to_owned(), 0.5)]).into();
         let plain = taste.clone();
         assert!(plain.standing_themes().is_empty(), "nothing counted yet");
         // Superheroes are in 40 titles, but in as many of anybody's.
@@ -1883,7 +1886,8 @@ mod tests {
             .into_iter()
             .chain((0..20).map(|i| format!("kw:other{i}")))
             .map(|k| (k, 1.0))
-            .collect();
+            .collect::<HashMap<_, _>>()
+            .into();
         assert!(taste.interests.len() > 1);
         let war_picks = |real: bool| {
             let mut pool = Vec::new();

@@ -63,8 +63,9 @@ pub struct NormalizedTitle {
     /// Sorted unique theme keys (concepts + niche ids).
     pub themes: Vec<String>,
     theme_hashes: Vec<(u64, f32)>,
-    /// Added theme weights once they count by rarity ([`Self::weigh_themes`]).
-    theme_mass: Option<f32>,
+    /// Added theme weights and how much shared ones prove, once they count by
+    /// rarity ([`Self::weigh_themes`]).
+    theme_mass: Option<(f32, ThemeEvidence)>,
     /// Whether the title is animated.
     pub is_animation: bool,
     /// Whether the title is a documentary.
@@ -123,18 +124,19 @@ impl NormalizedTitle {
         }
     }
 
-    /// Lets themes count by how telling they are (`weights`, 0 to 1 by theme
-    /// key), so sharing a rare subject says more than sharing a common one.
+    /// Lets themes count by how telling they are, so sharing a rare subject
+    /// says more than sharing a common one.
     #[must_use]
-    pub fn weigh_themes(mut self, weights: &HashMap<String, f32>) -> Self {
+    pub fn weigh_themes(mut self, weights: &ThemeWeights) -> Self {
         self.theme_hashes = self
             .themes
             .iter()
-            .map(|t| (fnv64(t), weights.get(t).copied().unwrap_or(0.8)))
+            .map(|t| (fnv64(t), weights.get(t).unwrap_or(UNKNOWN_THEME)))
             .filter(|(_, w)| *w > 0.0)
             .collect();
         self.theme_hashes.sort_unstable_by_key(|(h, _)| *h);
-        self.theme_mass = Some(self.theme_hashes.iter().map(|(_, w)| *w).sum());
+        let mass = self.theme_hashes.iter().map(|(_, w)| *w).sum();
+        self.theme_mass = Some((mass, weights.evidence));
         self
     }
 
@@ -203,9 +205,82 @@ fn for_each_shared_u64(a: &[u64], b: &[u64], mut f: impl FnMut(u64)) {
     }
 }
 
-/// Added to what both titles' themes weigh: one theme in common proves little
-/// when there are hardly any to compare.
-const THEME_DOUBT: f32 = 2.0;
+/// How much themes in common prove. It depends on how many a source lists for a
+/// title.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThemeEvidence {
+    /// Added to what both titles' themes weigh: one theme in common proves
+    /// little when there are hardly any to compare.
+    doubt: f32,
+    /// How much more one says than a keyword.
+    emphasis: f32,
+}
+
+impl ThemeEvidence {
+    /// TMDB's keywords, about fifteen a title.
+    pub(crate) const KEYWORDS: Self = Self {
+        doubt: 2.0,
+        emphasis: 1.0,
+    };
+    /// Wikidata's genres and subjects, about four a title, chosen by hand.
+    pub(crate) const FACTS: Self = Self {
+        doubt: 1.0,
+        emphasis: 1.5,
+    };
+
+    /// How alike two titles' themes are as a whole, 0 to 1: what the `shared`
+    /// ones weigh against all of `a` and all of `b`.
+    pub(crate) fn fit(self, shared: f32, a: f32, b: f32) -> f32 {
+        let all = ((a + self.doubt) * (b + self.doubt)).sqrt();
+        (self.emphasis * shared / all).min(1.0)
+    }
+}
+
+/// Weight of a theme nobody has counted.
+const UNKNOWN_THEME: f32 = 0.8;
+
+/// How telling themes are, 0 to 1 by theme key: a rare subject says more about
+/// a taste than a common one. Empty when nothing is known about any.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeWeights {
+    by_key: HashMap<String, f32>,
+    evidence: ThemeEvidence,
+}
+
+impl ThemeWeights {
+    pub(crate) fn new(by_key: HashMap<String, f32>, evidence: ThemeEvidence) -> Self {
+        Self { by_key, evidence }
+    }
+
+    /// The weight of one theme, if it was asked for.
+    pub fn get(&self, key: &str) -> Option<f32> {
+        self.by_key.get(key).copied()
+    }
+
+    /// Whether nothing is known, so that themes can't count by rarity.
+    pub fn is_empty(&self) -> bool {
+        self.by_key.is_empty()
+    }
+
+    /// Whether the themes are Wikidata's. It lists few, so a single one in
+    /// common makes two titles look very alike.
+    pub fn are_facts(&self) -> bool {
+        self.evidence == ThemeEvidence::FACTS
+    }
+}
+
+/// Weights of TMDB keywords.
+impl From<HashMap<String, f32>> for ThemeWeights {
+    fn from(by_key: HashMap<String, f32>) -> Self {
+        Self::new(by_key, ThemeEvidence::KEYWORDS)
+    }
+}
+
+impl Default for ThemeWeights {
+    fn default() -> Self {
+        HashMap::new().into()
+    }
+}
 
 /// Pure pairwise feature comparison between two [`NormalizedTitle`]s.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -317,10 +392,8 @@ pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
     let shared_writers = shared_count_u64(&a.writer_hashes, &b.writer_hashes);
     let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes);
     let shared_themes = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes);
-    let theme_fit = a.theme_mass.zip(b.theme_mass).map(|(ma, mb)| {
-        let norm = ((ma + THEME_DOUBT) * (mb + THEME_DOUBT)).sqrt();
-        (shared_themes / norm).min(1.0)
-    });
+    let theme_fit = a.theme_mass.zip(b.theme_mass);
+    let theme_fit = theme_fit.map(|((ma, by), (mb, _))| by.fit(shared_themes, ma, mb));
     let shared_countries = shared_count_u64(&a.country_hashes, &b.country_hashes);
     let franchise = genre_overlap > 0.0 && same_franchise(&a.stem, &b.stem);
     PairMatch {
@@ -417,7 +490,8 @@ mod tests {
             p.themes = themes.iter().map(|t| (*t).to_owned()).collect();
             NormalizedTitle::from_profile(&p)
         };
-        let weights = HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.2)]);
+        let weights: ThemeWeights =
+            HashMap::from([("kw:1".to_owned(), 1.0), ("kw:2".to_owned(), 0.2)]).into();
         let seed = themed("A", &["kw:1", "kw:2"]).weigh_themes(&weights);
         let rare = themed("B", &["kw:1"]).weigh_themes(&weights);
         let common = themed("C", &["kw:2"]).weigh_themes(&weights);
@@ -427,10 +501,15 @@ mod tests {
         assert!(fit(&seed) > fit(&rare) && fit(&seed) < 0.5);
         let many: Vec<String> = (10..30).map(|i| format!("kw:{i}")).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
-        let weights = many.iter().map(|t| ((*t).to_owned(), 1.0)).collect();
-        let long = themed("D", &many).weigh_themes(&weights);
+        let every: HashMap<String, f32> = many.iter().map(|t| ((*t).to_owned(), 1.0)).collect();
+        let long = themed("D", &many).weigh_themes(&every.into());
         assert!(match_titles(&long, &long).theme_fit.unwrap_or_default() > 0.9);
-        // Unweighed titles (Cinemeta) keep counting themes by kind.
+        // Wikidata lists few, so one of them already says a lot.
+        let facts = ThemeWeights::new(weights.by_key.clone(), ThemeEvidence::FACTS);
+        let [one, same] = ["A", "B"].map(|id| themed(id, &["kw:1"]).weigh_themes(&facts));
+        let by_fact = match_titles(&one, &same).theme_fit.unwrap_or_default();
+        assert!(by_fact > 0.7 && by_fact > 1.8 * fit(&rare));
+        // Unweighed titles count themes by kind.
         let plain = themed("A", &["kw:1", "kw:2"]);
         assert_eq!(match_titles(&plain, &plain).theme_fit, None);
     }

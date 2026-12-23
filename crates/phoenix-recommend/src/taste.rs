@@ -27,7 +27,7 @@
 //! `0.35 + 0.65 · 0.5^(age_days / 120)`. Titles of the other kind (movies when
 //! recommending series and vice versa) count `× 0.4`. A 14-day trend adds up to 20% of the final weight.
 
-use phoenix_catalog::TitleProfile;
+use phoenix_catalog::{ThemeWeights, TitleProfile};
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
 
@@ -647,7 +647,7 @@ pub struct TasteProfile {
     pub themes: HashMap<String, f32>,
     /// How telling each theme is, 0 to 1 (`CatalogClient::theme_weights`).
     /// Empty when the source can't say; every theme then counts by kind.
-    pub theme_weights: HashMap<String, f32>,
+    pub theme_weights: ThemeWeights,
     /// How much people in general watch about a theme (`CatalogClient::theme_fame`).
     pub theme_fame: HashMap<String, f32>,
     /// Liked titles of this kind in the whole library.
@@ -1099,7 +1099,7 @@ impl TasteProfile {
                 // In standard deviations, so three titles by chance say little.
                 let above = (n - expected) / (expected + 1.0).sqrt();
                 let clear = ((above - 1.0) / 3.0).clamp(0.0, 1.0);
-                let weight = clear * large * self.theme_weights.get(*k)?;
+                let weight = clear * large * self.theme_weights.get(k)?;
                 (weight > 0.0).then_some((*k, weight))
             })
             .collect();

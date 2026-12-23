@@ -589,14 +589,6 @@ pub(crate) fn profile_keys(facets: &[Facet]) -> HashSet<String> {
         .collect()
 }
 
-/// Wikidata ids of a theme key: a concept's ids, or the key itself.
-pub(crate) fn qids_of_key(key: &str) -> Vec<String> {
-    concept_of_key(key).map_or_else(
-        || vec![key.to_owned()],
-        |c| c.qids.iter().map(|q| (*q).to_owned()).collect(),
-    )
-}
-
 /// Whether a theme key is a curated concept (vs. a niche Wikidata id or a
 /// niche TMDB keyword, `kw:<id>`).
 pub(crate) fn is_concept_key(key: &str) -> bool {
@@ -1022,7 +1014,5 @@ mod tests {
         let seed =
             seed_themes_from_keywords([(1, "vampire hunter"), (2, "red balloon")], "Night", None);
         assert_eq!(seed[0].key, "vampire");
-        assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
-        assert_eq!(qids_of_key("Q5"), ["Q5"]);
     }
 }

@@ -11,10 +11,11 @@
 //!   toggle is cheap.
 //!
 //! With TMDB, `CatalogClient::taste_titles` searches the keywords of the strongest
-//! favourites; TMDB already serves those titles' details. With Cinemeta, themes come
-//! only from what the device already knows (`CatalogClient::attach_known_themes`,
-//! `known_theme_titles`): picks never ask Wikidata anything, so it never learns the
-//! user's history.
+//! favourites; TMDB already serves those titles' details. With Cinemeta,
+//! `CatalogClient::local_taste_titles` searches the Wikidata facts that come with the
+//! app instead, and themes come only from what the device knows
+//! (`CatalogClient::local_facts`): picks never ask Wikidata anything, so it never
+//! learns the user's history.
 //!
 //! Weights and their rationale are documented in the module headers.
 
@@ -32,8 +33,8 @@ pub use taste::{
 };
 
 use phoenix_catalog::{
-    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, Title, TitleProfile,
-    franchise_stem,
+    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, ThemeWeights, Title,
+    TitleProfile, franchise_stem,
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
@@ -64,15 +65,13 @@ const MAX_PIN_SLOTS: usize = 8;
 const MAX_DISK_PEEKS: usize = 120;
 /// Thin people/franchise search hits hydrated per request.
 const MAX_HYDRATE: usize = 16;
-/// Favourite themes whose best-known titles join the candidates.
-const MAX_THEMES: usize = 2;
-/// Theme-list titles hydrated per request.
-const MAX_THEME_HYDRATE: usize = 12;
 /// Subjects that stand out in a large library searched for candidates.
 const MAX_STANDING: usize = 12;
 /// Soft per-stage limits. A cold history and a sparse catalog still get their
 /// usual timeouts. Once a full page exists, do not wait 8 s for one actor.
 const OPTIONAL_WAIT: Duration = Duration::from_millis(1500);
+/// The same for titles like the viewer's favourites, the best candidates.
+const TASTE_WAIT: Duration = Duration::from_millis(3500);
 
 /// One personal pick.
 #[derive(Debug, Clone, PartialEq)]
@@ -421,7 +420,7 @@ pub struct PreviewSnapshot {
     unavailable: HashSet<String>,
     candidates: Vec<(TitleProfile, Title)>,
     /// How telling each theme was when the candidates were gathered.
-    theme_weights: HashMap<String, f32>,
+    theme_weights: ThemeWeights,
     /// Same for how much people watch about each theme.
     theme_fame: HashMap<String, f32>,
 }
@@ -454,7 +453,7 @@ impl PreviewSnapshot {
             profiles: HashMap::new(),
             unavailable: HashSet::new(),
             candidates: Vec::new(),
-            theme_weights: HashMap::new(),
+            theme_weights: ThemeWeights::default(),
             theme_fame: HashMap::new(),
         }
     }
@@ -569,28 +568,6 @@ fn search_slots(
             return ids;
         }
     }
-}
-
-/// Annotations are independent of the metadata budget. Keep every overlapping
-/// list hit, including rich titles and titles already scheduled for hydration.
-fn theme_slots(
-    lists: &[(String, Vec<String>)],
-    unavailable: &mut HashSet<String>,
-    seen: &HashSet<String>,
-) -> (Vec<String>, HashMap<String, HashSet<String>>) {
-    let mut ids = Vec::new();
-    let mut tags: HashMap<String, HashSet<String>> = HashMap::new();
-    for i in 0..lists.iter().map(|(_, l)| l.len()).max().unwrap_or(0) {
-        for (theme, list) in lists {
-            let Some(id) = list.get(i) else { continue };
-            tags.entry(id.clone()).or_default().insert(theme.clone());
-            if ids.len() < MAX_THEME_HYDRATE && !seen.contains(id) && unavailable.insert(id.clone())
-            {
-                ids.push(id.clone());
-            }
-        }
-    }
-    (ids, tags)
 }
 
 fn enrich(profile: &mut TitleProfile, keys: HashSet<String>) {
@@ -764,9 +741,9 @@ impl Recommender {
         let shows = ids_for(ContentKind::Show);
         let theme_ids: Vec<String> = all_eligible.iter().map(|e| e.imdb_id.clone()).collect();
         let (movies, shows, mut known) = tokio::join!(
-            self.hydrate(ContentKind::Movie, &movies, false),
-            self.hydrate(ContentKind::Show, &shows, false),
-            self.catalog.local_theme_keys(&theme_ids)
+            self.hydrate(ContentKind::Movie, &movies, None),
+            self.hydrate(ContentKind::Show, &shows, None),
+            self.catalog.local_facts(&theme_ids)
         );
         for p in movies.iter().chain(&shows) {
             self.library.remember(p.title.kind(), &p.profile, now_unix);
@@ -776,26 +753,27 @@ impl Recommender {
             .into_iter()
             .filter_map(|e| {
                 let mut profile = loaded.remove(&e.imdb_id)?;
-                if let Some(keys) = known.remove(&e.imdb_id) {
-                    enrich(&mut profile, keys);
+                if let Some(facts) = known.remove(&e.imdb_id) {
+                    enrich(&mut profile, facts.themes);
                 }
                 Some((e.clone(), profile))
             })
             .collect()
     }
 
-    /// Full metadata for `ids` of `kind`, fetching only what isn't cached (or expired).
+    /// Full metadata for `ids` of `kind`, fetching only what isn't cached (or
+    /// expired). With `wait`, whatever is there by then.
     async fn hydrate(
         &self,
         kind: ContentKind,
         ids: &[String],
-        optional: bool,
+        wait: Option<Duration>,
     ) -> Vec<Arc<ProfiledTitle>> {
         if ids.is_empty() {
             return Vec::new();
         }
         let generation = self.sync_generation();
-        let deadline = optional.then(|| tokio::time::Instant::now() + OPTIONAL_WAIT);
+        let deadline = wait.map(|wait| tokio::time::Instant::now() + wait);
         let slots: Vec<_> = {
             let Ok(mut cache) = self.profiles.lock() else {
                 return Vec::new();
@@ -1227,7 +1205,7 @@ impl Recommender {
             profiles: HashMap::new(),
             unavailable: HashSet::new(),
             candidates: Vec::new(),
-            theme_weights: HashMap::new(),
+            theme_weights: ThemeWeights::default(),
             theme_fame: HashMap::new(),
         });
         // Profiles of every other history title this device has cached, so a
@@ -1251,10 +1229,10 @@ impl Recommender {
     /// ranked. Uses only the local theme store, and is safe to repeat.
     async fn attach_local_themes(&self, profiles: Vec<&mut TitleProfile>) {
         let ids: Vec<String> = profiles.iter().map(|p| p.imdb_id.clone()).collect();
-        let known = self.catalog.local_theme_keys(&ids).await;
+        let known = self.catalog.local_facts(&ids).await;
         for p in profiles {
-            if let Some(keys) = known.get(&p.imdb_id) {
-                enrich(p, keys.clone());
+            if let Some(facts) = known.get(&p.imdb_id) {
+                enrich(p, facts.themes.clone());
             }
         }
     }
@@ -1308,7 +1286,7 @@ impl Recommender {
                     .collect(),
                 unavailable: HashSet::new(),
                 candidates: Vec::new(),
-                theme_weights: HashMap::new(),
+                theme_weights: ThemeWeights::default(),
                 theme_fame: HashMap::new(),
             });
             return (Vec::new(), snapshot);
@@ -1381,16 +1359,6 @@ impl Recommender {
                 sources.push(DiscoverSource::Search(stem));
             }
         }
-        let themes: Vec<_> = if settings.weights.themes > 0.0 {
-            taste
-                .top_themes(taste.themes.len())
-                .into_iter()
-                .filter(|k| CatalogClient::has_theme_source(k))
-                .take(MAX_THEMES)
-                .collect()
-        } else {
-            Vec::new()
-        };
         let favourites: Vec<(ContentKind, String)> = if settings.weights.themes > 0.0 {
             taste
                 .search_order()
@@ -1411,17 +1379,16 @@ impl Recommender {
         } else {
             Vec::new()
         };
-        let (pages, theme_lists, subject_hits) = tokio::join!(
+        let (pages, subject_hits, local_hits) = tokio::join!(
             self.listings(kind, sources, &taste.seen, limit),
-            async {
-                let mut lists = Vec::with_capacity(themes.len());
-                for t in &themes {
-                    lists.push((t.clone(), self.catalog.known_theme_titles(kind, t).await));
-                }
-                lists
-            },
             self.catalog
-                .taste_titles(kind, &favourites, &subjects, &taste.seen)
+                .taste_titles(kind, &favourites, &subjects, &taste.seen),
+            async {
+                let liked: Vec<String> = favourites.iter().map(|(_, id)| id.clone()).collect();
+                let catalog = &self.catalog;
+                let ids = catalog.local_taste_titles(kind, &liked, &taste.seen);
+                self.hydrate(kind, &ids.await, Some(TASTE_WAIT)).await
+            }
         );
 
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
@@ -1430,6 +1397,7 @@ impl Recommender {
             .iter()
             .flat_map(|p| p.iter())
             .chain(&subject_hits)
+            .chain(local_hits.iter().map(Arc::as_ref))
             .filter(|p| {
                 p.is_rich()
                     && p.title.kind() == kind
@@ -1439,8 +1407,6 @@ impl Recommender {
             .collect();
         let people_lower: Vec<_> = people.iter().map(|s| s.to_lowercase()).collect();
         let mut thin_ids = search_slots(&pages, &mut unavailable, &people_lower, &taste.seen);
-        let (extra, mut tags) = theme_slots(&theme_lists, &mut unavailable, &taste.seen);
-        thin_ids.extend(extra);
         // Warmed TMDB `/recommendations` pages for eligible non-ignored anchors
         // (strictly cache-only: zero network requests in cold/Legacy/ignored).
         const MAX_WARM_REC_HYDRATE: usize = 8;
@@ -1468,35 +1434,30 @@ impl Recommender {
             .map(|p| p.profile.imdb_id.clone())
             .chain(thin_ids.iter().cloned())
             .collect();
-        let (hydrated, known) = tokio::join!(
-            self.hydrate(
-                kind,
-                &thin_ids,
-                unique
-                    .iter()
-                    .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
-                    .take(limit.saturating_mul(2))
-                    .count()
-                    >= limit.saturating_mul(2)
-            ),
-            self.catalog.local_theme_keys(&ids)
+        let enough = unique
+            .iter()
+            .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
+            .take(limit.saturating_mul(2))
+            .count()
+            >= limit.saturating_mul(2);
+        let (hydrated, mut known) = tokio::join!(
+            self.hydrate(kind, &thin_ids, enough.then_some(OPTIONAL_WAIT)),
+            self.catalog.local_facts(&ids)
         );
-        for (id, keys) in known {
-            tags.entry(id).or_default().extend(keys);
-        }
         unique.extend(
             hydrated
                 .iter()
                 .filter(|p| p.title.kind() == kind)
                 .map(Arc::as_ref),
         );
-        // Only clone profiles that need new theme annotations. Never clone payloads here.
+        // Only clone profiles that gain something. Never clone payloads here.
         let mut enriched = Vec::new();
         let mut plain = Vec::new();
         for p in unique {
-            if let Some(keys) = tags.remove(&p.profile.imdb_id) {
+            if let Some(facts) = known.remove(&p.profile.imdb_id) {
                 let mut profile = p.profile.clone();
-                enrich(&mut profile, keys);
+                enrich(&mut profile, facts.themes);
+                profile.popularity = Some(facts.popularity);
                 enriched.push((profile, &p.title));
             } else {
                 plain.push((&p.profile, &p.title));
@@ -1518,7 +1479,6 @@ impl Recommender {
             ?kind,
             pool = candidates.len(),
             liked = taste.liked.len(),
-            themes = themes.len(),
             "for_you: ranking"
         );
         let snapshot_candidates: Vec<(TitleProfile, Title)> = candidates
@@ -1826,7 +1786,7 @@ mod tests {
         );
         let spawn = || {
             let rec = rec.clone();
-            tokio::spawn(async move { rec.hydrate(kind, &["tt0000002".into()], false).await })
+            tokio::spawn(async move { rec.hydrate(kind, &["tt0000002".into()], None).await })
         };
         let a = spawn();
         let (mut socket, _) = timeout(Duration::from_secs(3), server.accept())
@@ -1838,7 +1798,7 @@ mod tests {
         let b = spawn();
         let hit = timeout(
             Duration::from_millis(250),
-            rec.hydrate(kind, &[warm.into()], false),
+            rec.hydrate(kind, &[warm.into()], None),
         )
         .await
         .unwrap();
@@ -1873,7 +1833,7 @@ mod tests {
         let kind = ContentKind::Movie;
         let result = tokio::time::timeout(
             OPTIONAL_WAIT + Duration::from_secs(1),
-            rec.hydrate(kind, &["tt0000003".into()], true),
+            rec.hydrate(kind, &["tt0000003".into()], Some(OPTIONAL_WAIT)),
         )
         .await
         .unwrap();
@@ -1948,7 +1908,7 @@ mod tests {
     }
 
     #[test]
-    fn search_slots_are_fair_and_overlapping_themes_never_cost_a_second_request() {
+    fn search_slots_are_fair() {
         let page = |prefix: &str| {
             Arc::new(
                 (0..20)
@@ -1970,23 +1930,11 @@ mod tests {
         );
         assert_eq!(ids.len(), MAX_HYDRATE);
         assert_eq!(ids[..3], ["a0", "b1", "c0"]);
-        let lists = vec![
-            (
-                "space".into(),
-                vec!["rich".into(), "a0".into(), "new".into()],
-            ),
-            (
-                "heist".into(),
-                vec!["rich".into(), "new".into(), "b0".into()],
-            ),
-        ];
-        let (slots, mut tags) = theme_slots(&lists, &mut reserved, &seen);
-        assert_eq!(slots, ["new"]);
-        assert_eq!(tags["new"].len(), 2);
-        assert_eq!(tags["a0"].len(), 1);
+        // What only this request learns never reaches the shared cache.
         let cached = dummy_profiled("rich");
         let mut refreshed = cached.profile.clone();
-        enrich(&mut refreshed, tags.remove("rich").unwrap());
+        let themes = ["space", "heist", "space"].map(str::to_owned);
+        enrich(&mut refreshed, HashSet::from(themes));
         assert!(cached.profile.themes.is_empty());
         assert_eq!(refreshed.themes, ["heist", "space"]);
     }
@@ -2081,7 +2029,8 @@ mod tests {
     #[tokio::test]
     async fn cached_preview_gives_candidates_the_themes_learned_since_home_ranked() {
         let kind = ContentKind::Movie;
-        let (seen, plain, themed) = ("tt0000001", "tt0000002", "tt0000003");
+        // Not among the facts that come with the app.
+        let (seen, plain, themed) = ("tt99000001", "tt99000002", "tt99000003");
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -2182,6 +2131,43 @@ mod tests {
             }
         });
         (base, asked, task)
+    }
+
+    #[tokio::test]
+    async fn with_cinemeta_favourite_series_lead_to_films_about_the_same() {
+        let (base, asked, server) = meta_server().await;
+        let client = Arc::new(CatalogClient::with_options(Some(&base), None).unwrap());
+        let rec = Recommender::new(Arc::clone(&client));
+        // Two series about vampires, and a vampire film that was seen.
+        let [film, series @ ..] = ["tt0021814", "tt0118276", "tt1405406"];
+        let entry = |id: &str, kind| HistoryEntry {
+            imdb_id: id.into(),
+            kind,
+            title: id.into(),
+            signals: Signals {
+                watched: true,
+                favorite: true,
+                last_activity: 1_800_000_000,
+                ..Signals::default()
+            },
+        };
+        let mut history = series.map(|id| entry(id, ContentKind::Show)).to_vec();
+        history.push(entry(film, ContentKind::Movie));
+        // The catalog lists nothing: only the facts on the device can help.
+        let picks = rec
+            .for_you(ContentKind::Movie, &history, 1_800_000_000, 20)
+            .await;
+        server.abort();
+        assert!(picks.len() >= 10, "{}", picks.len());
+        let ids: Vec<String> = picks.iter().map(|p| p.title.imdb_id().to_owned()).collect();
+        assert!(!ids.contains(&film.to_owned()));
+        let facts = client.local_facts(&ids).await;
+        let about = facts.values().filter(|f| f.themes.contains("vampire"));
+        assert!(about.count() * 2 > ids.len(), "{ids:?}");
+        let asked = asked.lock().unwrap();
+        let once: HashSet<&String> = asked.iter().collect();
+        assert_eq!(once.len(), asked.len(), "each title is looked up once");
+        assert!(asked.len() < 60, "{}", asked.len());
     }
 
     fn recommender_in(base: &str, dir: &std::path::Path) -> Recommender {

@@ -857,7 +857,7 @@ const WIKIDATA_GRACE: Duration = Duration::from_millis(400);
 /// How long after the start a rail still waits for what Wikidata says about its
 /// candidates. Most of them are known from titles opened before; what comes
 /// later counts from the next look at the title.
-const FACTS_BUDGET: Duration = Duration::from_millis(1000);
+const FACTS_BUDGET: Duration = Duration::from_millis(700);
 /// Pages read of each genre list. They are ordered by what is watched this
 /// week, so what goes with the seed is as likely on the fifth as on the first.
 const GENRE_PAGES: usize = 5;
@@ -2049,7 +2049,7 @@ mod tests {
 
     #[tokio::test]
     async fn pending_pool_picks_up_themes_found_later() {
-        let store = Arc::new(wikidata::FacetStore::new(None));
+        let store = Arc::new(wikidata::FacetStore::new(None, None));
         let mut waiting = pool_entry("tt5", 7.0);
         waiting.facts = None;
         let pool = SimilarPool {

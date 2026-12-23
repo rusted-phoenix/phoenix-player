@@ -82,7 +82,17 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
   `Q2137852`), main subjects `P921` ("vampire" `Q46721`). Films and series use different
   genre items for one idea ("vampire television program" `Q101893835`), so the app folds
   them into one concept key.
-- `P136` also lists broad genres ("drama film" `Q130232`); those are ignored.
+- `P136` also lists broad genres ("drama film" `Q130232`). They need no word list: a
+  fact counts by how few of the compared titles have it (`facts.rs`).
+- `P8345` (media franchise) ties spin-offs together, `wikibase:sitelinks` (Wikipedia
+  editions) says how well known a title is. Cinemeta's `popularity` only says what is
+  watched this week.
+- **Bundled facts:** `crates/phoenix-catalog/data/title_facts.bin` (443 KB) holds genres,
+  subjects, franchises and editions of every film and series at least ten Wikipedias write
+  about (33,313 titles; layout in `bundle.rs`). Wikidata is asked only about other titles.
+  Personal picks search this table on the device. Renew it before a release:
+  `cargo test -p phoenix-catalog renew_the_bundled_facts -- --ignored`. Wikidata data
+  is CC0.
 - Best-known titles with a theme: order by `wikibase:sitelinks`, filter films by `P31` in
   film / feature film / animated film, series by television series / miniseries /
   animated (television) series / web series / anime television series.
@@ -96,9 +106,11 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
   of time for titles in public lists on screen. An open title not known yet is asked
   about in one query with names (`facets_query`: ~0.5–0.8 s, vs. a batch plus a names
   query ~1–1.4 s). "More Like This" gives the open title's themes and its theme lists
-  2 s in total (catalog lookups run meanwhile), never waits for the candidates' themes
-  (filled in the background, used on the next visit), and for a title taken from the
-  user's history (Home "Because you watched") asks Wikidata nothing at all.
+  2 s in total (catalog lookups run meanwhile), waits up to 0.7 s for facts about the
+  candidates that aren't bundled (what comes later is used on the next visit), and for a
+  title taken from the user's history (Home "Because you watched") asks Wikidata nothing
+  at all.
+- Theme lists come from the bundle when it knows at least 20 titles with the theme.
 - Fixtures: `crates/phoenix-catalog/tests/fixtures/wikidata_*.json`.
 
 ## User-Configured Stream Addons: Stremio Stream Protocol

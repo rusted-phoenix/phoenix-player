@@ -12,6 +12,7 @@
 //!
 //! API quirks are documented in `docs/API_NOTES.md`.
 
+mod bundle;
 mod cache;
 mod cinemeta;
 mod concepts;
@@ -29,8 +30,10 @@ mod wikidata;
 
 pub use cache::without_cache;
 pub use cinemeta::DEFAULT_CATALOG_BASE;
-pub use discover::{DiscoverSource, ProfiledTitle, Title};
-pub use matching::{NormalizedTitle, PairMatch, match_titles, normalize_key, shared_keys};
+pub use discover::{DiscoverSource, LocalFacts, ProfiledTitle, Title};
+pub use matching::{
+    NormalizedTitle, PairMatch, ThemeWeights, match_titles, normalize_key, shared_keys,
+};
 pub use similar::{
     Evidence, MAKER_LIKENESS, SERIES_LIKENESS, SimilarPreferences, TitleProfile, fame,
     franchise_stem, genre_similarity, genre_similarity_sets, genre_weight, likeness,
@@ -56,6 +59,10 @@ const CACHE_MAX_ENTRIES: usize = 512;
 pub(crate) const MAX_HTTP_BODY_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum concurrent metadata hydration requests (keeps upstream traffic polite).
 const HYDRATE_CONCURRENCY: usize = 6;
+/// Favourites [`CatalogClient::local_taste_titles`] searches for, and how many
+/// titles it finds.
+const LOCAL_ANCHORS: usize = 20;
+const LOCAL_TITLES: usize = 40;
 /// How long a TMDB show page waits for the Stremio catalog's episode list
 /// before it uses TMDB's own: a catalog that hangs instead of answering would
 /// otherwise hold every show page for the full request timeout.
@@ -411,7 +418,10 @@ impl CatalogClient {
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;
-        let facets = Arc::new(wikidata::FacetStore::new(disk_cache_dir.as_deref()));
+        let facets = Arc::new(wikidata::FacetStore::new(
+            disk_cache_dir.as_deref(),
+            bundle::Bundle::get(),
+        ));
         let tmdb =
             tmdb_token.and_then(|token| make_tmdb(&http, disk_cache_dir.clone(), tmdb_base, token));
         Ok(Self {
@@ -834,78 +844,63 @@ impl CatalogClient {
         cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
     }
 
-    /// Adds the Wikidata themes this device already knows to `items`' profiles
-    /// (their plot-blurb themes are there from the start). Asks no one, so it
-    /// is safe for personal features: Wikidata never learns the user's history
-    /// or picks.
-    pub async fn attach_known_themes(&self, items: &mut [ProfiledTitle]) {
-        // TMDB profiles carry their keyword themes from the start.
-        if self.active_tmdb().is_some() {
-            return;
-        }
-        let ids: Vec<String> = items.iter().map(|p| p.profile.imdb_id.clone()).collect();
-        let known = wikidata::known_facts(&self.facets, &ids).await;
-        for p in items {
-            let Some(facts) = known.get(&p.profile.imdb_id) else {
-                continue;
-            };
-            let mut keys: std::collections::HashSet<String> = p.profile.themes.drain(..).collect();
-            keys.extend(themes::profile_keys(&facts.facets));
-            p.profile.themes = themes::sorted(keys);
-        }
-    }
-
-    /// Current theme annotations for a batch, using only the local facet store.
-    /// Cached metadata remains independent of background prefetch completion.
-    pub async fn local_theme_keys(
+    /// What this device already knows about each of `ids` beyond its Cinemeta
+    /// details. Asks no one, so it is safe for personal features: Wikidata
+    /// never learns the user's history or picks. Empty with TMDB, whose
+    /// profiles have it all from the start.
+    pub async fn local_facts(
         &self,
         ids: &[String],
-    ) -> std::collections::HashMap<String, HashSet<String>> {
-        // TMDB profiles carry their keyword themes from the start.
+    ) -> std::collections::HashMap<String, LocalFacts> {
         if self.active_tmdb().is_some() {
             return std::collections::HashMap::new();
         }
-        wikidata::known_facts(&self.facets, ids)
-            .await
-            .into_iter()
-            .filter_map(|(id, facts)| {
-                let keys = themes::profile_keys(&facts.facets);
-                (!keys.is_empty()).then_some((id, keys))
+        let known = wikidata::known_facts(&self.facets, ids).await;
+        ids.iter()
+            .map(|id| {
+                let facts = known.get(id);
+                let editions = facts.and_then(|f| f.editions);
+                let local = LocalFacts {
+                    themes: facts.map_or_else(HashSet::new, |f| themes::profile_keys(&f.facets)),
+                    popularity: facts::as_votes(editions.unwrap_or(facts::LITTLE_KNOWN)),
+                };
+                (id.clone(), local)
             })
             .collect()
     }
 
-    /// Whether this theme can have a cached Wikidata listing.
-    pub fn has_theme_source(key: &str) -> bool {
-        !themes::qids_of_key(key).is_empty()
-    }
-
-    /// The best-known titles of `kind` with theme `key` (as `TitleProfile::themes`
-    /// holds it), only if this device already has that list; never fetched
-    /// here. Empty otherwise.
-    pub async fn known_theme_titles(&self, kind: ContentKind, key: &str) -> Vec<String> {
-        // `taste_titles` searches with TMDB.
+    /// The best-known titles most like the ones a viewer likes (IMDb ids,
+    /// favourites first), without `seen`: [`Self::taste_titles`] for Cinemeta.
+    /// Searches only the facts that come with the app, so nobody learns what
+    /// the viewer likes. Empty with TMDB.
+    pub async fn local_taste_titles(
+        &self,
+        kind: ContentKind,
+        liked: &[String],
+        seen: &HashSet<String>,
+    ) -> Vec<String> {
+        let Some(bundle) = self.facets.bundle() else {
+            return Vec::new();
+        };
         if self.active_tmdb().is_some() {
             return Vec::new();
         }
-        let ctx = wikidata::Ctx {
-            http: self.http.clone(),
-            cache: Arc::clone(&self.cache),
-            cooldown: Arc::clone(&self.cooldown),
-            store: Arc::clone(&self.facets),
-        };
-        let kind = match kind {
-            ContentKind::Movie => "movie",
-            ContentKind::Show => "series",
-        };
-        wikidata::cached_titles_with(&ctx, &themes::qids_of_key(key), kind).await
+        let mut known = wikidata::known_facts(&self.facets, liked).await;
+        let liked: Vec<_> = liked
+            .iter()
+            .filter_map(|id| known.remove(id))
+            .filter(|f| !f.facets.is_empty())
+            .take(LOCAL_ANCHORS)
+            .collect();
+        bundle.like_favourites(&liked, kind == ContentKind::Show, seen, LOCAL_TITLES)
     }
 
     /// Titles that share the most distinctive subjects with the ones a viewer
     /// likes (`anchors`, each with its own kind, favourites first; a series can
     /// lead to movies and the other way round) or are about the `subjects`
     /// that stand out in the whole library (theme keys, 0 to 1), without `seen`.
-    /// TMDB only, which is asked for the subjects; empty with Cinemeta.
+    /// TMDB only, which is asked for the subjects; [`Self::local_taste_titles`]
+    /// does this for Cinemeta.
     pub async fn taste_titles(
         &self,
         kind: ContentKind,
@@ -920,29 +915,35 @@ impl CatalogClient {
     }
 
     /// How telling each of these themes is, 0 to 1: a rare subject says more
-    /// about a taste than a common one. Empty with Cinemeta, where themes count
-    /// by kind instead. Looks nothing up.
+    /// about a taste than a common one. Counted by TMDB, or with Cinemeta among
+    /// the titles in the facts that come with the app. Looks nothing up.
     pub fn theme_weights<'a>(
         &self,
         kind: ContentKind,
         keys: impl Iterator<Item = &'a String>,
-    ) -> std::collections::HashMap<String, f32> {
-        self.active_tmdb().map_or_else(Default::default, |t| {
-            t.theme_weights(tmdb::kind_of(kind), keys)
+    ) -> ThemeWeights {
+        if let Some(t) = self.active_tmdb() {
+            return t.theme_weights(tmdb::kind_of(kind), keys).into();
+        }
+        self.facets.bundle().map_or_else(Default::default, |b| {
+            b.theme_weights(kind == ContentKind::Show, keys)
         })
     }
 
     /// How much people in general watch titles about each of these themes, to
     /// see which ones stand out in a library. Only comparable with each other
-    /// and only for themes already counted ([`Self::count_subject`]); empty with
-    /// Cinemeta. Looks nothing up.
+    /// and only for themes already counted ([`Self::count_subject`], or the
+    /// facts that come with the app). Looks nothing up.
     pub fn theme_fame<'a>(
         &self,
         kind: ContentKind,
         keys: impl Iterator<Item = &'a String>,
     ) -> std::collections::HashMap<String, f32> {
-        self.active_tmdb().map_or_else(Default::default, |t| {
-            t.theme_fame(tmdb::kind_of(kind), keys)
+        if let Some(t) = self.active_tmdb() {
+            return t.theme_fame(tmdb::kind_of(kind), keys);
+        }
+        self.facets.bundle().map_or_else(Default::default, |b| {
+            b.theme_fame(kind == ContentKind::Show, keys)
         })
     }
 
@@ -1753,40 +1754,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn known_themes_join_blurb_themes_without_asking_anyone() {
+    async fn local_facts_need_no_one() {
         let client = CatalogClient::with_options(None, None).unwrap();
-        client.facets.remember_for_test("tt1", "Q2137852");
-        let title = |id: &str| ProfiledTitle {
-            profile: similar::TitleProfile {
-                imdb_id: id.into(),
-                themes: vec!["heist".into()],
-                ..similar::TitleProfile::default()
-            },
-            released_unix: None,
-            title: Title::Show(phoenix_core::ShowSummary {
-                imdb_id: id.into(),
-                title: id.into(),
-                year: None,
-                num_seasons: 1,
-                rating: None,
-                images: phoenix_core::Images::default(),
-            }),
-        };
-        let mut items = vec![title("tt1"), title("tt2")];
-        client.attach_known_themes(&mut items).await;
-        assert_eq!(items[0].profile.themes, ["heist", "vampire"]);
-        assert_eq!(
-            items[1].profile.themes,
-            ["heist"],
-            "unknown title: blurb only"
-        );
-        // No list on this device: nothing, and nothing was fetched.
-        assert!(
-            client
-                .known_theme_titles(ContentKind::Movie, "vampire")
-                .await
-                .is_empty()
-        );
+        client.facets.remember_for_test("tt99999991", "Q2137852");
+        let ids = ["tt99999991".to_owned(), "tt99999992".to_owned()];
+        let known = client.local_facts(&ids).await;
+        assert_eq!(known[&ids[0]].themes, HashSet::from(["vampire".to_owned()]));
+        assert!(known[&ids[1]].themes.is_empty(), "nothing known");
+        assert!(known[&ids[1]].popularity < 100.0);
+    }
+
+    #[tokio::test]
+    async fn favourites_find_titles_like_them_without_asking_anyone() {
+        let client = CatalogClient::with_options(None, None).unwrap();
+        // Dracula (1931), and something nobody knows.
+        let liked = ["tt0021814".to_owned(), "tt99999991".to_owned()];
+        let mut seen = HashSet::from([liked[0].clone()]);
+        let kind = ContentKind::Movie;
+        let first = client.local_taste_titles(kind, &liked, &seen).await;
+        assert_eq!(first.len(), LOCAL_TITLES);
+        assert!(!first.contains(&liked[0]), "{first:?}");
+        let known = client.local_facts(&first).await;
+        let vampires = known.values().filter(|f| f.themes.contains("vampire"));
+        assert!(vampires.count() >= LOCAL_TITLES / 2);
+        // What was seen makes room for others.
+        seen.extend(first[..5].iter().cloned());
+        let next = client.local_taste_titles(kind, &liked, &seen).await;
+        assert_eq!(next.len(), LOCAL_TITLES);
+        assert!(next.iter().all(|id| !seen.contains(id)));
+        // Films lead to series too.
+        let kind = ContentKind::Show;
+        let series = client.local_taste_titles(kind, &liked, &seen).await;
+        assert!(!series.is_empty());
+        assert!(series.iter().all(|id| !first.contains(id)));
     }
 
     #[tokio::test]
@@ -1809,17 +1809,18 @@ mod tests {
         }
         let before = wikidata::REQUESTS.load(Ordering::SeqCst);
         let none = HashSet::new();
+        // Titles that aren't among the facts that come with the app.
         let _ = client
-            .similar_movies_from_history("tt0110148", &none, 10)
+            .similar_movies_from_history("tt9110148", &none, 10)
             .await;
         let _ = client
-            .similar_shows_from_history("tt0903747", &none, 10)
+            .similar_shows_from_history("tt9903747", &none, 10)
             .await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(wikidata::REQUESTS.load(Ordering::SeqCst), before);
 
         // The rail of a title the user opened does ask about it.
-        let _ = client.similar_movies("tt0110148", &none, 10).await;
+        let _ = client.similar_movies("tt9110148", &none, 10).await;
         let mut asked = false;
         for _ in 0..100 {
             tokio::time::sleep(Duration::from_millis(10)).await;

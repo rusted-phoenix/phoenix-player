@@ -77,7 +77,7 @@ pub struct TitleProfile {
     /// What the title is about: curated theme keys (`"vampire"`, `"heist"`) and
     /// niche Wikidata genre/subject ids, sorted. From the plot blurb when the
     /// profile is built, plus Wikidata facets this device already knows
-    /// ([`crate::CatalogClient::attach_known_themes`]); never fetched for it.
+    /// ([`crate::CatalogClient::local_facts`]); never fetched for it.
     pub themes: Vec<String>,
 }
 

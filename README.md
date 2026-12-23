@@ -119,8 +119,9 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
   settings, pins and ignored titles stay on your device.
 - In Cinemeta mode, Phoenix asks Wikidata (`query.wikidata.org`) about themes
   using IMDb IDs from titles you open, More Like This candidates and public
-  catalog lists. Personal picks reuse cached Wikidata themes without sending
-  your watch history to Wikidata.
+  catalog lists, unless they are among the 33,000 best-known titles whose facts
+  come with the app. Personal picks use only those facts and cached themes, so
+  your watch history is never sent to Wikidata.
 - A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
   release exists and, if so, offers it. Nothing is downloaded or installed on its own:
   only when you press **Update now** does the app download the new version from GitHub,
@@ -258,4 +259,5 @@ it will be looked at and removed if needed.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). The bundled facts about films and series come from
+[Wikidata](https://www.wikidata.org) and are in the public domain (CC0).

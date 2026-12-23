@@ -13,6 +13,7 @@
 //! Like This" falls back to the word list and catalog metadata.
 
 use crate::CatalogError;
+use crate::bundle::Bundle;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::fetch_cached_request;
 use crate::themes::{self, Facet};
@@ -28,7 +29,7 @@ use tokio::task::JoinHandle;
 /// Wikidata's public SPARQL endpoint.
 const ENDPOINT: &str = "https://query.wikidata.org/sparql";
 /// Wikidata asks clients for a descriptive user agent with a contact URL.
-const USER_AGENT: &str = concat!(
+pub(crate) const USER_AGENT: &str = concat!(
     "PhoenixPlayer/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/rusted-phoenix/phoenix-player)"
@@ -46,6 +47,9 @@ pub(crate) const BUDGET: Duration = Duration::from_secs(2);
 pub(crate) const THEME_TITLES_LIMIT: usize = 100;
 /// Titles of a list worth knowing the themes of ahead of time.
 const PREFETCHED_TITLES: usize = 30;
+/// Titles about something that are known without asking from which Wikidata
+/// isn't asked for its list: they are its best-known ones already.
+const ENOUGH_TITLES: usize = 20;
 /// Most IMDb ids per facets batch (~1 s for 100 cold).
 pub(crate) const MAX_BATCH: usize = 150;
 /// Most Wikidata ids per names batch.
@@ -385,6 +389,12 @@ fn now_secs() -> i64 {
 
 /// Facts as stored: `"g:Q123"` (genre), `"s:Q456"` (subject), `"f:Q789"`
 /// (franchise), `"n:57"` (Wikipedia editions).
+/// Whether a stored entry says how many Wikipedias write about the title, which
+/// older versions didn't ask.
+fn has_editions(stored: &[String]) -> bool {
+    stored.iter().any(|s| s.starts_with("n:"))
+}
+
 fn encode(facts: &TitleFacts) -> Vec<String> {
     facts
         .facets
@@ -395,13 +405,21 @@ fn encode(facts: &TitleFacts) -> Vec<String> {
         .collect()
 }
 
-fn decode(stored: &[String], labels: &HashMap<String, String>) -> TitleFacts {
+fn decode(
+    stored: &[String],
+    labels: &HashMap<String, String>,
+    bundle: Option<&Bundle>,
+) -> TitleFacts {
     let mut facts = TitleFacts::default();
     for (kind, value) in stored.iter().filter_map(|s| s.split_once(':')) {
         if kind == "n" {
             facts.editions = value.parse().ok();
         } else if is_qid(value) {
-            let label = labels.get(value).filter(|l| !l.is_empty()).cloned();
+            let label = labels
+                .get(value)
+                .cloned()
+                .or_else(|| Some(bundle?.name(value)?.to_owned()))
+                .filter(|l| !l.is_empty());
             facts.add(kind, value, label);
         }
     }
@@ -432,6 +450,8 @@ struct FacetMap {
 #[derive(Debug)]
 pub(crate) struct FacetStore {
     inner: Mutex<FacetMap>,
+    /// The best-known titles, known without asking.
+    bundle: Option<&'static Bundle>,
     path: Option<PathBuf>,
     /// Woken whenever a batch finishes.
     changed: Notify,
@@ -442,10 +462,12 @@ pub(crate) struct FacetStore {
 }
 
 impl FacetStore {
-    /// A store saved in `dir` (memory only when `None`).
-    pub(crate) fn new(dir: Option<&Path>) -> Self {
+    /// A store saved in `dir` (memory only when `None`) that starts with what
+    /// `bundle` knows.
+    pub(crate) fn new(dir: Option<&Path>, bundle: Option<&'static Bundle>) -> Self {
         Self {
             inner: Mutex::new(FacetMap::default()),
+            bundle,
             path: dir.map(|d| d.join(FACET_FILE)),
             changed: Notify::new(),
             save_scheduled: AtomicBool::new(false),
@@ -495,17 +517,37 @@ impl FacetStore {
         };
         for id in ids {
             match g.data.titles.get(id) {
-                Some((at, enc)) if now - at < FACET_TTL_SECS => {
-                    let facts = decode(enc, &g.data.labels);
-                    if facts.editions.is_none() {
-                        missing.push(id.clone());
-                    }
-                    known.insert(id.clone(), facts);
+                Some((at, enc)) if now - at < FACET_TTL_SECS && has_editions(enc) => {
+                    known.insert(id.clone(), decode(enc, &g.data.labels, self.bundle));
                 }
-                _ => missing.push(id.clone()),
+                stored => {
+                    if let Some(facts) = self.bundle.and_then(|b| b.facts(id)) {
+                        known.insert(id.clone(), facts);
+                        continue;
+                    }
+                    missing.push(id.clone());
+                    if let Some((at, enc)) = stored
+                        && now - at < FACET_TTL_SECS
+                    {
+                        known.insert(id.clone(), decode(enc, &g.data.labels, self.bundle));
+                    }
+                }
             }
         }
         (known, missing)
+    }
+
+    /// The best-known titles with any of `qids` among those known without
+    /// asking, at most [`THEME_TITLES_LIMIT`].
+    /// The facts that come with the app.
+    pub(crate) fn bundle(&self) -> Option<&'static Bundle> {
+        self.bundle
+    }
+
+    fn bundled_titles(&self, qids: &[String], kind: &str) -> Vec<String> {
+        self.bundle.map_or_else(Vec::new, |b| {
+            b.titles_with(qids, kind != "movie", THEME_TITLES_LIMIT)
+        })
     }
 
     /// Marks the unknown, not-yet-fetching ids among `ids` as fetching and
@@ -542,7 +584,11 @@ impl FacetStore {
         };
         facets
             .iter()
-            .filter(|f| !themes::is_concept_qid(&f.qid) && !g.data.labels.contains_key(&f.qid))
+            .filter(|f| {
+                !themes::is_concept_qid(&f.qid)
+                    && !g.data.labels.contains_key(&f.qid)
+                    && self.bundle.is_none_or(|b| b.name(&f.qid).is_none())
+            })
             .map(|f| f.qid.clone())
             .collect::<HashSet<_>>()
             .into_iter()
@@ -798,6 +844,10 @@ pub(crate) fn spawn_titles_with(
     kind: &'static str,
 ) -> JoinHandle<Option<Vec<String>>> {
     tokio::spawn(async move {
+        let known = ctx.store.bundled_titles(&qids, kind);
+        if known.len() >= ENOUGH_TITLES {
+            return Some(known);
+        }
         let q = titles_query(&qids, kind)?;
         match get(&ctx, &q).await.and_then(|b| parse_titles(&b)) {
             Ok(ids) => Some(ids),
@@ -813,16 +863,16 @@ pub(crate) fn spawn_titles_with(
 /// already has the list** (from "More Like This" or [`prefetch`]); never asks
 /// Wikidata, so personal features can use it without telling anyone.
 pub(crate) async fn cached_titles_with(ctx: &Ctx, qids: &[String], kind: &str) -> Vec<String> {
-    let Some(q) = titles_query(qids, kind) else {
-        return Vec::new();
-    };
-    let Ok(url) = get_url(&q) else {
-        return Vec::new();
-    };
-    match ctx.cache.peek(url.as_str(), LIST_TTL).await {
-        Some(body) => parse_titles(&body).unwrap_or_default(),
-        None => Vec::new(),
+    let known = ctx.store.bundled_titles(qids, kind);
+    if known.len() >= ENOUGH_TITLES {
+        return known;
     }
+    let cached = async {
+        let url = get_url(&titles_query(qids, kind)?).ok()?;
+        let body = ctx.cache.peek(url.as_str(), LIST_TTL).await?;
+        parse_titles(&body).ok()
+    };
+    cached.await.unwrap_or(known)
 }
 
 /// Facts this device already knows for `ids` (nothing is fetched).
@@ -972,7 +1022,7 @@ mod tests {
     async fn store_remembers_facets_misses_and_names_across_restarts() {
         let dir = std::env::temp_dir().join(format!("phoenix-facets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let store = Arc::new(FacetStore::new(Some(&dir)));
+        let store = Arc::new(FacetStore::new(Some(&dir), None));
         store.ensure_loaded().await;
         let ids: Vec<String> = vec!["tt1".into(), "tt2".into()];
         assert_eq!(store.claim(&ids), ids);
@@ -1013,7 +1063,7 @@ mod tests {
         for _ in 0..100 {
             tokio::time::sleep(Duration::from_millis(10)).await;
             if file.exists() {
-                let s = FacetStore::new(Some(&dir));
+                let s = FacetStore::new(Some(&dir), None);
                 s.ensure_loaded().await;
                 if s.lookup(&ids).1.is_empty() && s.unnamed(&found["tt1"].facets).is_empty() {
                     again = Some(s);
@@ -1033,7 +1083,7 @@ mod tests {
     async fn a_burst_of_answers_is_saved_once_and_whole() {
         let dir = std::env::temp_dir().join(format!("phoenix-facets-burst-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let store = Arc::new(FacetStore::new(Some(&dir)));
+        let store = Arc::new(FacetStore::new(Some(&dir), None));
         store.ensure_loaded().await;
         let file = dir.join(FACET_FILE);
         for i in 0..200 {

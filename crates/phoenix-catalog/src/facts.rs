@@ -14,19 +14,17 @@
 //! Those count as average: titles whose facts happen to be here would
 //! otherwise always win against the rest.
 
+use crate::matching::ThemeEvidence;
 use crate::similar::{Evidence, SERIES_LIKENESS, likeness};
 use crate::themes;
 use crate::wikidata::TitleFacts;
 use std::collections::HashMap;
 
-/// Weight taken as unshared in every comparison: sharing the only fact there
-/// is proves little.
-const DOUBT: f32 = 1.0;
-/// How much more a shared fact says than a shared TMDB keyword: Wikidata lists
-/// about four a title, chosen by hand, not fifteen.
-const EMPHASIS: f32 = 1.5;
 /// Wikipedia editions of the best-known titles, where fame ends.
 const MOST_EDITIONS: f32 = 400.0;
+/// Wikipedia editions assumed for a title nothing is known about: the facts
+/// that come with the app start at ten.
+pub(crate) const LITTLE_KNOWN: u32 = 5;
 /// Fame of a title when that of no candidate is known.
 const USUAL_FAME: f32 = 0.5;
 
@@ -111,8 +109,24 @@ impl Default for FactFit {
 
 /// How well known a title with articles in `editions` Wikipedias is, 0 to 1.
 #[allow(clippy::cast_precision_loss)] // a few hundred
-fn fame(editions: u32) -> f32 {
+pub(crate) fn fame(editions: u32) -> f32 {
     ((editions as f32).ln_1p() / MOST_EDITIONS.ln_1p()).min(1.0)
+}
+
+/// The votes a title as well known as this has on TMDB, so that both sources
+/// count popularity alike ([`crate::similar::fame`] of it is [`fame`]).
+pub(crate) fn as_votes(editions: u32) -> f64 {
+    (1.0 + f64::from(editions)).powi(2) - 1.0
+}
+
+/// How rare a fact is that `with` of `all` titles have: 1 when none has it, 0
+/// when they all do.
+pub(crate) fn rarity(with: f32, all: f32) -> f32 {
+    if all > 0.0 {
+        (1.0 - with.ln_1p() / all.ln_1p()).max(0.0)
+    } else {
+        0.0
+    }
 }
 
 fn average(values: impl Iterator<Item = f32> + Clone) -> Option<f32> {
@@ -133,17 +147,13 @@ pub(crate) fn compare(seed: Option<&Facts>, candidates: &[Option<&Facts>]) -> Ve
             *n = n.saturating_add(1);
         }
     }
-    // 1 for a fact no candidate has, 0 for one they all have.
-    let all = f32::from(described).ln_1p();
     let weight = |key: &str| {
-        let with = f32::from(titles.get(key).copied().unwrap_or(0)).ln_1p();
-        if all > 0.0 {
-            (1.0 - with / all).max(0.0).powi(2)
-        } else {
-            0.0
-        }
+        let with = titles.get(key).copied().unwrap_or(0);
+        // The candidates were chosen for what they share with the seed, so
+        // only the rarest facts tell them apart.
+        rarity(f32::from(with), f32::from(described)).powi(2)
     };
-    let mass = |facts: &Facts| facts.keys.iter().map(|k| weight(k)).sum::<f32>() + DOUBT;
+    let mass = |facts: &Facts| facts.keys.iter().map(|k| weight(k)).sum::<f32>();
     let subjects: Vec<Option<f32>> = candidates
         .iter()
         .map(|c| {
@@ -154,7 +164,7 @@ pub(crate) fn compare(seed: Option<&Facts>, candidates: &[Option<&Facts>]) -> Ve
                 .filter(|k| seed.keys.binary_search(k).is_ok())
                 .map(|k| weight(k))
                 .sum();
-            Some((EMPHASIS * shared / (mass(seed) * mass(own)).sqrt()).min(1.0))
+            Some(ThemeEvidence::FACTS.fit(shared, mass(seed), mass(own)))
         })
         .collect();
     // Likeness grows with the root of the subjects, so that is averaged.
@@ -222,6 +232,14 @@ mod tests {
         let none = compare(Some(&seed), &[None, None]);
         assert_eq!(none, vec![FactFit::default(); 2]);
         assert_eq!(compare(None, &[Some(&all[0])])[0].subjects.to_bits(), 0);
+    }
+
+    #[test]
+    fn editions_count_like_votes() {
+        for editions in [0, 1, 12, 90, 300] {
+            let as_votes = crate::similar::fame(as_votes(editions));
+            assert!((fame(editions) - as_votes).abs() < 0.01, "{editions}");
+        }
     }
 
     #[test]
