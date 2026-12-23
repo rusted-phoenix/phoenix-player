@@ -620,16 +620,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
           controller: controller,
           padding: EdgeInsets.fromLTRB(20, 10, 20, 24 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                ),
-              ),
-            ),
+            const MobileSheetHandle(),
             const SizedBox(height: 16),
             Text(
               code,

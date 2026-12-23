@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../ui/desktop/desktop_settings_screen.dart' show SettingsActionRow, SettingsControlRow;
-import '../../../ui/mobile/mobile_widgets.dart' show MobileGlassSheet;
+import '../../../ui/mobile/mobile_widgets.dart' show MobileListSheet, MobileSectionTitle, kMobilePagePadding;
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_image.dart';
 import '../../../ui/theme/phoenix_menu.dart';
@@ -178,12 +178,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         backgroundColor: Colors.transparent,
-        builder: (_) => MobileGlassSheet(
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.78,
-            child: _HistoryEditorContent(enabled: enabled),
-          ),
+        elevation: 0,
+        builder: (_) => MobileListSheet(
+          builder: (_, controller) => _HistoryEditorContent(enabled: enabled, sheetController: controller),
         ),
       );
       return;
@@ -197,7 +196,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
         maxWidth: 660,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
-          child: _HistoryEditorContent(enabled: enabled, header: false),
+          child: _HistoryEditorContent(enabled: enabled),
         ),
       ),
     );
@@ -571,41 +570,54 @@ class _PreviewPanel extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // The buttons go below the title where both don't fit (small phones).
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 6,
             children: [
-              Text(
-                l.recPreview,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.bodyLarge,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l.recPreview,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.bodyLarge,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  if (state.previewBusy)
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textMuted),
+                    ),
+                ],
               ),
-              const SizedBox(width: 10),
-              if (state.previewBusy)
-                const SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textMuted),
-                ),
-              const Spacer(),
-              IconButton(
-                onPressed: state.previewBusy ? null : () => unawaited(editor.refreshPreview()),
-                icon: const Icon(Icons.refresh_rounded, size: 18, color: PhoenixColors.textSecondary),
-                tooltip: l.recPreviewRefresh,
-                visualDensity: VisualDensity.compact,
-              ),
-              const SizedBox(width: 4),
-              _ToggleButton(
-                label: l.recScopeMovies,
-                selected: !state.previewShows,
-                onPressed: () => editor.setPreviewShows(false),
-              ),
-              const SizedBox(width: 8),
-              _ToggleButton(
-                label: l.recScopeShows,
-                selected: state.previewShows,
-                onPressed: () => editor.setPreviewShows(true),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    onPressed: state.previewBusy ? null : () => unawaited(editor.refreshPreview()),
+                    icon: const Icon(Icons.refresh_rounded, size: 18, color: PhoenixColors.textSecondary),
+                    tooltip: l.recPreviewRefresh,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  const SizedBox(width: 4),
+                  _ToggleButton(
+                    label: l.recScopeMovies,
+                    selected: !state.previewShows,
+                    onPressed: () => editor.setPreviewShows(false),
+                  ),
+                  const SizedBox(width: 8),
+                  _ToggleButton(
+                    label: l.recScopeShows,
+                    selected: state.previewShows,
+                    onPressed: () => editor.setPreviewShows(true),
+                  ),
+                ],
               ),
             ],
           ),
@@ -780,17 +792,18 @@ class _PreviewTile extends StatelessWidget {
   }
 }
 
-/// Local-library History choices editor (search, kind & action filters, Pin/Ignore).
 /// Titles the history list starts with, and adds per Show more.
 const _historyStep = 30;
 
+/// Local-library History choices editor (search, kind & action filters, Pin/Ignore).
 class _HistoryEditorContent extends ConsumerStatefulWidget {
-  const _HistoryEditorContent({required this.enabled, this.header = true});
+  const _HistoryEditorContent({required this.enabled, this.sheetController});
 
   final bool enabled;
 
-  /// Title and close button; off inside a dialog that has its own.
-  final bool header;
+  /// The list's scroll controller in the phone sheet. Null in the desktop
+  /// dialog, which brings its own title, close button and margins.
+  final ScrollController? sheetController;
 
   @override
   ConsumerState<_HistoryEditorContent> createState() => _HistoryEditorContentState();
@@ -871,29 +884,10 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     _loadedKey ??= draftKey;
     final page = _page;
     final allCount = page?.libraryTotal ?? 0;
-    return Column(
+    final phone = widget.sheetController != null;
+    final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.header)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l.recHistoryTitle,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.heading,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
-                tooltip: l.close,
-              ),
-            ],
-          ),
         Text(
           l.recHistoryCounts(
             page?.pinnedMovies ?? s.historySummary?.pinnedMovies ?? 0,
@@ -928,132 +922,177 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
           ),
         ),
         const SizedBox(height: 10),
+        // Two filters: on a phone each gets its own line.
         Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          spacing: 20,
+          runSpacing: 8,
           children: [
-            _ToggleButton(
-              label: l.recHistoryFilterAll,
-              selected: _kind == 'all',
-              onPressed: () => _updateFilter(kind: 'all'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (kind, label) in [
+                  ('all', l.recHistoryFilterAll),
+                  ('movie', l.recScopeMovies),
+                  ('show', l.recScopeShows),
+                ])
+                  _ToggleButton(
+                    label: label,
+                    selected: _kind == kind,
+                    onPressed: () => _updateFilter(kind: kind),
+                  ),
+              ],
             ),
-            _ToggleButton(
-              label: l.recScopeMovies,
-              selected: _kind == 'movie',
-              onPressed: () => _updateFilter(kind: 'movie'),
-            ),
-            _ToggleButton(
-              label: l.recScopeShows,
-              selected: _kind == 'show',
-              onPressed: () => _updateFilter(kind: 'show'),
-            ),
-            const SizedBox(width: 8),
-            _ToggleButton(
-              label: l.recHistoryFilterAll,
-              selected: _action == 'all',
-              onPressed: () => _updateFilter(action: 'all'),
-            ),
-            _ToggleButton(
-              label: l.recHistoryFilterPinned,
-              selected: _action == 'pin',
-              onPressed: () => _updateFilter(action: 'pin'),
-            ),
-            _ToggleButton(
-              label: l.recHistoryFilterIgnored,
-              selected: _action == 'ignore',
-              onPressed: () => _updateFilter(action: 'ignore'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (action, label) in [
+                  ('all', l.recHistoryFilterAll),
+                  ('pin', l.recHistoryFilterPinned),
+                  ('ignore', l.recHistoryFilterIgnored),
+                ])
+                  _ToggleButton(
+                    label: label,
+                    selected: _action == action,
+                    onPressed: () => _updateFilter(action: action),
+                  ),
+              ],
             ),
           ],
         ),
+      ],
+    );
+    final list = page == null && _loading
+        ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)))
+        : (page == null || page.items.isEmpty)
+        ? Center(
+            child: Text(
+              allCount == 0 ? l.recHistoryEmpty : l.recHistoryNoMatches,
+              style: _mutedStyle,
+            ),
+          )
+        : ListView.separated(
+            controller: widget.sheetController,
+            keyboardDismissBehavior: phone
+                ? ScrollViewKeyboardDismissBehavior.onDrag
+                : ScrollViewKeyboardDismissBehavior.manual,
+            padding: phone
+                ? EdgeInsets.fromLTRB(
+                    kMobilePagePadding,
+                    8,
+                    kMobilePagePadding,
+                    8 + MediaQuery.paddingOf(context).bottom,
+                  )
+                : const EdgeInsets.symmetric(vertical: 8),
+            itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
+            separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
+            itemBuilder: (context, i) => i < page.items.length
+                ? _historyRow(l, page.items[i], editor, phone: phone)
+                : Center(
+                    child: TextButton(
+                      onPressed: () => _updateFilter(shown: _shown + _historyStep),
+                      child: Text(l.recHistoryLoadMore),
+                    ),
+                  ),
+          );
+    const divider = Divider(height: 1, color: PhoenixColors.borderSubtle);
+    if (!phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [controls, const SizedBox(height: 12), divider, Expanded(child: list)],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          // The close button's own padding lines its icon up with the margin.
+          padding: const EdgeInsets.only(left: kMobilePagePadding, right: 8),
+          child: Row(
+            children: [
+              Expanded(child: MobileSectionTitle(l.recHistoryTitle)),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
+                tooltip: l.close,
+              ),
+            ],
+          ),
+        ),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding), child: controls),
         const SizedBox(height: 12),
-        const Divider(height: 1, color: PhoenixColors.borderSubtle),
+        divider,
         Expanded(
-          child: page == null && _loading
-              ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)))
-              : (page == null || page.items.isEmpty)
-                  ? Center(
-                      child: Text(
-                        allCount == 0 ? l.recHistoryEmpty : l.recHistoryNoMatches,
-                        style: _mutedStyle,
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
-                      separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                      itemBuilder: (context, i) {
-                        if (i >= page.items.length) {
-                          return Center(
-                            child: TextButton(
-                              onPressed: () => _updateFilter(shown: _shown + _historyStep),
-                              child: Text(l.recHistoryLoadMore),
-                            ),
-                          );
-                        }
-                    final item = page.items[i];
-                    final displayTitle = item.title.isNotEmpty ? item.title : item.imdbId;
-                    final meta = [
-                      if (item.knownKind) item.isShow ? l.recScopeShows : l.recScopeMovies,
-                      recHistoryOriginLabel(l, item.origin),
-                      if (item.hidden) l.recHistoryHiddenBadge,
-                    ].join(' · ');
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  displayTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: PhoenixColors.textPrimary,
-                                    fontSize: PhoenixType.body,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(meta, style: _mutedStyle),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              _ToggleButton(
-                                label: l.recHistoryActionNormal,
-                                selected: item.action == 'normal',
-                                onPressed: widget.enabled
-                                    ? () => editor.setTitleAction(item.imdbId, 'normal')
-                                    : () {},
-                              ),
-                              _ToggleButton(
-                                label: l.recHistoryActionPin,
-                                selected: item.action == 'pin',
-                                onPressed: widget.enabled
-                                    ? () => editor.setTitleAction(item.imdbId, 'pin')
-                                    : () {},
-                              ),
-                              _ToggleButton(
-                                label: l.recHistoryActionIgnore,
-                                selected: item.action == 'ignore',
-                                onPressed: widget.enabled
-                                    ? () => editor.setTitleAction(item.imdbId, 'ignore')
-                                    : () {},
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+          child: Padding(
+            // The part of the list the keyboard leaves free.
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+            child: list,
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _historyRow(
+    AppLocalizations l,
+    RecHistoryItem item,
+    RecommendationEditor editor, {
+    required bool phone,
+  }) {
+    final meta = [
+      if (item.knownKind) item.isShow ? l.recScopeShows : l.recScopeMovies,
+      recHistoryOriginLabel(l, item.origin),
+      if (item.hidden) l.recHistoryHiddenBadge,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title.isNotEmpty ? item.title : item.imdbId,
+                  maxLines: phone ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: PhoenixColors.textPrimary,
+                    fontSize: PhoenixType.body,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(meta, style: _mutedStyle),
+              ],
+            ),
+          ),
+          SizedBox(width: phone ? 12 : 8),
+          Wrap(
+            spacing: 6,
+            children: [
+              // A phone has no room for a third button beside the title: there,
+              // Pin and Ignore switch off again instead.
+              for (final (action, label) in [
+                if (!phone) ('normal', l.recHistoryActionNormal),
+                ('pin', l.recHistoryActionPin),
+                ('ignore', l.recHistoryActionIgnore),
+              ])
+                _ToggleButton(
+                  label: label,
+                  selected: item.action == action,
+                  onPressed: widget.enabled
+                      ? () => editor.setTitleAction(
+                          item.imdbId,
+                          phone && item.action == action ? 'normal' : action,
+                        )
+                      : () {},
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

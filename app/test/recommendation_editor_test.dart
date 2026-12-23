@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:phoenix/ui/theme/phoenix_image.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart' show PhoenixTextField;
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
+import 'package:phoenix/ui/mobile/mobile_widgets.dart' show kMobilePagePadding;
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
@@ -997,6 +999,116 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.read(recommendationEditorProvider).dirty, isTrue);
     expect(c.read(recommendationEditorProvider).draft?.shared.themes, 4);
+  });
+
+  group('History choices on a phone', () {
+    /// Opens the sheet; answers the draft's owner.
+    Future<ProviderContainer> open(WidgetTester tester, {double width = 430, Locale locale = const Locale('en')}) async {
+      tester.view.physicalSize = Size(width, 932);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+      // The test font is one em per letter, about twice as wide as a real one.
+      tester.platformDispatcher.textScaleFactorTestValue = 0.5;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            recommendationApiProvider.overrideWithValue(_FakeApi()..historyItems = _library(60)),
+            recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          ],
+          child: MaterialApp(
+            locale: locale,
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(RecommendationsSettingsSection)));
+      final manage = find.text(lookupAppLocalizations(locale).recHistoryManage);
+      await tester.ensureVisible(manage);
+      await tester.tap(manage);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      return container;
+    }
+
+    Finder inSheet(Finder f) => find.descendant(of: find.byType(BottomSheet), matching: f);
+
+    for (final width in [320.0, 393.0, 430.0]) {
+      for (final locale in AppLocalizations.supportedLocales) {
+        testWidgets('keeps its margins and readable titles ($width px, $locale)', (tester) async {
+          await open(tester, width: width, locale: locale);
+          expect(tester.takeException(), isNull);
+          final l = lookupAppLocalizations(locale);
+          for (final f in [
+            inSheet(find.byType(Text)),
+            inSheet(find.byType(TextField)),
+            inSheet(find.byType(FilledButton)),
+            inSheet(find.byType(OutlinedButton)),
+          ]) {
+            for (final e in f.evaluate()) {
+              final r = tester.getRect(find.byWidget(e.widget));
+              expect(r.left, greaterThanOrEqualTo(kMobilePagePadding), reason: '${e.widget}');
+              expect(r.right, lessThanOrEqualTo(width - kMobilePagePadding), reason: '${e.widget}');
+            }
+          }
+          final title = tester.renderObject<RenderParagraph>(find.text('Title 1'));
+          expect(title.constraints.maxWidth, greaterThanOrEqualTo(width / 4), reason: 'room for a film name');
+          expect(title.maxLines, 2, reason: 'a long name goes on to a second line');
+          // Kind and choice are two filters: neither breaks in the middle.
+          double y(String label) => tester.getCenter(inSheet(find.text(label)).first).dy;
+          expect(y(l.recScopeMovies), y(l.recScopeShows));
+          expect(y(l.recHistoryFilterPinned), y(l.recHistoryFilterIgnored));
+        });
+      }
+    }
+
+    testWidgets('Pin and Ignore switch on, over and off', (tester) async {
+      final container = await open(tester);
+      final l = AppLocalizationsEn();
+      RecPreferences draft() => container.read(recommendationEditorProvider).draft!;
+      Future<void> tapFirst(String label) async {
+        await tester.tap(inSheet(find.text(label)).first);
+        await tester.pumpAndSettle();
+      }
+
+      await tapFirst(l.recHistoryActionPin);
+      expect([draft().pinned, draft().ignored], [['tt0000001'], <String>[]]);
+      expect(inSheet(find.widgetWithText(FilledButton, l.recHistoryActionPin)), findsOneWidget);
+      await tapFirst(l.recHistoryActionIgnore);
+      expect([draft().pinned, draft().ignored], [<String>[], ['tt0000001']]);
+      await tapFirst(l.recHistoryActionIgnore);
+      expect([draft().pinned, draft().ignored], [<String>[], <String>[]]);
+    });
+
+    testWidgets('closes by swiping the list down and scrolls the other way', (tester) async {
+      await open(tester);
+      await tester.drag(find.text('Title 3'), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text('Title 1').hitTestable(), findsNothing);
+      await tester.drag(find.text('Title 9'), const Offset(0, 320));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget, reason: 'back at the top first');
+      await tester.timedDrag(find.text('Title 1'), const Offset(0, 380), const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+
+    testWidgets('the keyboard leaves the list readable', (tester) async {
+      await open(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      tester.view.padding = const FakeViewPadding(top: 59);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(inSheet(find.byType(ListView))).bottom, lessThanOrEqualTo(932 - 336));
+      expect(find.text('Title 1').hitTestable(), findsOneWidget);
+    });
   });
 }
 

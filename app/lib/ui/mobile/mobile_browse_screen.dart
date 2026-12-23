@@ -62,26 +62,36 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (sheetContext) => MobileGlassSheet(
-        // The rows' ink needs a Material above the glass, or it hides under it.
-        child: Material(
-          type: MaterialType.transparency,
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
-                    child: MobileSectionTitle(title),
-                  ),
-                  for (final o in options)
-                    ListTile(
+      builder: (sheetContext) {
+        // Fixed heights, so a short list's sheet ends right under its last row.
+        final text = MediaQuery.textScalerOf(sheetContext);
+        final titleHeight = 24 + text.scale(PhoenixType.title) * 1.2;
+        final rowHeight = math.max(56.0, 16 + text.scale(24));
+        const bottomGap = 8.0;
+        return MobileListSheet(
+          contentHeight: titleHeight + rowHeight * options.length + bottomGap,
+          builder: (context, controller) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                height: titleHeight,
+                padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 16, kMobilePagePadding, 8),
+                child: MobileSectionTitle(title),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: controller,
+                  padding: EdgeInsets.only(bottom: bottomGap + MediaQuery.paddingOf(context).bottom),
+                  itemExtent: rowHeight,
+                  itemCount: options.length,
+                  itemBuilder: (context, i) {
+                    final o = options[i];
+                    return ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
                       title: Text(
                         label(o),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: o == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
                           fontWeight: o == current ? FontWeight.w700 : FontWeight.w500,
@@ -89,14 +99,14 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       ),
                       trailing: o == current ? const Icon(Icons.check_rounded, color: PhoenixColors.accent) : null,
                       onTap: () => Navigator.of(sheetContext).pop(o),
-                    ),
-                  const SizedBox(height: 8),
-                ],
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

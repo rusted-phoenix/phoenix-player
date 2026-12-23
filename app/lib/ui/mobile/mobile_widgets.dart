@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -422,6 +424,86 @@ class MobileGlassSheet extends StatelessWidget {
         border: Border(top: BorderSide(color: PhoenixGlass.rim)),
       ),
       child: child,
+    );
+  }
+}
+
+/// The small bar at the top of a phone sheet that can be swiped down.
+class MobileSheetHandle extends StatelessWidget {
+  const MobileSheetHandle({super.key});
+
+  static const double height = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        width: 40,
+        height: height,
+        decoration: BoxDecoration(
+          color: Colors.white24,
+          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+        ),
+      ),
+    );
+  }
+}
+
+/// A phone bottom sheet around a list, for `showModalBottomSheet` with
+/// `isScrollControlled`. It always leaves part of the page above it free to tap,
+/// and a downward swipe closes it from anywhere: a plain scroll view in a sheet
+/// keeps every swipe to itself, so a long list could not be closed.
+///
+/// [builder] gets the scroll controller its list must use.
+class MobileListSheet extends StatelessWidget {
+  const MobileListSheet({super.key, this.contentHeight = double.infinity, required this.builder});
+
+  /// How tall [builder]'s content is, without the home indicator's space below
+  /// it. A taller one than the sheet may be scrolls.
+  final double contentHeight;
+
+  final Widget Function(BuildContext context, ScrollController controller) builder;
+
+  static const double _maxFraction = 0.8;
+  static const double _handleTop = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final wanted =
+        _handleTop + MobileSheetHandle.height + contentHeight + MediaQuery.paddingOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final height = math.min(wanted, box.maxHeight * _maxFraction);
+        final fraction = height / box.maxHeight;
+        return DraggableScrollableSheet(
+          expand: false,
+          snap: true,
+          initialChildSize: fraction,
+          maxChildSize: fraction,
+          minChildSize: fraction / 2,
+          // Swiped down, the sheet slides off the screen in one piece instead of
+          // squeezing its content.
+          builder: (context, controller) => OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: height,
+            maxHeight: height,
+            child: MobileGlassSheet(
+              // The rows' ink needs a Material above the glass, or it hides under it.
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: _handleTop),
+                    const MobileSheetHandle(),
+                    Expanded(child: builder(context, controller)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
