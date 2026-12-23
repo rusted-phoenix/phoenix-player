@@ -52,6 +52,13 @@ const CLOSE: f32 = 0.25;
 /// a few keywords to go by, sharing one of them is no proof of being alike.
 const DOUBT: f32 = 20.0;
 
+/// Added weight from which a keyword list is so long that it drowns out what
+/// the title is about, some twenty keywords.
+const LONG_LIST: f32 = 150.0;
+/// How alike a title with the same main subject is at least, if the list is
+/// that long.
+const SAME_POINT: f32 = 0.3;
+
 /// How a title was made or released, not what it is like.
 const PRODUCTION: &[&str] = &[
     "3d",
@@ -270,6 +277,9 @@ pub(super) struct SeedKeywords {
     weights: HashMap<u64, (f32, Option<&'static Concept>)>,
     by: Weighing,
     norm: f32,
+    /// Strong subjects several of the keywords name ("vampire", "vampire
+    /// hunter"): what the title is about. Only for a [`LONG_LIST`].
+    main: Vec<&'static str>,
 }
 
 impl SeedKeywords {
@@ -292,11 +302,22 @@ impl SeedKeywords {
             })
             .collect();
         let norm = sum(weights.values().map(|(w, _)| *w));
+        let mut main = Vec::new();
+        if norm >= LONG_LIST {
+            let mut named = HashMap::new();
+            for (_, theme) in weights.values() {
+                if let Some(c) = theme.filter(|c| c.weight >= 1.0) {
+                    *named.entry(c.key).or_insert(0) += 1;
+                }
+            }
+            main.extend(named.into_iter().filter(|(_, n)| *n > 1).map(|(k, _)| k));
+        }
         Self {
             kind,
             weights,
             by,
             norm,
+            main,
         }
     }
 
@@ -349,7 +370,12 @@ impl SeedKeywords {
             }
         }));
         let norm = ((self.norm + DOUBT) * (sum(own.into_iter()) + DOUBT)).sqrt();
-        (shared / norm).min(1.0)
+        let fit = (shared / norm).min(1.0);
+        if self.main.iter().any(|k| concepts.contains(k)) {
+            fit.max(SAME_POINT)
+        } else {
+            fit
+        }
     }
 }
 
@@ -408,6 +434,28 @@ mod tests {
         let mut long = short.to_vec();
         long.extend((10..30).map(|i| kw(i, &format!("subject {i}"))));
         assert!(s.fit(&short) > 1.8 * s.fit(&long));
+    }
+
+    /// Recent hits carry dozens of tags, so one shared subject is a small part
+    /// of the list even when it is what the film is about.
+    #[test]
+    fn a_vampire_film_with_a_long_keyword_list_still_brings_up_vampire_films() {
+        let mut seed = vec![kw(1, "vampire"), kw(2, "vampire hunter")];
+        seed.extend((10..40).map(|i| kw(i, &format!("odd detail {i}"))));
+        let counts: HashMap<u64, u32> = seed.iter().map(|k| (k.id, 60)).collect();
+        let fit = |seed: &[Keyword], other: &[Keyword]| {
+            SeedKeywords::new(Kind::Movie, seed, &counts, ONE_TITLE).fit(other)
+        };
+        let vampire = [kw(1, "vampire"), kw(90, "castle")];
+        let details = [kw(10, "odd detail 10"), kw(11, "odd detail 11")];
+        assert!(fit(&seed, &vampire) > 1.5 * fit(&seed, &details));
+        // Named only once it can be a detail like the others.
+        let once: Vec<Keyword> = seed.iter().filter(|k| k.id != 2).cloned().collect();
+        assert!(fit(&once, &vampire) < fit(&seed, &vampire) / 1.5);
+        // A short list isn't diluted: the usual comparison decides.
+        let short = [kw(1, "vampire"), kw(2, "vampire hunter"), kw(10, "x")];
+        let related = [kw(3, "vampires"), kw(90, "castle"), kw(91, "opera")];
+        assert!(fit(&short, &related) < SAME_POINT);
     }
 
     #[test]

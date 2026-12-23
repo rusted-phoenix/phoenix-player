@@ -54,7 +54,11 @@ async fn tmdb_vampire_films_bring_up_vampire_films_live() {
     // Nosferatu (1922, 1979, 2024), Bram Stoker's Dracula, Blade, The Lost Boys,
     // 30 Days of Night, Let the Right One In, Interview with the Vampire, Near
     // Dark, Underworld, From Dusk till Dawn, What We Do in the Shadows, Twilight,
-    // Only Lovers Left Alive, Fright Night, Abraham Lincoln: Vampire Hunter.
+    // Only Lovers Left Alive, Fright Night, Abraham Lincoln: Vampire Hunter; Blade
+    // II and Trinity, Vampires and its sequel, Day Shift, Night Teeth, Priest, The
+    // Legend of the 7 Golden Vampires, Dracula Untold, Queen of the Damned,
+    // Byzantium, The Last Voyage of the Demeter, Underworld: Awakening, Vampire's
+    // Kiss, Let Me In, Van Helsing.
     let vampire: HashSet<&str> = [
         "tt0013442",
         "tt0079641",
@@ -74,6 +78,22 @@ async fn tmdb_vampire_films_bring_up_vampire_films_live() {
         "tt0089175",
         "tt1611224",
         "tt1259571",
+        "tt0187738",
+        "tt0359013",
+        "tt0120877",
+        "tt0272147",
+        "tt13314558",
+        "tt10763820",
+        "tt0822847",
+        "tt0070297",
+        "tt0829150",
+        "tt0238546",
+        "tt1531901",
+        "tt1001520",
+        "tt1496025",
+        "tt0098577",
+        "tt1228987",
+        "tt0338526",
     ]
     .into();
     for id in ["tt31193180", "tt0110148"] {
@@ -94,11 +114,15 @@ async fn tmdb_vampire_films_bring_up_vampire_films_live() {
                 m.title, m.year, m.genres, m.rating
             );
         }
-        let hits = movies
-            .iter()
-            .filter(|m| vampire.contains(m.imdb_id.as_str()))
-            .count();
-        assert!(hits >= 4, "only {hits} known vampire films for {id}");
+        let hits = |first: usize| {
+            movies
+                .iter()
+                .take(first)
+                .filter(|m| vampire.contains(m.imdb_id.as_str()))
+                .count()
+        };
+        assert!(hits(10) >= 5, "{} vampire films in ten for {id}", hits(10));
+        assert!(hits(20) >= 8, "{} vampire films in all for {id}", hits(20));
     }
 }
 
