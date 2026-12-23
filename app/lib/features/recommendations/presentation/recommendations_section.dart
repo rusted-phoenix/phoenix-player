@@ -923,7 +923,9 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
         ),
         const SizedBox(height: 10),
         // Two filters that switch on and off; with none on, everything shows.
+        // Pinned and Ignored sit above the rows' Pin and Ignore buttons.
         Wrap(
+          alignment: WrapAlignment.spaceBetween,
           spacing: 16,
           runSpacing: 8,
           children: [

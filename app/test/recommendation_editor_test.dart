@@ -1065,7 +1065,15 @@ void main() {
           double y(String label) => tester.getCenter(inSheet(find.text(label)).first).dy;
           expect(y(l.recScopeMovies), y(l.recScopeShows));
           expect(y(l.recHistoryFilterPinned), y(l.recHistoryFilterIgnored));
-          if (width > 320) expect(y(l.recScopeMovies), y(l.recHistoryFilterPinned));
+          if (width > 320) {
+            expect(y(l.recScopeMovies), y(l.recHistoryFilterPinned));
+            // Pinned and Ignored end at the right edge, above the rows' own buttons.
+            double right(String label) => tester
+                .getRect(find.ancestor(of: inSheet(find.text(label)).first, matching: find.byType(OutlinedButton)))
+                .right;
+            expect(right(l.recHistoryFilterIgnored), moreOrLessEquals(width - kMobilePagePadding));
+            expect(right(l.recHistoryActionIgnore), moreOrLessEquals(width - kMobilePagePadding));
+          }
         });
       }
     }
