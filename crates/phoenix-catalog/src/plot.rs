@@ -1,6 +1,7 @@
 //! Binary term frequency and local inverse document frequency for short blurbs.
 //! Index anchors first and cap the local vocabulary independent of catalog size.
 
+use crate::themes::singular;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -8,12 +9,50 @@ use std::sync::Arc;
 /// Maximum number of history titles compared to any candidate.
 pub const MAX_ANCHORS: usize = 20;
 
+/// Most words kept of one title.
+const MAX_WORDS: usize = 64;
+
+/// Words that say nothing about a story, sorted.
+#[rustfmt::skip]
+const STOP: &[&str] = &[
+    "about", "across", "after", "against", "all", "along", "also", "among", "and", "another",
+    "any", "are", "around", "back", "based", "because", "become", "becomes", "been", "before",
+    "begin", "begins", "being", "between", "both", "but", "called", "can", "come", "comes",
+    "coming", "could", "day", "days", "did", "does", "doing", "down", "during", "each", "even",
+    "ever", "every", "few", "film", "find", "finds", "first", "five", "following", "follows",
+    "for", "four", "from", "get", "gets", "getting", "goes", "going", "had", "has", "have",
+    "help", "helps", "her", "hers", "herself", "him", "himself", "his", "how", "however", "into",
+    "its", "itself", "just", "life", "like", "lives", "living", "long", "make", "makes",
+    "making", "man", "many", "men", "more", "most", "movie", "much", "must", "named", "new",
+    "nor", "not", "now", "off", "old", "one", "only", "other", "our", "ours", "out", "over",
+    "own", "people", "same", "season", "series", "set", "sets", "she", "should", "show", "some",
+    "soon", "still", "story", "such", "take", "takes", "taking", "tells", "than", "that", "the",
+    "their", "them", "themselves", "then", "there", "these", "they", "thing", "things", "this",
+    "those", "three", "through", "time", "too", "tries", "try", "trying", "turn", "turns", "two",
+    "under", "until", "upon", "very", "was", "way", "were", "what", "when", "where", "which",
+    "while", "who", "whom", "whose", "why", "will", "with", "within", "without", "woman",
+    "women", "world", "would", "year", "years", "you", "young", "your",
+];
+
+/// A word without its most common endings, so "robots" and "robot" or
+/// "haunted" and "haunting" are the same.
+fn stem(word: &str) -> String {
+    let mut w = singular(word).into_owned();
+    if w.len() > 6 && w.ends_with("ing") {
+        w.truncate(w.len() - 3);
+    } else if w.len() > 5 && w.ends_with("ed") {
+        w.truncate(w.len() - 2);
+    }
+    w
+}
+
 /// A compact, shared set of distinct words. Bound both input scanning and storage.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plot(Arc<[u64]>);
 
 impl Plot {
-    /// Extracts up to 48 useful words from the first 2 KiB of a synopsis.
+    /// The first [`MAX_WORDS`] telling words in the first 2 KiB of `text`: a
+    /// title's name, what the catalog tags it with and its synopsis.
     pub fn new(text: &str) -> Self {
         let mut words = Vec::new();
         let mut end = text.len().min(2048);
@@ -22,54 +61,20 @@ impl Plot {
         }
         let text = &text[..end];
         for w in text.split(|c: char| !c.is_alphanumeric()) {
-            if w.len() < 4 || w.len() > 40 {
+            if w.len() < 3 || w.len() > 40 {
                 continue;
             }
             let word = w.to_lowercase();
-            if matches!(
-                word.as_str(),
-                "that"
-                    | "this"
-                    | "with"
-                    | "from"
-                    | "their"
-                    | "they"
-                    | "them"
-                    | "what"
-                    | "when"
-                    | "where"
-                    | "while"
-                    | "which"
-                    | "will"
-                    | "after"
-                    | "into"
-                    | "must"
-                    | "before"
-                    | "about"
-                    | "through"
-                    | "against"
-                    | "between"
-                    | "over"
-                    | "only"
-                    | "have"
-                    | "finds"
-                    | "himself"
-                    | "herself"
-                    | "young"
-                    | "life"
-                    | "story"
-                    | "world"
-                    | "becomes"
-            ) {
+            if STOP.binary_search(&word.as_str()).is_ok() {
                 continue;
             }
             let mut h = DefaultHasher::new();
-            word.hash(&mut h);
+            stem(&word).hash(&mut h);
             let token = h.finish();
             if !words.contains(&token) {
                 words.push(token);
             }
-            if words.len() == 48 {
+            if words.len() == MAX_WORDS {
                 break;
             }
         }
@@ -86,7 +91,7 @@ impl Plot {
     pub fn from_words(mut words: Vec<u64>) -> Self {
         words.sort_unstable();
         words.dedup();
-        words.truncate(48);
+        words.truncate(MAX_WORDS);
         Self(words.into())
     }
 }
@@ -208,6 +213,15 @@ mod tests {
     }
 
     #[test]
+    fn forms_of_a_word_are_the_same_and_filler_is_left_out() {
+        assert!(STOP.is_sorted(), "found by binary search");
+        let a = Plot::new("Haunted robots and their stories");
+        assert_eq!(a, Plot::new("The haunting of a robot: a story, stories"));
+        assert_eq!(a.words().len(), 3);
+        assert_ne!(Plot::new("ring"), Plot::new("r"));
+    }
+
+    #[test]
     fn rare_pairs_win_and_repeated_words_do_not_count() {
         let seed = Plot::new("stolen jewels orbital colony");
         let rare = Plot::new("orbital colony");
@@ -215,6 +229,6 @@ mod tests {
         let idx = PlotIndex::new([&seed], [&rare, &common, &common, &common]);
         assert!(idx.scores(&rare)[0] > idx.scores(&common)[0]);
         assert_eq!(idx.scores(&Plot::new("colony colony Earth"))[0], 0.0);
-        assert!(Plot::new(&"🌅é".repeat(1000)).0.len() <= 48);
+        assert!(Plot::new(&"🌅é".repeat(1000)).0.len() <= MAX_WORDS);
     }
 }

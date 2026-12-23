@@ -2307,11 +2307,11 @@ mod tests {
                             "orchard",
                             "violin",
                             "glacier",
-                            "circus",
+                            "pottery",
                             "chess",
                             "beekeeper",
-                            "submarine",
-                            "bakery",
+                            "windmill",
+                            "gardener",
                             "suspenseful"
                         ][usize::try_from(id % 10).unwrap()]
                     )

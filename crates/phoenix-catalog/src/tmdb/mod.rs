@@ -913,6 +913,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn watched_titles_are_not_looked_up_for_more_like_this() {
+        let row = |id: u64| format!(r#"{{"id":{id},"genre_ids":[18],"vote_count":900}}"#);
+        // More than are looked up, the watched ones first in every list.
+        let rows: Vec<String> = (2..=90).map(row).collect();
+        let list = format!(
+            r#"{{"page":1,"total_pages":1,"results":[{}]}}"#,
+            rows.join(",")
+        );
+        let films: Vec<(String, String)> = (1..=90)
+            .map(|id| {
+                (
+                    format!("/3/movie/{id}?"),
+                    movie(id, "Ann Maker", "vampire", 900),
+                )
+            })
+            .collect();
+        let find = r#"{"movie_results":[{"id":1}],"tv_results":[]}"#;
+        let mut answers = vec![
+            ("/3/find/tt0000001", 200, find),
+            ("/3/discover/movie", 200, list.as_str()),
+            ("/3/person/", 200, r#"{"cast":[],"crew":[]}"#),
+        ];
+        answers.extend(films.iter().map(|(u, f)| (u.as_str(), 200, f.as_str())));
+        let (p, canned) = provider(answers).await;
+        let watched: HashMap<(Kind, String), u64> = (2..=60)
+            .map(|id| ((Kind::Movie, format!("tt{id:07}")), id))
+            .collect();
+        let exclude = watched.keys().map(|(_, imdb)| imdb.clone()).collect();
+        p.set_library_ids(watched);
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &exclude,
+                20,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(picks.len(), 20, "the row is full");
+        let asked = canned.asked.lock().unwrap();
+        assert!(
+            !asked.iter().any(|u| u.contains("/3/movie/2?")),
+            "{asked:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn one_slow_search_does_not_empty_more_like_this() {
         let rows =
             r#"{"page":1,"total_pages":1,"results":[{"id":2,"genre_ids":[18],"vote_count":300}]}"#;

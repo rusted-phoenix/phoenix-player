@@ -21,7 +21,7 @@ also its release notes on GitHub.
 ### Changed
 
 - Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
-- With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films.
+- With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films. It also compares what the stories are about, so one shared keyword or a broad genre such as Drama no longer decides alone, and fame only helps titles that are really alike. Films from the same era as a classic come first.
 - With TMDB, Top picks searches for titles that share distinctive subjects with your favorites, so more picks fit what you like. A subject few titles share now counts more than a common one. When several favorites share a subject, such as courtroom films, picks lean on it instead of famous titles of the same genre.
 - With TMDB and a large library, Top picks now also notices subjects you keep coming back to anywhere in your library, not only among your strongest favorites. It looks for more titles about them and ignores subjects that turn up in every big collection, such as superheroes.
 - With TMDB, series you like now also find movies about the same subjects for Top picks, and movies find series. You choose how much one influences the other in the recommendation settings.

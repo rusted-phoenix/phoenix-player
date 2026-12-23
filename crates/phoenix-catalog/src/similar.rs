@@ -8,7 +8,19 @@
 //! share the seed's themes, see `themes.rs`); this module scores and orders that
 //! pool. It is pure (no I/O) so the algorithm is unit-tested.
 //!
-//! Score of a candidate (higher is better):
+//! With TMDB, where the rarity of every keyword is known, a candidate is scored
+//! by what the evidence says together ([`Evidence::score`]):
+//!
+//! - **Likeness**: shared keywords by rarity, plus what the two stories have in
+//!   common in words. The same director adds a little, the same film series a
+//!   lot. It counts most, and more is not better above a point.
+//! - **Genres**: sharing Drama alone says little, sharing three genres a lot.
+//! - **Fame** mostly multiplies the likeness: a well-known title that is alike
+//!   goes first, a well-known one that isn't gains almost nothing.
+//! - Rating, language, years, cast, writer and audience rating break ties; a
+//!   format mismatch (animated, documentary, family) costs points.
+//!
+//! With Cinemeta the score of a candidate is a sum (higher is better):
 //!
 //! | Signal | Weight |
 //! |---|---|
@@ -47,6 +59,8 @@ pub(crate) const FROM_THEME: u8 = 1 << 3;
 /// retrieval only; excluded from the content multi-source bonus so candidate
 /// discovery is measured independently from any scoring bonus).
 pub(crate) const FROM_TMDB_RECS: u8 = 1 << 4;
+/// Bit flag: candidate is in the seed's TMDB collection (with [`FROM_TITLE`]).
+pub(crate) const FROM_COLLECTION: u8 = 1 << 5;
 
 /// Score per unit of shared theme (one shared concept = 1 unit).
 const THEME_WEIGHT: f32 = 4.2;
@@ -83,20 +97,136 @@ pub struct TitleProfile {
     pub themes: Vec<String>,
 }
 
+/// What is known about a candidate and the seed before and after looking it
+/// up, and about a pick and a title the viewer likes; [`Evidence::score`] is
+/// the same for all.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Evidence {
+    /// Shared genres against all of both, 0 to 1 ([`shared_genres`]).
+    pub genres: f32,
+    /// How much says the two are about the same, 0 to [`MAX_LIKENESS`]
+    /// ([`likeness`]).
+    pub likeness: f32,
+    /// How well known the candidate is, 0 to 1 ([`fame`]).
+    pub fame: f32,
+    /// How well it is rated, −1 to 1 ([`quality`]).
+    pub quality: f32,
+    /// Made in the same language.
+    pub same_language: bool,
+    /// Years of the seed and the candidate.
+    pub years: (Option<u16>, Option<u16>),
+    /// Only one of them is animated.
+    pub animation_mismatch: bool,
+    /// Only one of them is a documentary.
+    pub documentary_mismatch: bool,
+    /// Only one of them is for families.
+    pub family_mismatch: bool,
+}
+
+/// Known well enough, about 1,300 votes: a blockbuster isn't more alike.
+const ENOUGH_FAME: f32 = 0.6;
+
+/// Likeness counts up to here: more evidence for the same doesn't help.
+const MAX_LIKENESS: f32 = 1.2;
+
+/// How much says that two titles are about the same: the shared subjects by
+/// rarity (`subjects`) and what their stories have in common (`plot`), both 0
+/// (nothing) to 1 (the same).
+pub fn likeness(subjects: f32, plot: f32) -> f32 {
+    0.8 * subjects.clamp(0.0, 1.0).sqrt() + 2.0 * plot
+}
+
+/// Shared genre weight added to both titles' genres, so sharing Drama alone
+/// is little evidence and sharing three genres a lot, though both can be all
+/// the genres the two have.
+const GENRE_DOUBT: f32 = 1.0;
+
+/// How alike two titles are by genre: the added weight of the `shared` genres
+/// against `all` genres of both.
+pub fn shared_genres(shared: f32, all: f32) -> f32 {
+    if shared > 0.0 {
+        shared / (all + GENRE_DOUBT)
+    } else {
+        0.0
+    }
+}
+
+/// How well known a title with `votes` votes is, 0 to 1.
+#[allow(clippy::cast_possible_truncation)] // a small logarithm
+pub fn fame(votes: f64) -> f32 {
+    if votes.is_finite() && votes > 0.0 {
+        (((1.0 + votes).ln() / 12.0) as f32).min(1.0)
+    } else {
+        0.0
+    }
+}
+
+/// How well a title is rated, −1 (4 and worse) to 1 (8 and better). A little
+/// below average when hardly anyone rated it.
+pub(crate) fn quality(rating: Option<f32>, votes: f64) -> f32 {
+    match rating.filter(|r| (0.0..=10.0).contains(r)) {
+        Some(r) if votes > 10.0 => ((r - 6.0) / 2.0).clamp(-1.0, 1.0),
+        _ => -0.2,
+    }
+}
+
+impl Evidence {
+    /// How well the candidate goes with the seed, about 0 to 14.
+    ///
+    /// Being known counts mostly together with likeness: among films about the
+    /// same the known one is the better pick, but fame alone is no reason, and
+    /// more than [`ENOUGH_FAME`] is none either. `familiarity` (0.3 to 1.2,
+    /// usually 0.8) is the viewer's setting, which moves that point.
+    pub fn score(&self, familiarity: f32) -> f32 {
+        let fame = self.fame.min(ENOUGH_FAME * familiarity / 0.8);
+        let mut s = 4.0 * self.genres
+            + self.likeness.min(MAX_LIKENESS) * (1.8 + 6.5 * fame)
+            + 0.4 * fame
+            + 0.6 * self.quality;
+        for (applies, weight) in [
+            (self.same_language, 1.0),
+            (self.documentary_mismatch, -2.2),
+            (self.animation_mismatch, -0.5),
+            (self.family_mismatch, -0.3),
+        ] {
+            if applies {
+                s += weight;
+            }
+        }
+        s + match self.years {
+            (Some(seed), Some(own)) => {
+                let (seed, own) = (f32::from(seed), f32::from(own));
+                let decades = (own - seed) / 12.0;
+                // Someone opening a classic hardly means a recent film.
+                let classic = seed < CLASSIC_BEFORE;
+                let later = ((own - seed - 15.0) / 30.0).clamp(0.0, 1.0);
+                0.4 * (-(decades * decades)).exp() - if classic { 0.8 * later } else { 0.0 }
+            }
+            _ => 0.12,
+        }
+    }
+}
+
+/// Films from before are classics, whose viewers look for others of the time.
+const CLASSIC_BEFORE: f32 = 1981.0;
+
 /// How a candidate compares with the seed on facts only TMDB has.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TmdbFit {
+    /// Shared genres ([`shared_genres`]) by TMDB's own list.
+    pub genres: f32,
     /// Shared keywords by rarity, 0 (none) to 1 (the same set).
     pub keywords: f32,
     /// Made in the same language.
     pub same_language: bool,
     /// Part of the same film collection.
     pub same_collection: bool,
+    /// Rated for the same audience, if both ratings are known.
+    pub same_certification: Option<bool>,
 }
 
-/// Score of a candidate found with TMDB. Checked against what TMDB's audience
-/// watches together: shared keywords, genres and plot tell most, a shared
-/// actor next to nothing.
+/// Score of a candidate found with TMDB. Weights are checked against lists of
+/// good answers written by hand and what TMDB's audience watches together.
 fn tmdb_score(
     fit: TmdbFit,
     pair: &crate::matching::PairMatch,
@@ -105,45 +235,45 @@ fn tmdb_score(
     p: &TitleProfile,
     familiarity: f32,
 ) -> f32 {
-    let mut s = 6.0 * fit.keywords.clamp(0.0, 1.0).sqrt() + 3.0 * pair.genre_overlap + 7.0 * plot;
-    for (applies, weight) in [
-        (pair.shared_makers > 0, 0.55),
-        (pair.shared_writers > 0, 0.5),
-        (pair.same_franchise, 1.0),
-        (fit.same_collection, 1.0),
-        (pair.shared_countries > 0, 0.15),
-        (!fit.same_language, -0.7),
-        (pair.animation_mismatch, -0.8),
-        (pair.documentary_mismatch, -2.0),
-        (is_family(seed) != is_family(p), -0.55),
-    ] {
-        if applies {
-            s += weight;
-        }
+    let votes = p.popularity.unwrap_or(0.0);
+    let mut likeness = likeness(fit.keywords, plot);
+    if pair.shared_makers > 0 {
+        likeness += MAKER_LIKENESS;
     }
+    if fit.same_collection {
+        likeness += SERIES_LIKENESS;
+    }
+    let mut s = Evidence {
+        genres: fit.genres,
+        likeness,
+        fame: fame(votes),
+        quality: quality(p.rating, votes),
+        same_language: fit.same_language,
+        years: (seed.year, p.year),
+        animation_mismatch: pair.animation_mismatch,
+        documentary_mismatch: pair.documentary_mismatch,
+        family_mismatch: is_family(seed) != is_family(p),
+    }
+    .score(familiarity);
     #[allow(clippy::cast_precision_loss)] // at most 3
     {
-        s += 0.2 * pair.shared_cast.min(3) as f32;
+        s += 0.5 * pair.shared_cast.min(3) as f32;
     }
-    s += match (seed.year, p.year) {
-        (Some(a), Some(b)) => {
-            let dy = (f32::from(a) - f32::from(b)) / 12.0;
-            0.5 * (-(dy * dy)).exp()
-        }
-        _ => 0.15,
-    };
-    s += match p.rating.filter(|r| (0.0..=10.0).contains(r)) {
-        Some(r) if r < 5.0 => -1.5,
-        Some(r) => 0.8 * ((r - 5.5) / 3.0).clamp(0.0, 1.0),
-        None => -0.5,
-    };
-    if let Some(votes) = p.popularity.filter(|v| v.is_finite() && *v > 0.0) {
-        #[allow(clippy::cast_possible_truncation)] // a small logarithm
-        let known = ((1.0 + votes).ln() / 12.0) as f32;
-        s += 2.0 * (familiarity / 0.8) * known.min(1.0);
+    if pair.shared_writers > 0 {
+        s += 0.3;
     }
-    s
+    s + match fit.same_certification {
+        Some(true) => 0.45,
+        Some(false) => 0.0,
+        None => 0.18,
+    }
 }
+
+/// What the same director or creator adds to the likeness.
+pub const MAKER_LIKENESS: f32 = 0.2;
+
+/// What being part of the same film series adds to the likeness.
+pub const SERIES_LIKENESS: f32 = 1.0;
 
 fn is_family(p: &TitleProfile) -> bool {
     p.genres.iter().any(|g| g.eq_ignore_ascii_case("family"))
@@ -373,6 +503,7 @@ pub(crate) fn rank_similar<T>(
         .take(u16::BITS as usize)
         .collect();
     let specific = !subjects.is_empty();
+    let tmdb = candidates.iter().any(|c| c.tmdb.is_some());
     let max_pop = candidates
         .iter()
         .filter_map(|c| c.profile.popularity)
@@ -554,6 +685,9 @@ pub(crate) fn rank_similar<T>(
     let mut picked: Vec<T> = Vec::with_capacity(limit.min(scored.len()));
     let mut maker_counts = std::collections::HashMap::<String, usize>::new();
     let mut covered = 0u16;
+    // With what TMDB knows, no more than two by one maker in the first eight
+    // is variety enough; more would only push better matches down.
+    let (by_maker, by_franchise) = if tmdb { (0.1, 0.3) } else { (0.6, 1.0) };
     while picked.len() < limit && !scored.is_empty() {
         let mut best_idx = 0;
         let mut best_val = f32::MIN;
@@ -595,10 +729,10 @@ pub(crate) fn rank_similar<T>(
         if picked.len() + 1 < limit {
             for c in &mut scored {
                 if !chosen.directors.is_disjoint(&c.directors) {
-                    c.penalty += 0.6;
+                    c.penalty += by_maker;
                 }
                 if same_franchise(&chosen.stem, &c.stem) {
-                    c.penalty += 1.0;
+                    c.penalty += by_franchise;
                 }
             }
         }
@@ -626,6 +760,58 @@ mod tests {
             limit,
             &SimilarPreferences::default(),
         )
+    }
+
+    fn evidence(genres: f32, likeness: f32, votes: f64) -> Evidence {
+        Evidence {
+            genres,
+            likeness,
+            fame: fame(votes),
+            quality: 0.8,
+            same_language: true,
+            years: (Some(2007), Some(2007)),
+            ..Evidence::default()
+        }
+    }
+
+    #[test]
+    fn sharing_drama_alone_says_little() {
+        let drama = genre_weight("drama");
+        let three = drama + genre_weight("war") + genre_weight("romance");
+        // Both pairs have exactly the same genres.
+        let (one, all) = (shared_genres(drama, drama), shared_genres(three, three));
+        assert!(all > 2.0 * one, "{all} {one}");
+        assert!(shared_genres(0.0, 0.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn fame_counts_only_for_a_title_that_is_alike() {
+        let genres = shared_genres(0.55, 0.55);
+        let famous = evidence(genres, 0.1, 11_000.0);
+        let alike = evidence(genres, 0.4, 400.0);
+        assert!(alike.score(0.8) > famous.score(0.8) + 0.5);
+        // Among equally alike ones the known one wins, but a blockbuster is
+        // no better than a film enough people know.
+        let known = evidence(genres, 0.4, 2_000.0).score(0.8);
+        assert!(known > alike.score(0.8));
+        let blockbuster = evidence(genres, 0.4, 30_000.0);
+        assert!((blockbuster.score(0.8) - known).abs() < 1e-4);
+        // The viewer can ask for famous ones.
+        assert!(blockbuster.score(1.15) > evidence(genres, 0.4, 2_000.0).score(1.15));
+    }
+
+    #[test]
+    fn a_classic_is_closer_to_films_of_its_time() {
+        let of = |years| Evidence {
+            years,
+            ..evidence(0.4, 0.4, 2_000.0)
+        };
+        let old = of((Some(1943), Some(1946))).score(0.8);
+        let recent = of((Some(1943), Some(2024))).score(0.8);
+        assert!(old > recent + 1.0, "{old} {recent}");
+        // Forty years between two later films matter less.
+        let later = of((Some(1985), Some(2024))).score(0.8);
+        assert!(later > recent + 0.5, "{later} {recent}");
     }
 
     #[test]

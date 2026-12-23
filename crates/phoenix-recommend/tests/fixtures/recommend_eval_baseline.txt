@@ -35,7 +35,7 @@ tmdb movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pa
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9100902 Because you watched Summer in Lisbon
+   4. tt9100902 Because you watched Second Spring
    5. tt9300026 Romance
    6. tt9300019 Romance
    7. tt9300047 Romance
@@ -202,7 +202,7 @@ legacy movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9100902 Because you watched Summer in Lisbon
+   4. tt9100902 Because you watched Second Spring
    5. tt9300026 Romance
    6. tt9300019 Romance
    7. tt9300040 Romance

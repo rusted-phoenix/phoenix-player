@@ -1,7 +1,9 @@
 //! TMDB answers → Phoenix types (`Movie`, `Show`, `TitleProfile`, …).
 
 use super::Details;
+use super::keywords::relevance;
 use crate::cinemeta::parse_iso_unix;
+use crate::plot::Plot;
 use crate::{ProfiledTitle, Title, TitleProfile, themes};
 use phoenix_core::{Episode, Images, Movie, Show, ShowSummary};
 use phoenix_tmdb::{Credits, Kind, ListItem, MovieDetails, TvDetails, genres, images};
@@ -172,6 +174,23 @@ fn theme_keys(
     themes::sorted(keys)
 }
 
+/// What tells what a title is like in words: its name, slogan, the keywords
+/// that describe it and its plot.
+fn story(
+    title: &str,
+    tagline: &Option<String>,
+    keywords: &[phoenix_tmdb::Keyword],
+    overview: &Option<String>,
+) -> Plot {
+    let mut text = format!("{title}. {}. ", tagline.as_deref().unwrap_or_default());
+    for k in keywords.iter().filter(|k| relevance(&k.name) >= 0.5) {
+        text.push_str(&k.name);
+        text.push_str(". ");
+    }
+    text.push_str(overview.as_deref().unwrap_or_default());
+    Plot::new(&text)
+}
+
 /// How well known a title is, for the rankers' popularity (log-normalised
 /// within each pool): its vote count. TMDB's own `popularity` is current
 /// interest, so a famous film from a few years ago would rank as unknown
@@ -185,7 +204,7 @@ pub(crate) fn movie_profile(d: &MovieDetails) -> Option<TitleProfile> {
     Some(TitleProfile {
         imdb_id: d.imdb()?.to_owned(),
         title: d.title.clone(),
-        plot: crate::plot::Plot::new(d.overview.as_deref().unwrap_or_default()),
+        plot: story(&d.title, &d.tagline, d.keyword_list(), &d.overview),
         year: year(d.release_date.as_deref()),
         genres: genre_keys(Kind::Movie, &d.genres),
         rating: rating(d.vote_average, d.vote_count),
@@ -203,7 +222,7 @@ pub(crate) fn tv_profile(d: &TvDetails) -> Option<TitleProfile> {
     Some(TitleProfile {
         imdb_id: d.imdb()?.to_owned(),
         title: d.name.clone(),
-        plot: crate::plot::Plot::new(d.overview.as_deref().unwrap_or_default()),
+        plot: story(&d.name, &d.tagline, d.keyword_list(), &d.overview),
         year: year(d.first_air_date.as_deref()),
         genres: genre_keys(Kind::Tv, &d.genres),
         rating: rating(d.vote_average, d.vote_count),

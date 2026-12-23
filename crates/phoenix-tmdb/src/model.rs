@@ -54,6 +54,9 @@ pub struct ListItem {
     /// Show name.
     #[serde(default)]
     pub name: Option<String>,
+    /// Language code it was made in.
+    #[serde(default)]
+    pub original_language: Option<String>,
     /// `YYYY-MM-DD` (movies).
     #[serde(default)]
     pub release_date: Option<String>,
@@ -374,6 +377,9 @@ pub struct MovieDetails {
     /// Language code it was made in.
     #[serde(default)]
     pub original_language: Option<String>,
+    /// Slogan ("Your mind is the scene of the crime.").
+    #[serde(default)]
+    pub tagline: Option<String>,
     /// Plot.
     #[serde(default)]
     pub overview: Option<String>,
@@ -505,6 +511,9 @@ pub struct TvDetails {
     /// Language code it was made in.
     #[serde(default)]
     pub original_language: Option<String>,
+    /// Slogan ("Your mind is the scene of the crime.").
+    #[serde(default)]
+    pub tagline: Option<String>,
     /// Plot.
     #[serde(default)]
     pub overview: Option<String>,

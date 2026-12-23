@@ -9,7 +9,9 @@
 
 use crate::taste::recurring_themes;
 use phoenix_catalog::plot::Plot;
-use phoenix_catalog::{CatalogClient, MetadataProvider, SubjectFacts, TitleProfile, without_cache};
+use phoenix_catalog::{
+    CatalogClient, MetadataProvider, SubjectFacts, TitleProfile, subjects_version, without_cache,
+};
 use phoenix_core::ContentKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -50,13 +52,17 @@ const MAX_RETRIES: usize = 10;
 /// Tries per title and run.
 const MAX_TRIES: u8 = 3;
 
-/// Words hashed into a saved file: another hash means its plots can't be compared.
-const PLOT_CHECK: &str = "harbor lantern orchard violin";
+/// Words hashed into a saved file: another result means its plots can't be
+/// compared. Has endings and filler, whose handling may change too.
+const PLOT_CHECK: &str = "the harbors lantern was painted near an orchard, playing violin";
 
 #[derive(Serialize, Deserialize)]
 struct SavedFile {
     format: u32,
     plot_check: Vec<u64>,
+    /// [`subjects_version`] its themes were found with.
+    #[serde(default)]
+    subjects_check: u64,
     titles: Vec<SavedTitle>,
     unavailable: Vec<(bool, String, i64)>,
     /// How many titles TMDB has about the library's recurring subjects.
@@ -115,7 +121,8 @@ impl SavedTitle {
         }
     }
 
-    fn into_known(self, plots_match: bool) -> (Key, Known) {
+    /// `subjects_match`: its themes are the ones it would get now.
+    fn into_known(self, plots_match: bool, subjects_match: bool) -> (Key, Known) {
         let key = (kind_of(self.show), self.id.clone());
         let profile = TitleProfile {
             imdb_id: self.id,
@@ -135,7 +142,12 @@ impl SavedTitle {
             countries: self.countries,
             themes: self.themes,
         };
-        let at = if plots_match { self.at } else { 0 };
+        // Usable as it is, but looked up again soon.
+        let at = if plots_match && subjects_match {
+            self.at
+        } else {
+            0
+        };
         (
             key,
             Known {
@@ -320,12 +332,13 @@ impl Library {
         if let Some(saved) = saved {
             self.catalog.learn_subjects(&saved.subjects);
             let plots_match = saved.plot_check == Plot::new(PLOT_CHECK).words();
+            let subjects_match = saved.subjects_check == subjects_version();
             s.known.extend(
                 saved
                     .titles
                     .into_iter()
                     .take(MAX_TITLES)
-                    .map(|t| t.into_known(plots_match)),
+                    .map(|t| t.into_known(plots_match, subjects_match)),
             );
             s.unavailable = saved
                 .unavailable
@@ -622,6 +635,7 @@ impl Library {
             SavedFile {
                 format: FORMAT,
                 plot_check: Plot::new(PLOT_CHECK).words().to_vec(),
+                subjects_check: subjects_version(),
                 titles,
                 unavailable: s
                     .unavailable

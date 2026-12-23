@@ -13,478 +13,22 @@
 //!
 //! Film and TV items, and genre vs subject, use different Wikidata ids for the
 //! same idea ("vampire film", "vampire television program", "vampire"), so
-//! [`CONCEPTS`] folds them into one key. Ids outside the table keep their own
+//! [`CONCEPTS`] (`concepts.rs`) folds them into one key. Ids outside the table keep their own
 //! id as key, so two titles with the same niche genre still match.
 //!
 //! Everything here is pure; scoring uses [`theme_score`] in `similar.rs`.
 
+use crate::concepts::{CONCEPTS, Concept};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-
-/// One curated theme: the Wikidata ids that mean it and the words that
-/// reveal it in a title or plot blurb.
-pub(crate) struct Concept {
-    /// Stable key ("vampire").
-    pub key: &'static str,
-    /// Wikidata ids (fine genres for films and series, and subjects).
-    pub qids: &'static [&'static str],
-    /// Lowercase words or phrases, matched as whole words.
-    pub words: &'static [&'static str],
-}
-
-/// The curated themes. Wikidata ids were checked against live data
-/// (2026-12-14): each is used as `P136` or `P921` on titles with an IMDb id.
-pub(crate) const CONCEPTS: &[Concept] = &[
-    // Text-only concepts never trigger a Wikidata request.
-    Concept {
-        key: "psychological-thriller",
-        qids: &[],
-        words: &[
-            "psychological thriller",
-            "psychological horror",
-            "mind games",
-            "psychological torment",
-            "psychological manipulation",
-        ],
-    },
-    Concept {
-        key: "mind-bending",
-        qids: &[],
-        words: &[
-            "mind bending",
-            "altered memories",
-            "distorted reality",
-            "alternate timelines",
-            "fractured memories",
-            "memory loss",
-            "unreliable narrator",
-            "reality unravels",
-        ],
-    },
-    Concept {
-        key: "revenge",
-        qids: &[],
-        words: &[
-            "revenge",
-            "vengeance",
-            "avenge",
-            "avenging",
-            "vendetta",
-            "retribution",
-        ],
-    },
-    Concept {
-        key: "alien-invasion",
-        qids: &[],
-        words: &[
-            "alien invasion",
-            "alien invaders",
-            "invading aliens",
-            "invasion of earth",
-            "earth is invaded",
-        ],
-    },
-    Concept {
-        key: "political-conspiracy",
-        qids: &[],
-        words: &[
-            "political conspiracy",
-            "government conspiracy",
-            "government cover up",
-            "political scandal",
-            "presidential assassination",
-            "political corruption",
-        ],
-    },
-    Concept {
-        key: "medieval-warfare",
-        qids: &[],
-        words: &[
-            "medieval battle",
-            "medieval war",
-            "warring kingdoms",
-            "crusades",
-            "medieval siege",
-            "knights in battle",
-        ],
-    },
-    Concept {
-        key: "simulated-reality",
-        qids: &[],
-        words: &[
-            "artificial reality",
-            "simulated reality",
-            "virtual reality",
-            "computer simulation",
-            "simulated world",
-            "virtual world",
-            "dream within a dream",
-        ],
-    },
-    Concept {
-        key: "space-exploration",
-        qids: &[],
-        words: &[
-            "space exploration",
-            "explore space",
-            "space mission",
-            "interstellar travel",
-            "deep space",
-            "distant planet",
-            "distant planets",
-            "habitable planet",
-            "habitable world",
-            "wormhole",
-            "solar system",
-        ],
-    },
-    Concept {
-        key: "time-dilation",
-        qids: &[],
-        words: &[
-            "time dilation",
-            "relativity",
-            "time passes differently",
-            "black hole",
-            "space time",
-            "spacetime",
-        ],
-    },
-    Concept {
-        key: "mythology",
-        qids: &[],
-        words: &[
-            "greek mythology",
-            "greek gods",
-            "trojan war",
-            "ancient greece",
-            "norse mythology",
-            "odysseus",
-        ],
-    },
-    Concept {
-        key: "courtroom",
-        qids: &[],
-        words: &[
-            "courtroom",
-            "murder trial",
-            "defense attorney",
-            "defence lawyer",
-            "jury trial",
-        ],
-    },
-    Concept {
-        key: "undercover",
-        qids: &[],
-        words: &["undercover", "infiltrates", "double agent", "deep cover"],
-    },
-    Concept {
-        key: "missing-person",
-        qids: &[],
-        words: &[
-            "disappearance of",
-            "goes missing",
-            "missing child",
-            "missing daughter",
-            "missing girl",
-            "missing boy",
-        ],
-    },
-    Concept {
-        key: "vampire",
-        qids: &["Q2137852", "Q101893835", "Q46721", "Q1102110"],
-        words: &[
-            "vampire",
-            "vampires",
-            "vampiric",
-            "dracula",
-            "nosferatu",
-            "bloodsucker",
-            "bloodsuckers",
-        ],
-    },
-    Concept {
-        key: "zombie",
-        qids: &["Q3072049", "Q101856615", "Q9406", "Q1747837"],
-        words: &["zombie", "zombies", "undead"],
-    },
-    Concept {
-        key: "werewolf",
-        qids: &["Q5258881", "Q101761418", "Q9410"],
-        words: &["werewolf", "werewolves", "lycan", "lycans", "lycanthrope"],
-    },
-    Concept {
-        key: "ghost",
-        qids: &["Q31888058", "Q45529", "Q545599", "Q2314375"],
-        words: &[
-            "ghost",
-            "ghosts",
-            "haunted house",
-            "haunted mansion",
-            "poltergeist",
-        ],
-    },
-    Concept {
-        key: "possession",
-        qids: &["Q26155706", "Q172663", "Q177413", "Q133363"],
-        words: &[
-            "exorcism",
-            "exorcist",
-            "demon",
-            "demons",
-            "demonic",
-            "satanic",
-            "possessed by",
-        ],
-    },
-    Concept {
-        key: "witch",
-        qids: &["Q1616828", "Q259745"],
-        words: &["witch", "witches", "witchcraft", "coven"],
-    },
-    Concept {
-        key: "slasher",
-        qids: &["Q853630"],
-        words: &["slasher", "masked killer"],
-    },
-    Concept {
-        key: "serial-killer",
-        qids: &["Q484188", "Q2273331"],
-        words: &["serial killer", "serial killers"],
-    },
-    Concept {
-        key: "time-travel",
-        qids: &["Q104765957", "Q182154", "Q186610"],
-        words: &[
-            "time travel",
-            "time traveler",
-            "time traveller",
-            "time travelers",
-            "time machine",
-            "time loop",
-            "back in time",
-        ],
-    },
-    Concept {
-        key: "heist",
-        qids: &["Q496523", "Q806824", "Q53706"],
-        words: &["heist", "robbery", "bank robber", "bank robbers"],
-    },
-    Concept {
-        key: "space",
-        qids: &[
-            "Q468478",
-            "Q4235011",
-            "Q66914288",
-            "Q4169",
-            "Q180046",
-            "Q834826",
-            "Q11631",
-        ],
-        words: &[
-            "astronaut",
-            "astronauts",
-            "spaceship",
-            "spacecraft",
-            "space station",
-            "outer space",
-            "starship",
-            "interstellar",
-            "galactic",
-        ],
-    },
-    Concept {
-        key: "aliens",
-        qids: &["Q2447078", "Q181508", "Q1307329"],
-        words: &[
-            "extraterrestrial",
-            "extraterrestrials",
-            "aliens",
-            "first contact",
-            "ufo",
-        ],
-    },
-    Concept {
-        key: "robots-ai",
-        qids: &["Q11660", "Q11012", "Q181787"],
-        words: &[
-            "robot",
-            "robots",
-            "android",
-            "androids",
-            "cyborg",
-            "cyborgs",
-            "artificial intelligence",
-        ],
-    },
-    Concept {
-        key: "cyberpunk",
-        qids: &["Q174526", "Q170519", "Q1487"],
-        words: &["cyberpunk", "hacker", "hackers", "virtual reality"],
-    },
-    Concept {
-        key: "dystopia",
-        qids: &["Q20443008", "Q101071244", "Q180774"],
-        words: &["dystopian", "dystopia", "totalitarian"],
-    },
-    Concept {
-        key: "post-apocalyptic",
-        qids: &["Q1341051", "Q104123273", "Q197949", "Q696203", "Q3042783"],
-        words: &["post apocalyptic", "apocalypse", "apocalyptic", "wasteland"],
-    },
-    Concept {
-        key: "superhero",
-        qids: &["Q1535153", "Q101720774", "Q188784", "Q1047698"],
-        words: &["superhero", "superheroes", "superpowers", "super powers"],
-    },
-    Concept {
-        key: "organized-crime",
-        qids: &["Q7444356", "Q33130924", "Q46952", "Q18550", "Q1458155"],
-        words: &[
-            "mafia",
-            "mob boss",
-            "mobster",
-            "mobsters",
-            "gangster",
-            "gangsters",
-            "crime family",
-            "crime boss",
-            "organized crime",
-        ],
-    },
-    Concept {
-        key: "drugs",
-        qids: &["Q844924", "Q1260006"],
-        words: &[
-            "drug lord",
-            "drug dealer",
-            "drug dealers",
-            "cartel",
-            "cocaine",
-            "heroin",
-            "meth",
-            "methamphetamine",
-            "narcotics",
-        ],
-    },
-    Concept {
-        key: "spy",
-        qids: &["Q2297927", "Q165950"],
-        words: &["spy", "spies", "espionage", "secret agent", "double agent"],
-    },
-    Concept {
-        key: "prison",
-        qids: &["Q586250", "Q40357", "Q598041"],
-        words: &[
-            "prison",
-            "prisoner",
-            "prisoners",
-            "inmate",
-            "inmates",
-            "penitentiary",
-        ],
-    },
-    Concept {
-        key: "martial-arts",
-        qids: &["Q1033891", "Q3072042", "Q11417"],
-        words: &[
-            "kung fu",
-            "martial arts",
-            "martial artist",
-            "karate",
-            "ninja",
-            "ninjas",
-        ],
-    },
-    Concept {
-        key: "dinosaur",
-        qids: &["Q430"],
-        words: &["dinosaur", "dinosaurs"],
-    },
-    Concept {
-        key: "kaiju",
-        qids: &["Q1065444"],
-        words: &["kaiju", "giant monster", "giant monsters"],
-    },
-    Concept {
-        key: "shark",
-        qids: &["Q7372"],
-        words: &["shark", "sharks"],
-    },
-    Concept {
-        key: "pirate",
-        qids: &["Q2096633", "Q10729326"],
-        words: &["pirate", "pirates", "buccaneer", "buccaneers"],
-    },
-    Concept {
-        key: "disaster",
-        qids: &["Q846544"],
-        words: &[
-            "earthquake",
-            "tsunami",
-            "asteroid",
-            "volcano",
-            "natural disaster",
-        ],
-    },
-    Concept {
-        key: "boxing",
-        qids: &["Q895583", "Q32112"],
-        words: &["boxer", "boxing", "prizefighter"],
-    },
-    Concept {
-        key: "found-footage",
-        qids: &["Q3272147"],
-        words: &["found footage"],
-    },
-    Concept {
-        key: "cannibal",
-        qids: &["Q1723850", "Q44595"],
-        words: &["cannibal", "cannibals", "cannibalism"],
-    },
-    Concept {
-        key: "parallel-worlds",
-        qids: &["Q2051667", "Q12221140", "Q3327819"],
-        words: &[
-            "parallel universe",
-            "alternate universe",
-            "alternate reality",
-            "parallel world",
-            "multiverse",
-        ],
-    },
-    Concept {
-        key: "dreams",
-        qids: &["Q4425624", "Q36348", "Q181078"],
-        words: &[
-            "lucid dream",
-            "dreamscape",
-            "dream world",
-            "dream sharing",
-            "inside dreams",
-            "dream within a dream",
-        ],
-    },
-    Concept {
-        key: "coming-of-age",
-        qids: &["Q102429885", "Q102430221", "Q681737"],
-        words: &["coming of age"],
-    },
-    Concept {
-        key: "survival",
-        qids: &["Q15898171", "Q104482419"],
-        words: &["castaway", "castaways", "stranded on", "deserted island"],
-    },
-    Concept {
-        key: "psychic",
-        qids: &["Q2917466", "Q6056134"],
-        words: &["psychic", "telekinesis", "telekinetic", "clairvoyant"],
-    },
-];
+use std::sync::OnceLock;
 
 /// Weight of a curated concept shared with the seed.
 const CONCEPT_WEIGHT: f32 = 1.0;
 /// Weight of a concept found only by the word list (blurbs can mislead).
 const TEXT_CONCEPT_WEIGHT: f32 = 0.9;
+/// Weight of a concept both the catalog and the story name.
+const CENTRAL: f32 = 1.35;
 /// Weight of a niche Wikidata genre outside the table ("police procedural film").
 const OTHER_GENRE_WEIGHT: f32 = 0.6;
 /// Weight of a Wikidata subject outside the table ("dream world").
@@ -518,8 +62,7 @@ pub(crate) struct SeedTheme {
 }
 
 fn concept_by_qid() -> &'static HashMap<&'static str, &'static Concept> {
-    static MAP: std::sync::OnceLock<HashMap<&'static str, &'static Concept>> =
-        std::sync::OnceLock::new();
+    static MAP: OnceLock<HashMap<&'static str, &'static Concept>> = OnceLock::new();
     MAP.get_or_init(|| {
         CONCEPTS
             .iter()
@@ -672,22 +215,102 @@ fn normalize_text(text: &str) -> String {
     out
 }
 
-/// Every concept's words, normalized once (`normalize_text`).
-fn concept_phrases() -> &'static [(&'static Concept, Vec<String>)] {
-    static PHRASES: std::sync::OnceLock<Vec<(&'static Concept, Vec<String>)>> =
-        std::sync::OnceLock::new();
-    PHRASES.get_or_init(|| {
-        CONCEPTS
+/// The singular of an English plural, good enough to compare words.
+pub(crate) fn singular(word: &str) -> Cow<'_, str> {
+    let long = |n: usize| word.len() > n;
+    if long(4) && word.ends_with("ies") {
+        return Cow::Owned(format!("{}y", &word[..word.len() - 3]));
+    }
+    if long(4)
+        && ["ches", "shes", "xes", "sses", "zes"]
             .iter()
-            .map(|c| (c, c.words.iter().map(|w| normalize_text(w)).collect()))
-            .collect()
-    })
+            .any(|e| word.ends_with(e))
+    {
+        return Cow::Borrowed(&word[..word.len() - 2]);
+    }
+    if long(3) && word.ends_with('s') && !["ss", "us", "is"].iter().any(|e| word.ends_with(e)) {
+        return Cow::Borrowed(&word[..word.len() - 1]);
+    }
+    Cow::Borrowed(word)
 }
 
-/// Concepts whose words appear in `title` or `description`.
+/// A word or phrase that gives a concept away.
+struct Phrase {
+    words: Vec<&'static str>,
+    /// Place of its concept in [`CONCEPTS`].
+    concept: usize,
+}
+
+impl Phrase {
+    /// Whether `text` starts with the phrase. A word in the singular also
+    /// stands for its plural.
+    fn starts(&self, text: &[&str]) -> bool {
+        self.words.len() <= text.len()
+            && self
+                .words
+                .iter()
+                .zip(text)
+                .all(|(p, t)| p == t || *p == singular(t))
+    }
+}
+
+/// The table's phrases by their first word, longest first.
+type Phrases = HashMap<&'static str, Vec<Phrase>>;
+
+fn index(list: impl Fn(&'static Concept) -> &'static str) -> Phrases {
+    let mut phrases = Phrases::new();
+    for (concept, c) in CONCEPTS.iter().enumerate() {
+        for phrase in list(c).split(", ") {
+            let words: Vec<&'static str> = phrase.split(' ').filter(|w| !w.is_empty()).collect();
+            if let Some(first) = words.first() {
+                phrases
+                    .entry(first)
+                    .or_default()
+                    .push(Phrase { words, concept });
+            }
+        }
+    }
+    for list in phrases.values_mut() {
+        list.sort_by_key(|p| std::cmp::Reverse(p.words.len()));
+    }
+    phrases
+}
+
+/// The longest phrase `text` starts with.
+fn longest<'a>(phrases: &'a Phrases, text: &[&str]) -> Option<&'a Phrase> {
+    let first = text.first()?;
+    let one = singular(first);
+    let find = |word: &str| phrases.get(word)?.iter().find(|p| p.starts(text));
+    let exact = find(first);
+    if one == *first {
+        return exact;
+    }
+    match (exact, find(&one)) {
+        (Some(a), Some(b)) if b.words.len() > a.words.len() => Some(b),
+        (None, b) => b,
+        (a, _) => a,
+    }
+}
+
+/// Places in [`CONCEPTS`] of the concepts whose words appear in `text`.
+fn concepts_in(text: &str, found: &mut Vec<usize>) {
+    static WORDS: OnceLock<Phrases> = OnceLock::new();
+    let phrases = WORDS.get_or_init(|| index(|c| c.words));
+    let text = normalize_text(text);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut i = 0;
+    // The longest phrase wins, and its words are evidence for nothing else.
+    while i < words.len() {
+        i += longest(phrases, &words[i..]).map_or(1, |p| {
+            found.push(p.concept);
+            p.words.len()
+        });
+    }
+}
+
+/// Concepts whose words appear in `title` or `description`, in table order.
 pub(crate) fn text_concepts(title: &str, description: Option<&str>) -> Vec<&'static Concept> {
-    // Bound the work for malformed catalog descriptions. The double space
-    // prevents a phrase from forming across the title/description boundary.
+    // Bound the work for malformed catalog descriptions.
     fn prefix(s: &str, limit: usize) -> &str {
         let mut end = s.len().min(limit);
         while !s.is_char_boundary(end) {
@@ -695,29 +318,48 @@ pub(crate) fn text_concepts(title: &str, description: Option<&str>) -> Vec<&'sta
         }
         &s[..end]
     }
-    let mut text = normalize_text(prefix(title, 512));
-    text.push_str(&normalize_text(prefix(description.unwrap_or(""), 4096)));
-    // More specific phrases precede broad ones. A span is evidence for one
-    // concept only, but a separate occurrence can still support another.
-    let mut spans = Vec::new();
-    let mut result = Vec::new();
-    for (concept, phrases) in concept_phrases() {
-        let before = spans.len();
-        for phrase in phrases {
-            for (start, _) in text.match_indices(phrase.as_str()) {
-                let range = start + 1..start + phrase.len() - 1;
-                if !spans.iter().any(|used: &std::ops::Range<usize>| {
-                    used.start < range.end && range.start < used.end
-                }) {
-                    spans.push(range);
-                }
-            }
-        }
-        if spans.len() > before {
-            result.push(*concept);
-        }
+    let mut found = Vec::new();
+    // Apart, so no phrase forms across the title and the description.
+    concepts_in(prefix(title, 512), &mut found);
+    concepts_in(prefix(description.unwrap_or(""), 4096), &mut found);
+    found.sort_unstable();
+    found.dedup();
+    found.into_iter().map(|i| &CONCEPTS[i]).collect()
+}
+
+/// The concept a catalog keyword or label stands for: the most telling one it
+/// names. Unlike prose, a keyword can also be a [`Concept::tags`] word.
+pub(crate) fn label_concept(name: &str) -> Option<&'static Concept> {
+    static TAGS: OnceLock<Phrases> = OnceLock::new();
+    let normalized = normalize_text(name);
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    let tag = longest(TAGS.get_or_init(|| index(|c| c.tags)), &words);
+    if let Some(tag) = tag.filter(|p| p.words.len() == words.len()) {
+        return Some(&CONCEPTS[tag.concept]);
     }
-    result
+    text_concepts(name, None)
+        .into_iter()
+        .reduce(|best, c| if c.weight > best.weight { c } else { best })
+}
+
+/// Changes with the words and weights of the curated subjects: themes saved
+/// with another version may be out of date.
+pub fn subjects_version() -> u64 {
+    static VERSION: OnceLock<u64> = OnceLock::new();
+    *VERSION.get_or_init(|| {
+        CONCEPTS
+            .iter()
+            .flat_map(|c| [c.key, c.words, c.tags])
+            .fold(0, |v, s| v.rotate_left(7) ^ crate::matching::fnv64(s))
+    })
+}
+
+/// The curated concept with this theme key.
+pub(crate) fn concept_of_key(key: &str) -> Option<&'static Concept> {
+    static KEYS: OnceLock<HashMap<&'static str, &'static Concept>> = OnceLock::new();
+    KEYS.get_or_init(|| CONCEPTS.iter().map(|c| (c.key, c)).collect())
+        .get(key)
+        .copied()
 }
 
 /// The seed's themes from its Wikidata facets plus the word list, strongest
@@ -735,7 +377,7 @@ pub(crate) fn seed_themes(
         if let Some(c) = concept_by_qid().get(f.qid.as_str()) {
             add(
                 c.key.to_owned(),
-                CONCEPT_WEIGHT,
+                CONCEPT_WEIGHT * c.weight,
                 c.qids.iter().map(|q| (*q).to_owned()).collect(),
             );
             continue;
@@ -757,7 +399,7 @@ pub(crate) fn seed_themes(
     for c in text_concepts(title, description) {
         add(
             c.key.to_owned(),
-            TEXT_CONCEPT_WEIGHT,
+            TEXT_CONCEPT_WEIGHT * c.weight,
             c.qids.iter().map(|q| (*q).to_owned()).collect(),
         );
     }
@@ -768,12 +410,11 @@ pub(crate) fn seed_themes(
 /// Adds a seed theme or strengthens the one with the same key.
 fn push_theme(by_key: &mut Vec<SeedTheme>, key: String, weight: f32, qids: Vec<String>) {
     if let Some(t) = by_key.iter_mut().find(|t| t.key == key) {
-        // A subject visible in the story as well as in the catalog is
-        // more central than a background classification. Reward once.
-        t.weight = if weight == TEXT_CONCEPT_WEIGHT && t.weight == CONCEPT_WEIGHT {
-            1.35
-        } else {
-            t.weight.max(weight)
+        t.weight = match concept_of_key(&t.key).map(|c| c.weight) {
+            // A subject visible in the story as well as in the catalog is
+            // more central than a background classification. Reward once.
+            Some(w) if weight < t.weight && t.weight <= CONCEPT_WEIGHT * w => CENTRAL * w,
+            _ => t.weight.max(weight),
         };
         for q in qids {
             if !t.qids.contains(&q) {
@@ -829,8 +470,8 @@ pub(crate) fn keyword_theme(id: u64, name: &str) -> Option<(String, f32)> {
     if lower.is_empty() || GENERIC_KEYWORDS.contains(&lower) {
         return None;
     }
-    if let Some(c) = text_concepts(name, None).into_iter().next() {
-        return Some((c.key.to_owned(), CONCEPT_WEIGHT));
+    if let Some(c) = label_concept(name) {
+        return Some((c.key.to_owned(), CONCEPT_WEIGHT * c.weight));
     }
     if is_generic(lower, false) {
         return None;
@@ -865,7 +506,7 @@ pub(crate) fn seed_themes_from_keywords<'a>(
         push_theme(
             &mut by_key,
             c.key.to_owned(),
-            TEXT_CONCEPT_WEIGHT,
+            TEXT_CONCEPT_WEIGHT * c.weight,
             Vec::new(),
         );
     }
@@ -924,7 +565,7 @@ pub(crate) fn profile_keys(facets: &[Facet]) -> HashSet<String> {
 
 /// Wikidata ids of a theme key: a concept's ids, or the key itself.
 pub(crate) fn qids_of_key(key: &str) -> Vec<String> {
-    CONCEPTS.iter().find(|c| c.key == key).map_or_else(
+    concept_of_key(key).map_or_else(
         || vec![key.to_owned()],
         |c| c.qids.iter().map(|q| (*q).to_owned()).collect(),
     )
@@ -983,10 +624,62 @@ mod tests {
                 assert!(q.starts_with('Q') && q[1..].bytes().all(|b| b.is_ascii_digit()));
                 assert!(seen.insert(*q), "{q} listed twice");
             }
-            for w in c.words {
-                assert_eq!(*w, w.to_lowercase(), "{w} must be lowercase");
+            assert!((0.4..=1.0).contains(&c.weight), "{}", c.key);
+        }
+    }
+
+    #[test]
+    fn every_phrase_is_clean_and_belongs_to_one_concept() {
+        let mut seen = HashMap::new();
+        for c in CONCEPTS {
+            assert!(!c.words.is_empty() && is_concept_key(c.key), "{}", c.key);
+            for p in c.words.split(", ").chain(c.tags.split(", ")) {
+                if p.is_empty() {
+                    continue;
+                }
+                assert_eq!(normalize_text(p).trim(), p, "{}: written as matched", c.key);
+                let other = seen.insert(p, c.key);
+                assert!(other.is_none(), "{p}: {other:?} and {}", c.key);
             }
         }
+        let keys: HashSet<&str> = CONCEPTS.iter().map(|c| c.key).collect();
+        assert_eq!(keys.len(), CONCEPTS.len());
+    }
+
+    #[test]
+    fn ambiguous_words_count_only_as_a_whole_keyword() {
+        let key = |name: &str| label_concept(name).map(|c| c.key);
+        assert_eq!(key("dreams"), Some("dreams"));
+        assert_eq!(key("knight"), Some("medieval-warfare"));
+        assert_eq!(key("frontier"), Some("frontier"));
+        for prose in [
+            "She dreams of a better life.",
+            "The Dark Side of the Knight",
+            "Robin Hood",
+            "The final frontier",
+        ] {
+            assert!(text_concepts(prose, None).is_empty(), "{prose}");
+        }
+    }
+
+    #[test]
+    fn the_longest_phrase_wins() {
+        let keys =
+            |d: &str| -> Vec<&str> { text_concepts("", Some(d)).iter().map(|c| c.key).collect() };
+        assert_eq!(keys("A corrupt cop hides."), ["police-corruption"]);
+        assert_eq!(keys("A cop hides."), ["police"]);
+        assert_eq!(keys("The suicide bomber."), ["terrorism"]);
+        // Plurals of words written in the singular.
+        assert_eq!(keys("Two witches and three lawyers."), ["lawyer", "witch"]);
+    }
+
+    #[test]
+    fn a_keyword_stands_for_its_most_telling_subject() {
+        // "police" is a detail, "serial killer" the point.
+        assert_eq!(
+            label_concept("police hunting a serial killer").map(|c| c.key),
+            Some("serial-killer")
+        );
     }
 
     #[test]
@@ -1058,13 +751,13 @@ mod tests {
             text_concepts(t, Some(d)).iter().map(|c| c.key).collect()
         };
         assert_eq!(
-            keys("Abraham Lincoln: Vampire Hunter", "A president hunts."),
+            keys("Abraham Lincoln: Vampire Hunter", "A tall man hunts."),
             ["vampire"]
         );
         assert_eq!(
             keys(
                 "Untitled",
-                "A scientist builds a Time-Machine and goes back in time."
+                "A loner builds a Time-Machine and goes back in time."
             ),
             ["time-travel"]
         );
@@ -1102,7 +795,7 @@ mod tests {
 
     #[test]
     fn text_only_seed_still_gets_concepts() {
-        let themes = seed_themes(&[], "Night Shift", Some("A nurse discovers zombies."));
+        let themes = seed_themes(&[], "Night Shift", Some("A widowed man discovers zombies."));
         assert_eq!(themes.len(), 1);
         assert_eq!(themes[0].key, "zombie");
         assert!((themes[0].weight - TEXT_CONCEPT_WEIGHT).abs() < 1e-6);
@@ -1155,18 +848,13 @@ mod tests {
             Some("vampire")
         );
         assert_eq!(
-            keyword_theme(2, "lighthouse keeper")
-                .map(|t| t.0)
-                .as_deref(),
+            keyword_theme(2, "red balloon").map(|t| t.0).as_deref(),
             Some("kw:2")
         );
         assert_eq!(keyword_theme(3, "duringcreditsstinger"), None);
         assert_eq!(keyword_theme(4, "based on novel or book"), None);
-        let seed = seed_themes_from_keywords(
-            [(1, "vampire hunter"), (2, "lighthouse keeper")],
-            "Night",
-            None,
-        );
+        let seed =
+            seed_themes_from_keywords([(1, "vampire hunter"), (2, "red balloon")], "Night", None);
         assert_eq!(seed[0].key, "vampire");
         assert!(qids_of_key("vampire").contains(&"Q2137852".to_owned()));
         assert_eq!(qids_of_key("Q5"), ["Q5"]);

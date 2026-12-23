@@ -4,6 +4,7 @@
 //! shows, "murder" hardly does. TMDB also tags moods ("hopeful", "intense")
 //! and places; those say little about what a title is like.
 
+use crate::concepts::Concept;
 use crate::themes;
 use phoenix_tmdb::{Keyword, Kind};
 use std::collections::{HashMap, HashSet};
@@ -18,13 +19,14 @@ const COMMON: u32 = 4_000;
 pub(super) struct Weighing {
     /// Rarity stops counting here, so an odd tag can't decide.
     max: f32,
-    /// How much more a curated subject (vampires, a heist) counts.
+    /// How much more a curated subject (vampires, a heist) counts at most.
     subject: f32,
 }
 
 impl Weighing {
-    fn emphasis(self, concept: Option<&String>) -> f32 {
-        if concept.is_some() { self.subject } else { 1.0 }
+    /// Subjects that are often a detail (a dog, the police) gain less.
+    fn emphasis(self, concept: Option<&Concept>) -> f32 {
+        1.0 + concept.map_or(0.0, |c| (self.subject - 1.0) * c.weight)
     }
 }
 
@@ -42,7 +44,13 @@ pub(super) const FAVOURITES: Weighing = Weighing {
 /// Weight of a seed keyword whose number of titles isn't known.
 const UNKNOWN_WEIGHT: f32 = 4.0;
 /// A related keyword ("vampire hunter" for "vampire") against the same one.
+/// Less for subjects that are often a detail, by their weight.
 const RELATED: f32 = 0.5;
+/// One about a close subject ("con artist" for "heist") against the same one.
+const CLOSE: f32 = 0.25;
+/// Weight taken as unshared in every comparison, about two subjects: with only
+/// a few keywords to go by, sharing one of them is no proof of being alike.
+const DOUBT: f32 = 20.0;
 
 /// How a title was made or released, not what it is like.
 const PRODUCTION: &[&str] = &[
@@ -205,13 +213,16 @@ const PLACES: &[&str] = &[
     "usa",
 ];
 
+/// On every other film: says where the story is from, not what it is.
+const FROM_A_BOOK: &str = "based on novel or book";
+
 /// What kind of tag a keyword is: 0 for production, little for moods, half
 /// for places, 1 for everything that describes the title.
 pub(super) fn relevance(name: &str) -> f32 {
     let name = name.trim().to_lowercase();
     if name.is_empty() || PRODUCTION.contains(&name.as_str()) {
         0.0
-    } else if MOODS.binary_search(&name.as_str()).is_ok() {
+    } else if name == FROM_A_BOOK || MOODS.binary_search(&name.as_str()).is_ok() {
         0.3
     } else if PLACES.contains(&name.as_str()) || name.contains(", ") {
         0.5
@@ -256,7 +267,7 @@ pub(super) fn finds_candidates(titles: u32) -> bool {
 pub(super) struct SeedKeywords {
     kind: Kind,
     /// Keyword id → weight and the curated theme it belongs to.
-    weights: HashMap<u64, (f32, Option<String>)>,
+    weights: HashMap<u64, (f32, Option<&'static Concept>)>,
     by: Weighing,
     norm: f32,
 }
@@ -269,14 +280,14 @@ impl SeedKeywords {
         titles: &HashMap<u64, u32>,
         by: Weighing,
     ) -> Self {
-        let weights: HashMap<u64, (f32, Option<String>)> = keywords
+        let weights: HashMap<u64, (f32, Option<&'static Concept>)> = keywords
             .iter()
             .filter_map(|k| {
                 let rare = titles
                     .get(&k.id)
                     .map_or(UNKNOWN_WEIGHT, |n| rarity(kind, *n, by.max));
                 let theme = concept(k);
-                let w = relevance(&k.name) * rare * by.emphasis(theme.as_ref());
+                let w = relevance(&k.name) * rare * by.emphasis(theme);
                 (w > 0.0).then_some((k.id, (w, theme)))
             })
             .collect();
@@ -294,47 +305,57 @@ impl SeedKeywords {
         self.weights.get(&id).map_or(0.0, |(w, _)| *w)
     }
 
-    /// How alike `keywords` are to the seed's: 0 for nothing shared, 1 for
-    /// the same set. Titles with long keyword lists don't win by length.
+    /// How much of the seed the keywords of added weight `found` stand for, 0
+    /// to 1.
+    pub(super) fn share(&self, found: f32) -> f32 {
+        if self.norm > 0.0 {
+            (found / self.norm).min(1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// How alike `keywords` are to the seed's: 0 for nothing shared, near 1
+    /// for the same long list. Titles with long keyword lists don't win by length.
     pub(super) fn fit(&self, keywords: &[Keyword]) -> f32 {
         let mut ids = HashSet::new();
         let mut concepts = HashSet::new();
+        let mut families = HashSet::new();
         let mut own = Vec::with_capacity(keywords.len());
         for k in keywords {
             if ids.insert(k.id) {
                 let theme = concept(k);
-                let more = self.by.emphasis(theme.as_ref());
+                let more = self.by.emphasis(theme);
                 own.push(self.weights.get(&k.id).map_or_else(
                     || relevance(&k.name) * rarity(self.kind, 30, self.by.max) * more,
                     |(w, _)| *w,
                 ));
-                concepts.extend(theme);
+                concepts.extend(theme.map(|c| c.key));
+                families.extend(theme.map(|c| c.family));
             }
         }
         let shared = sum(self.weights.iter().filter_map(|(id, (w, theme))| {
             if ids.contains(id) {
                 Some(*w)
             } else {
-                theme
-                    .as_ref()
-                    .filter(|t| concepts.contains(*t))
-                    .map(|_| w * RELATED)
+                let theme = theme.as_ref()?;
+                if concepts.contains(theme.key) {
+                    Some(w * theme.weight * RELATED)
+                } else {
+                    families
+                        .contains(theme.family)
+                        .then_some(w * theme.weight * CLOSE)
+                }
             }
         }));
-        let norm = (self.norm * sum(own.into_iter())).sqrt();
-        if norm > 0.0 {
-            (shared / norm).min(1.0)
-        } else {
-            0.0
-        }
+        let norm = ((self.norm + DOUBT) * (sum(own.into_iter()) + DOUBT)).sqrt();
+        (shared / norm).min(1.0)
     }
 }
 
 /// The curated theme a keyword belongs to.
-fn concept(k: &Keyword) -> Option<String> {
-    themes::keyword_theme(k.id, &k.name)
-        .map(|(key, _)| key)
-        .filter(|key| themes::is_concept_key(key))
+fn concept(k: &Keyword) -> Option<&'static Concept> {
+    themes::keyword_theme(k.id, &k.name).and_then(|(key, _)| themes::concept_of_key(&key))
 }
 
 /// Adds up in a fixed order: maps iterate in random order, and a float sum in
@@ -370,7 +391,7 @@ mod tests {
         let mood = s.fit(&[kw(3, "hopeful"), kw(9, "lighthouse")]);
         assert!(rare > 1.5 * common, "{rare} {common}");
         assert!(common > mood && mood > 0.0, "{common} {mood}");
-        assert!((s.fit(&seed) - 1.0).abs() < 1e-4);
+        assert!(s.fit(&seed) > rare && s.fit(&seed) < 1.0);
         assert!(s.fit(&[]).abs() < f32::EPSILON);
     }
 
@@ -403,17 +424,42 @@ mod tests {
     fn the_known_subject_outweighs_odd_tags() {
         let seed = [
             kw(1, "vampire"),
-            kw(2, "twins"),
+            kw(2, "lake house"),
             kw(3, "cousin"),
             kw(4, "salvation"),
         ];
         let titles = HashMap::from([(1, 450), (2, 150), (3, 40), (4, 6)]);
         let vampires = [kw(1, "vampire"), kw(8, "castle")];
-        let twins = [kw(2, "twins"), kw(8, "castle")];
+        let lakes = [kw(2, "lake house"), kw(8, "castle")];
         let s = SeedKeywords::new(Kind::Movie, &seed, &titles, ONE_TITLE);
-        assert!(s.fit(&vampires) > 1.2 * s.fit(&twins));
+        assert!(s.fit(&vampires) > 1.1 * s.fit(&lakes));
         let plain = SeedKeywords::new(Kind::Movie, &seed, &titles, FAVOURITES);
-        assert!(plain.fit(&vampires) < plain.fit(&twins));
+        assert!(plain.fit(&vampires) < plain.fit(&lakes));
+    }
+
+    #[test]
+    fn one_shared_keyword_proves_less_than_several() {
+        let seed: Vec<Keyword> = (1..=8).map(|i| kw(i, &format!("subject {i}"))).collect();
+        let titles = (1..=8).map(|i| (i, 100)).collect();
+        let s = SeedKeywords::new(Kind::Tv, &seed, &titles, ONE_TITLE);
+        // Its only keyword, against three of six.
+        let sparse = s.fit(&seed[..1]);
+        let mut rich = seed[1..4].to_vec();
+        rich.extend((20..23).map(|i| kw(i, &format!("other {i}"))));
+        assert!(s.fit(&rich) > 1.7 * sparse, "{} {sparse}", s.fit(&rich));
+    }
+
+    #[test]
+    fn a_close_subject_counts_a_little() {
+        let seed = [kw(1, "heist")];
+        let s = SeedKeywords::new(Kind::Movie, &seed, &HashMap::from([(1, 300)]), ONE_TITLE);
+        let related = s.fit(&[kw(2, "bank robbery")]);
+        let close = s.fit(&[kw(3, "con artist")]);
+        let other = s.fit(&[kw(4, "lighthouse keeper")]);
+        assert!(
+            related > close && close > other,
+            "{related} {close} {other}"
+        );
     }
 
     #[test]
@@ -426,6 +472,7 @@ mod tests {
             kw(4, "boston, massachusetts"),
             kw(3, "heist"),
             kw(5, "based on young adult novel"),
+            kw(6, "based on novel or book"),
         ];
         assert_eq!(searchable(&list), [3, 4, 5]);
         assert!(finds_candidates(200) && !finds_candidates(9_000));

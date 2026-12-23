@@ -14,6 +14,7 @@
 
 mod cache;
 mod cinemeta;
+mod concepts;
 mod discover;
 pub mod matching;
 pub mod new_episodes;
@@ -33,7 +34,7 @@ pub use similar::{
     SimilarPreferences, TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets,
     genre_weight, same_franchise,
 };
-pub use themes::is_concept_key;
+pub use themes::{is_concept_key, subjects_version};
 pub use tmdb::SubjectFacts;
 
 use cache::{HostCooldown, ResponseCache};

@@ -9,8 +9,9 @@ use super::{Details, LIST_TTL, TmdbProvider, kind_of};
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
 use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
-    FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS, SimilarPreferences, TmdbFit,
-    franchise_stem,
+    Evidence, FROM_COLLECTION, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS,
+    MAKER_LIKENESS, SimilarPreferences, TmdbFit, fame, franchise_stem, genre_weight, quality,
+    shared_genres,
 };
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
@@ -24,7 +25,7 @@ const PERSON_TITLES: usize = 15;
 /// Hits taken from the franchise search.
 const TITLE_TAKE: usize = 10;
 /// Candidates hydrated per seed (the best by a cheap pre-score).
-const MAX_CANDIDATES: usize = 72;
+const MAX_CANDIDATES: usize = 60;
 /// How long building a pool may take before ranking what arrived.
 const BUILD_BUDGET: Duration = Duration::from_secs(5);
 /// How much of that the searches may take; the rest is for looking up what
@@ -60,6 +61,9 @@ struct SeedSearch<'a> {
     language: Option<&'a str>,
     keywords: &'a [Keyword],
     overview: Option<&'a str>,
+    year: Option<u16>,
+    /// US age rating.
+    certification: Option<String>,
 }
 
 impl<'a> SeedSearch<'a> {
@@ -86,6 +90,8 @@ impl<'a> SeedSearch<'a> {
                 language: d.original_language.as_deref(),
                 keywords: d.keyword_list(),
                 overview: d.overview.as_deref(),
+                year: map::year(d.release_date.as_deref()),
+                certification: d.release_dates.as_ref().and_then(|r| r.us_certification()),
             },
             Details::Tv(d) => Self {
                 kind: Kind::Tv,
@@ -95,10 +101,48 @@ impl<'a> SeedSearch<'a> {
                 language: d.original_language.as_deref(),
                 keywords: d.keyword_list(),
                 overview: d.overview.as_deref(),
+                year: map::year(d.first_air_date.as_deref()),
+                certification: d.content_ratings.as_ref().and_then(|r| r.us_rating()),
             },
         }
     }
 }
+
+/// How much a TMDB genre tells. The ones for shows that combine two
+/// ("Sci-Fi & Fantasy") still are one.
+fn weight_of_genre(kind: Kind, id: u32) -> f32 {
+    let keys = genres::phoenix_keys(kind, id);
+    let sum: f32 = keys.iter().map(|k| genre_weight(&k.to_lowercase())).sum();
+    #[allow(clippy::cast_precision_loss)] // one or two
+    if keys.is_empty() {
+        0.5
+    } else {
+        sum / keys.len() as f32
+    }
+}
+
+/// How alike two titles are by TMDB genre, 0 to 1.
+fn genre_fit(kind: Kind, a: &[u32], b: &[u32]) -> f32 {
+    let (mut shared, mut all) = (0.0, 0.0);
+    for (i, g) in a.iter().enumerate() {
+        if !a[..i].contains(g) {
+            let w = weight_of_genre(kind, *g);
+            all += w;
+            shared += if b.contains(g) { w } else { 0.0 };
+        }
+    }
+    for (i, g) in b.iter().enumerate() {
+        if !b[..i].contains(g) && !a.contains(g) {
+            all += weight_of_genre(kind, *g);
+        }
+    }
+    shared_genres(shared, all)
+}
+
+const ANIMATION: u32 = 16;
+const DOCUMENTARY: u32 = 99;
+/// Family, and Kids for shows.
+const FAMILY: [u32; 2] = [10751, 10762];
 
 /// One answered candidate search.
 #[derive(Default)]
@@ -122,24 +166,56 @@ struct Found {
     plot: f32,
 }
 
-/// Cheap score to choose which candidates to hydrate.
-fn prescore(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
-    let mut s = 0.0;
-    for (flag, w) in [(FROM_TITLE, 1.5), (FROM_PERSON, 0.5), (FROM_TMDB_RECS, 3.0)] {
-        if f.flags & flag != 0 {
-            s += w;
-        }
-    }
+/// Cheap score of a title for one of the viewer's favourites.
+fn taste_score(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
     let row_genres: HashSet<u32> = f.row.genre_ids.iter().copied().collect();
     let union = seed_genres.union(&row_genres).count().max(1);
     #[allow(clippy::cast_precision_loss)] // small counts
-    {
-        s += 3.6 * seed_genres.intersection(&row_genres).count() as f64 / union as f64;
-        s += 0.07 * (1.0 + f64::from(f.row.vote_count.unwrap_or(0))).ln();
-        s -= 0.002 * f.rank as f64;
+    let genres = seed_genres.intersection(&row_genres).count() as f64 / union as f64;
+    #[allow(clippy::cast_precision_loss)] // at most 20
+    let place = f.rank as f64;
+    3.6 * genres + 0.07 * (1.0 + f64::from(f.row.vote_count.unwrap_or(0))).ln() - 0.002 * place
+        + f64::from(f.keywords)
+}
+
+/// Score to choose which candidates to look up: the final one, as far as a
+/// list row tells.
+fn prescore(f: &Found, seed: &SeedSearch<'_>, seed_keywords: &SeedKeywords) -> f32 {
+    let mut likeness = 0.6 * seed_keywords.share(f.keywords).sqrt() + 1.8 * f.plot;
+    for (flag, more) in [
+        (FROM_PERSON, MAKER_LIKENESS),
+        (FROM_COLLECTION, 1.0),
+        (FROM_TITLE, 0.2),
+        (FROM_TMDB_RECS, 0.6),
+    ] {
+        if f.flags & flag != 0 {
+            likeness += more;
+        }
     }
-    s += f64::from(f.keywords) + 5.0 * f64::from(f.plot);
-    s
+    let row = &f.row;
+    let votes = f64::from(row.vote_count.unwrap_or(0));
+    let differs = |ids: &[u32]| {
+        ids.iter().any(|g| seed.genres.contains(g)) != ids.iter().any(|g| row.genre_ids.contains(g))
+    };
+    Evidence {
+        genres: genre_fit(f.kind, &seed.genres, &row.genre_ids),
+        likeness,
+        fame: fame(votes),
+        quality: quality(row.vote_average, votes),
+        same_language: row.original_language.as_deref() == seed.language,
+        years: (
+            seed.year,
+            map::year(
+                row.release_date
+                    .as_deref()
+                    .or(row.first_air_date.as_deref()),
+            ),
+        ),
+        animation_mismatch: differs(&[ANIMATION]),
+        documentary_mismatch: differs(&[DOCUMENTARY]),
+        family_mismatch: differs(&FAMILY),
+    }
+    .score(0.8)
 }
 
 /// Minimum reserved slots inside [`MAX_CANDIDATES`] for each specialized
@@ -151,15 +227,13 @@ const SOURCE_QUOTA: usize = 8;
 /// interleaving, keeping the selected list ordered by descending [`prescore`]
 /// so the strongest multi-source hits hydrate first within `BUILD_BUDGET`.
 fn select_for_hydration(
-    mut candidates: Vec<Found>,
-    seed_genres: &HashSet<u32>,
+    candidates: Vec<Found>,
+    score: impl Fn(&Found) -> f32,
     limit: usize,
 ) -> Vec<Found> {
-    candidates.sort_by(|a, b| {
-        prescore(b, seed_genres)
-            .total_cmp(&prescore(a, seed_genres))
-            .then_with(|| a.row.id.cmp(&b.row.id))
-    });
+    let mut scored: Vec<(f32, Found)> = candidates.into_iter().map(|c| (score(&c), c)).collect();
+    scored.sort_by(|(a, x), (b, y)| b.total_cmp(a).then_with(|| x.row.id.cmp(&y.row.id)));
+    let candidates: Vec<Found> = scored.into_iter().map(|(_, c)| c).collect();
     if candidates.len() <= limit {
         return candidates;
     }
@@ -319,7 +393,7 @@ impl TmdbProvider {
             let genres: HashSet<u32> = genres.into_iter().collect();
             let mut scored: Vec<(u64, f64)> = found
                 .into_iter()
-                .map(|(id, f)| (id, prescore(&f, &genres)))
+                .map(|(id, f)| (id, taste_score(&f, &genres)))
                 .collect();
             scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             for (id, s) in &scored {
@@ -459,7 +533,9 @@ impl TmdbProvider {
         let pool = match pools.get(&key) {
             Some(p) => p,
             None => {
-                let (pool, complete) = self.build_pool::<T>(kind, imdb.trim(), local_only).await?;
+                let (pool, complete) = self
+                    .build_pool::<T>(kind, imdb.trim(), exclude, local_only)
+                    .await?;
                 let pool = Arc::new(pool);
                 if !local_only && !pool.entries.is_empty() {
                     pools.put(
@@ -474,12 +550,14 @@ impl TmdbProvider {
         Ok(rank_pool(&pool, exclude, limit, preferences))
     }
 
-    /// Gathers, hydrates and describes the candidates for one seed.
+    /// Gathers, hydrates and describes the candidates for one seed. Titles of
+    /// `exclude` that are known not to be shown aren't looked up.
     #[allow(clippy::too_many_lines)]
     async fn build_pool<T: FromDetails + Send + 'static>(
         self: &Arc<Self>,
         kind: ContentKind,
         imdb: &str,
+        exclude: &HashSet<String>,
         local_only: bool,
     ) -> Result<(SimilarPool<T>, bool), CatalogError> {
         let started = tokio::time::Instant::now();
@@ -576,7 +654,7 @@ impl TmdbProvider {
                     .map(|c| c.parts)
                     .unwrap_or_default();
                 Hits {
-                    flag: FROM_TITLE,
+                    flag: FROM_TITLE | FROM_COLLECTION,
                     rows,
                     ..Hits::default()
                 }
@@ -642,6 +720,7 @@ impl TmdbProvider {
         let seed_keywords = SeedKeywords::new(k, search.keywords, &titles, keywords::ONE_TITLE);
 
         // Merge by TMDB id.
+        let hidden = self.seen_ids(k, exclude);
         let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
         for Hits {
             flag,
@@ -658,7 +737,7 @@ impl TmdbProvider {
                     continue;
                 }
                 let Some(rk) = row.kind_or(k) else { continue };
-                if rk != k || row.id == seed_id {
+                if rk != k || row.id == seed_id || hidden.contains(&row.id) {
                     continue;
                 }
                 let entry = found.entry((rk, row.id)).or_insert_with(|| Found {
@@ -678,7 +757,11 @@ impl TmdbProvider {
         let mut found: Vec<Found> = found.into_values().collect();
         let plots: Vec<Plot> = found
             .iter()
-            .map(|f| Plot::new(f.row.overview.as_deref().unwrap_or_default()))
+            .map(|f| {
+                let name = f.row.title.as_deref().or(f.row.name.as_deref());
+                let plot = f.row.overview.as_deref().unwrap_or_default();
+                Plot::new(&format!("{}. {plot}", name.unwrap_or_default()))
+            })
             .collect();
         let index = PlotIndex::new([&seed.plot], &plots);
         for (f, plot) in found.iter_mut().zip(&plots) {
@@ -687,8 +770,11 @@ impl TmdbProvider {
 
         // Hydrate the most promising candidates within the budget using fair
         // source interleaving so no single high-vote source starves the others.
-        let seed_genres: HashSet<u32> = search.genres.iter().copied().collect();
-        let ranked = select_for_hydration(found, &seed_genres, MAX_CANDIDATES);
+        let ranked = select_for_hydration(
+            found,
+            |f| prescore(f, &search, &seed_keywords),
+            MAX_CANDIDATES,
+        );
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();
         let (details, hydrated) = self.hydrate(&ids, Some(started + BUILD_BUDGET)).await;
         let complete = hydrated && all_answered;
@@ -711,10 +797,16 @@ impl TmdbProvider {
                     themes,
                     facets_known: true,
                     tmdb: Some(TmdbFit {
+                        genres: genre_fit(k, &search.genres, &own.genres),
                         keywords: seed_keywords.fit(own.keywords),
                         same_language: own.language == search.language,
                         same_collection: search.collection.is_some()
                             && own.collection == search.collection,
+                        same_certification: search
+                            .certification
+                            .as_ref()
+                            .zip(own.certification.as_ref())
+                            .map(|(a, b)| a == b),
                     }),
                     item: T::from_details(d)?,
                 })

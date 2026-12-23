@@ -799,7 +799,7 @@ pub(crate) fn prefetch(ctx: Ctx, ids: Vec<String>, kind: &'static str) {
             return;
         }
         let (known, _) = ctx.store.lookup(&ids);
-        let mut concepts: Vec<&'static themes::Concept> = Vec::new();
+        let mut concepts: Vec<&'static crate::concepts::Concept> = Vec::new();
         for f in known.values().flatten() {
             if let Some(c) = themes::concept_of_qid(&f.qid)
                 && !concepts.iter().any(|k| k.key == c.key)
