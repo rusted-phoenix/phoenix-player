@@ -185,6 +185,129 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickThemePsychic => 'Psychic powers';
 
   @override
+  String get pickThemeMagic => 'Magic';
+
+  @override
+  String get pickThemeFrontier => 'The Wild West';
+
+  @override
+  String get pickThemeEpicFantasy => 'Epic fantasy';
+
+  @override
+  String get pickThemeAristocracy => 'High society';
+
+  @override
+  String get pickThemeNoir => 'Film noir';
+
+  @override
+  String get pickThemeWw1 => 'World War I';
+
+  @override
+  String get pickThemeWw2 => 'World War II';
+
+  @override
+  String get pickThemeVietnamWar => 'The Vietnam War';
+
+  @override
+  String get pickThemeCivilWar => 'Civil war';
+
+  @override
+  String get pickThemeColdWar => 'The Cold War';
+
+  @override
+  String get pickThemeMusic => 'Music';
+
+  @override
+  String get pickThemeHitman => 'Hitmen';
+
+  @override
+  String get pickThemeFairyTale => 'Fairy tales';
+
+  @override
+  String get pickThemePoliceCorruption => 'Corrupt cops';
+
+  @override
+  String get pickThemeExpedition => 'Expeditions';
+
+  @override
+  String get pickThemeSports => 'Sports';
+
+  @override
+  String get pickThemeOccult => 'The occult';
+
+  @override
+  String get pickThemeJournalism => 'Journalism';
+
+  @override
+  String get pickThemeForensics => 'Forensics';
+
+  @override
+  String get pickThemeChristmas => 'Christmas';
+
+  @override
+  String get pickThemeFilmmaking => 'Filmmaking';
+
+  @override
+  String get pickThemeAncientWorld => 'The ancient world';
+
+  @override
+  String get pickThemeDeadlyGame => 'Deadly games';
+
+  @override
+  String get pickThemeTimeLoop => 'Time loops';
+
+  @override
+  String get pickThemeCircus => 'The circus';
+
+  @override
+  String get pickThemeConArtist => 'Con artists';
+
+  @override
+  String get pickThemeOutbreak => 'Deadly outbreaks';
+
+  @override
+  String get pickThemeCooking => 'Cooking';
+
+  @override
+  String get pickThemeColdCase => 'Cold cases';
+
+  @override
+  String get pickThemeSamurai => 'Samurai';
+
+  @override
+  String get pickThemeViking => 'Vikings';
+
+  @override
+  String get pickThemeVigilante => 'Vigilantes';
+
+  @override
+  String get pickThemeBodySwap => 'Body swaps';
+
+  @override
+  String get pickThemeMagician => 'Magicians';
+
+  @override
+  String get pickThemeVideoGame => 'Video games';
+
+  @override
+  String get pickThemeRacing => 'Racing';
+
+  @override
+  String get pickThemeRoadTrip => 'Road trips';
+
+  @override
+  String get pickThemeDance => 'Dance';
+
+  @override
+  String get pickThemeTheatre => 'Theater';
+
+  @override
+  String get pickThemeFashion => 'Fashion';
+
+  @override
+  String get pickThemeCollege => 'College life';
+
+  @override
   String get commandLineStream => 'Command-line stream';
 
   @override

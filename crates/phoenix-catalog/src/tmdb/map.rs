@@ -169,9 +169,16 @@ fn theme_keys(
     title: &str,
     overview: Option<&str>,
 ) -> Vec<String> {
-    let mut keys = themes::keyword_keys(keywords.iter().map(|k| (k.id, k.name.as_str())));
-    keys.extend(themes::text_keys(title, overview));
-    themes::sorted(keys)
+    let keywords = keywords.iter().map(|k| (k.id, k.name.as_str()));
+    themes::sorted(themes::taste_keys(keywords, title, overview))
+}
+
+/// [`story`] of a title.
+pub(super) fn story_of(d: &Details) -> Plot {
+    match d {
+        Details::Movie(d) => story(&d.title, &d.tagline, d.keyword_list(), &d.overview),
+        Details::Tv(d) => story(&d.name, &d.tagline, d.keyword_list(), &d.overview),
+    }
 }
 
 /// What tells what a title is like in words: its name, slogan, the keywords

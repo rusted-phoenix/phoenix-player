@@ -4,8 +4,8 @@
 //! (personal Home picks) so genre lift, role deduplication, franchise stems,
 //! theme specificity, and format guards stay consistent across every surface.
 
-use crate::similar::{TitleProfile, franchise_stem, genre_weight, same_franchise};
-use crate::themes::is_concept_key;
+use crate::similar::{TitleProfile, franchise_stem, genre_weight, same_franchise, shared_genres};
+use crate::themes::is_strong_subject;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -99,7 +99,7 @@ impl NormalizedTitle {
         let themes = unique(p.themes.iter().map(|t| t.trim().to_owned()).collect());
         let mut theme_hashes: Vec<(u64, f32)> = themes
             .iter()
-            .map(|t| (fnv64(t), if is_concept_key(t) { 1.0 } else { 0.5 }))
+            .map(|t| (fnv64(t), if is_strong_subject(t) { 1.0 } else { 0.5 }))
             .collect();
         theme_hashes.sort_unstable_by_key(|(h, _)| *h);
         Self {
@@ -230,11 +230,18 @@ fn for_each_shared_u64(a: &[u64], b: &[u64], mut f: impl FnMut(u64)) {
     }
 }
 
+/// Added to what both titles' themes weigh: one theme in common proves little
+/// when there are hardly any to compare.
+const THEME_DOUBT: f32 = 2.0;
+
 /// Pure pairwise feature comparison between two [`NormalizedTitle`]s.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PairMatch {
     /// Weighted Jaccard genre overlap in `0.0..=1.0`.
     pub genre_overlap: f32,
+    /// The same, but sharing a single broad genre says little however much of
+    /// the two it is, `0.0..1.0`.
+    pub genre_evidence: f32,
     /// Number of shared directors/creators.
     pub shared_makers: usize,
     /// Number of shared writers (excluding people already counted as makers).
@@ -327,8 +334,9 @@ fn shared_weighted_u64(a: &[(u64, f32)], b: &[(u64, f32)]) -> f32 {
 /// Computes the exact feature overlap between two [`NormalizedTitle`]s.
 pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
     let overlap = shared_weighted_u64(&a.genre_hashes, &b.genre_hashes);
+    let all_genres = a.genre_mass + b.genre_mass - overlap;
     let genre_overlap = if overlap > 0.0 {
-        overlap / (a.genre_mass + b.genre_mass - overlap)
+        overlap / all_genres
     } else {
         0.0
     };
@@ -337,17 +345,14 @@ pub fn match_titles(a: &NormalizedTitle, b: &NormalizedTitle) -> PairMatch {
     let shared_cast = shared_count_u64(&a.cast_hashes, &b.cast_hashes);
     let shared_themes = shared_weighted_u64(&a.theme_hashes, &b.theme_hashes);
     let theme_fit = a.theme_mass.zip(b.theme_mass).map(|(ma, mb)| {
-        let norm = (ma * mb).sqrt();
-        if norm > 0.0 {
-            (shared_themes / norm).min(1.0)
-        } else {
-            0.0
-        }
+        let norm = ((ma + THEME_DOUBT) * (mb + THEME_DOUBT)).sqrt();
+        (shared_themes / norm).min(1.0)
     });
     let shared_countries = shared_count_u64(&a.country_hashes, &b.country_hashes);
     let franchise = genre_overlap > 0.0 && same_franchise(&a.stem, &b.stem);
     PairMatch {
         genre_overlap,
+        genre_evidence: shared_genres(overlap, all_genres),
         shared_makers,
         shared_writers,
         shared_cast,
@@ -389,13 +394,13 @@ mod tests {
         a.directors = vec!["Jean-Pierre Jeunet".into(), "봉준호".into()];
         a.writers = vec!["Jean-Pierre Jeunet".into(), "Guillaume Laurant".into()];
         a.cast = vec!["Audrey Tautou".into()];
-        a.themes = vec!["coming-of-age".into(), "Q12345".into()];
+        a.themes = vec!["fairy-tale".into(), "Q12345".into()];
 
         let mut b = profile("Delicatessen", &["Comedy", "Sci-Fi"]);
         b.directors = vec!["  jean-pierre jeunet ".into()];
         b.writers = vec!["Jean-Pierre Jeunet".into(), "Guillaume Laurant".into()];
         b.cast = vec!["AUDREY TAUTOU".into()];
-        b.themes = vec!["coming-of-age".into(), "Q12345".into()];
+        b.themes = vec!["fairy-tale".into(), "Q12345".into()];
 
         let na = NormalizedTitle::from_profile(&a);
         let nb = NormalizedTitle::from_profile(&b);
@@ -445,7 +450,13 @@ mod tests {
         let common = themed("C", &["kw:2"]).weigh_themes(&weights);
         let fit = |o: &NormalizedTitle| match_titles(&seed, o).theme_fit.unwrap_or_default();
         assert!(fit(&rare) > 1.5 * fit(&common));
-        assert!((fit(&seed) - 1.0).abs() < 1e-5);
+        // Even the same two subjects prove little; many in common prove a lot.
+        assert!(fit(&seed) > fit(&rare) && fit(&seed) < 0.5);
+        let many: Vec<String> = (10..30).map(|i| format!("kw:{i}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let weights = many.iter().map(|t| ((*t).to_owned(), 1.0)).collect();
+        let long = themed("D", &many).weigh_themes(&weights);
+        assert!(match_titles(&long, &long).theme_fit.unwrap_or_default() > 0.9);
         // Unweighed titles (Cinemeta) keep counting themes by kind.
         let plain = themed("A", &["kw:1", "kw:2"]);
         assert_eq!(match_titles(&plain, &plain).theme_fit, None);

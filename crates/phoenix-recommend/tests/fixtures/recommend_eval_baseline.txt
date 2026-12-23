@@ -12,7 +12,7 @@ tmdb movie space-fan: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.987 franchise-pai
 tmdb movie heist-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 [g1] Because you watched Glass Vault
    2. tt9100104 [g2] Because you watched Six Locks
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 [g2] With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9300034 Crime · Drama
@@ -35,7 +35,7 @@ tmdb movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-pa
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9100902 Because you watched Second Spring
+   4. tt9100902 From Ines Valo
    5. tt9300026 Romance
    6. tt9300019 Romance
    7. tt9300047 Romance
@@ -49,12 +49,12 @@ tmdb movie war-history: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-p
    4. tt9100105 Drama
    5. tt9100001 Drama
    6. tt9100802 Drama
-   7. tt9300032 Drama
-   8. tt9100201 Drama
+   7. tt9100201 Drama
+   8. tt9100302 Drama
    9. tt9300056 Drama
-  10. tt9100302 Drama
+  10. tt9300011 Drama
 tmdb movie family-animation: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 30
-   1. tt9100504 [g2] Based on The Clockwork Fox and Pip and the Moon Kite
+   1. tt9100504 [g2] Because you watched The Clockwork Fox
    2. tt9101003 [g1] Family · Fantasy
    3. tt9101001 Fantasy · Adventure
    4. tt9300057 Comedy
@@ -66,7 +66,7 @@ tmdb movie family-animation: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franch
   10. tt9100301 Comedy
 tmdb show crime-series-binge: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 13
    1. tt9200017 [g2] Because you watched Precinct Nine
-   2. tt9200003 [g2] Because you watched Precinct Nine
+   2. tt9200003 [g2] Crime · Drama
    3. tt9200004 [g1] Crime · Drama
    4. tt9200018 [g1] Crime · Thriller
    5. tt9200019 Drama
@@ -79,7 +79,7 @@ tmdb show nordic-noir: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.619 franchise-pa
    1. tt9200017 Because you liked Precinct Nine
    2. tt9200005 [g2] From Sigrid Ahl
    3. tt9200002 Because you liked Precinct Nine
-   4. tt9200003 Because you liked Precinct Nine
+   4. tt9200003 Crime · Drama
    5. tt9200019 Drama
    6. tt9200018 [g1] Crime
    7. tt9200011 Drama
@@ -87,7 +87,7 @@ tmdb show nordic-noir: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.619 franchise-pa
    9. tt9200021 Drama
   10. tt9200016 Drama
 tmdb show sitcom: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 1
-   1. tt9200008 [g2] Because you watched Office Hours
+   1. tt9200008 [g2] Comedy
 tmdb show fantasy-series: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 11
    1. tt9200010 [g2] Fantasy · Drama
    2. tt9200019 Drama
@@ -108,15 +108,15 @@ tmdb movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.688 fra
    6. tt9100004 Because you watched Starfall
    7. tt9300047 Romance
    8. tt9100003 [g1] space
-   9. tt9100304 [g1] Because you watched Paper Hearts
+   9. tt9100304 [g1] Romance · Comedy
   10. tt9100006 space
 tmdb movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.254 franchise-pairs 0 negatives10 0 picks 30
-   1. tt9100008 Because you watched Titan Force
-   2. tt9100104 Because you watched Night Warden
+   1. tt9100008 Action
+   2. tt9100104 Action
    3. tt9100704 [g1] From Max Rourke
    4. tt9300057 Comedy
    5. tt9300017 Action
-   6. tt9100101 Because you watched Silent Witness Seoul
+   6. tt9100101 Crime · Thriller
    7. tt9100004 Sci-Fi · Adventure
    8. tt9300022 Comedy
    9. tt9300038 Action
@@ -146,7 +146,7 @@ tmdb movie favorites-only: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.920 franchis
 tmdb movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.640 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 Because you watched Glass Vault
    2. tt9100103 [g2] Because you watched Glass Vault
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 [g1] With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9100104 heist
@@ -161,8 +161,8 @@ tmdb movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franch
    4. tt9100003 space
    5. tt9100006 space
    6. tt9100004 space
-   7. tt9100008 space
-   8. tt9100007 Because you watched Signal Nine
+   7. tt9100007 Because you watched Signal Nine
+   8. tt9100008 space
    9. tt9100701 Sci-Fi
   10. tt9300007 Drama
 legacy movie space-fan: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.987 franchise-pairs 0 negatives10 1 picks 30
@@ -179,7 +179,7 @@ legacy movie space-fan: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.987 franchise-p
 legacy movie heist-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 [g1] Because you watched Glass Vault
    2. tt9100104 [g2] Because you watched Six Locks
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 [g2] With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9300034 Crime · Drama
@@ -202,7 +202,7 @@ legacy movie romcom-fan: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.815 franchise-
    1. tt9100903 [g1] From Lucy Fenn
    2. tt9100304 [g2] Because you watched Summer in Lisbon
    3. tt9100305 [g2] Because you watched Second Spring
-   4. tt9100902 Because you watched Second Spring
+   4. tt9100902 From Ines Valo
    5. tt9300026 Romance
    6. tt9300019 Romance
    7. tt9300040 Romance
@@ -213,15 +213,15 @@ legacy movie war-history: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise
    1. tt9100402 [g2] Because you watched Iron Winter
    2. tt9100405 [g1] War
    3. tt9300007 Drama
-   4. tt9100105 Drama
-   5. tt9100001 Drama
+   4. tt9100001 Drama
+   5. tt9100105 Drama
    6. tt9300030 Drama
-   7. tt9300032 Drama
-   8. tt9100201 Drama
-   9. tt9100302 Drama
+   7. tt9100201 Drama
+   8. tt9100302 Drama
+   9. tt9300053 Drama
   10. tt9300028 Drama
 legacy movie family-animation: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 30
-   1. tt9100504 [g2] Based on The Clockwork Fox and Pip and the Moon Kite
+   1. tt9100504 [g2] Because you watched The Clockwork Fox
    2. tt9101003 [g1] Family · Fantasy
    3. tt9101001 Fantasy · Adventure
    4. tt9300057 Comedy
@@ -233,7 +233,7 @@ legacy movie family-animation: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 fran
   10. tt9100301 Comedy
 legacy show crime-series-binge: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 13
    1. tt9200017 [g2] Because you watched Precinct Nine
-   2. tt9200003 [g2] Because you watched Precinct Nine
+   2. tt9200003 [g2] Crime · Drama
    3. tt9200004 [g1] Crime · Drama
    4. tt9200018 [g1] Crime
    5. tt9200019 Drama
@@ -246,7 +246,7 @@ legacy show nordic-noir: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.619 franchise-
    1. tt9200017 Because you liked Precinct Nine
    2. tt9200005 [g2] From Sigrid Ahl
    3. tt9200002 Because you liked Precinct Nine
-   4. tt9200003 Because you liked Precinct Nine
+   4. tt9200003 Crime · Drama
    5. tt9200019 Drama
    6. tt9200018 [g1] Crime
    7. tt9200009 Drama
@@ -254,7 +254,7 @@ legacy show nordic-noir: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.619 franchise-
    9. tt9200021 Drama
   10. tt9200016 Drama
 legacy show sitcom: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 1
-   1. tt9200008 [g2] Because you watched Office Hours
+   1. tt9200008 [g2] Comedy
 legacy show fantasy-series: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 franchise-pairs 0 negatives10 0 picks 11
    1. tt9200010 [g2] Fantasy · Drama
    2. tt9200019 Drama
@@ -275,19 +275,19 @@ legacy movie mixed-space-romance: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.688 f
    6. tt9100004 Because you watched Starfall
    7. tt9300047 Romance
    8. tt9100003 [g1] space
-   9. tt9100304 [g1] Because you watched Paper Hearts
+   9. tt9100304 [g1] Romance · Comedy
   10. tt9100006 space
-legacy movie niche-amid-blockbusters: hit10 1 recall20 0.500 rr 0.100 ndcg10 0.254 franchise-pairs 0 negatives10 0 picks 30
-   1. tt9100008 Because you watched Titan Force
-   2. tt9100104 Because you watched Night Warden
+legacy movie niche-amid-blockbusters: hit10 1 recall20 1.000 rr 0.111 ndcg10 0.260 franchise-pairs 0 negatives10 0 picks 30
+   1. tt9100008 Action
+   2. tt9100104 Action
    3. tt9100704 [g1] From Max Rourke
    4. tt9300057 Comedy
    5. tt9300017 Action
-   6. tt9100101 Because you watched Silent Witness Seoul
+   6. tt9100101 Crime · Thriller
    7. tt9100004 Sci-Fi · Adventure
    8. tt9300022 Comedy
-   9. tt9300059 Action
-  10. tt9100802 [g2] Thriller
+   9. tt9100802 [g2] Thriller
+  10. tt9300059 Action
 legacy movie brand-new: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 franchise-pairs 1 negatives10 0 picks 30
    1. tt9100002 [g2] Because you watched Starfall
    2. tt9100008 Because you watched Starfall
@@ -313,7 +313,7 @@ legacy movie favorites-only: hit10 1 recall20 1.000 rr 1.000 ndcg10 0.920 franch
 legacy movie abandoned-blockbusters: hit10 1 recall20 1.000 rr 0.500 ndcg10 0.640 franchise-pairs 0 negatives10 0 picks 30
    1. tt9100106 Because you watched Glass Vault
    2. tt9100103 [g2] Because you watched Glass Vault
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 [g1] With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9100104 heist
@@ -328,8 +328,8 @@ legacy movie series-to-movies: hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 fran
    4. tt9100003 space
    5. tt9100006 space
    6. tt9100004 space
-   7. tt9100008 space
-   8. tt9100007 Because you watched Signal Nine
+   7. tt9100007 Because you watched Signal Nine
+   8. tt9100008 space
    9. tt9100701 Sci-Fi
   10. tt9300007 Drama
 
@@ -337,6 +337,6 @@ macro averages (Dev split)
 tmdb all       n 16 hit10 1.000 recall20 0.969 mrr 0.756 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
 tmdb movie     n 12 hit10 1.000 recall20 0.958 mrr 0.717 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
 tmdb show      n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000
-legacy all     n 16 hit10 1.000 recall20 0.969 mrr 0.756 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
-legacy movie   n 12 hit10 1.000 recall20 0.958 mrr 0.717 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
+legacy all     n 16 hit10 1.000 recall20 1.000 mrr 0.757 ndcg10 0.833 franchise-pairs 0.125 negatives10 0.125
+legacy movie   n 12 hit10 1.000 recall20 1.000 mrr 0.718 ndcg10 0.809 franchise-pairs 0.167 negatives10 0.167
 legacy show    n  4 hit10 1.000 recall20 1.000 mrr 0.875 ndcg10 0.905 franchise-pairs 0.000 negatives10 0.000

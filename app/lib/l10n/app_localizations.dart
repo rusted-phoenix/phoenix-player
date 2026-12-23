@@ -434,6 +434,252 @@ abstract class AppLocalizations {
   /// **'Psychic powers'**
   String get pickThemePsychic;
 
+  /// No description provided for @pickThemeMagic.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic'**
+  String get pickThemeMagic;
+
+  /// No description provided for @pickThemeFrontier.
+  ///
+  /// In en, this message translates to:
+  /// **'The Wild West'**
+  String get pickThemeFrontier;
+
+  /// No description provided for @pickThemeEpicFantasy.
+  ///
+  /// In en, this message translates to:
+  /// **'Epic fantasy'**
+  String get pickThemeEpicFantasy;
+
+  /// No description provided for @pickThemeAristocracy.
+  ///
+  /// In en, this message translates to:
+  /// **'High society'**
+  String get pickThemeAristocracy;
+
+  /// No description provided for @pickThemeNoir.
+  ///
+  /// In en, this message translates to:
+  /// **'Film noir'**
+  String get pickThemeNoir;
+
+  /// No description provided for @pickThemeWw1.
+  ///
+  /// In en, this message translates to:
+  /// **'World War I'**
+  String get pickThemeWw1;
+
+  /// No description provided for @pickThemeWw2.
+  ///
+  /// In en, this message translates to:
+  /// **'World War II'**
+  String get pickThemeWw2;
+
+  /// No description provided for @pickThemeVietnamWar.
+  ///
+  /// In en, this message translates to:
+  /// **'The Vietnam War'**
+  String get pickThemeVietnamWar;
+
+  /// No description provided for @pickThemeCivilWar.
+  ///
+  /// In en, this message translates to:
+  /// **'Civil war'**
+  String get pickThemeCivilWar;
+
+  /// No description provided for @pickThemeColdWar.
+  ///
+  /// In en, this message translates to:
+  /// **'The Cold War'**
+  String get pickThemeColdWar;
+
+  /// No description provided for @pickThemeMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get pickThemeMusic;
+
+  /// No description provided for @pickThemeHitman.
+  ///
+  /// In en, this message translates to:
+  /// **'Hitmen'**
+  String get pickThemeHitman;
+
+  /// No description provided for @pickThemeFairyTale.
+  ///
+  /// In en, this message translates to:
+  /// **'Fairy tales'**
+  String get pickThemeFairyTale;
+
+  /// No description provided for @pickThemePoliceCorruption.
+  ///
+  /// In en, this message translates to:
+  /// **'Corrupt cops'**
+  String get pickThemePoliceCorruption;
+
+  /// No description provided for @pickThemeExpedition.
+  ///
+  /// In en, this message translates to:
+  /// **'Expeditions'**
+  String get pickThemeExpedition;
+
+  /// No description provided for @pickThemeSports.
+  ///
+  /// In en, this message translates to:
+  /// **'Sports'**
+  String get pickThemeSports;
+
+  /// No description provided for @pickThemeOccult.
+  ///
+  /// In en, this message translates to:
+  /// **'The occult'**
+  String get pickThemeOccult;
+
+  /// No description provided for @pickThemeJournalism.
+  ///
+  /// In en, this message translates to:
+  /// **'Journalism'**
+  String get pickThemeJournalism;
+
+  /// No description provided for @pickThemeForensics.
+  ///
+  /// In en, this message translates to:
+  /// **'Forensics'**
+  String get pickThemeForensics;
+
+  /// No description provided for @pickThemeChristmas.
+  ///
+  /// In en, this message translates to:
+  /// **'Christmas'**
+  String get pickThemeChristmas;
+
+  /// No description provided for @pickThemeFilmmaking.
+  ///
+  /// In en, this message translates to:
+  /// **'Filmmaking'**
+  String get pickThemeFilmmaking;
+
+  /// No description provided for @pickThemeAncientWorld.
+  ///
+  /// In en, this message translates to:
+  /// **'The ancient world'**
+  String get pickThemeAncientWorld;
+
+  /// No description provided for @pickThemeDeadlyGame.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadly games'**
+  String get pickThemeDeadlyGame;
+
+  /// No description provided for @pickThemeTimeLoop.
+  ///
+  /// In en, this message translates to:
+  /// **'Time loops'**
+  String get pickThemeTimeLoop;
+
+  /// No description provided for @pickThemeCircus.
+  ///
+  /// In en, this message translates to:
+  /// **'The circus'**
+  String get pickThemeCircus;
+
+  /// No description provided for @pickThemeConArtist.
+  ///
+  /// In en, this message translates to:
+  /// **'Con artists'**
+  String get pickThemeConArtist;
+
+  /// No description provided for @pickThemeOutbreak.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadly outbreaks'**
+  String get pickThemeOutbreak;
+
+  /// No description provided for @pickThemeCooking.
+  ///
+  /// In en, this message translates to:
+  /// **'Cooking'**
+  String get pickThemeCooking;
+
+  /// No description provided for @pickThemeColdCase.
+  ///
+  /// In en, this message translates to:
+  /// **'Cold cases'**
+  String get pickThemeColdCase;
+
+  /// No description provided for @pickThemeSamurai.
+  ///
+  /// In en, this message translates to:
+  /// **'Samurai'**
+  String get pickThemeSamurai;
+
+  /// No description provided for @pickThemeViking.
+  ///
+  /// In en, this message translates to:
+  /// **'Vikings'**
+  String get pickThemeViking;
+
+  /// No description provided for @pickThemeVigilante.
+  ///
+  /// In en, this message translates to:
+  /// **'Vigilantes'**
+  String get pickThemeVigilante;
+
+  /// No description provided for @pickThemeBodySwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Body swaps'**
+  String get pickThemeBodySwap;
+
+  /// No description provided for @pickThemeMagician.
+  ///
+  /// In en, this message translates to:
+  /// **'Magicians'**
+  String get pickThemeMagician;
+
+  /// No description provided for @pickThemeVideoGame.
+  ///
+  /// In en, this message translates to:
+  /// **'Video games'**
+  String get pickThemeVideoGame;
+
+  /// No description provided for @pickThemeRacing.
+  ///
+  /// In en, this message translates to:
+  /// **'Racing'**
+  String get pickThemeRacing;
+
+  /// No description provided for @pickThemeRoadTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Road trips'**
+  String get pickThemeRoadTrip;
+
+  /// No description provided for @pickThemeDance.
+  ///
+  /// In en, this message translates to:
+  /// **'Dance'**
+  String get pickThemeDance;
+
+  /// No description provided for @pickThemeTheatre.
+  ///
+  /// In en, this message translates to:
+  /// **'Theater'**
+  String get pickThemeTheatre;
+
+  /// No description provided for @pickThemeFashion.
+  ///
+  /// In en, this message translates to:
+  /// **'Fashion'**
+  String get pickThemeFashion;
+
+  /// No description provided for @pickThemeCollege.
+  ///
+  /// In en, this message translates to:
+  /// **'College life'**
+  String get pickThemeCollege;
+
   /// Title of a stream started with --play and no --title
   ///
   /// In en, this message translates to:

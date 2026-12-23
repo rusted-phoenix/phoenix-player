@@ -31,10 +31,11 @@ pub use cinemeta::DEFAULT_CATALOG_BASE;
 pub use discover::{DiscoverSource, ProfiledTitle, Title};
 pub use matching::{NormalizedTitle, PairMatch, match_titles, normalize_key, shared_keys};
 pub use similar::{
-    SimilarPreferences, TitleProfile, franchise_stem, genre_similarity, genre_similarity_sets,
-    genre_weight, same_franchise,
+    Evidence, MAKER_LIKENESS, SERIES_LIKENESS, SimilarPreferences, TitleProfile, fame,
+    franchise_stem, genre_similarity, genre_similarity_sets, genre_weight, likeness,
+    same_franchise,
 };
-pub use themes::{is_concept_key, subjects_version};
+pub use themes::{has_caption, is_strong_subject, subjects_version};
 pub use tmdb::SubjectFacts;
 
 use cache::{HostCooldown, ResponseCache};

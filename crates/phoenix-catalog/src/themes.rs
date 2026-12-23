@@ -342,15 +342,20 @@ pub(crate) fn label_concept(name: &str) -> Option<&'static Concept> {
         .reduce(|best, c| if c.weight > best.weight { c } else { best })
 }
 
-/// Changes with the words and weights of the curated subjects: themes saved
-/// with another version may be out of date.
+/// Changes with the curated subjects and how a title gets its theme keys:
+/// themes saved with another version are out of date.
 pub fn subjects_version() -> u64 {
+    /// Raise when [`taste_keys`] picks other keys from the same subjects.
+    const KEYS: u64 = 1;
     static VERSION: OnceLock<u64> = OnceLock::new();
     *VERSION.get_or_init(|| {
-        CONCEPTS
-            .iter()
-            .flat_map(|c| [c.key, c.words, c.tags])
-            .fold(0, |v, s| v.rotate_left(7) ^ crate::matching::fnv64(s))
+        CONCEPTS.iter().fold(KEYS, |v, c| {
+            [c.key, c.words, c.tags]
+                .iter()
+                .fold(v ^ u64::from(c.weight.to_bits()), |v, s| {
+                    v.rotate_left(7) ^ crate::matching::fnv64(s)
+                })
+        })
     })
 }
 
@@ -479,14 +484,34 @@ pub(crate) fn keyword_theme(id: u64, name: &str) -> Option<(String, f32)> {
     Some((format!("{KEYWORD_PREFIX}{id}"), OTHER_SUBJECT_WEIGHT))
 }
 
-/// Theme keys of a title's TMDB keywords.
-pub(crate) fn keyword_keys<'a>(
+/// Subjects that say what a title is about wherever they turn up. The others
+/// are mostly a detail (a friendship, the police).
+const STRONG_SUBJECT: f32 = 1.0;
+
+/// Theme keys of a title from its TMDB keywords, name and plot, to learn a
+/// taste from: every telling keyword itself, so the same one says more than
+/// one close to it, and the strong subjects they or the words stand for.
+pub(crate) fn taste_keys<'a>(
     keywords: impl IntoIterator<Item = (u64, &'a str)>,
+    title: &str,
+    description: Option<&str>,
 ) -> HashSet<String> {
-    keywords
+    let strong = |c: &&Concept| c.weight >= STRONG_SUBJECT;
+    let mut keys: HashSet<String> = text_concepts(title, description)
         .into_iter()
-        .filter_map(|(id, name)| keyword_theme(id, name).map(|(k, _)| k))
-        .collect()
+        .filter(strong)
+        .map(|c| c.key.to_owned())
+        .collect();
+    for (id, name) in keywords {
+        let Some((key, _)) = keyword_theme(id, name) else {
+            continue;
+        };
+        keys.insert(format!("{KEYWORD_PREFIX}{id}"));
+        if concept_of_key(&key).as_ref().is_some_and(strong) {
+            keys.insert(key);
+        }
+    }
+    keys
 }
 
 /// The seed's themes from its TMDB keywords plus the word list, strongest
@@ -573,9 +598,116 @@ pub(crate) fn qids_of_key(key: &str) -> Vec<String> {
 
 /// Whether a theme key is a curated concept (vs. a niche Wikidata id or a
 /// niche TMDB keyword, `kw:<id>`).
-pub fn is_concept_key(key: &str) -> bool {
+pub(crate) fn is_concept_key(key: &str) -> bool {
     !(key.starts_with(KEYWORD_PREFIX)
         || (key.starts_with('Q') && key[1..].bytes().all(|b| b.is_ascii_digit())))
+}
+
+/// Whether a theme key stands for a subject that says what a title is about
+/// wherever it turns up ([`STRONG_SUBJECT`]), such as vampires or a heist.
+/// A friendship or a place is no reason to recommend anything.
+pub fn is_strong_subject(key: &str) -> bool {
+    concept_of_key(key).is_some_and(|c| c.weight >= STRONG_SUBJECT)
+}
+
+/// Subjects a pick may name as its reason; the app has a caption for each.
+/// Illness, abuse, addiction, orientation, belief and the like are left out on
+/// purpose: they help to find titles, but others may look at the screen too.
+const CAPTIONED: &[&str] = &[
+    "psychological-thriller",
+    "mind-bending",
+    "revenge",
+    "alien-invasion",
+    "political-conspiracy",
+    "medieval-warfare",
+    "simulated-reality",
+    "space-exploration",
+    "time-dilation",
+    "mythology",
+    "courtroom",
+    "undercover",
+    "missing-person",
+    "vampire",
+    "zombie",
+    "werewolf",
+    "ghost",
+    "possession",
+    "witch",
+    "slasher",
+    "serial-killer",
+    "time-travel",
+    "heist",
+    "space",
+    "aliens",
+    "robots-ai",
+    "cyberpunk",
+    "dystopia",
+    "post-apocalyptic",
+    "superhero",
+    "organized-crime",
+    "drugs",
+    "spy",
+    "prison",
+    "martial-arts",
+    "dinosaur",
+    "kaiju",
+    "shark",
+    "pirate",
+    "disaster",
+    "boxing",
+    "found-footage",
+    "cannibal",
+    "parallel-worlds",
+    "dreams",
+    "coming-of-age",
+    "survival",
+    "psychic",
+    "magic",
+    "frontier",
+    "epic-fantasy",
+    "aristocracy",
+    "noir",
+    "ww1",
+    "ww2",
+    "vietnam-war",
+    "civil-war",
+    "cold-war",
+    "music",
+    "hitman",
+    "fairy-tale",
+    "police-corruption",
+    "expedition",
+    "sports",
+    "occult",
+    "journalism",
+    "forensics",
+    "christmas",
+    "filmmaking",
+    "ancient-world",
+    "deadly-game",
+    "time-loop",
+    "circus",
+    "con-artist",
+    "outbreak",
+    "cooking",
+    "cold-case",
+    "samurai",
+    "viking",
+    "vigilante",
+    "body-swap",
+    "magician",
+    "video-game",
+    "racing",
+    "road-trip",
+    "dance",
+    "theatre",
+    "fashion",
+    "college",
+];
+
+/// Whether a pick may name this subject as its reason.
+pub fn has_caption(key: &str) -> bool {
+    CAPTIONED.contains(&key)
 }
 
 /// Theme keys the word list finds in a title and its plot blurb.
@@ -671,6 +803,39 @@ mod tests {
         assert_eq!(keys("The suicide bomber."), ["terrorism"]);
         // Plurals of words written in the singular.
         assert_eq!(keys("Two witches and three lawyers."), ["lawyer", "witch"]);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_app_has_a_caption_for_every_subject_a_pick_can_name() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/lib/l10n/l10n.dart");
+        let dart = std::fs::read_to_string(path).unwrap();
+        let translated: Vec<&str> = dart
+            .lines()
+            .filter(|l| l.contains("=> l.pickTheme"))
+            .filter_map(|l| l.split('\'').nth(1))
+            .collect();
+        assert_eq!(translated, CAPTIONED);
+        for key in CAPTIONED {
+            assert!(concept_of_key(key).is_some(), "{key}");
+        }
+        for private in ["lgbt", "addiction", "mental-illness", "abuse", "religion"] {
+            assert!(concept_of_key(private).is_some() && !has_caption(private));
+        }
+    }
+
+    #[test]
+    fn a_taste_is_learned_from_exact_keywords_and_strong_subjects() {
+        let keywords = [
+            (1, "vampire hunter"),
+            (2, "friendship"),
+            (3, "lake house"),
+            (4, "aftercreditsstinger"),
+        ];
+        let story = Some("Two friends plan a heist.");
+        let keys = sorted(taste_keys(keywords, "Untitled", story));
+        // "friendship" stays a keyword: it is no reason to like a film.
+        assert_eq!(keys, ["heist", "kw:1", "kw:2", "kw:3", "vampire"]);
     }
 
     #[test]

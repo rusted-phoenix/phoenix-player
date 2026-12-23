@@ -32,7 +32,8 @@ pub use taste::{
 };
 
 use phoenix_catalog::{
-    CatalogClient, DiscoverSource, ProfiledTitle, Title, TitleProfile, franchise_stem,
+    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, Title, TitleProfile,
+    franchise_stem,
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
@@ -1321,12 +1322,18 @@ impl Recommender {
             page: 1,
         }];
         if settings.weights.genres > 0.0 {
+            // With TMDB, looking up titles about the viewer's subjects finds
+            // far better ones than going deeper into what is popular.
+            let deeper = match self.catalog.provider() {
+                MetadataProvider::Tmdb if settings.weights.themes > 0.0 => 0,
+                _ => 2,
+            };
             for (i, g) in taste.discovery_genres(4).into_iter().enumerate() {
                 sources.push(DiscoverSource::Popular {
                     genre: Some(g.clone()),
                     page: 1,
                 });
-                if i < 2 {
+                if i < deeper {
                     sources.push(DiscoverSource::Popular {
                         genre: Some(g),
                         page: 2,
@@ -1386,8 +1393,8 @@ impl Recommender {
         };
         let favourites: Vec<(ContentKind, String)> = if settings.weights.themes > 0.0 {
             taste
-                .liked
-                .iter()
+                .search_order()
+                .into_iter()
                 .map(|l| (l.kind, l.profile.imdb_id.clone()))
                 .collect()
         } else {
@@ -2485,6 +2492,68 @@ mod tests {
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(!saved.contains(&removed) && saved.contains("tt2000001"));
         assert_eq!(*asked.lock().unwrap(), ["tt2000001"]);
+        server.abort();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn new_subjects_in_an_update_refresh_the_saved_library_once() {
+        let (base, asked, server) = meta_server().await;
+        let dir = std::env::temp_dir().join(format!("phoenix-library-sub-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let now = 1_800_000_000;
+        let history: Vec<HistoryEntry> = (1..=6i64)
+            .map(|i| HistoryEntry {
+                imdb_id: format!("tt100000{i}"),
+                kind: ContentKind::Movie,
+                title: format!("Film {i}"),
+                signals: Signals {
+                    watched: true,
+                    last_activity: now - i * 86_400,
+                    ..Default::default()
+                },
+            })
+            .collect();
+        let settings = RecommendSettings::default();
+        let open = async || {
+            let rec = recommender_in(&base, &dir);
+            let picks = rec
+                .for_you_with_settings(ContentKind::Movie, &history, now, 20, vec![], &settings)
+                .await;
+            filled(&rec).await;
+            picks
+        };
+        open().await;
+        // As saved by a version with other subjects.
+        let file = dir.join("library-custom.json");
+        let read = || -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap()
+        };
+        let mut saved = read();
+        saved["subjects_check"] = 1.into();
+        for title in saved["titles"].as_array_mut().unwrap() {
+            title["themes"] = serde_json::json!(["heist"]);
+        }
+        std::fs::write(&file, saved.to_string()).unwrap();
+
+        // What was saved can be used until the new subjects are known.
+        let rec = recommender_in(&base, &dir);
+        let learned = rec
+            .history_profiles(&history, ContentKind::Movie, now, &settings)
+            .await;
+        assert_eq!(learned.len(), 6);
+        assert_eq!(learned[0].1.themes, ["heist"]);
+        open().await;
+        let renewed = read();
+        assert_ne!(renewed["subjects_check"], 1);
+        for title in renewed["titles"].as_array().unwrap() {
+            assert_ne!(title["themes"], serde_json::json!(["heist"]), "{title}");
+        }
+        // Once is enough.
+        asked.lock().unwrap().clear();
+        open().await;
+        assert_eq!(read()["titles"], renewed["titles"]);
+        assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
         server.abort();
         std::fs::remove_dir_all(&dir).ok();
     }

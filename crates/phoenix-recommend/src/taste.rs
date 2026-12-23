@@ -366,6 +366,8 @@ pub struct LikedTitle {
     pub weight: f32,
     /// Whether the user actually watched it or only favorited it.
     pub origin: LikeOrigin,
+    /// The interest it belongs to (index in [`TasteProfile::interests`]).
+    pub(crate) interest: usize,
 }
 
 /// A cluster of related titles. The strongest title represents its genre and
@@ -418,7 +420,7 @@ fn group_interests(
                 };
                 let subject = signals.themes > 0.0
                     && anchor.themes.iter().any(|t| {
-                        phoenix_catalog::is_concept_key(t) && l.profile.themes.contains(t)
+                        phoenix_catalog::is_strong_subject(t) && l.profile.themes.contains(t)
                     });
                 (i, overlap + if subject { 0.55 } else { 0.0 })
             })
@@ -426,9 +428,10 @@ fn group_interests(
         if let Some((i, score)) = best
             && (score >= 0.35 || groups.len() == MAX_INTERESTS)
         {
-            groups[i].push(l);
+            groups[i].push(LikedTitle { interest: i, ..l });
         } else {
-            groups.push(vec![l]);
+            let interest = groups.len();
+            groups.push(vec![LikedTitle { interest, ..l }]);
         }
     }
     let mut interests = Vec::new();
@@ -942,6 +945,7 @@ impl TasteProfile {
                         title,
                         weight: w,
                         origin,
+                        interest: 0,
                     });
                 }
             }
@@ -997,7 +1001,7 @@ impl TasteProfile {
             // the lift for small shares below has to be earned.
             let many_themes = recurring_masses.len() >= MIN_THEME_BACKGROUND;
             for (th, (m, n)) in theme_mass {
-                let factor = if phoenix_catalog::is_concept_key(&th) {
+                let factor = if phoenix_catalog::is_strong_subject(&th) {
                     1.0
                 } else {
                     0.6
@@ -1187,6 +1191,28 @@ impl TasteProfile {
         v.into_iter().take(n).map(|(k, _)| k.clone()).collect()
     }
 
+    /// The liked titles in the order to search for more like them: strongest
+    /// first, but every interest in turn, a large one more often. Otherwise
+    /// the few that can be searched would all come from the largest.
+    pub(crate) fn search_order(&self) -> Vec<&LikedTitle> {
+        let mut turns = vec![0.0_f32; self.interests.len()];
+        let mut order: Vec<(f32, &LikedTitle)> = self
+            .liked
+            .iter()
+            .map(|l| {
+                let Some(turn) = turns.get_mut(l.interest) else {
+                    return (f32::MAX, l);
+                };
+                *turn += 1.0;
+                let size = self.interests[l.interest].weight.max(1e-3);
+                (*turn / size.sqrt(), l)
+            })
+            .collect();
+        // Stable, so equal turns stay strongest first.
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        order.into_iter().map(|(_, l)| l).collect()
+    }
+
     /// Prefer one distinctive genre per established interest, then fill from
     /// the global favorites within the existing page budget.
     pub(crate) fn discovery_genres(&self, n: usize) -> Vec<String> {
@@ -1282,6 +1308,39 @@ mod tests {
             last_activity: NOW - days_ago * D,
             ..Signals::default()
         }
+    }
+
+    #[test]
+    fn every_interest_gets_a_turn_to_search_for_more() {
+        // Thirty favourite crime films, watched more recently than three
+        // favourite musicals.
+        let history: Vec<_> = (0..33)
+            .map(|i| {
+                let (id, genre) = if i < 30 {
+                    (format!("crime{i}"), "Crime")
+                } else {
+                    (format!("musical{i}"), "Music")
+                };
+                (
+                    entry(&id, ContentKind::Movie, sig(true, true, 1 + i)),
+                    prof(&id, &[genre]),
+                )
+            })
+            .collect();
+        let taste = TasteProfile::learn(&history, ContentKind::Movie, NOW);
+        let first = |n: usize| -> Vec<&str> {
+            taste.search_order()[..n]
+                .iter()
+                .map(|l| l.profile.imdb_id.as_str())
+                .collect()
+        };
+        let musicals = first(10)
+            .iter()
+            .filter(|id| id.starts_with("musical"))
+            .count();
+        assert!((2..=3).contains(&musicals), "{:?}", first(10));
+        assert_eq!(first(1), ["crime0"], "the strongest still goes first");
+        assert_eq!(taste.search_order().len(), taste.liked.len());
     }
 
     #[test]

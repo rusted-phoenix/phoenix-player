@@ -185,6 +185,129 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pickThemePsychic => 'Pouvoirs psychiques';
 
   @override
+  String get pickThemeMagic => 'Magie';
+
+  @override
+  String get pickThemeFrontier => 'Le Far West';
+
+  @override
+  String get pickThemeEpicFantasy => 'Fantasy épique';
+
+  @override
+  String get pickThemeAristocracy => 'Haute société';
+
+  @override
+  String get pickThemeNoir => 'Film noir';
+
+  @override
+  String get pickThemeWw1 => 'Première Guerre mondiale';
+
+  @override
+  String get pickThemeWw2 => 'Seconde Guerre mondiale';
+
+  @override
+  String get pickThemeVietnamWar => 'Guerre du Viêt Nam';
+
+  @override
+  String get pickThemeCivilWar => 'Guerre civile';
+
+  @override
+  String get pickThemeColdWar => 'Guerre froide';
+
+  @override
+  String get pickThemeMusic => 'Musique';
+
+  @override
+  String get pickThemeHitman => 'Tueurs à gages';
+
+  @override
+  String get pickThemeFairyTale => 'Contes de fées';
+
+  @override
+  String get pickThemePoliceCorruption => 'Corruption policière';
+
+  @override
+  String get pickThemeExpedition => 'Expéditions';
+
+  @override
+  String get pickThemeSports => 'Sport';
+
+  @override
+  String get pickThemeOccult => 'Occultisme';
+
+  @override
+  String get pickThemeJournalism => 'Journalisme';
+
+  @override
+  String get pickThemeForensics => 'Police scientifique';
+
+  @override
+  String get pickThemeChristmas => 'Noël';
+
+  @override
+  String get pickThemeFilmmaking => 'Le monde du cinéma';
+
+  @override
+  String get pickThemeAncientWorld => 'L’Antiquité';
+
+  @override
+  String get pickThemeDeadlyGame => 'Jeux mortels';
+
+  @override
+  String get pickThemeTimeLoop => 'Boucles temporelles';
+
+  @override
+  String get pickThemeCircus => 'Le cirque';
+
+  @override
+  String get pickThemeConArtist => 'Escrocs';
+
+  @override
+  String get pickThemeOutbreak => 'Épidémies';
+
+  @override
+  String get pickThemeCooking => 'Cuisine';
+
+  @override
+  String get pickThemeColdCase => 'Affaires non résolues';
+
+  @override
+  String get pickThemeSamurai => 'Samouraïs';
+
+  @override
+  String get pickThemeViking => 'Vikings';
+
+  @override
+  String get pickThemeVigilante => 'Justiciers';
+
+  @override
+  String get pickThemeBodySwap => 'Échanges de corps';
+
+  @override
+  String get pickThemeMagician => 'Magiciens';
+
+  @override
+  String get pickThemeVideoGame => 'Jeux vidéo';
+
+  @override
+  String get pickThemeRacing => 'Courses';
+
+  @override
+  String get pickThemeRoadTrip => 'Road trips';
+
+  @override
+  String get pickThemeDance => 'Danse';
+
+  @override
+  String get pickThemeTheatre => 'Théâtre';
+
+  @override
+  String get pickThemeFashion => 'Mode';
+
+  @override
+  String get pickThemeCollege => 'Vie étudiante';
+
+  @override
   String get commandLineStream => 'Flux depuis la ligne de commande';
 
   @override

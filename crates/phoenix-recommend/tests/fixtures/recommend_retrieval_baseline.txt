@@ -1,18 +1,18 @@
-legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.961 negatives10 1 picks 30 requests 17
+legacy movie space-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.963 negatives10 2 picks 30 requests 17
    1. tt9100005 Because you watched Orbit of Silence
    2. tt9100004 From Ilse Varga
    3. tt9100008 Because you watched Starfall
    4. tt9100101 Thriller
    5. tt9100701 Sci-Fi · Adventure
-   6. tt9100801 Thriller · Mystery
-   7. tt9100302 Drama
-   8. tt9100202 Thriller
-   9. tt9300030 Thriller + Drama
-  10. tt9100006 Sci-Fi
+   6. tt9100903 With Mara Quill
+   7. tt9300030 Thriller + Drama
+   8. tt9100801 Thriller · Mystery
+   9. tt9100006 Sci-Fi
+  10. tt9100405 Thriller
 legacy movie heist-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 negatives10 0 picks 30 requests 15
    1. tt9100106 Because you watched Glass Vault
    2. tt9100104 Because you watched Six Locks
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9300034 Crime · Drama
@@ -34,7 +34,7 @@ legacy movie vampire-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg
 legacy movie romcom-fan: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.776 negatives10 0 picks 30 requests 14
    1. tt9100903 From Lucy Fenn
    2. tt9100304 Because you watched Summer in Lisbon
-   3. tt9100902 Because you watched Paper Hearts
+   3. tt9100902 From Ines Valo
    4. tt9100305 Because you watched Second Spring
    5. tt9300026 Romance
    6. tt9300019 Romance
@@ -46,12 +46,12 @@ legacy movie war-history: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg
    1. tt9100402 Because you watched Iron Winter
    2. tt9100405 War
    3. tt9300007 Drama
-   4. tt9100105 Drama
-   5. tt9100001 Drama
+   4. tt9100001 Drama
+   5. tt9100105 Drama
    6. tt9300030 Drama
-   7. tt9300032 Drama
-   8. tt9100201 Drama
-   9. tt9100302 Drama
+   7. tt9100201 Drama
+   8. tt9100302 Drama
+   9. tt9300053 Drama
   10. tt9300028 Drama
 legacy movie family-animation: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 negatives10 0 picks 21 requests 13
    1. tt9100504 Because you watched The Clockwork Fox
@@ -66,31 +66,31 @@ legacy movie family-animation: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000
   10. tt9300015 Comedy
 legacy show crime-series-binge: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.955 negatives10 0 picks 13 requests 11
    1. tt9200017 Because you watched Precinct Nine
-   2. tt9200004 Because you watched Precinct Nine
-   3. tt9200003 Because you watched Precinct Nine
+   2. tt9200004 Crime · Drama
+   3. tt9200003 Crime · Drama
    4. tt9200018 Crime
    5. tt9200019 Drama
    6. tt9200011 Drama
    7. tt9200009 Drama
-   8. tt9200016 Drama
-   9. tt9200021 Drama
-  10. tt9200005 Crime
+   8. tt9200021 Drama
+   9. tt9200016 Drama
+  10. tt9200010 Drama
 legacy show nordic-noir: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.333 ndcg10 0.511 negatives10 0 picks 14 requests 12
    1. tt9200017 Because you liked Precinct Nine
    2. tt9200002 Because you liked Precinct Nine
    3. tt9200005 From Sigrid Ahl
-   4. tt9200003 Because you liked Precinct Nine
+   4. tt9200003 Crime · Drama
    5. tt9200019 Drama
    6. tt9200018 Crime
    7. tt9200009 Drama
    8. tt9200011 Drama
-   9. tt9200016 Drama
-  10. tt9200021 Drama
+   9. tt9200021 Drama
+  10. tt9200016 Drama
 legacy show sitcom: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 negatives10 0 picks 1 requests 10
-   1. tt9200008 Because you watched Office Hours
+   1. tt9200008 Comedy
 legacy show fantasy-series: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 1.000 negatives10 0 picks 11 requests 11
-   1. tt9200010 Because you watched Dragonfall Chronicles
-   2. tt9200021 royalty
+   1. tt9200010 Fantasy · Drama
+   2. tt9200021 Drama
    3. tt9200019 Drama
    4. tt9200001 Drama
    5. tt9200011 Drama
@@ -99,32 +99,32 @@ legacy show fantasy-series: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 nd
    8. tt9200004 Drama
    9. tt9200002 Drama
   10. tt9200020 Drama
-legacy movie mixed-space-romance: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.524 negatives10 0 picks 30 requests 16
+legacy movie mixed-space-romance: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.583 negatives10 0 picks 30 requests 16
    1. tt9100903 From Lucy Fenn
    2. tt9100005 Because you watched Orbit of Silence
-   3. tt9100902 Because you watched Paper Hearts
+   3. tt9100305 Because you watched Second Spring
    4. tt9100008 Because you watched Starfall
-   5. tt9100305 Because you watched Second Spring
-   6. tt9100004 Because you watched Starfall
-   7. tt9100303 Because you watched Paper Hearts
+   5. tt9100303 Because you watched Paper Hearts
+   6. tt9100004 Sci-Fi · Adventure
+   7. tt9100902 Romance · Drama
    8. tt9300007 Drama
    9. tt9300047 Romance
-  10. tt9300019 Romance
+  10. tt9300053 Comedy + Drama
 legacy movie niche-amid-blockbusters: pool-recall 0.500 hit10 0 recall20 0.500 rr 0.091 ndcg10 0.093 negatives10 0 picks 30 requests 19
-   1. tt9100008 Because you watched Titan Force
-   2. tt9100104 Because you watched Night Warden
+   1. tt9100008 Action
+   2. tt9100104 Action
    3. tt9100704 From Max Rourke
    4. tt9300057 Comedy
    5. tt9300017 Action
-   6. tt9100101 Because you watched Silent Witness Seoul
+   6. tt9100101 Crime · Thriller
    7. tt9100004 Sci-Fi · Adventure
    8. tt9300022 Comedy
    9. tt9100007 Sci-Fi + Thriller
   10. tt9300059 Action
 legacy movie brand-new: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 ndcg10 0.830 negatives10 0 picks 30 requests 12
    1. tt9100002 Because you watched Starfall
-   2. tt9100004 Because you watched Starfall
-   3. tt9100008 Because you watched Starfall
+   2. tt9100008 Because you watched Starfall
+   3. tt9100004 Sci-Fi · Adventure
    4. tt9100005 aliens
    5. tt9100701 Sci-Fi · Adventure
    6. tt9300007 Drama
@@ -146,7 +146,7 @@ legacy movie favorites-only: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000 n
 legacy movie abandoned-blockbusters: pool-recall 1.000 hit10 1 recall20 1.000 rr 0.500 ndcg10 0.640 negatives10 0 picks 30 requests 14
    1. tt9100106 Because you watched Glass Vault
    2. tt9100103 Because you watched Glass Vault
-   3. tt9100803 Because you watched Glass Vault
+   3. tt9100803 Crime · Thriller
    4. tt9100105 With Ana Petrov
    5. tt9100801 Crime · Thriller
    6. tt9100104 heist
@@ -164,6 +164,6 @@ legacy movie series-to-movies: pool-recall 1.000 hit10 1 recall20 1.000 rr 1.000
    7. tt9100006 Sci-Fi
    8. tt9100701 Sci-Fi
    9. tt9300007 Drama
-  10. tt9100801 Mystery
+  10. tt9100004 Sci-Fi
 
-macro (Dev, legacy retrieval) n 16 pool-recall 0.969 ndcg10 0.809 requests total 216 max 19
+macro (Dev, legacy retrieval) n 16 pool-recall 0.969 ndcg10 0.812 requests total 216 max 19

@@ -39,7 +39,7 @@ const GENRE_VOTES: u32 = 50;
 /// all of them, the titles looked up and how many each favourite is sure of.
 const TASTE_ANCHORS: usize = 10;
 const TASTE_SEARCHES: usize = 60;
-const TASTE_TITLES: usize = 48;
+const TASTE_TITLES: usize = 80;
 const TASTE_EACH: usize = 2;
 /// Extra lookups in place of titles that turn out to be seen already.
 const TASTE_EXTRA: usize = 48;
@@ -53,6 +53,7 @@ const SEARCHES: usize = 12;
 const STABLE: Duration = Duration::from_secs(7 * 24 * 3600);
 
 /// What a seed offers to search with.
+#[derive(Clone)]
 struct SeedSearch<'a> {
     kind: Kind,
     genres: Vec<u32>,
@@ -166,16 +167,11 @@ struct Found {
     plot: f32,
 }
 
-/// Cheap score of a title for one of the viewer's favourites.
-fn taste_score(f: &Found, seed_genres: &HashSet<u32>) -> f64 {
-    let row_genres: HashSet<u32> = f.row.genre_ids.iter().copied().collect();
-    let union = seed_genres.union(&row_genres).count().max(1);
-    #[allow(clippy::cast_precision_loss)] // small counts
-    let genres = seed_genres.intersection(&row_genres).count() as f64 / union as f64;
-    #[allow(clippy::cast_precision_loss)] // at most 20
-    let place = f.rank as f64;
-    3.6 * genres + 0.07 * (1.0 + f64::from(f.row.vote_count.unwrap_or(0))).ln() - 0.002 * place
-        + f64::from(f.keywords)
+/// What a list row tells in words, to compare before looking the title up.
+fn row_story(row: &ListItem) -> Plot {
+    let name = row.title.as_deref().or(row.name.as_deref());
+    let plot = row.overview.as_deref().unwrap_or_default();
+    Plot::new(&format!("{}. {plot}", name.unwrap_or_default()))
 }
 
 /// Score to choose which candidates to look up: the final one, as far as a
@@ -314,7 +310,18 @@ impl TmdbProvider {
             .flatten()
             .collect();
         liked.sort_by_key(|(i, _)| *i);
-        let liked: Vec<SeedSearch<'_>> = liked.iter().map(|(_, d)| SeedSearch::new(d)).collect();
+        let stories: Vec<Plot> = liked.iter().map(|(_, d)| map::story_of(d)).collect();
+        let liked: Vec<SeedSearch<'_>> = liked
+            .iter()
+            .map(|(_, d)| {
+                let search = SeedSearch::new(d);
+                SeedSearch {
+                    // A series leads to movies of its own genres.
+                    genres: genres::translate(search.kind, k, &search.genres),
+                    ..search
+                }
+            })
+            .collect();
 
         // Keywords several favourites share first, then each one's own in turn.
         let own: Vec<Vec<u64>> = liked
@@ -361,10 +368,21 @@ impl TmdbProvider {
             lists.iter().map(|(id, p)| (*id, p.total_results)).collect();
 
         let known = self.seen_ids(k, seen);
+        // Rows bring their plot, so it can help choose before any lookup.
+        let mut plots: HashMap<u64, Plot> = HashMap::new();
+        for row in lists.values().flat_map(|p| &p.results) {
+            plots.entry(row.id).or_insert_with(|| row_story(row));
+        }
+        let index = PlotIndex::new(&stories, plots.values());
+        // How alike each title is to every favourite, in the order of `liked`.
+        let plots: HashMap<u64, _> = plots
+            .iter()
+            .map(|(id, plot)| (*id, index.scores(plot)))
+            .collect();
         // Per title: how well it fits each favourite, best and second best.
-        let mut best: HashMap<u64, (f64, f64)> = HashMap::new();
+        let mut best: HashMap<u64, (f32, f32)> = HashMap::new();
         let mut order: Vec<Vec<u64>> = Vec::new();
-        for (search, ids) in liked.iter().zip(&own) {
+        for (at, (search, ids)) in liked.iter().zip(&own).enumerate() {
             let weights = SeedKeywords::new(k, search.keywords, &titles, keywords::FAVOURITES);
             let mut found: HashMap<u64, Found> = HashMap::new();
             for id in ids {
@@ -384,16 +402,14 @@ impl TmdbProvider {
                             rank,
                             row: row.clone(),
                             keywords: 0.0,
-                            plot: 0.0,
+                            plot: plots.get(&row.id).map_or(0.0, |scores| scores[at]),
                         })
                         .keywords += weights.weight(*id);
                 }
             }
-            let genres = genres::translate(search.kind, k, &search.genres);
-            let genres: HashSet<u32> = genres.into_iter().collect();
-            let mut scored: Vec<(u64, f64)> = found
+            let mut scored: Vec<(u64, f32)> = found
                 .into_iter()
-                .map(|(id, f)| (id, taste_score(&f, &genres)))
+                .map(|(id, f)| (id, prescore(&f, search, &weights)))
                 .collect();
             scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             for (id, s) in &scored {
@@ -407,9 +423,9 @@ impl TmdbProvider {
             order.push(scored.into_iter().map(|(id, _)| id).collect());
         }
         // Every favourite brings its closest titles, the best overall fill up.
-        let mut overall: Vec<(u64, f64)> = best
+        let mut overall: Vec<(u64, f32)> = best
             .into_iter()
-            .map(|(id, (a, b))| (id, a + 0.5 * b))
+            .map(|(id, (a, b))| (id, a + 0.2 * b))
             .collect();
         overall.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         // Titles about the library's subjects: on several of them, then on the
@@ -755,14 +771,7 @@ impl TmdbProvider {
         }
         // Rows bring their plot, so it can help choose before any lookup.
         let mut found: Vec<Found> = found.into_values().collect();
-        let plots: Vec<Plot> = found
-            .iter()
-            .map(|f| {
-                let name = f.row.title.as_deref().or(f.row.name.as_deref());
-                let plot = f.row.overview.as_deref().unwrap_or_default();
-                Plot::new(&format!("{}. {plot}", name.unwrap_or_default()))
-            })
-            .collect();
+        let plots: Vec<Plot> = found.iter().map(|f| row_story(&f.row)).collect();
         let index = PlotIndex::new([&seed.plot], &plots);
         for (f, plot) in found.iter_mut().zip(&plots) {
             f.plot = index.scores(plot)[0];
