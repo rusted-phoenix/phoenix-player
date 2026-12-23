@@ -922,40 +922,33 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
           ),
         ),
         const SizedBox(height: 10),
-        // Two filters: on a phone each gets its own line.
+        // Two filters that switch on and off; with none on, everything shows.
         Wrap(
-          spacing: 20,
+          spacing: 16,
           runSpacing: 8,
           children: [
             Wrap(
               spacing: 6,
-              runSpacing: 6,
               children: [
-                for (final (kind, label) in [
-                  ('all', l.recHistoryFilterAll),
-                  ('movie', l.recScopeMovies),
-                  ('show', l.recScopeShows),
-                ])
+                for (final (kind, label) in [('movie', l.recScopeMovies), ('show', l.recScopeShows)])
                   _ToggleButton(
                     label: label,
                     selected: _kind == kind,
-                    onPressed: () => _updateFilter(kind: kind),
+                    onPressed: () => _updateFilter(kind: _kind == kind ? 'all' : kind),
                   ),
               ],
             ),
             Wrap(
               spacing: 6,
-              runSpacing: 6,
               children: [
                 for (final (action, label) in [
-                  ('all', l.recHistoryFilterAll),
                   ('pin', l.recHistoryFilterPinned),
                   ('ignore', l.recHistoryFilterIgnored),
                 ])
                   _ToggleButton(
                     label: label,
                     selected: _action == action,
-                    onPressed: () => _updateFilter(action: action),
+                    onPressed: () => _updateFilter(action: _action == action ? 'all' : action),
                   ),
               ],
             ),

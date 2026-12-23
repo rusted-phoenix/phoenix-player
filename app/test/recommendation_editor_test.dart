@@ -1060,13 +1060,46 @@ void main() {
           final title = tester.renderObject<RenderParagraph>(find.text('Title 1'));
           expect(title.constraints.maxWidth, greaterThanOrEqualTo(width / 4), reason: 'room for a film name');
           expect(title.maxLines, 2, reason: 'a long name goes on to a second line');
-          // Kind and choice are two filters: neither breaks in the middle.
+          // Kind and choice are two filters: neither breaks in the middle, and
+          // all but the smallest phones show them on one line.
           double y(String label) => tester.getCenter(inSheet(find.text(label)).first).dy;
           expect(y(l.recScopeMovies), y(l.recScopeShows));
           expect(y(l.recHistoryFilterPinned), y(l.recHistoryFilterIgnored));
+          if (width > 320) expect(y(l.recScopeMovies), y(l.recHistoryFilterPinned));
         });
       }
     }
+
+    testWidgets('the filters switch on and off, none on shows everything', (tester) async {
+      await open(tester);
+      final l = AppLocalizationsEn();
+      Finder on(String label) => inSheet(find.widgetWithText(FilledButton, label));
+      Future<void> tapFilter(String label) async {
+        await tester.tap(inSheet(find.text(label)).first);
+        await tester.pumpAndSettle();
+      }
+
+      expect(inSheet(find.text(l.recHistoryFilterAll)), findsNothing);
+      expect(inSheet(find.byType(FilledButton)), findsNothing, reason: 'red marks a filter that is on');
+      expect(find.text('Title 1'), findsOneWidget);
+      // Every third title is a series.
+      await tapFilter(l.recScopeShows);
+      expect(on(l.recScopeShows), findsOneWidget);
+      expect(find.text('Title 1'), findsNothing);
+      expect(find.text('Title 3'), findsOneWidget);
+      await tapFilter(l.recScopeMovies);
+      expect(on(l.recScopeShows), findsNothing, reason: 'one kind at a time');
+      expect(find.text('Title 1'), findsOneWidget);
+      expect(find.text('Title 3'), findsNothing);
+      // Both filters count together.
+      await tapFilter(l.recHistoryFilterPinned);
+      expect(find.text(l.recHistoryNoMatches), findsOneWidget);
+      await tapFilter(l.recHistoryFilterPinned);
+      await tapFilter(l.recScopeMovies);
+      expect(inSheet(find.byType(FilledButton)), findsNothing);
+      expect(find.text('Title 1'), findsOneWidget);
+      expect(find.text('Title 3'), findsOneWidget);
+    });
 
     testWidgets('Pin and Ignore switch on, over and off', (tester) async {
       final container = await open(tester);
