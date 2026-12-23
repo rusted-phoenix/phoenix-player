@@ -870,6 +870,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
     ];
 
+    assert(sections.length == settingsSectionIcons.length);
     if (widget.openSources && !_openedSources) {
       _openedSources = true;
       final i = sections.indexWhere((s) => s.title == l.settingsSourcesAddons);
@@ -950,6 +951,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     )
                                   // Phones: the same categories, collapsible, one open at a time.
                                   : MobileSettingsSections(
+                                      initiallyOpen: widget.openSources ? _activeSection : null,
                                       topInset: DesktopSubpage.topInsetOf(context),
                                       sections: [
                                         for (var i = 0; i < sections.length; i++)
@@ -1562,6 +1564,7 @@ const settingsSectionIcons = <IconData>[
   Icons.subtitles_outlined,
   Icons.translate_rounded,
   Icons.extension_outlined,
+  Icons.auto_awesome_outlined,
   Icons.person_outline_rounded,
   Icons.swap_vert_rounded,
   Icons.folder_outlined,

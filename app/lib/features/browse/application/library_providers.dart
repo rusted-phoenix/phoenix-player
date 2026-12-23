@@ -133,7 +133,12 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   final BrowseKind kind;
 
   @override
-  BrowseFilterState build() => const BrowseFilterState();
+  BrowseFilterState build() {
+    // TMDB and Cinemeta offer different genres; one the new source doesn't
+    // know would name a list it doesn't filter.
+    ref.listen(usesTmdbProvider, (_, _) => setGenre(null));
+    return const BrowseFilterState();
+  }
 
   void setKeywords(String v) => state = state.copyWith(keywords: v);
   void setSort(SortBy v) => state = state.copyWith(sort: v);

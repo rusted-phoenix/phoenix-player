@@ -10,6 +10,7 @@ import 'package:phoenix/app/app.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/sources/presentation/sources_section.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
@@ -17,9 +18,11 @@ import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_media_card.dart';
+import 'package:phoenix/ui/desktop/desktop_settings_screen.dart' show settingsSectionIcons;
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart' show DesktopShowDetailsScreen;
 import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
+import 'package:phoenix/ui/desktop/window_chrome.dart' show debugDesktopHostOverride;
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
@@ -492,6 +495,36 @@ void main() {
           // The open section has focus, so moving on starts from there.
           expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-3');
         }
+        await _finish(tester);
+      });
+    }
+
+    testWidgets('/settings?section=sources unfolds Sources & addons on phones', (tester) async {
+      debugDesktopHostOverride = false;
+      addTearDown(() => debugDesktopHostOverride = null);
+      final router = await _pumpApp(tester, UiMode.mobile, extra: settingsOverrides());
+      unawaited(router.push('/settings?section=sources'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SourcesSettingsSection), findsOneWidget);
+      await _finish(tester);
+    });
+
+    for (final mode in [UiMode.tv, UiMode.desktop]) {
+      testWidgets('every Settings section has its own icon ($mode)', (tester) async {
+        debugTvUiOverride = mode == UiMode.tv;
+        final router = await _pumpApp(tester, mode, extra: settingsOverrides());
+        unawaited(router.push('/settings'));
+        await tester.pumpAndSettle();
+        // Listed in the same row as the section's name.
+        IconData? iconOf(String title) {
+          final row = find.ancestor(of: find.text(title).first, matching: find.byType(Row)).first;
+          return tester.widget<Icon>(find.descendant(of: row, matching: find.byType(Icon)).first).icon;
+        }
+
+        expect(iconOf('Sources & addons'), Icons.extension_outlined);
+        expect(iconOf('Accounts'), Icons.person_outline_rounded);
+        expect(iconOf('About'), Icons.info_outline_rounded);
+        expect(settingsSectionIcons.toSet(), hasLength(10));
         await _finish(tester);
       });
     }

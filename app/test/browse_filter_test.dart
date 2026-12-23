@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/l10n/app_localizations_de.dart';
 import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/src/rust/api/types.dart';
@@ -63,6 +65,25 @@ void main() {
     });
   });
 
+  test('a switch of the metadata source drops the genre, which the other may not have', () {
+    final tmdb = NotifierProvider<_Flag, bool>(_Flag.new);
+    final container = ProviderContainer(
+      overrides: [usesTmdbProvider.overrideWith((ref) => ref.watch(tmdb))],
+    );
+    addTearDown(container.dispose);
+    final filter = browseFilterProvider(BrowseKind.movies);
+    container.listen(filter, (_, _) {});
+    container.read(filter.notifier)
+      ..setGenre('Biography')
+      ..setSort(SortBy.newest)
+      ..setYear('2024');
+    container.read(tmdb.notifier).set(true);
+    expect(container.read(filter).genre, isNull);
+    // The rest means the same in both.
+    expect(container.read(filter).sort, SortBy.newest);
+    expect(container.read(filter).year, '2024');
+  });
+
   test('year labels: All years, years as is, decades per language', () {
     final en = AppLocalizationsEn();
     expect(yearLabel(en, null), 'All years');
@@ -75,4 +96,11 @@ void main() {
     expect(browseSorts(tmdb: true), [SortBy.popular, SortBy.featured, SortBy.newest, SortBy.oldest]);
     expect(browseSorts(tmdb: false), [SortBy.popular, SortBy.featured, SortBy.newest]);
   });
+}
+
+class _Flag extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
 }

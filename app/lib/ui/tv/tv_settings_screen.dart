@@ -487,7 +487,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       ),
       (title: l.settingsAbout, description: l.settingsDescAbout, children: const [SettingsAboutPane()]),
     ];
-    assert(sections.length == _sectionCount);
+    assert(sections.length == _sectionCount && settingsSectionIcons.length == _sectionCount);
     if (_firstFocus == null) {
       final sources = sections.indexWhere((s) => s.title == l.settingsSourcesAddons);
       _firstFocus = widget.openSources && sources >= 0 ? sources : 0;
