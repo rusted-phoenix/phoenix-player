@@ -5,6 +5,7 @@
 
 use super::keywords::{self, SeedKeywords};
 use super::map::{self, FromDetails};
+use super::related_genres;
 use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
 use crate::bundle::Alike;
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
@@ -132,22 +133,45 @@ fn weight_of_genre(kind: Kind, id: u32) -> f32 {
     }
 }
 
-/// How alike two titles are by TMDB genre, 0 to 1.
-fn genre_fit(kind: Kind, a: &[u32], b: &[u32]) -> f32 {
+/// How alike two titles are by TMDB genre, 0 to 1. `only_one` tells how far a
+/// genre counts as shared that only one has, given the genres of the other.
+fn genre_overlap(
+    kind: Kind,
+    a: &[u32],
+    b: &[u32],
+    only_one: impl Fn(Kind, u32, &[u32]) -> f32,
+) -> f32 {
     let (mut shared, mut all) = (0.0, 0.0);
     for (i, g) in a.iter().enumerate() {
         if !a[..i].contains(g) {
             let w = weight_of_genre(kind, *g);
             all += w;
-            shared += if b.contains(g) { w } else { 0.0 };
+            shared += if b.contains(g) {
+                w
+            } else {
+                w * only_one(kind, *g, b)
+            };
         }
     }
     for (i, g) in b.iter().enumerate() {
         if !b[..i].contains(g) && !a.contains(g) {
-            all += weight_of_genre(kind, *g);
+            let w = weight_of_genre(kind, *g);
+            all += w;
+            shared += w * only_one(kind, *g, a);
         }
     }
     shared_genres(shared, all)
+}
+
+/// [`genre_overlap`] by the same genres alone, to choose what is looked up.
+fn genre_fit(kind: Kind, a: &[u32], b: &[u32]) -> f32 {
+    genre_overlap(kind, a, b, |_, _, _| 0.0)
+}
+
+/// [`genre_overlap`] that forgives gaps in the tags, to order what was looked
+/// up: related genres count in part.
+fn related_genre_fit(kind: Kind, a: &[u32], b: &[u32]) -> f32 {
+    genre_overlap(kind, a, b, related_genres::stand_in)
 }
 
 const ANIMATION: u32 = 16;
@@ -908,7 +932,7 @@ impl TmdbProvider {
                     themes,
                     facts: None,
                     fit: Some(Fit {
-                        genres: genre_fit(k, &search.genres, &own.genres),
+                        genres: related_genre_fit(k, &search.genres, &own.genres),
                         subjects: seed_keywords.fit(own.keywords),
                         fame: fame(votes),
                         quality: quality(profiled.profile.rating, votes),
@@ -1008,6 +1032,26 @@ mod tests {
             .iter()
             .map(|f| f.row.id)
             .collect()
+    }
+
+    #[test]
+    fn related_genres_make_up_for_gaps_in_the_tags() {
+        let (action, comedy, crime, drama, thriller) = (28, 35, 80, 18, 53);
+        let seed = [drama, thriller, crime];
+        let fit = |other: &[u32]| related_genre_fit(Kind::Movie, &seed, other);
+        let exact = |other: &[u32]| genre_fit(Kind::Movie, &seed, other);
+        // A heist film tagged "action" instead of "thriller" is closer than a
+        // comedy with as many of the same tags, but not as close as one with all.
+        let (heist, caper) = ([action, crime, drama], [comedy, crime, drama]);
+        assert!((exact(&heist) - exact(&caper)).abs() < 1e-6);
+        assert!(fit(&heist) > fit(&caper) + 0.05);
+        assert!(fit(&heist) < fit(&seed));
+        // The same tags count as they did, and either title can be the seed.
+        assert!((fit(&seed) - exact(&seed)).abs() < 1e-6);
+        assert!((fit(&heist) - related_genre_fit(Kind::Movie, &heist, &seed)).abs() < 1e-6);
+        // Nothing in common stays nothing.
+        assert!(related_genre_fit(Kind::Movie, &[comedy], &[10752]) < 1e-6);
+        assert!(related_genre_fit(Kind::Tv, &[drama], &[]) < 1e-6);
     }
 
     #[test]

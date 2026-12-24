@@ -11,6 +11,7 @@ mod collections;
 mod keywords;
 mod lists;
 pub(crate) mod map;
+mod related_genres;
 mod rows;
 mod similar;
 mod studios;
@@ -1261,6 +1262,50 @@ mod tests {
             ("/3/search/", 200, empty),
         ])
         .await
+    }
+
+    /// Movie 1 is a crime thriller. 2 is a crime comedy, 3 a crime film tagged as
+    /// action and not as a thriller; nothing else tells them apart.
+    #[tokio::test]
+    async fn a_related_genre_puts_a_film_before_one_with_an_unrelated_genre() {
+        let (drama, comedy, crime) = (18, 35, 80);
+        let heist = [(10, "bank heist")];
+        let movies = [
+            tagged(1, 9000, &[drama, crime, 53], &heist),
+            tagged(2, 300, &[drama, crime, comedy], &heist),
+            tagged(3, 300, &[drama, crime, 28], &heist),
+        ];
+        let empty = r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#;
+        let found = listed(90, &[(2, 300, 18), (3, 300, 18)]);
+        let (p, _) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &movies[0]),
+            ("/3/movie/2?", 200, &movies[1]),
+            ("/3/movie/3?", 200, &movies[2]),
+            ("~/3/discover/movie with_keywords=10", 200, &found),
+            ("/3/discover/movie", 200, empty),
+            ("/3/search/", 200, empty),
+        ])
+        .await;
+        let settings = crate::SimilarPreferences::default();
+        let (kind, none) = (ContentKind::Movie, HashSet::new());
+        let picks: Vec<Movie> = p
+            .similar(
+                kind,
+                "tt0000001",
+                &none,
+                10,
+                Some(&settings),
+                &p.movie_pools,
+            )
+            .await
+            .unwrap();
+        let ids: Vec<_> = picks.iter().filter_map(|m| m.tmdb_id).collect();
+        assert_eq!(ids, [3, 2]);
     }
 
     /// Casablanca (289) and To Have and Have Not (22584) share a war, a romance
