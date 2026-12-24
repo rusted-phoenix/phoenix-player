@@ -2780,31 +2780,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Löscht alle heruntergeladenen Videos. Fortsetzen-Positionen, Favoriten und Verlauf bleiben erhalten.';
 
   @override
-  String get personalRecommendations => 'Persönliche Empfehlungen';
-
-  @override
-  String get personalRecommendationsSubtitle =>
-      'Top-Tipps lernen aus deiner Bibliothek. Welche Tipps du siehst oder öffnest, wird bis zu 14 Tage auf diesem Gerät gespeichert.';
-
-  @override
-  String get resetRecommendations => 'Empfehlungen zurücksetzen';
-
-  @override
-  String get resetRecommendationsConfirmTitle => 'Empfehlungen zurücksetzen?';
-
-  @override
-  String get resetRecommendationsConfirmBody =>
-      'Zuletzt angezeigte und geöffnete Tipps vergessen und die Top-Tipps aus deiner Bibliothek neu erstellen? Ausgeblendete Titel bleiben ausgeblendet.';
-
-  @override
-  String get recommendationsResetDone => 'Top-Tipps werden neu berechnet.';
-
-  @override
-  String resetRecommendationsFailed(String error) {
-    return 'Zurücksetzen fehlgeschlagen: $error';
-  }
-
-  @override
   String get settingsDescPlayback =>
       'Bildqualität, Vollbild und wie Bild und Ton abgespielt werden.';
 
@@ -2830,7 +2805,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsDescStorage =>
-      'Wo Videos gespeichert werden, der Torrent-Cache und dein Empfehlungsverlauf.';
+      'Wo Videos gespeichert werden und der Torrent-Cache.';
 
   @override
   String get settingsDescUpdates => 'Nach neuen Versionen der App suchen.';
@@ -3621,6 +3596,24 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get recHistoryLoadMore => 'Mehr anzeigen';
+
+  @override
+  String get recSeenPicks => 'Gesehene Tipps';
+
+  @override
+  String get recSeenPicksDesc =>
+      'Top-Tipps, die du tagelang siehst und nie öffnest, rutschen nach unten. Tipps, die du immer wieder öffnest, steigen auf. Beides wird bis zu 14 Tage auf diesem Gerät gespeichert.';
+
+  @override
+  String get recSeenPicksForget => 'Gesehene Tipps vergessen';
+
+  @override
+  String get recSeenPicksForgotten =>
+      'Vergessen. Die Startseite ordnet deine Tipps jetzt ohne sie.';
+
+  @override
+  String get recSeenPicksFailed =>
+      'Vergessen fehlgeschlagen. Versuch es noch einmal.';
 
   @override
   String get recRestoreConfirmTitle => 'Empfehlungen zurücksetzen?';

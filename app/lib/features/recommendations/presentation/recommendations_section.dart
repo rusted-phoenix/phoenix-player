@@ -87,6 +87,13 @@ String? recNoticeText(AppLocalizations l, String? notice, {int maxPins = 8}) => 
   _ => l.recNoticeInvalid,
 };
 
+/// What to say about "Forget seen picks" once it was used.
+String? seenPicksNotice(AppLocalizations l, SeenPicks s) => switch (s) {
+  SeenPicks.idle || SeenPicks.forgetting => null,
+  SeenPicks.forgotten => l.recSeenPicksForgotten,
+  SeenPicks.failed => l.recSeenPicksFailed,
+};
+
 /// Confirms before discarding unsaved recommendation draft edits.
 Future<bool> confirmDiscardRecommendationDraft(BuildContext context) async {
   final l = context.l10n;
@@ -352,6 +359,41 @@ class RecommendationsSettingsSection extends ConsumerWidget {
                       style: phoenixOutlinedButtonStyle(),
                       onPressed: () => unawaited(_openHistoryEditor(context, enabled)),
                       child: Text(l.recHistoryManage),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: PhoenixColors.borderSubtle),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                child: SettingsActionRow(
+                  text: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l.recSeenPicks,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.body,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(l.recSeenPicksDesc, style: _mutedStyle),
+                      if (seenPicksNotice(l, s.seenPicks) case final notice?) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          notice,
+                          style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.caption),
+                        ),
+                      ],
+                    ],
+                  ),
+                  actions: [
+                    OutlinedButton(
+                      style: phoenixOutlinedButtonStyle(),
+                      onPressed: s.seenPicks == SeenPicks.forgetting ? null : () => unawaited(editor.forgetSeenPicks()),
+                      child: Text(l.recSeenPicksForget),
                     ),
                   ],
                 ),

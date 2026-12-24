@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../src/rust/api/discover.dart' as discover;
 import '../../../src/rust/api/recommendations.dart' as rust;
 
 /// Settings → Recommendations as the editor needs it, behind an interface so
@@ -42,6 +43,9 @@ abstract class RecommendationApi {
     List<String>? draftPinned,
     List<String>? draftIgnored,
   });
+
+  /// Forgets which Top picks were seen or opened on this device.
+  Future<void> forgetSeenPicks();
 }
 
 /// The real bridge.
@@ -93,6 +97,9 @@ class BridgeRecommendationApi implements RecommendationApi {
     draftPinned: draftPinned,
     draftIgnored: draftIgnored,
   );
+
+  @override
+  Future<void> forgetSeenPicks() => discover.forgetSeenPicks();
 }
 
 final recommendationApiProvider = Provider<RecommendationApi>((ref) => const BridgeRecommendationApi());

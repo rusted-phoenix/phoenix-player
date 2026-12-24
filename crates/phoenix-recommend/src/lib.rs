@@ -629,12 +629,6 @@ impl Recommender {
         self.library.progress()
     }
 
-    /// [`Self::clear_cache`] plus the saved details of the user's library.
-    pub fn reset(&self) {
-        self.clear_cache();
-        self.library.delete();
-    }
-
     /// Looks up the rest of the user's library in the background.
     fn fill_library(&self, history: &[HistoryEntry], now_unix: i64, settings: &RecommendSettings) {
         let wanted_history = settings.taste_history(history);
@@ -656,7 +650,7 @@ impl Recommender {
     }
 
     /// Clears cached title profiles, listings, and similar-title results. The
-    /// details of the user's library stay ([`Self::reset`] drops them too).
+    /// saved details of the user's library stay.
     pub fn clear_cache(&self) {
         if let Ok(mut g) = self.profiles.lock() {
             g.clear();
@@ -2550,7 +2544,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_damaged_library_file_is_replaced_and_reset_deletes_it() {
+    async fn a_damaged_library_file_is_replaced() {
         let (base, _, server) = meta_server().await;
         let dir = std::env::temp_dir().join(format!("phoenix-library-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2583,9 +2577,6 @@ mod tests {
                 .unwrap()
                 .contains("tt1000001")
         );
-        rec.reset();
-        assert!(!file.exists());
-        assert!(rec.library.get(ContentKind::Movie, "tt1000001").is_none());
         server.abort();
         std::fs::remove_dir_all(&dir).ok();
     }

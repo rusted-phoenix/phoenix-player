@@ -343,16 +343,16 @@ pub async fn record_pick_activity(shown: Vec<String>, opened: Vec<String>) -> Re
     Ok(())
 }
 
-/// Forces the personal picks to be worked out again from scratch: drops the
-/// recommender's cached title profiles and lists. Nothing in the library is
-/// changed or ignored.
-pub async fn reset_recommendations() -> Result<()> {
+/// Forgets which Top picks were seen or opened. The library, hidden titles,
+/// preferences and everything looked up so far stay, so the picks are ranked
+/// again without new lookups.
+pub async fn forget_seen_picks() -> Result<()> {
     let st = state()?;
     let store = st.store.clone();
     st.runtime
         .spawn_blocking(move || store.clear_pick_activity())
         .await??;
-    st.recommender.reset();
+    // Open previews were ranked with what is forgotten now.
     crate::previews::clear();
     Ok(())
 }

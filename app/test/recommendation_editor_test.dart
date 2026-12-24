@@ -8,7 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider;
+import 'package:phoenix/features/browse/application/pick_activity.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
@@ -68,6 +69,9 @@ class _FakeApi implements RecommendationApi {
   String applyStatus = 'saved';
   Completer<void>? applying;
   int expiries = 0;
+  int forgets = 0;
+  bool forgetFails = false;
+  Completer<void>? forgetting;
   String? poster;
 
   /// Home hasn't found any titles yet, or there is nothing watched either.
@@ -189,6 +193,13 @@ class _FakeApi implements RecommendationApi {
 
   @override
   void end(int handle) => ended.add(handle);
+
+  @override
+  Future<void> forgetSeenPicks() async {
+    forgets++;
+    if (forgetting != null) await forgetting!.future;
+    if (forgetFails) throw StateError('write failed');
+  }
 
   @override
   Future<RecHistorySummary> historySummary({
@@ -519,6 +530,173 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     c.dispose();
     expect(api.ended, [1]);
+  });
+
+  group('Forget seen picks', () {
+    /// An open editor over a Home that counts how often its rows are ranked.
+    (ProviderContainer, _FakeApi, List<String>, ProviderSubscription<RecEditorState>) open() {
+      final api = _FakeApi();
+      final ranked = <String>[];
+      final c = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendedMoviesProvider.overrideWith((ref) async {
+            ranked.add('movies');
+            return const [];
+          }),
+          recommendedShowsProvider.overrideWith((ref) async {
+            ranked.add('series');
+            return const [];
+          }),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(recommendedMoviesProvider, (_, _) {});
+      c.listen(recommendedShowsProvider, (_, _) {});
+      return (c, api, ranked, c.listen(recommendationEditorProvider, (_, _) {}));
+    }
+
+    test('ranks Home and the preview again and keeps the unsaved draft', () async {
+      final (c, api, ranked, _) = open();
+      await Future<void>.delayed(Duration.zero);
+      final editor = c.read(recommendationEditorProvider.notifier);
+      editor.setLevel(RecSignal.genres, 4);
+      await _settle();
+      final seenBefore = pickActivity.generation;
+      ranked.clear();
+      api.begins.clear();
+
+      await editor.forgetSeenPicks();
+      await _settle();
+
+      expect(api.forgets, 1);
+      expect(ranked, unorderedEquals(['movies', 'series']));
+      // From what is cached: nothing is looked up again.
+      expect(api.begins, [(false, false)]);
+      // Cards noted but not written yet are dropped too.
+      expect(pickActivity.generation, greaterThan(seenBefore));
+      final s = c.read(recommendationEditorProvider);
+      expect(s.seenPicks, SeenPicks.forgotten);
+      expect(s.draft!.shared.genres, 4);
+      expect(s.dirty, isTrue);
+      expect(api.applied, isEmpty);
+    });
+
+    test('says when it failed, leaves Home alone and works the next time', () async {
+      final (c, api, ranked, _) = open();
+      await Future<void>.delayed(Duration.zero);
+      final editor = c.read(recommendationEditorProvider.notifier);
+      ranked.clear();
+
+      api.forgetFails = true;
+      await editor.forgetSeenPicks();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(recommendationEditorProvider).seenPicks, SeenPicks.failed);
+      expect(ranked, isEmpty);
+
+      api.forgetFails = false;
+      await editor.forgetSeenPicks();
+      expect(c.read(recommendationEditorProvider).seenPicks, SeenPicks.forgotten);
+      expect(api.forgets, 2);
+    });
+
+    test('still ranks Home again when Settings closes before it is done', () async {
+      final (c, api, ranked, settings) = open();
+      await Future<void>.delayed(Duration.zero);
+      ranked.clear();
+      api.forgetting = Completer<void>();
+
+      final forgetting = c.read(recommendationEditorProvider.notifier).forgetSeenPicks();
+      await Future<void>.delayed(Duration.zero);
+      settings.close();
+      await Future<void>.delayed(Duration.zero);
+      api.forgetting!.complete();
+      await forgetting;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ranked, unorderedEquals(['movies', 'series']));
+      // The closed editor lets go of its previews afterwards.
+      expect(api.ended, unorderedEquals([for (var i = 1; i <= api.begins.length; i++) i]));
+    });
+
+    // The shared tracker keeps a future from the zone it is first used in; a
+    // widget test's own zone is gone when the next test awaits it.
+    setUp(() => pickActivity.generation);
+
+    /// Lets the tracker's future and the widget test's own take turns.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+    }
+
+    Widget section(_FakeApi api, {required bool tv}) => ProviderScope(
+      overrides: [
+        recommendationApiProvider.overrideWithValue(api),
+        recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+      ],
+      child: MaterialApp(
+        actions: tv ? tvAppActions : null,
+        localizationsDelegates: phoenixLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: tv ? const TvRecommendationsSection() : const RecommendationsSettingsSection(),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('one press forgets them, without Apply', (tester) async {
+      final api = _FakeApi();
+      await tester.pumpWidget(section(api, tv: false));
+      await tester.pumpAndSettle();
+      final l = AppLocalizationsEn();
+      // What is remembered, and for how long, is said before anything is pressed.
+      expect(find.text(l.recSeenPicksDesc), findsOneWidget);
+
+      await tester.ensureVisible(find.text(l.recSeenPicksForget));
+      await tester.tap(find.text(l.recSeenPicksForget));
+      await settle(tester);
+
+      expect(api.forgets, 1);
+      expect(api.applied, isEmpty);
+      expect(find.text(l.recSeenPicksForgotten), findsOneWidget);
+    });
+
+    testWidgets('with the remote: OK forgets them and the row keeps the focus', (tester) async {
+      debugTvUiOverride = true;
+      addTearDown(() => debugTvUiOverride = null);
+      final api = _FakeApi()..forgetting = Completer<void>();
+      await tester.pumpWidget(section(api, tv: true));
+      await tester.pumpAndSettle();
+      final l = AppLocalizationsEn();
+      // The whole description, not one shortened line.
+      expect(tester.renderObject<RenderParagraph>(find.text(l.recSeenPicksDesc)).didExceedMaxLines, isFalse);
+
+      final row = find.text(l.recSeenPicksForget);
+      await tester.ensureVisible(row);
+      bool focused() => Focus.of(tester.element(row)).hasPrimaryFocus;
+      Focus.of(tester.element(row)).requestFocus();
+      await tester.pumpAndSettle();
+      expect(focused(), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(tester);
+      expect(api.forgets, 1);
+      expect(focused(), isTrue);
+      // A second OK while it works does nothing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(tester);
+      expect(api.forgets, 1);
+
+      api.forgetting!.complete();
+      await settle(tester);
+      expect(focused(), isTrue);
+      expect(api.applied, isEmpty);
+      expect(find.text(l.recSeenPicksForgotten), findsOneWidget);
+    });
   });
 
   testWidgets('the section shows all controls, coverage, history editor and restore confirmation', (tester) async {

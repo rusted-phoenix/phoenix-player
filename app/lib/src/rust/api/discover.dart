@@ -47,11 +47,11 @@ Future<void> recordPickActivity({
   opened: opened,
 );
 
-/// Forces the personal picks to be worked out again from scratch: drops the
-/// recommender's cached title profiles and lists. Nothing in the library is
-/// changed or ignored.
-Future<void> resetRecommendations() =>
-    RustLib.instance.api.crateApiDiscoverResetRecommendations();
+/// Forgets which Top picks were seen or opened. The library, hidden titles,
+/// preferences and everything looked up so far stay, so the picks are ranked
+/// again without new lookups.
+Future<void> forgetSeenPicks() =>
+    RustLib.instance.api.crateApiDiscoverForgetSeenPicks();
 
 /// Resolves once more of the user's library has been looked up than at
 /// `known_revision` (0 at start) and returns the new value. Picks and previews

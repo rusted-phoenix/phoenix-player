@@ -4682,48 +4682,6 @@ abstract class AppLocalizations {
   /// **'Deletes all downloaded video. Resume positions, favorites and history are kept.'**
   String get clearCacheConfirmBodyUnknown;
 
-  /// No description provided for @personalRecommendations.
-  ///
-  /// In en, this message translates to:
-  /// **'Personal recommendations'**
-  String get personalRecommendations;
-
-  /// No description provided for @personalRecommendationsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.'**
-  String get personalRecommendationsSubtitle;
-
-  /// No description provided for @resetRecommendations.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset recommendations'**
-  String get resetRecommendations;
-
-  /// No description provided for @resetRecommendationsConfirmTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset recommendations?'**
-  String get resetRecommendationsConfirmTitle;
-
-  /// No description provided for @resetRecommendationsConfirmBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.'**
-  String get resetRecommendationsConfirmBody;
-
-  /// No description provided for @recommendationsResetDone.
-  ///
-  /// In en, this message translates to:
-  /// **'Top picks are being worked out again.'**
-  String get recommendationsResetDone;
-
-  /// No description provided for @resetRecommendationsFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to reset recommendations: {error}'**
-  String resetRecommendationsFailed(String error);
-
   /// One-line description under the Settings > Playback heading
   ///
   /// In en, this message translates to:
@@ -4763,7 +4721,7 @@ abstract class AppLocalizations {
   /// One-line description under the Settings > Storage & cache heading
   ///
   /// In en, this message translates to:
-  /// **'Where videos are kept, the torrent cache and your recommendations history.'**
+  /// **'Where videos are kept and the torrent cache.'**
   String get settingsDescStorage;
 
   /// One-line description under the Settings > Updates heading
@@ -6102,6 +6060,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show more'**
   String get recHistoryLoadMore;
+
+  /// No description provided for @recSeenPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Seen picks'**
+  String get recSeenPicks;
+
+  /// No description provided for @recSeenPicksDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Top picks you see for days without opening move down. Ones you keep opening move up. Phoenix remembers both on this device for up to 14 days.'**
+  String get recSeenPicksDesc;
+
+  /// No description provided for @recSeenPicksForget.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget seen picks'**
+  String get recSeenPicksForget;
+
+  /// No description provided for @recSeenPicksForgotten.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgotten. Home now ranks your picks without them.'**
+  String get recSeenPicksForgotten;
+
+  /// No description provided for @recSeenPicksFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t forget them. Try again.'**
+  String get recSeenPicksFailed;
 
   /// No description provided for @recRestoreConfirmTitle.
   ///

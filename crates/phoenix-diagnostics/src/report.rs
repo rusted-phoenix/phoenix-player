@@ -203,8 +203,8 @@ pub(super) const AREAS: Codes = &[
         "Check active file handles and cache cleanup.",
     ),
     (
-        "settings.reset",
-        "Check recommendation state reset and persistence.",
+        "settings.seen_picks",
+        "Check that the store can save after clearing pick activity.",
     ),
     (
         "settings.log_copy",

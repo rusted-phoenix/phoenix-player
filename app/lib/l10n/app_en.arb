@@ -2090,20 +2090,6 @@
     }
   },
   "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept.",
-  "personalRecommendations": "Personal recommendations",
-  "personalRecommendationsSubtitle": "Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.",
-  "resetRecommendations": "Reset recommendations",
-  "resetRecommendationsConfirmTitle": "Reset recommendations?",
-  "resetRecommendationsConfirmBody": "Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.",
-  "recommendationsResetDone": "Top picks are being worked out again.",
-  "resetRecommendationsFailed": "Failed to reset recommendations: {error}",
-  "@resetRecommendationsFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "settingsDescPlayback": "Picture quality, fullscreen and how video and sound play.",
   "@settingsDescPlayback": {
     "description": "One-line description under the Settings > Playback heading"
@@ -2128,7 +2114,7 @@
   "@settingsDescNetwork": {
     "description": "One-line description under the Settings > Network heading"
   },
-  "settingsDescStorage": "Where videos are kept, the torrent cache and your recommendations history.",
+  "settingsDescStorage": "Where videos are kept and the torrent cache.",
   "@settingsDescStorage": {
     "description": "One-line description under the Settings > Storage & cache heading"
   },
@@ -2688,6 +2674,11 @@
   "recHistoryHiddenBadge": "Hidden",
   "recHistoryHiddenNote": "Titles hidden via Not interested stay out of picks even if pinned.",
   "recHistoryLoadMore": "Show more",
+  "recSeenPicks": "Seen picks",
+  "recSeenPicksDesc": "Top picks you see for days without opening move down. Ones you keep opening move up. Phoenix remembers both on this device for up to 14 days.",
+  "recSeenPicksForget": "Forget seen picks",
+  "recSeenPicksForgotten": "Forgotten. Home now ranks your picks without them.",
+  "recSeenPicksFailed": "Couldn't forget them. Try again.",
   "recRestoreConfirmTitle": "Restore default recommendations?",
   "recRestoreConfirmBody": "This stages defaults and clears {weightOverrides} weight overrides, {pins} pinned titles and {ignores} ignored titles. Apply to save.",
   "@recRestoreConfirmBody": {

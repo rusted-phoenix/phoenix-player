@@ -2763,32 +2763,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Deletes all downloaded video. Resume positions, favorites and history are kept.';
 
   @override
-  String get personalRecommendations => 'Personal recommendations';
-
-  @override
-  String get personalRecommendationsSubtitle =>
-      'Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.';
-
-  @override
-  String get resetRecommendations => 'Reset recommendations';
-
-  @override
-  String get resetRecommendationsConfirmTitle => 'Reset recommendations?';
-
-  @override
-  String get resetRecommendationsConfirmBody =>
-      'Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.';
-
-  @override
-  String get recommendationsResetDone =>
-      'Top picks are being worked out again.';
-
-  @override
-  String resetRecommendationsFailed(String error) {
-    return 'Failed to reset recommendations: $error';
-  }
-
-  @override
   String get settingsDescPlayback =>
       'Picture quality, fullscreen and how video and sound play.';
 
@@ -2814,7 +2788,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDescStorage =>
-      'Where videos are kept, the torrent cache and your recommendations history.';
+      'Where videos are kept and the torrent cache.';
 
   @override
   String get settingsDescUpdates => 'Check for new versions of the app.';
@@ -3592,6 +3566,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recHistoryLoadMore => 'Show more';
+
+  @override
+  String get recSeenPicks => 'Seen picks';
+
+  @override
+  String get recSeenPicksDesc =>
+      'Top picks you see for days without opening move down. Ones you keep opening move up. Phoenix remembers both on this device for up to 14 days.';
+
+  @override
+  String get recSeenPicksForget => 'Forget seen picks';
+
+  @override
+  String get recSeenPicksForgotten =>
+      'Forgotten. Home now ranks your picks without them.';
+
+  @override
+  String get recSeenPicksFailed => 'Couldn\'t forget them. Try again.';
 
   @override
   String get recRestoreConfirmTitle => 'Restore default recommendations?';

@@ -2795,33 +2795,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Supprime toutes les vidéos téléchargées. Les positions de reprise, les favoris et l’historique sont conservés.';
 
   @override
-  String get personalRecommendations => 'Recommandations personnelles';
-
-  @override
-  String get personalRecommendationsSubtitle =>
-      'Les suggestions reposent sur votre bibliothèque. Cet appareil mémorise les suggestions que vous voyez ou ouvrez pendant 14 jours au maximum.';
-
-  @override
-  String get resetRecommendations => 'Réinitialiser les recommandations';
-
-  @override
-  String get resetRecommendationsConfirmTitle =>
-      'Réinitialiser les recommandations ?';
-
-  @override
-  String get resetRecommendationsConfirmBody =>
-      'Oublier les suggestions affichées et ouvertes récemment et recalculer les suggestions à partir de votre bibliothèque ? Les titres masqués le resteront.';
-
-  @override
-  String get recommendationsResetDone =>
-      'Les recommandations sont en cours de recalcul.';
-
-  @override
-  String resetRecommendationsFailed(String error) {
-    return 'Impossible de réinitialiser les recommandations : $error';
-  }
-
-  @override
   String get settingsDescPlayback =>
       'Qualité d\'image, plein écran et lecture de la vidéo et du son.';
 
@@ -2847,7 +2820,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsDescStorage =>
-      'Où les vidéos sont gardées, le cache des torrents et l\'historique de vos recommandations.';
+      'Où les vidéos sont gardées et le cache des torrents.';
 
   @override
   String get settingsDescUpdates =>
@@ -3640,6 +3613,23 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get recHistoryLoadMore => 'Afficher plus';
+
+  @override
+  String get recSeenPicks => 'Suggestions déjà vues';
+
+  @override
+  String get recSeenPicksDesc =>
+      'Les suggestions que vous voyez pendant des jours sans les ouvrir descendent. Celles que vous ouvrez souvent remontent. Cet appareil mémorise les deux pendant 14 jours au maximum.';
+
+  @override
+  String get recSeenPicksForget => 'Oublier les suggestions vues';
+
+  @override
+  String get recSeenPicksForgotten =>
+      'Oubliées. L\'accueil classe maintenant vos suggestions sans en tenir compte.';
+
+  @override
+  String get recSeenPicksFailed => 'Impossible de les oublier. Réessayez.';
 
   @override
   String get recRestoreConfirmTitle => 'Rétablir les réglages par défaut ?';

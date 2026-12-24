@@ -114,7 +114,7 @@ const diagnosticOperations = {
   'cast.seek',
   'settings.folder',
   'settings.clear_cache',
-  'settings.reset',
+  'settings.seen_picks',
   'settings.log_copy',
   'settings.log_folder',
   'settings.log_clear',

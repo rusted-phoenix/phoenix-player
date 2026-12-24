@@ -7,8 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../browse/application/library_providers.dart'
-    show libraryLearnedProvider, recommendationFeedbackProvider, recommendationResetEpochProvider;
+    show libraryLearnedProvider, recommendationFeedbackProvider, recommendedMoviesProvider, recommendedShowsProvider;
 import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
+import '../../browse/application/pick_activity.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../data/recommendation_api.dart';
 
@@ -156,6 +157,9 @@ bool scopeOverridden(RecPreferences p, RecScope scope) => switch (scope) {
   RecScope.shows => p.shows != null,
 };
 
+/// Where "Forget seen picks" stands.
+enum SeenPicks { idle, forgetting, forgotten, failed }
+
 /// Editor state: what is saved, the unsaved draft, and the latest preview.
 class RecEditorState {
   const RecEditorState({
@@ -168,6 +172,7 @@ class RecEditorState {
     this.historySummary,
     this.previewBusy = false,
     this.applying = false,
+    this.seenPicks = SeenPicks.idle,
     this.notice,
     this.loadError,
   });
@@ -187,6 +192,7 @@ class RecEditorState {
   final RecHistorySummary? historySummary;
   final bool previewBusy;
   final bool applying;
+  final SeenPicks seenPicks;
 
   /// `saved`, `conflict`, `newer`, `error`, `restored` or an invalid code.
   final String? notice;
@@ -227,6 +233,7 @@ class RecEditorState {
     RecHistorySummary? Function()? historySummary,
     bool? previewBusy,
     bool? applying,
+    SeenPicks? seenPicks,
     String? Function()? notice,
     Object? Function()? loadError,
   }) => RecEditorState(
@@ -239,6 +246,7 @@ class RecEditorState {
     historySummary: historySummary == null ? this.historySummary : historySummary(),
     previewBusy: previewBusy ?? this.previewBusy,
     applying: applying ?? this.applying,
+    seenPicks: seenPicks ?? this.seenPicks,
     notice: notice == null ? this.notice : notice(),
     loadError: loadError == null ? this.loadError : loadError(),
   );
@@ -296,7 +304,6 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     });
     if (RustLib.instance.initialized) {
       ref.listen(recommendationFeedbackProvider, (_, _) => invalidatePreview());
-      ref.listen(recommendationResetEpochProvider, (_, _) => invalidatePreview());
       ref.listen(usesTmdbProvider, (_, _) => invalidatePreview());
     }
     ref.onDispose(() {
@@ -333,7 +340,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   }
 
   /// Drops any stale preview content and re-opens strictly from local caches
-  /// (called when hidden titles, reset epoch, or metadata provider changes).
+  /// (called when hidden titles, seen picks, or metadata provider changes).
   void invalidatePreview() {
     if (_disposed) return;
     state = state.copyWith(preview: () => null, baselineIds: const []);
@@ -646,6 +653,31 @@ class RecommendationEditor extends Notifier<RecEditorState> {
         _syncLifecycleFlags(dirty: state.dirty, applying: false);
         _schedulePreview(now: true);
       }
+    }
+  }
+
+  /// Forgets which Top picks were seen or opened. Takes effect at once; the
+  /// draft isn't touched.
+  Future<void> forgetSeenPicks() async {
+    if (state.seenPicks == SeenPicks.forgetting) return;
+    // Home has to rank again even if Settings closes before this is done.
+    final hold = ref.keepAlive();
+    state = state.copyWith(seenPicks: SeenPicks.forgetting);
+    try {
+      // Cards noted but not written yet, before and during the write.
+      await pickActivity.discard();
+      await _api.forgetSeenPicks();
+      await pickActivity.discard();
+      if (_disposed) return;
+      state = state.copyWith(seenPicks: SeenPicks.forgotten);
+      ref.invalidate(recommendedMoviesProvider);
+      ref.invalidate(recommendedShowsProvider);
+      invalidatePreview();
+    } catch (e) {
+      logError('settings.seen_picks', e);
+      if (!_disposed) state = state.copyWith(seenPicks: SeenPicks.failed);
+    } finally {
+      hold.close();
     }
   }
 

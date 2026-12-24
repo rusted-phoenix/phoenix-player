@@ -2789,31 +2789,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Elimina tutti i video scaricati. Posizioni di ripresa, preferiti e cronologia vengono mantenuti.';
 
   @override
-  String get personalRecommendations => 'Consigli personali';
-
-  @override
-  String get personalRecommendationsSubtitle =>
-      'I suggerimenti si basano sulla tua raccolta. Il dispositivo ricorda i suggerimenti che vedi o apri per un massimo di 14 giorni.';
-
-  @override
-  String get resetRecommendations => 'Reimposta consigli';
-
-  @override
-  String get resetRecommendationsConfirmTitle => 'Reimpostare i consigli?';
-
-  @override
-  String get resetRecommendationsConfirmBody =>
-      'Dimenticare i suggerimenti mostrati e aperti di recente e ricalcolarli dalla tua raccolta? I titoli nascosti rimarranno tali.';
-
-  @override
-  String get recommendationsResetDone => 'I consigli vengono ricalcolati.';
-
-  @override
-  String resetRecommendationsFailed(String error) {
-    return 'Impossibile reimpostare i consigli: $error';
-  }
-
-  @override
   String get settingsDescPlayback =>
       'Qualità dell\'immagine, schermo intero e riproduzione di video e audio.';
 
@@ -2839,7 +2814,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsDescStorage =>
-      'Dove vengono conservati i video, la cache dei torrent e la cronologia dei consigli.';
+      'Dove vengono conservati i video e la cache dei torrent.';
 
   @override
   String get settingsDescUpdates => 'Cerca nuove versioni dell\'app.';
@@ -3624,6 +3599,23 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get recHistoryLoadMore => 'Mostra altri';
+
+  @override
+  String get recSeenPicks => 'Suggerimenti già visti';
+
+  @override
+  String get recSeenPicksDesc =>
+      'I suggerimenti che vedi per giorni senza aprirli scendono. Quelli che apri spesso salgono. Il dispositivo ricorda entrambe le cose per un massimo di 14 giorni.';
+
+  @override
+  String get recSeenPicksForget => 'Dimentica i suggerimenti visti';
+
+  @override
+  String get recSeenPicksForgotten =>
+      'Dimenticati. La Home ora ordina i suggerimenti senza tenerne conto.';
+
+  @override
+  String get recSeenPicksFailed => 'Impossibile dimenticarli. Riprova.';
 
   @override
   String get recRestoreConfirmTitle =>

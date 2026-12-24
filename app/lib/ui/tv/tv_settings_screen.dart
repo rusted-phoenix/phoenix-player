@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../features/browse/application/pick_activity.dart';
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -14,7 +13,6 @@ import '../../features/recommendations/application/recommendation_editor.dart'
     show recEditorApplyingProvider, recEditorDirtyProvider, recommendationEditorProvider;
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/accounts.dart' as accounts_api;
-import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
@@ -42,7 +40,6 @@ class TvSettingsScreen extends ConsumerStatefulWidget {
   const TvSettingsScreen({
     super.key,
     this.clearCacheAction,
-    this.resetRecommendationsAction,
     this.openSources = false,
   });
 
@@ -51,9 +48,6 @@ class TvSettingsScreen extends ConsumerStatefulWidget {
 
   /// Optional override for clearing the torrent cache (widget tests).
   final Future<int> Function()? clearCacheAction;
-
-  /// Optional override for resetting recommendations (widget tests).
-  final Future<void> Function()? resetRecommendationsAction;
 
   @override
   ConsumerState<TvSettingsScreen> createState() => _TvSettingsScreenState();
@@ -76,8 +70,6 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
 
   bool _clearing = false;
   String? _clearNotice;
-  bool _resetting = false;
-  String? _resetNotice;
 
   @override
   void initState() {
@@ -225,39 +217,6 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       if (mounted) setState(() => _clearNotice = reportError('settings.clear_cache', e, describe: l.clearCacheFailed, notify: false));
     } finally {
       if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _resetRecommendations() async {
-    final l = context.l10n;
-    final ok = await confirmTv(
-      context,
-      title: l.resetRecommendationsConfirmTitle,
-      body: l.resetRecommendationsConfirmBody,
-      confirm: l.reset,
-    );
-    if (!ok || !mounted) return;
-    setState(() {
-      _resetting = true;
-      _resetNotice = null;
-    });
-    try {
-      if (widget.resetRecommendationsAction != null) {
-        await widget.resetRecommendationsAction!();
-      } else {
-        await pickActivity.discard();
-        await discover_api.resetRecommendations();
-        await pickActivity.discard();
-      }
-      if (!mounted) return;
-      ref.read(recommendationResetEpochProvider.notifier).bump();
-      ref.invalidate(recommendedMoviesProvider);
-      ref.invalidate(recommendedShowsProvider);
-      if (mounted) setState(() => _resetNotice = l.recommendationsResetDone);
-    } catch (e) {
-      if (mounted) setState(() => _resetNotice = reportError('settings.reset', e, describe: l.resetRecommendationsFailed, notify: false));
-    } finally {
-      if (mounted) setState(() => _resetting = false);
     }
   }
 
@@ -473,13 +432,6 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             icon: Icons.delete_outline_rounded,
             destructive: true,
             onPressed: _clearing ? null : _clearCache,
-          ),
-          TvActionRow(
-            title: l.resetRecommendations,
-            subtitle: _resetNotice ?? l.personalRecommendationsSubtitle,
-            icon: Icons.restart_alt_rounded,
-            destructive: true,
-            onPressed: _resetting ? null : _resetRecommendations,
           ),
         ],
       ),

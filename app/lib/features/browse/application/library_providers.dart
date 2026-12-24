@@ -283,29 +283,13 @@ final _discoveryDayProvider = Provider<DateTime>((ref) {
   return next;
 });
 
-/// Increments whenever the user resets recommendations in Settings so
-/// [tasteSignatureProvider] and [hasTasteHistoryProvider] refresh immediately.
-class RecommendationResetEpochNotifier extends Notifier<int> {
-  @override
-  int build() => 0;
-
-  void bump() => state = state + 1;
-}
-
-final recommendationResetEpochProvider =
-    NotifierProvider<RecommendationResetEpochNotifier, int>(
-  RecommendationResetEpochNotifier.new,
-);
-
 /// Changes whenever the user's in-app history changes (favorites, watched
-/// titles & episodes, Continue Watching, or a recommendation reset), so the
-/// personal rails re-learn. Progress is bucketed to 10 % steps so playback
-/// ticks don't trigger it.
+/// titles & episodes, or Continue Watching), so the personal rails re-learn.
+/// Progress is bucketed to 10 % steps so playback ticks don't trigger it.
 final tasteSignatureProvider = Provider<String>((ref) {
-  final resetEpoch = ref.watch(recommendationResetEpochProvider);
   final library = ref.watch(_librarySignatureProvider);
   final progress = ref.watch(_progressSignatureProvider);
-  return '$resetEpoch|$library|$progress';
+  return '$library|$progress';
 });
 
 /// Favorites, watched titles and watched episodes. Its own provider so a

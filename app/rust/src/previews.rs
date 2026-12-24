@@ -62,7 +62,7 @@ struct Previews {
 
 static PREVIEWS: LazyLock<Mutex<Previews>> = LazyLock::new(|| Mutex::new(Previews::default()));
 
-/// Drops every open preview and advances the reset epoch (Reset recommendations,
+/// Drops every open preview and advances the reset epoch (Forget seen picks,
 /// metadata source switch, Trakt disconnect).
 pub(crate) fn clear() {
     RESET_EPOCH.fetch_add(1, Ordering::AcqRel);

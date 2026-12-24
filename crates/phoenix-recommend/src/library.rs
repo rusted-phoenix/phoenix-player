@@ -361,21 +361,6 @@ impl Library {
         }
     }
 
-    /// Forgets everything, the saved files included.
-    pub(crate) fn delete(&self) {
-        self.clear();
-        self.catalog.set_library_ids([]);
-        if let Some(dir) = &self.dir {
-            for name in [
-                "library-tmdb.json",
-                "library-cinemeta.json",
-                "library-custom.json",
-            ] {
-                let _ = std::fs::remove_file(dir.join(name));
-            }
-        }
-    }
-
     pub(crate) fn get(&self, kind: ContentKind, id: &str) -> Option<Arc<TitleProfile>> {
         let s = self.state.lock().ok()?;
         s.known

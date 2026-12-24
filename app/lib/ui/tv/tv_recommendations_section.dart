@@ -227,6 +227,17 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           onPressed: () => unawaited(_openHistoryPanel(enabled, info.maxPinsPerKind)),
         ),
         const SizedBox(height: 10),
+        TvPanelRow(
+          height: tvSettingsRowHeight,
+          title: l.recSeenPicksForget,
+          // In full: it says what is remembered and for how long.
+          subtitle: Text(seenPicksNotice(l, s.seenPicks) ?? l.recSeenPicksDesc),
+          icon: Icons.visibility_off_outlined,
+          iconColor: TvColors.railLabel,
+          // Stays a target while it works: a row that turns off drops the focus.
+          onPressed: () => unawaited(editor.forgetSeenPicks()),
+        ),
+        const SizedBox(height: 10),
         TvActionRow(
           title: l.recRestoreDefaults,
           icon: Icons.restart_alt_rounded,
