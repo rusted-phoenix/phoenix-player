@@ -2,7 +2,9 @@
 //! small TMDB-shaped server. Every title is invented.
 #![allow(clippy::unwrap_used)]
 
-use crate::{HistoryEntry, RecommendSettings, Recommendation, Recommender, Signals, library};
+use crate::{
+    HistoryEntry, PreviewSnapshot, RecommendSettings, Recommendation, Recommender, Signals, library,
+};
 use phoenix_catalog::{CatalogClient, MetadataProvider};
 use phoenix_core::ContentKind::{self, Movie, Show};
 use serde_json::{Value, json};
@@ -846,4 +848,394 @@ async fn rows_do_not_depend_on_what_answers_first() {
         rows.push((alike, picks));
     }
     assert_eq!(rows[0], rows[1]);
+}
+
+/// Every row that is kept or put together again, by the ids it shows on `limit`
+/// places.
+struct Rows {
+    catalog: Arc<CatalogClient>,
+    rec: Recommender,
+    limit: usize,
+    /// Opened before anything new was learned.
+    preview: PreviewSnapshot,
+}
+
+impl Rows {
+    async fn new(catalog: CatalogClient, today: &str, limit: usize) -> Self {
+        let catalog = Arc::new(catalog);
+        catalog
+            .clock()
+            .set(phoenix_core::Day::parse(today).unwrap());
+        let rec = Recommender::new(Arc::clone(&catalog));
+        let (_, preview) = rec
+            .preview_snapshot(
+                Movie,
+                &[watched(Movie, 1)],
+                NOW,
+                limit,
+                Vec::new(),
+                &RecommendSettings::default(),
+            )
+            .await;
+        Self {
+            catalog,
+            rec,
+            limit,
+            preview,
+        }
+    }
+
+    /// The rows that must not ask for anything once they are there: More Like
+    /// This, "Because you watched", the open preview and one opened now.
+    async fn kept(&self) -> [Vec<String>; 4] {
+        let ids = |picks: &[Recommendation]| -> Vec<String> {
+            let ids = picks.iter().map(|p| p.title.imdb_id().to_owned());
+            ids.collect()
+        };
+        let (no_one, settings) = (HashSet::new(), RecommendSettings::default());
+        let history = [watched(Movie, 1)];
+        // The page of a movie, or (as Wikidata isn't asked) the row from history.
+        let alike = match self.catalog.provider() {
+            MetadataProvider::Tmdb => {
+                let row = self
+                    .catalog
+                    .similar_movies("tt0000001", &no_one, self.limit);
+                row.await
+            }
+            _ => {
+                let row =
+                    self.catalog
+                        .similar_movies_from_history("tt0000001", &no_one, self.limit);
+                row.await
+            }
+        };
+        let because = self
+            .rec
+            .because_you_watched(&history, NOW, self.limit)
+            .await;
+        let because = because.map_or_else(Vec::new, |row| row.titles);
+        let (opened, _) = self
+            .rec
+            .preview_snapshot_cached(Movie, &history, NOW, self.limit, Vec::new(), &settings)
+            .await;
+        [
+            alike.unwrap().into_iter().map(|m| m.imdb_id).collect(),
+            because.iter().map(|t| t.imdb_id().to_owned()).collect(),
+            ids(&self.preview.rank(&settings, self.limit).picks),
+            ids(&opened),
+        ]
+    }
+
+    /// Home's Top picks, worked out again.
+    async fn home(&self) -> Vec<String> {
+        let history = [watched(Movie, 1)];
+        let picks = self.rec.for_you(Movie, &history, NOW, self.limit).await;
+        let ids = picks.iter().map(|p| p.title.imdb_id().to_owned());
+        ids.collect()
+    }
+
+    async fn search(&self) -> Vec<phoenix_core::Movie> {
+        let query = phoenix_catalog::ListQuery {
+            keywords: Some("Story2".into()),
+            ..phoenix_catalog::ListQuery::default()
+        };
+        self.catalog.movies(&query).await.unwrap().items
+    }
+}
+
+/// Films 2 to 33 are like film 1, and 2 is the best by far: it has all of its
+/// subjects. Its day is `day`'s, for the path that asks, and `null` for none.
+fn films_with_2(day: impl Fn(&str) -> Value) -> impl Fn(&str) -> Value {
+    let films = two_halves(Signal::Rating, true, 33);
+    move |path| {
+        let mut second = films("/3/movie/2");
+        second["release_date"] = day(path);
+        second["vote_average"] = json!(9.0);
+        second["keywords"] = films("/3/movie/1")["keywords"].clone();
+        if path.starts_with("/3/movie/2?") {
+            return second;
+        }
+        if is_search_for_2(path) {
+            return json!({"page": 1, "total_pages": 1, "total_results": 1, "results": [second]});
+        }
+        let mut answer = films(path);
+        for row in answer["results"].as_array_mut().into_iter().flatten() {
+            if row["id"] == 2 {
+                *row = second.clone();
+            }
+        }
+        answer
+    }
+}
+
+fn is_search_for_2(path: &str) -> bool {
+    path.starts_with("/3/search/movie") && path.to_lowercase().contains("query=story2&")
+}
+
+const SECOND: &str = "tt0000002";
+
+/// A search tells when a movie comes out that rows on the screen already show.
+#[tokio::test]
+async fn a_day_learned_later_reaches_the_rows_that_are_already_there() {
+    // An exact day, and a year that is all anyone knows.
+    for (told, eve, out) in [
+        ("2027-03-05", "2027-03-04", "2027-03-05"),
+        ("2027", "2026-12-31", "2027-01-01"),
+    ] {
+        let (base, asked) = serve(films_with_2(move |path| {
+            json!(is_search_for_2(path).then_some(told))
+        }))
+        .await;
+        let new = CatalogClient::with_tmdb_base("t", &base, None, false).unwrap();
+        let rows = Rows::new(new, "2026-12-24", 10).await;
+        for (i, row) in rows.kept().await.into_iter().enumerate() {
+            assert_eq!(row.len(), 10);
+            assert!(row.iter().any(|id| id == SECOND), "row {i}: nobody knows");
+        }
+
+        rows.search().await;
+        asked.lock().unwrap().clear();
+        for day in ["2026-12-24", eve] {
+            rows.catalog
+                .clock()
+                .set(phoenix_core::Day::parse(day).unwrap());
+            for (i, row) in rows.kept().await.into_iter().enumerate() {
+                assert!(!row.iter().any(|id| id == SECOND), "row {i}, {told}, {day}");
+                assert_eq!(row.len(), 10, "the next one takes its place");
+            }
+        }
+        assert_eq!(*asked.lock().unwrap(), [""; 0], "all of it is there");
+        assert!(!rows.home().await.iter().any(|id| id == SECOND));
+
+        rows.catalog
+            .clock()
+            .set(phoenix_core::Day::parse(out).unwrap());
+        let [alike, because, open, _] = rows.kept().await;
+        // A preview opened now shows what Home's latest picks were made of, and
+        // Home works them out again on a new day.
+        let home = rows.home().await;
+        let [.., opened] = rows.kept().await;
+        for (i, row) in [alike, because, open, home, opened].iter().enumerate() {
+            assert!(row.iter().any(|id| id == SECOND), "row {i} from {out}");
+        }
+    }
+}
+
+/// After a restart only the library may still know the day.
+#[tokio::test]
+async fn a_day_only_the_library_has_counts_in_every_row() {
+    let (tmdb, _) = serve(films_with_2(|_| Value::Null)).await;
+    let (stremio, _) = serve(stremio_with_2(|_| (Some("2026"), None))).await;
+    for new in [
+        CatalogClient::with_tmdb_base("t", &tmdb, None, false).unwrap(),
+        legacy(&stremio),
+    ] {
+        let rows = Rows::new(new, "2026-12-24", 10).await;
+        let release = phoenix_core::Release {
+            date: phoenix_core::Day::parse("2026-12-29"),
+            in_the_making: false,
+        };
+        let today = rows.catalog.clock().today();
+        for known in [false, true] {
+            if known {
+                let releases = rows.catalog.releases();
+                releases.note_saved(SECOND, release, Some(2026), today);
+            }
+            for (i, row) in rows.kept().await.into_iter().enumerate() {
+                assert_eq!(row.len(), 10);
+                assert_eq!(row.iter().any(|id| id == SECOND), !known, "row {i}");
+            }
+        }
+    }
+}
+
+/// The details have the last word, also for a movie no row has looked up,
+/// because a list says that it comes out later.
+#[tokio::test]
+async fn a_movie_brought_forward_joins_the_rows_that_are_already_there() {
+    for (own, out) in [
+        (json!("2026-12-20"), true),
+        (json!("2026"), false),
+        (Value::Null, false),
+    ] {
+        let (base, asked) = serve(films_with_2({
+            let own = own.clone();
+            move |path| match path.starts_with("/3/movie/2?") {
+                true => own.clone(),
+                false => json!("2027-03-05"),
+            }
+        }))
+        .await;
+        let new = CatalogClient::with_tmdb_base("t", &base, None, false).unwrap();
+        let rows = Rows::new(new, "2026-12-24", 10).await;
+        let [alike, ..] = rows.kept().await;
+        assert!(!alike.iter().any(|id| id == SECOND));
+        let looked_up = asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/3/movie/2?"));
+        assert!(!looked_up);
+
+        // Someone opens its page.
+        rows.search().await;
+        let page = rows.catalog.movie(SECOND).await.unwrap();
+        let today = rows.catalog.clock().today();
+        assert_eq!(page.is_upcoming(today), !out, "{own}");
+        let [alike, ..] = rows.kept().await;
+        assert_eq!(alike.iter().any(|id| id == SECOND), out, "{own}");
+        assert_eq!(rows.home().await.iter().any(|id| id == SECOND), out);
+    }
+}
+
+/// A Stremio catalog with twenty movies like movie 1, and 2 is the best by far.
+/// What it says about that one (year and day) depends on who asks: a list, the
+/// maker's search, a search for it, or its page.
+fn stremio_with_2(
+    says: impl Fn(&str) -> (Option<&'static str>, Option<&'static str>),
+) -> impl Fn(&str) -> Value {
+    move |path| {
+        let movie = |id: usize| {
+            let by_name = path.to_lowercase().contains("story2");
+            let place = match path {
+                _ if by_name => "name",
+                _ if path.contains("/meta/") => "page",
+                _ if path.contains("search=") => "maker",
+                _ => "list",
+            };
+            let (year, day) = match id {
+                2 => says(place),
+                _ => (Some("2026"), Some("2026-02-01")),
+            };
+            json!({
+                "imdb_id": format!("tt{id:07}"), "type": "movie", "name": format!("Story{id}"),
+                "director": ["Ann Maker"], "releaseInfo": year,
+                "genres": if id < 3 { json!(["Drama", "Mystery"]) } else { json!(["Drama"]) },
+                "cast": if id < 3 { json!(["Bo Player", "Cy Player"]) } else { json!([]) },
+                "imdbRating": match id {
+                    2 => "9.0",
+                    _ if id < 22 => "7.5",
+                    // Only named by the facts that come with the app.
+                    _ => "4.0",
+                },
+                "released": day.map(|d| format!("{d}T00:00:00.000Z")),
+            })
+        };
+        if let Some((_, id)) = path.split_once("/meta/movie/tt") {
+            return json!({"meta": movie(id.trim_end_matches(".json").parse().unwrap())});
+        }
+        let rows = match path {
+            _ if path.contains("skip=") => 0..0,
+            _ if path.contains("search=") => 2..3,
+            _ => 2..22,
+        };
+        json!({"metas": rows.map(movie).collect::<Vec<_>>()})
+    }
+}
+
+fn legacy(base: &str) -> CatalogClient {
+    CatalogClient::with_options(Some(base.trim_end_matches("/3")), None).unwrap()
+}
+
+#[tokio::test]
+async fn a_day_learned_later_reaches_the_rows_of_a_stremio_catalog() {
+    for told in [
+        (Some("2027"), Some("2027-03-05")),
+        (Some("2026"), Some("2026-12-29")),
+        (Some("2027"), None),
+    ] {
+        let (base, asked) = serve(stremio_with_2(move |place| match place {
+            "name" => told,
+            _ => (Some("2026"), None),
+        }))
+        .await;
+        let rows = Rows::new(legacy(&base), "2026-12-24", 10).await;
+        // This row isn't kept for a history: its pool has the lists it needs.
+        for (i, row) in rows.kept().await.into_iter().enumerate() {
+            assert!(row.iter().any(|id| id == SECOND), "row {i}, {told:?}");
+        }
+        rows.search().await;
+        asked.lock().unwrap().clear();
+        for (i, row) in rows.kept().await.into_iter().enumerate() {
+            assert!(!row.iter().any(|id| id == SECOND), "row {i}, {told:?}");
+            assert_eq!(row.len(), 10, "row {i}, {told:?}");
+        }
+        assert_eq!(*asked.lock().unwrap(), [""; 0], "{told:?}");
+        assert!(!rows.home().await.iter().any(|id| id == SECOND));
+        // Its page and what later lists say agree with that.
+        let today = rows.catalog.clock().today();
+        assert!(rows.catalog.movie(SECOND).await.unwrap().is_upcoming(today));
+    }
+}
+
+/// Year and day of movie 2 on a list and in a search, in both orders, and on its
+/// page. `out`: whether it is a suggestion on Christmas Eve 2026, and `later`
+/// from New Year's Day.
+#[tokio::test]
+async fn a_year_to_come_is_not_forgotten() {
+    type Says = (Option<&'static str>, Option<&'static str>);
+    const NOTHING: Says = (None, None);
+    const THIS: Says = (Some("2026"), None);
+    const NEXT: Says = (Some("2027"), None);
+    const CLASSIC: Says = (Some("1942"), None);
+    let cases: [(Says, Says, Says, bool, bool); 9] = [
+        (NEXT, NOTHING, NOTHING, false, true),
+        (NEXT, THIS, THIS, false, true),
+        (NEXT, NEXT, NOTHING, false, true),
+        // Nobody knows more than the year it is, or nothing at all.
+        (THIS, THIS, THIS, true, true),
+        (THIS, NOTHING, NOTHING, true, true),
+        // A day says more than a year, wherever it is from.
+        (NEXT, (Some("2026"), Some("2026-12-01")), THIS, true, true),
+        (NEXT, THIS, (Some("2026"), Some("2026-12-20")), false, true),
+        (NEXT, (Some("2027"), Some("2027-01-14")), THIS, false, false),
+        (CLASSIC, CLASSIC, CLASSIC, true, true),
+    ];
+    for (one, other, page, out, later) in cases {
+        for (list, maker) in [(one, other), (other, one)] {
+            let (base, _) = serve(stremio_with_2(move |place| match place {
+                "list" => list,
+                "maker" => maker,
+                _ => page,
+            }))
+            .await;
+            let case = format!("list {list:?}, search {maker:?}, page {page:?}");
+            for (day, shown) in [("2026-12-24", out), ("2027-01-01", later)] {
+                let rows = Rows::new(legacy(&base), day, 10).await;
+                let [alike, ..] = rows.kept().await;
+                let home = rows.home().await;
+                let has = [alike, home].map(|row| row.iter().any(|id| id == SECOND));
+                assert_eq!(has, [shown; 2], "{case} on {day}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_tmdb_row_with_only_a_year_waits_for_it() {
+    for (listed, own, out, later) in [
+        (json!("2027"), Value::Null, false, true),
+        (json!("2027"), json!("2026"), false, true),
+        (json!("2027"), json!(""), false, true),
+        (json!("2026"), Value::Null, true, true),
+        (json!("soon"), Value::Null, true, true),
+        (json!("2027-13-45"), Value::Null, false, true),
+        (Value::Null, json!("2027"), false, true),
+    ] {
+        let (base, _) = serve(films_with_2({
+            let (listed, own) = (listed.clone(), own.clone());
+            move |path| match path.starts_with("/3/movie/2?") {
+                true => own.clone(),
+                false => listed.clone(),
+            }
+        }))
+        .await;
+        for (day, shown) in [("2026-12-24", out), ("2027-01-01", later)] {
+            let new = CatalogClient::with_tmdb_base("t", &base, None, false).unwrap();
+            let rows = Rows::new(new, day, 10).await;
+            let [alike, ..] = rows.kept().await;
+            let has = [alike, rows.home().await].map(|row| row.iter().any(|id| id == SECOND));
+            assert_eq!(has, [shown; 2], "list {listed}, details {own}, {day}");
+        }
+    }
 }

@@ -9,15 +9,16 @@ use super::related_genres;
 use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
 use crate::bundle::Alike;
 use crate::cinemeta::{
-    PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool, wait_for,
+    PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_entries, wait_for,
 };
 use crate::plot::{Plot, PlotIndex};
+use crate::releases::MovieId;
 use crate::similar::{
     Evidence, FROM_COLLECTION, FROM_FACTS, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE,
     FROM_TMDB_RECS, Fit, MAKER_LIKENESS, SimilarPreferences, fame, franchise_stem, genre_weight,
     quality, shared_genres,
 };
-use crate::{CatalogError, themes};
+use crate::{CatalogError, Title, themes};
 use phoenix_core::ContentKind;
 use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, genres, urls};
 use std::collections::btree_map::Entry;
@@ -681,7 +682,7 @@ impl TmdbProvider {
         let today = self.clock.today();
         let usable = cached
             .as_ref()
-            .filter(|p| p.left_out.is_subset(exclude) && p.is_current(today));
+            .filter(|p| p.left_out.is_subset(exclude) && p.is_current(&self.releases, today));
         let pool = if let Some(pool) = usable {
             Arc::clone(pool)
         } else {
@@ -706,7 +707,9 @@ impl TmdbProvider {
                 (Err(e), None) => return Err(e),
             }
         };
-        Ok(rank_pool(&pool, exclude, limit, preferences, today))
+        // What was learned since the pool was built counts too.
+        let picks = rank_entries(&pool, exclude, limit, preferences, &self.releases, today);
+        Ok(picks.into_iter().map(|e| e.item.clone()).collect())
     }
 
     /// Gathers, hydrates and describes the candidates for one seed. Titles of
@@ -877,7 +880,7 @@ impl TmdbProvider {
                 }
                 // Not out yet: the lookup goes to a movie that is.
                 if let Some(day) = self.announced(rk, &row).filter(|day| *day > today) {
-                    wait_for(&mut opens, day);
+                    wait_for(&mut opens, MovieId::Tmdb(row.id), day);
                     continue;
                 }
                 let entry = found.entry(row.id).or_insert_with(|| Found {
@@ -901,9 +904,12 @@ impl TmdbProvider {
         let mut added = 0;
         for (place, title) in alike.iter().enumerate() {
             by_facts.entry(title.tmdb_id).or_insert(place);
+            if added == FACT_TITLES || title.tmdb_id == seed_id {
+                continue;
+            }
             // The facts don't tell when a movie comes out, but a list might have.
-            let waiting = k == Kind::Movie && self.noted_day(title.tmdb_id) > Some(today);
-            if added == FACT_TITLES || title.tmdb_id == seed_id || waiting {
+            let by_facts = Found::by_facts(k, title);
+            if self.announced(k, &by_facts.row) > Some(today) {
                 continue;
             }
             let Entry::Vacant(entry) = found.entry(title.tmdb_id) else {
@@ -914,7 +920,7 @@ impl TmdbProvider {
                 left_out.insert(id);
                 continue;
             }
-            entry.insert(Found::by_facts(k, title));
+            entry.insert(by_facts);
             added += 1;
         }
 
@@ -970,7 +976,10 @@ impl TmdbProvider {
                             .zip(own.certification.as_ref())
                             .map(|(a, b)| a == b),
                     }),
-                    out_from: profiled.title.out_from(),
+                    out_from: match &profiled.title {
+                        Title::Movie(movie) => Some(movie.release),
+                        Title::Show(_) => None,
+                    },
                     undated: false,
                     item: T::from_details(d)?,
                     profile: profiled.profile,

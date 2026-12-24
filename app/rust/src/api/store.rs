@@ -255,11 +255,14 @@ pub async fn refresh_saved_releases() -> Result<bool> {
     run(async move {
         let today = catalog.clock().today();
         let playing = store.list_continue_watching().into_iter();
-        let saved = store
-            .list_favorites()
-            .into_iter()
-            .chain(store.list_watched())
-            .chain(playing.map(|p| p.media));
+        let mut saved = store.list_favorites();
+        saved.extend(store.list_watched());
+        saved.extend(playing.map(|p| p.media));
+        // More Like This and the picks go by the same days as the posters.
+        let releases = catalog.releases();
+        for m in saved.iter().filter(|m| m.kind == MediaKind::Movie) {
+            releases.note_saved(&m.imdb_id, m.release, m.year, today);
+        }
         let after = store.last_release_check();
         let ids = next_unsettled_releases(saved, after.as_deref(), RELEASE_LOOKUPS, today);
         let last = ids.last().cloned();

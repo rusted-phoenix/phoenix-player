@@ -23,6 +23,7 @@ pub mod matching;
 mod net;
 pub mod new_episodes;
 pub mod plot;
+mod releases;
 mod similar;
 #[cfg(test)]
 mod similar_eval;
@@ -37,6 +38,7 @@ pub use discover::{DiscoverSource, LocalFacts, ProfiledTitle, Title};
 pub use matching::{
     NormalizedTitle, PairMatch, ThemeWeights, match_titles, normalize_key, shared_keys,
 };
+pub use releases::KnownReleases;
 pub use similar::{
     Evidence, MAKER_LIKENESS, SERIES_LIKENESS, SimilarPreferences, TitleProfile, fame,
     franchise_stem, genre_similarity, genre_similarity_sets, genre_weight, likeness,
@@ -47,6 +49,7 @@ pub use tmdb::{RetrievalSignals, SubjectFacts};
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
+use releases::MovieId;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -348,6 +351,9 @@ pub struct CatalogClient {
     stremio_base: RwLock<String>,
     /// Wikidata themes per title ("More Like This"), memory + disk.
     facets: Arc<wikidata::FacetStore>,
+    /// What the Stremio catalog has said about when movies come out (TMDB
+    /// keeps its own, see [`Self::releases`]).
+    releases: KnownReleases,
     /// Built "More Like This" pools (movies).
     movie_pools: cinemeta::PoolCache<Movie>,
     /// Built "More Like This" pools (shows).
@@ -443,6 +449,7 @@ impl CatalogClient {
             cooldown: Arc::new(HostCooldown::default()),
             stremio_base: RwLock::new(stremio_base),
             facets,
+            releases: KnownReleases::default(),
             movie_pools: cinemeta::PoolCache::default(),
             show_pools: cinemeta::PoolCache::default(),
             tmdb: RwLock::new(tmdb),
@@ -595,9 +602,56 @@ impl CatalogClient {
             *cur = stremio_base;
         }
         self.cache.clear_memory();
+        self.releases.clear();
         self.movie_pools.clear();
         self.show_pools.clear();
         Ok(true)
+    }
+
+    /// What the catalog in use has said so far about when movies come out.
+    /// Copies learn along with it.
+    pub fn releases(&self) -> KnownReleases {
+        self.active_tmdb()
+            .map_or_else(|| self.releases.clone(), |t| t.releases.clone())
+    }
+
+    /// Takes note of the releases in a list of the Stremio catalog, then gives
+    /// each movie what is known by now.
+    fn settle_listed<'a>(&self, movies: impl Iterator<Item = &'a mut Movie>) {
+        let today = self.clock.today();
+        let mut movies: Vec<_> = movies.collect();
+        for m in &movies {
+            let id = MovieId::Imdb(&m.imdb_id);
+            self.releases.note_list(id, m.release, m.year, today);
+        }
+        for movie in &mut movies {
+            self.releases.settle(movie);
+        }
+    }
+
+    /// [`Self::settle_listed`] of the movies in `pool`.
+    fn settle_pool(&self, pool: &mut [ProfiledTitle]) {
+        self.settle_listed(pool.iter_mut().filter_map(|p| match &mut p.title {
+            Title::Movie(movie) => Some(movie),
+            Title::Show(_) => None,
+        }));
+    }
+
+    /// The same for the full details of a movie.
+    fn settle_details(&self, movie: &mut Movie) {
+        let id = MovieId::Imdb(&movie.imdb_id);
+        let today = self.clock.today();
+        self.releases
+            .note_details(id, movie.release, movie.year, today);
+        self.releases.settle(movie);
+    }
+
+    /// [`Self::settle_details`] of a title with its details, if it is a movie.
+    fn settle_profiled(&self, mut title: ProfiledTitle) -> ProfiledTitle {
+        if let Title::Movie(movie) = &mut title.title {
+            self.settle_details(movie);
+        }
+        title
     }
 
     fn stremio_base(&self) -> String {
@@ -616,7 +670,10 @@ impl CatalogClient {
             }
         }
         let base = self.stremio_base();
-        cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await
+        let mut page =
+            cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await?;
+        self.settle_listed(page.items.iter_mut());
+        Ok(page)
     }
 
     /// A single movie with its full metadata by IMDb id.
@@ -632,7 +689,10 @@ impl CatalogClient {
             }
         }
         let base = self.stremio_base();
-        cinemeta::fetch_movie(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await
+        let mut movie =
+            cinemeta::fetch_movie(&self.http, &self.cache, &self.cooldown, &base, imdb_id).await?;
+        self.settle_details(&mut movie);
+        Ok(movie)
     }
 
     /// One page of shows from the configured Stremio catalog.
@@ -857,16 +917,9 @@ impl CatalogClient {
             local_only: preferences.is_none(),
             preferences,
             today: self.clock.today(),
+            releases: &self.releases,
         };
         cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
-    }
-
-    /// The release day a list gave for a movie whose own details have none.
-    pub fn listed_day(&self, title: &Title) -> Option<phoenix_core::Day> {
-        let Title::Movie(movie) = title else {
-            return None;
-        };
-        self.active_tmdb()?.noted_day(movie.tmdb_id?)
     }
 
     /// Whether the details of a listed title could still say that it isn't out
@@ -1079,7 +1132,10 @@ impl CatalogClient {
             }
         }
         let base = self.stremio_base();
-        discover::discover(&self.http, &self.cache, &self.cooldown, &base, kind, source).await
+        let mut titles =
+            discover::discover(&self.http, &self.cache, &self.cooldown, &base, kind, source).await;
+        self.settle_pool(&mut titles);
+        titles
     }
 
     /// Full metadata (genres, credits, rating, popularity, release date) for one title.
@@ -1108,6 +1164,7 @@ impl CatalogClient {
             imdb_id,
         )
         .await
+        .map(|title| self.settle_profiled(title))
     }
 
     /// Cache-only read of a title's full metadata (memory and disk cache; never
@@ -1125,7 +1182,9 @@ impl CatalogClient {
             return t.cached_profiled_title(kind, imdb_id).await;
         }
         let base = self.stremio_base();
-        discover::cached_profiled_title(&self.cache, &base, kind, imdb_id).await
+        discover::cached_profiled_title(&self.cache, &base, kind, imdb_id)
+            .await
+            .map(|title| self.settle_profiled(title))
     }
 
     /// Full metadata for many titles (at most 6 requests in flight); titles
@@ -1159,6 +1218,9 @@ impl CatalogClient {
             deadline,
         )
         .await
+        .into_iter()
+        .map(|title| self.settle_profiled(title))
+        .collect()
     }
 
     /// The collection a movie belongs to, with all its parts (TMDB only;
@@ -1274,6 +1336,7 @@ impl CatalogClient {
                 pool.extend(items);
             }
         }
+        self.settle_pool(&mut pool);
         discover::rank_new_releases(pool, now_unix, limit)
     }
 
@@ -1333,6 +1396,7 @@ impl CatalogClient {
                 }
             }
         }
+        self.settle_pool(&mut pool);
         discover::rank_top_rated(pool, limit)
             .into_iter()
             .filter_map(|t| match t {

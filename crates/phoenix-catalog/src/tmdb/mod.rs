@@ -31,6 +31,7 @@ pub(crate) fn years_now() -> Vec<String> {
 use crate::bundle::Bundle;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, PoolCache};
+use crate::releases::{KnownReleases, MovieId};
 use crate::{CatalogError, Clock, themes};
 use phoenix_core::{ContentKind, Day, Movie, Show, ShowSummary};
 use phoenix_tmdb::{
@@ -40,7 +41,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::Semaphore;
 
 /// Lists, discover and search pages.
@@ -49,8 +50,6 @@ pub(crate) const LIST_TTL: Duration = Duration::from_secs(30 * 60);
 const MOVIE_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Show details (new episodes, air dates) change more often.
 const TV_TTL: Duration = Duration::from_secs(12 * 3600);
-/// How long the release day a list gave is remembered.
-const DAYS_TTL: Duration = Duration::from_secs(24 * 3600);
 /// IMDb → TMDB lookups, person credits and collections.
 const STABLE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 /// One request may take this long.
@@ -136,10 +135,9 @@ pub(crate) struct TmdbProvider {
     counted_themes: Mutex<HashMap<String, Vec<u64>>>,
     /// Names of the keywords seen.
     keyword_names: Mutex<HashMap<u64, String>>,
-    /// When movies that aren't out yet come out, as the lists of the last day
-    /// say (TMDB id → day, noted at). Another list or even a movie's details
-    /// can lack the day; [`Self::announced`] and [`Self::movie_details`] know it.
-    days: Mutex<HashMap<u64, (Day, Instant)>>,
+    /// What lists and details say about when movies come out. Another list or
+    /// even a movie's details can lack it.
+    pub(crate) releases: KnownReleases,
     /// How many known titles have a keyword and how famous they are.
     keyword_counts: Mutex<HashMap<(Kind, u64), subjects::Counted>>,
     /// Built "More Like This" pools (movies).
@@ -190,7 +188,7 @@ impl TmdbProvider {
             theme_keywords: Mutex::new(HashMap::new()),
             counted_themes: Mutex::new(HashMap::new()),
             keyword_names: Mutex::new(HashMap::new()),
-            days: Mutex::new(HashMap::new()),
+            releases: KnownReleases::default(),
             keyword_counts: Mutex::new(HashMap::new()),
             movie_pools: PoolCache::default(),
             show_pools: PoolCache::default(),
@@ -432,53 +430,55 @@ impl TmdbProvider {
         Ok(id)
     }
 
-    /// Notes the release days in the `rows` of a list that are still ahead.
-    /// Lists that disagree: the latest day counts, as films are put off far
-    /// more often than brought forward.
+    /// Notes what the `rows` of a list say about when movies come out.
     fn note_days(&self, kind: Kind, rows: &[ListItem]) {
         let today = self.clock.today();
-        let ahead = rows
+        let movies = rows
             .iter()
-            .filter(|row| row.kind_or(kind) == Some(Kind::Movie))
-            .filter_map(|row| Some((row.id, map::row_day(row).filter(|day| *day > today)?)));
-        let Ok(mut days) = self.days.lock() else {
-            return;
-        };
-        for (id, day) in ahead {
-            let noted = days.entry(id).or_insert((day, Instant::now()));
-            if day >= noted.0 || noted.1.elapsed() > DAYS_TTL {
-                *noted = (day, Instant::now());
-            }
+            .filter(|row| row.kind_or(kind) == Some(Kind::Movie));
+        for row in movies {
+            let (release, year) = map::row_release(row);
+            self.releases
+                .note_list(MovieId::Tmdb(row.id), release, year, today);
         }
     }
 
-    /// The day some list gives for a movie that wasn't out when it was read.
-    pub(crate) fn noted_day(&self, id: u64) -> Option<Day> {
-        let days = self.days.lock().ok()?;
-        let (day, at) = days.get(&id)?;
-        (at.elapsed() <= DAYS_TTL).then_some(*day)
+    /// The day some list or the details give for a movie, if any does.
+    #[cfg(test)]
+    fn noted_day(&self, id: u64) -> Option<Day> {
+        self.releases
+            .out_from(MovieId::Tmdb(id), phoenix_core::Release::default(), None)
     }
 
-    /// The first day the movie of a list row counts as out, as far as this and
-    /// the other lists tell. A row without a day doesn't take back another's.
+    /// The first day the movie of a list row counts as out, by everything known
+    /// about it. A row without a day doesn't take back another's.
     fn announced(&self, kind: Kind, row: &ListItem) -> Option<Day> {
         if kind != Kind::Movie {
             return None;
         }
-        map::row_day(row).max(self.noted_day(row.id))
+        let (release, year) = map::row_release(row);
+        self.releases.out_from(MovieId::Tmdb(row.id), release, year)
     }
 
     /// Movie details by TMDB id. Their release day decides; only without one
-    /// does the day a list gave count.
+    /// does what the lists say count.
     pub(crate) async fn movie_details(&self, id: u64) -> Result<MovieDetails, CatalogError> {
         let mut d: MovieDetails = self.get_json(&urls::movie_details(id), MOVIE_TTL).await?;
-        if map::release(&d).date.is_none()
-            && let Some(day) = self.noted_day(id)
-        {
-            d.release_date = Some(day.to_string());
-        }
+        let (own, year) = (map::release(&d), map::year(d.release_date.as_deref()));
+        let movie = MovieId::Tmdb(id);
         if let Some(imdb) = d.imdb() {
             self.remember_id(imdb, Kind::Movie, d.id);
+            self.releases.link(imdb, id);
+        }
+        self.releases
+            .note_details(movie, own, year, self.clock.today());
+        if own.day(year).is_none() {
+            let (release, later) = self.releases.agreed(movie, own, year);
+            if let Some(day) = release.day(later) {
+                d.release_date = Some(day.to_string());
+            } else if later != year {
+                d.release_date = later.map(|year| year.to_string());
+            }
         }
         self.learn_keywords(d.keyword_list());
         Ok(d)

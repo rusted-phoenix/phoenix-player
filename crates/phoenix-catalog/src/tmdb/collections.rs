@@ -40,6 +40,7 @@ impl TmdbProvider {
                 (None, None) => a.id.cmp(&b.id),
             }
         });
+        self.note_days(Kind::Movie, &parts);
         let ids = map::row_ids(&parts, Kind::Movie);
         let (details, _) = self.hydrate(&ids, None).await;
         if details.is_empty() && !ids.is_empty() {

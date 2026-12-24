@@ -87,9 +87,14 @@ pub(crate) fn release(d: &MovieDetails) -> Release {
     }
 }
 
-/// The release day in a list row, if it has one.
-pub(crate) fn row_day(row: &ListItem) -> Option<Day> {
-    row.release_date.as_deref().and_then(Day::parse)
+/// What a list row says about when a movie comes out: a day, or only a year.
+pub(crate) fn row_release(row: &ListItem) -> (Release, Option<u16>) {
+    let date = row.release_date.as_deref();
+    let release = Release {
+        date: date.and_then(Day::parse),
+        in_the_making: false,
+    };
+    (release, year(date))
 }
 
 /// A movie for the details screen and lists.
