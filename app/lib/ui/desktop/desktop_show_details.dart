@@ -552,7 +552,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            onTap: () => context.pushReplacement('/show', extra: item),
+                            onTap: () => context.push('/show', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
                                 .toggleFavorite(LibraryEntry.show(item)),

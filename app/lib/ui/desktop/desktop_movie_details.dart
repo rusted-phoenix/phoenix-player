@@ -266,7 +266,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            onTap: () => context.pushReplacement('/movie', extra: item),
+                            onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
                                 .toggleFavorite(LibraryEntry.movie(item)),
@@ -294,7 +294,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            onTap: () => context.pushReplacement('/movie', extra: item),
+                            onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
                                 .toggleFavorite(LibraryEntry.movie(item)),

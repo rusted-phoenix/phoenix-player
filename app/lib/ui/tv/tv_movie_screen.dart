@@ -254,7 +254,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                             title: collectionMovies[i].title,
                             urls: [?collectionMovies[i].poster, ?collectionMovies[i].fanart],
                           ),
-                          onActivate: (i) => context.pushReplacement('/movie', extra: collectionMovies[i]),
+                          onActivate: (i) => context.push('/movie', extra: collectionMovies[i]),
                           onLongActivate: (i) =>
                               showTvTitleActions(context, ref, LibraryEntry.movie(collectionMovies[i])),
                         ),
@@ -273,7 +273,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                             title: similar[i].title,
                             urls: [?similar[i].poster, ?similar[i].fanart],
                           ),
-                          onActivate: (i) => context.pushReplacement('/movie', extra: similar[i]),
+                          onActivate: (i) => context.push('/movie', extra: similar[i]),
                           onLongActivate: (i) => showTvTitleActions(context, ref, LibraryEntry.movie(similar[i])),
                         ),
                       ),

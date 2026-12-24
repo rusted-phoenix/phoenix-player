@@ -469,7 +469,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
                             title: similar[i].title,
                             urls: [?similar[i].poster, ?similar[i].fanart],
                           ),
-                          onActivate: (i) => context.pushReplacement('/show', extra: similar[i]),
+                          onActivate: (i) => context.push('/show', extra: similar[i]),
                           onLongActivate: (i) => showTvTitleActions(context, ref, LibraryEntry.show(similar[i])),
                         ),
                       ),
