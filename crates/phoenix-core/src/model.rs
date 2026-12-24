@@ -93,6 +93,12 @@ impl Movie {
         self.release.out_from(self.year)
     }
 
+    /// The exact day it comes out, if the catalog knows it.
+    #[must_use]
+    pub fn release_day(&self) -> Option<Day> {
+        self.release.day(self.year)
+    }
+
     /// Whether it isn't out yet on `today`.
     #[must_use]
     pub fn is_upcoming(&self, today: Day) -> bool {

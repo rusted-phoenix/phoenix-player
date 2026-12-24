@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::{HistoryEntry, RecommendSettings, Recommendation, Recommender, Signals, library};
-use phoenix_catalog::CatalogClient;
+use phoenix_catalog::{CatalogClient, MetadataProvider};
 use phoenix_core::ContentKind::{self, Movie, Show};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -551,4 +551,299 @@ async fn poorly_rated_titles_take_no_lookups_when_the_rating_is_switched_off() {
         .filter(|p| p.starts_with("/3/movie/"))
         .collect();
     assert_eq!(looked_up.len(), 81);
+}
+
+/// Places of movie 2 in More Like This for movie 1 and in the Top picks of
+/// someone who watched it, both on Christmas Eve 2026.
+async fn places_of_2(new: impl Fn() -> CatalogClient) -> [Option<usize>; 2] {
+    let started = || {
+        let catalog = new();
+        let day = phoenix_core::Day::parse("2026-12-24").unwrap();
+        catalog.clock().set(day);
+        Arc::new(catalog)
+    };
+    let (catalog, no_one) = (started(), HashSet::new());
+    let alike = match catalog.provider() {
+        MetadataProvider::Tmdb => catalog.similar_movies("tt0000001", &no_one, 20).await,
+        // Asks the catalog alone, not Wikidata.
+        _ => {
+            catalog
+                .similar_movies_from_history("tt0000001", &no_one, 20)
+                .await
+        }
+    };
+    let alike: Vec<String> = alike.unwrap().into_iter().map(|m| m.imdb_id).collect();
+    let settings = RecommendSettings::default();
+    let (picks, preview) = Recommender::new(started())
+        .preview_snapshot(Movie, &[watched(Movie, 1)], NOW, 20, Vec::new(), &settings)
+        .await;
+    let ids = |picks: &[Recommendation]| -> Vec<String> {
+        let ids = picks.iter().map(|p| p.title.imdb_id().to_owned());
+        ids.collect()
+    };
+    let picks = ids(&picks);
+    // The preview in Settings shows what Home does.
+    assert_eq!(ids(&preview.rank(&settings, 20).picks), picks);
+    // The others take its place.
+    assert!(!alike.is_empty() && !picks.is_empty());
+    [alike, picks].map(|row| row.iter().position(|id| id == "tt0000002"))
+}
+
+#[tokio::test]
+async fn a_day_only_one_tmdb_list_has_is_not_forgotten() {
+    // What the one list with the day says, and the movie's own details.
+    for (listed, own, out) in [
+        (None, None, true),
+        (Some("2026-03-05"), None, true),
+        (Some("2027-03-05"), None, false),
+        (Some("2027-03-05"), Some("2027-03-05"), false),
+        (None, Some("2027-03-05"), false),
+    ] {
+        let films = two_halves(Signal::Rating, true, 9);
+        let (base, asked) = serve(move |path| {
+            let mut answer = films(path);
+            if answer["id"] == 2 {
+                answer["release_date"] = json!(own);
+            } else if let Some(rows) = answer["results"].as_array_mut()
+                && !rows.is_empty()
+            {
+                // Its own subject's list has the day, every other list has the
+                // movie too, but without.
+                if rows[0]["id"] == 2 {
+                    rows[0]["release_date"] = json!(listed);
+                } else {
+                    let mut again = films("/3/movie/2");
+                    again["release_date"] = Value::Null;
+                    rows.push(again);
+                }
+            }
+            answer
+        })
+        .await;
+        let new = || CatalogClient::with_tmdb_base("t", &base, None, false).unwrap();
+        let shown = places_of_2(new).await.map(|place| place.is_some());
+        assert_eq!(shown, [out; 2], "list {listed:?}, details {own:?}");
+        let looked_up = asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/3/movie/2?"));
+        assert_eq!(looked_up, listed != Some("2027-03-05"), "a wasted lookup");
+    }
+}
+
+/// A Stremio catalog with movie 1 and what `list`, `search` and `details` say
+/// about movie 2 (all: that it is of 2026). Movie 3 is out.
+fn stremio(
+    list: Option<&'static str>,
+    search: Option<(bool, Option<&'static str>)>,
+    details: Option<&'static str>,
+) -> impl Fn(&str) -> Value {
+    let movie = |id: u8, day: Option<&str>| {
+        json!({
+            "imdb_id": format!("tt000000{id}"), "type": "movie", "name": format!("Story{id}"),
+            "genres": ["Drama"], "director": ["Ann Maker"], "releaseInfo": "2026",
+            "imdbRating": "7.5", "released": day.map(|d| format!("{d}T00:00:00.000Z")),
+        })
+    };
+    move |path| {
+        let out = Some("2026-02-01");
+        for (id, day) in [(1, out), (2, details), (3, out)] {
+            if path.contains(&format!("/meta/movie/tt000000{id}")) {
+                return json!({ "meta": movie(id, day) });
+            }
+        }
+        let rows = if path.contains("search=") {
+            let hit = search.map(|(full, day)| {
+                let mut hit = movie(2, day);
+                if !full {
+                    hit["genres"] = json!([]);
+                }
+                hit
+            });
+            hit.into_iter().collect()
+        } else if path.contains("/catalog/movie/") {
+            vec![movie(2, list), movie(3, out)]
+        } else {
+            Vec::new()
+        };
+        json!({ "metas": rows })
+    }
+}
+
+#[tokio::test]
+async fn a_day_only_one_stremio_answer_has_is_not_forgotten() {
+    let (past, ahead) = (Some("2026-02-01"), Some("2026-12-29"));
+    for (list, search, details, out) in [
+        // Nobody knows the day: nothing says that it isn't out.
+        (None, None, None, true),
+        (past, None, None, true),
+        (ahead, None, None, false),
+        // The search has the same movie, full or not, without the day.
+        (ahead, Some((true, None)), None, false),
+        (ahead, Some((false, None)), None, false),
+        (None, Some((true, ahead)), None, false),
+        // Lists that disagree: the later day.
+        (past, Some((true, ahead)), None, false),
+        // Only the details know.
+        (None, None, ahead, false),
+        (None, Some((false, None)), ahead, false),
+        (None, None, past, true),
+    ] {
+        let (base, asked) = serve(stremio(list, search, details)).await;
+        let base = base.trim_end_matches("/3");
+        let new = || CatalogClient::with_options(Some(base), None).unwrap();
+        let shown = places_of_2(new).await.map(|place| place.is_some());
+        let case = format!("list {list:?}, search {search:?}, details {details:?}");
+        assert_eq!(shown, [out; 2], "{case}");
+        // Its details are only asked for when no list has the day.
+        let asked = asked.lock().unwrap();
+        let lookups = asked.iter().filter(|p| p.contains("/meta/movie/tt0000002"));
+        let known = list.or(search.and_then(|(_, day)| day)).is_some();
+        assert_eq!(lookups.count(), if known { 0 } else { 2 }, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn few_details_are_asked_for_to_find_out_what_is_released() {
+    // Sixty movies of this year without a day. Every other one of the best is
+    // still ahead, as only its details tell.
+    let ahead = |id: usize| id % 2 == 0 && id < 40;
+    let movie = move |id: usize, full: bool| {
+        let day = match (full, ahead(id)) {
+            (false, _) => None,
+            (_, true) => Some("2026-12-29T00:00:00.000Z"),
+            (_, false) => Some("2026-02-01T00:00:00.000Z"),
+        };
+        json!({
+            "imdb_id": format!("tt{id:07}"), "type": "movie", "name": format!("Story{id}"),
+            "genres": ["Drama"], "director": [format!("Maker {id}")], "releaseInfo": "2026",
+            "imdbRating": format!("{:.1}", 9.0 - 0.05 * id as f32), "released": day,
+        })
+    };
+    let (base, asked) = serve(move |path| {
+        if let Some((_, id)) = path.split_once("/meta/movie/tt") {
+            let id = id.trim_end_matches(".json").parse().unwrap();
+            return json!({ "meta": movie(id, true) });
+        }
+        let rows = if path.contains("search=") || path.contains("skip=") {
+            0..0
+        } else {
+            2..62
+        };
+        json!({ "metas": rows.map(|id| movie(id, false)).collect::<Vec<_>>() })
+    })
+    .await;
+    let catalog =
+        Arc::new(CatalogClient::with_options(Some(base.trim_end_matches("/3")), None).unwrap());
+    catalog
+        .clock()
+        .set(phoenix_core::Day::parse("2026-12-24").unwrap());
+    // Only of these movies: the facts that come with the app name others.
+    let lookups = |asked: &Asked| {
+        let asked = std::mem::take(&mut *asked.lock().unwrap());
+        let ids = asked.iter().filter_map(|p| p.split_once("/meta/movie/tt"));
+        let ids = ids.map(|(_, id)| id.trim_end_matches(".json").parse::<usize>().unwrap());
+        ids.filter(|id| (2..62).contains(id)).count()
+    };
+    let row = catalog
+        .similar_movies_from_history("tt0000001", &HashSet::new(), 10)
+        .await
+        .unwrap();
+    let id = |id: &str| id[2..].parse::<usize>().unwrap();
+    assert_eq!(row.len(), 10);
+    assert!(row.iter().all(|m| !ahead(id(&m.imdb_id))), "{row:?}");
+    let first = lookups(&asked);
+    assert!((10..=20).contains(&first), "{first} lookups");
+    // They are known now, also for the picks.
+    catalog
+        .similar_movies_from_history("tt0000001", &HashSet::new(), 10)
+        .await
+        .unwrap();
+    assert_eq!(lookups(&asked), 0);
+    let rec = Recommender::new(catalog);
+    let picks = picks(&rec, &[watched(Movie, 1)]).await;
+    assert!(
+        !picks.is_empty() && picks.iter().all(|p| !ahead(id(p))),
+        "{picks:?}"
+    );
+    assert!(lookups(&asked) <= 20);
+}
+
+/// Movie 1 has four subjects. Movies 2 and 3 share three of them, which count
+/// exactly the same, and go for the last of sixty lookups. The subjects' lists
+/// answer in the order of `arrival`.
+fn a_tie(arrival: [usize; 4]) -> impl Fn(&str) -> Value {
+    let listed = |id: usize| {
+        json!({
+            "id": id, "title": format!("Ordinary{id}"), "genre_ids": [18],
+            "original_language": "en", "vote_average": 7.0, "vote_count": 1500,
+        })
+    };
+    move |path| {
+        if path.starts_with("/3/find/") {
+            return json!({"movie_results": [{"id": 1}], "tv_results": []});
+        }
+        if let Some(id) = path.strip_prefix("/3/movie/") {
+            let id: usize = id.split('?').next().unwrap().parse().unwrap();
+            let has = |subject: &usize| match id {
+                1 => true,
+                2 => *subject != 703,
+                3 => *subject != 702,
+                _ => *subject == 700 && id < 18,
+            };
+            let subjects = (700..704).filter(has);
+            let subjects = subjects.map(|k| json!({"id": k, "name": format!("invented{k}")}));
+            let mut film = listed(id);
+            film["imdb_id"] = json!(format!("tt{:07}", 9_000_000 + id));
+            film["genres"] = json!([{"id": 18, "name": "Drama"}]);
+            film["keywords"] = json!({"keywords": subjects.collect::<Vec<_>>()});
+            return film;
+        }
+        let (mut films, mut total) = (Vec::new(), 5000);
+        if let Some((_, subject)) = path.split_once("with_keywords=") {
+            let subject: usize = subject.split('&').next().unwrap().parse().unwrap();
+            let turn = arrival.iter().position(|s| *s == subject).unwrap();
+            std::thread::sleep(Duration::from_millis(40 * turn as u64));
+            total = [100, 303, 508, 508][subject - 700];
+            // Nothing more is known of these two until they are looked up.
+            let bare = (2..4).filter(|id| subject != 705 - id);
+            films.extend(bare.map(|id| json!({ "id": id })));
+            if subject == 700 {
+                films.extend((10..18).map(listed));
+            }
+        } else if path.contains("/discover/movie") {
+            let first = match path {
+                p if p.contains("popularity") => 50,
+                p if p.contains("page=2") => 30,
+                _ => 10,
+            };
+            films.extend((first..(first + 20).min(69)).map(listed));
+        }
+        json!({"page": 1, "total_pages": 10, "total_results": total, "results": films})
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn rows_do_not_depend_on_what_answers_first() {
+    let mut rows = Vec::new();
+    // What both share comes between what only one of them has: added up as it
+    // arrives, one sum is a little larger than the other.
+    for arrival in [[700, 702, 701, 703], [700, 703, 701, 702]] {
+        let (base, _) = serve(a_tie(arrival)).await;
+        let new = || Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+        let (seed, no_one) = ("tt9000001", HashSet::new());
+        let alike = new().similar_movies(seed, &no_one, 20).await.unwrap();
+        let alike: Vec<String> = alike.into_iter().map(|m| m.imdb_id).collect();
+        assert_eq!(alike.len(), 20);
+        let history = [watched(Movie, 9_000_001)];
+        let settings = RecommendSettings::default();
+        let picks = Recommender::new(new())
+            .for_you_with_settings(Movie, &history, NOW, 20, Vec::new(), &settings)
+            .await;
+        let picks: Vec<String> = picks.iter().map(|p| p.title.imdb_id().to_owned()).collect();
+        assert!(!picks.is_empty());
+        rows.push((alike, picks));
+    }
+    assert_eq!(rows[0], rows[1]);
 }

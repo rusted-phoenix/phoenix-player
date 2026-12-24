@@ -310,8 +310,14 @@ pub(crate) fn merge_search(
 }
 
 impl TmdbProvider {
-    async fn page(&self, url: &str) -> Result<phoenix_tmdb::Page<ListItem>, CatalogError> {
-        self.get_json(url, LIST_TTL).await
+    async fn page(
+        &self,
+        kind: Kind,
+        url: &str,
+    ) -> Result<phoenix_tmdb::Page<ListItem>, CatalogError> {
+        let page: phoenix_tmdb::Page<ListItem> = self.get_json(url, LIST_TTL).await?;
+        self.note_days(kind, &page.results);
+        Ok(page)
     }
 
     /// The titles of `kind` of the person `query` names, if it names one, and
@@ -335,7 +341,11 @@ impl TmdbProvider {
             .get_json::<PersonCredits>(&urls::person_credits(person.id), PERSON_TTL)
             .await
         {
-            Ok(credits) => (person_titles(credits, kind), full_name),
+            Ok(credits) => {
+                let rows = person_titles(credits, kind);
+                self.note_days(kind, &rows);
+                (rows, full_name)
+            }
             Err(_) => (Vec::new(), false),
         }
     }
@@ -348,7 +358,7 @@ impl TmdbProvider {
     ) -> Result<Vec<ListItem>, CatalogError> {
         let url = urls::search(kind, query, 1);
         let (titles, (person, full_name)) =
-            tokio::join!(self.page(&url), self.person_rows(kind, query));
+            tokio::join!(self.page(kind, &url), self.person_rows(kind, query));
         let titles = match titles {
             Ok(p) => p.results,
             Err(CatalogError::Unauthorized) => return Err(CatalogError::Unauthorized),
@@ -386,7 +396,7 @@ impl TmdbProvider {
                 page,
                 now_unix(),
             );
-            let p = self.page(&url).await?;
+            let p = self.page(kind, &url).await?;
             let next =
                 (page < p.total_pages.min(MAX_PAGES) && !p.results.is_empty()).then_some(page + 1);
             (p.results, next)
@@ -411,23 +421,21 @@ impl TmdbProvider {
         let now = now_unix();
         let rows = match source {
             DiscoverSource::Popular { genre, page } => self
-                .page(&list_url(
+                .page(
                     k,
-                    Sort::Popular,
-                    genre.as_deref(),
-                    None,
-                    None,
-                    *page,
-                    now,
-                ))
+                    &list_url(k, Sort::Popular, genre.as_deref(), None, None, *page, now),
+                )
                 .await
                 .map(|p| p.results),
             DiscoverSource::Featured { page } => self
-                .page(&list_url(k, Sort::Featured, None, None, None, *page, now))
+                .page(
+                    k,
+                    &list_url(k, Sort::Featured, None, None, None, *page, now),
+                )
                 .await
                 .map(|p| p.results),
             DiscoverSource::NewIn { year, page } => self
-                .page(&new_in_url(k, *year, *page, now))
+                .page(k, &new_in_url(k, *year, *page, now))
                 .await
                 .map(|p| p.results),
             DiscoverSource::Search(q) => self.search_rows(k, q).await.map(|mut r| {
@@ -445,7 +453,7 @@ impl TmdbProvider {
         let mut set = tokio::task::JoinSet::new();
         for (i, url) in urls.into_iter().enumerate() {
             let this = Arc::clone(self);
-            set.spawn(async move { (i, this.page(&url).await) });
+            set.spawn(async move { (i, this.page(kind, &url).await) });
         }
         let mut pages = Vec::new();
         while let Some(joined) = set.join_next().await {

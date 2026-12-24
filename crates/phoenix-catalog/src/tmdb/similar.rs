@@ -20,8 +20,8 @@ use crate::similar::{
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
 use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, genres, urls};
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -414,23 +414,22 @@ impl TmdbProvider {
         let k = kind_of(kind);
         let deadline = tokio::time::Instant::now() + TASTE_BUDGET;
         let mut set = tokio::task::JoinSet::new();
-        for (i, (kind, imdb)) in anchors.iter().take(TASTE_ANCHORS).cloned().enumerate() {
+        for (kind, imdb) in anchors.iter().take(TASTE_ANCHORS).cloned() {
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let id = this.tmdb_id(kind_of(kind), &imdb).await.ok()?;
-                Some((i, this.details(kind_of(kind), id).await.ok()?))
+                this.details(kind_of(kind), id).await.ok()
             });
         }
-        let mut liked: Vec<(usize, Details)> = collect_until(set, deadline)
+        let liked: Vec<Details> = collect_until(set, deadline)
             .await
             .into_iter()
             .flatten()
             .collect();
-        liked.sort_by_key(|(i, _)| *i);
-        let stories: Vec<Plot> = liked.iter().map(|(_, d)| map::story_of(d)).collect();
+        let stories: Vec<Plot> = liked.iter().map(map::story_of).collect();
         let liked: Vec<SeedSearch<'_>> = liked
             .iter()
-            .map(|(_, d)| {
+            .map(|d| {
                 let search = SeedSearch::new(d);
                 SeedSearch {
                     // A series leads to movies of its own genres.
@@ -471,12 +470,13 @@ impl TmdbProvider {
         for id in wanted {
             let this = Arc::clone(self);
             let searches = Arc::clone(&searches);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let _permit = searches.acquire_owned().await.ok();
                 Some((id, this.keyword_page(k, id).await.ok()?))
             });
         }
-        let lists: HashMap<u64, phoenix_tmdb::Page<ListItem>> = collect_until(set, deadline)
+        // By keyword, so that nothing below depends on what answered first.
+        let lists: BTreeMap<u64, phoenix_tmdb::Page<ListItem>> = collect_until(set, deadline)
             .await
             .into_iter()
             .flatten()
@@ -488,12 +488,12 @@ impl TmdbProvider {
         let today = self.clock.today();
         let shown = |row: &ListItem| {
             row.adult != Some(true)
-                && map::row_out_from(k, row).is_none_or(|day| day <= today)
+                && self.announced(k, row).is_none_or(|day| day <= today)
                 && !known.contains(&row.id)
                 && map::rating(row.vote_average, row.vote_count).is_none_or(|r| r >= LOWEST_RATING)
         };
         // Rows bring their plot, so it can help choose before any lookup.
-        let mut plots: HashMap<u64, Plot> = HashMap::new();
+        let mut plots: BTreeMap<u64, Plot> = BTreeMap::new();
         for row in lists.values().flat_map(|p| &p.results) {
             plots.entry(row.id).or_insert_with(|| row_story(row));
         }
@@ -610,8 +610,10 @@ impl TmdbProvider {
         kind: Kind,
         id: u64,
     ) -> Result<phoenix_tmdb::Page<ListItem>, CatalogError> {
-        let page = self.get_json(&keyword_url(kind, id), STABLE).await?;
+        let page: phoenix_tmdb::Page<ListItem> =
+            self.get_json(&keyword_url(kind, id), STABLE).await?;
         self.remember_count(kind, id, &page);
+        self.note_days(kind, &page.results);
         Ok(page)
     }
 
@@ -733,7 +735,7 @@ impl TmdbProvider {
         );
 
         // Candidate sources, all at once.
-        let mut set: tokio::task::JoinSet<Hits> = tokio::task::JoinSet::new();
+        let mut set = tokio::task::JoinSet::new();
         let genre_urls: Vec<String> = {
             let list = |sort: &'static str, page: u32| {
                 urls::discover(
@@ -760,14 +762,14 @@ impl TmdbProvider {
         };
         for url in genre_urls {
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let page = this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
                 Hits::of(FROM_GENRE, page.await.map(|p| p.results))
             });
         }
-        for person in search.makers.iter().copied().collect::<HashSet<u64>>() {
+        for person in search.makers.iter().copied().collect::<BTreeSet<u64>>() {
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let credits = this
                     .get_json::<PersonCredits>(&urls::person_credits(person), STABLE)
                     .await;
@@ -788,7 +790,7 @@ impl TmdbProvider {
         }
         if let Some(cid) = search.collection {
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let url = urls::collection(cid);
                 let films = this.get_json::<Collection>(&url, STABLE);
                 Hits::of(FROM_TITLE | FROM_COLLECTION, films.await.map(|c| c.parts))
@@ -797,7 +799,7 @@ impl TmdbProvider {
         let stem = franchise_stem(&seed.title);
         if stem.len() >= 4 {
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let url = urls::search(k, &stem, 1);
                 let page = this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
                 let mut hits = Hits::of(FROM_TITLE, page.await.map(|p| p.results));
@@ -809,7 +811,7 @@ impl TmdbProvider {
         for id in keywords::searchable(search.keywords) {
             let this = Arc::clone(self);
             let searches = Arc::clone(&searches);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let _permit = searches.acquire_owned().await.ok();
                 let page = this.keyword_page(k, id).await;
                 Hits {
@@ -823,7 +825,7 @@ impl TmdbProvider {
         if self.audience_candidates {
             let url = urls::recommendations(k, seed_id, 1);
             let this = Arc::clone(self);
-            set.spawn(async move {
+            ask(&mut set, async move {
                 let page = if local_only {
                     let saved = this.peek_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
                     saved.await.ok_or(CatalogError::NotFound)
@@ -839,14 +841,17 @@ impl TmdbProvider {
         let all_answered = lists.len() == searched && lists.iter().all(|l| !l.failed);
         let titles: HashMap<u64, u32> = lists.iter().filter_map(|l| l.keyword).collect();
         let seed_keywords = SeedKeywords::new(k, search.keywords, &titles, keywords::ONE_TITLE);
+        // Before any row is judged: one list can have the day another leaves out.
+        for list in &lists {
+            self.note_days(k, &list.rows);
+        }
 
         // Merge by TMDB id.
         let hidden = self.seen_titles(k, exclude);
         let mut left_out = HashSet::new();
         let today = self.clock.today();
         let mut opens = None;
-        let mut waiting = HashSet::new();
-        let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
+        let mut found: BTreeMap<u64, Found> = BTreeMap::new();
         for Hits {
             flag,
             keyword,
@@ -871,12 +876,11 @@ impl TmdbProvider {
                     continue;
                 }
                 // Not out yet: the lookup goes to a movie that is.
-                if let Some(day) = map::row_out_from(rk, &row).filter(|day| *day > today) {
-                    waiting.insert(row.id);
+                if let Some(day) = self.announced(rk, &row).filter(|day| *day > today) {
                     wait_for(&mut opens, day);
                     continue;
                 }
-                let entry = found.entry((rk, row.id)).or_insert_with(|| Found {
+                let entry = found.entry(row.id).or_insert_with(|| Found {
                     kind: rk,
                     flags: 0,
                     rank,
@@ -897,11 +901,12 @@ impl TmdbProvider {
         let mut added = 0;
         for (place, title) in alike.iter().enumerate() {
             by_facts.entry(title.tmdb_id).or_insert(place);
-            let skip = title.tmdb_id == seed_id || waiting.contains(&title.tmdb_id);
-            if added == FACT_TITLES || skip {
+            // The facts don't tell when a movie comes out, but a list might have.
+            let waiting = k == Kind::Movie && self.noted_day(title.tmdb_id) > Some(today);
+            if added == FACT_TITLES || title.tmdb_id == seed_id || waiting {
                 continue;
             }
-            let Entry::Vacant(entry) = found.entry((k, title.tmdb_id)) else {
+            let Entry::Vacant(entry) = found.entry(title.tmdb_id) else {
                 continue;
             };
             let id = bundle.and_then(|b| b.imdb_id_of(title)).unwrap_or_default();
@@ -966,6 +971,7 @@ impl TmdbProvider {
                             .map(|(a, b)| a == b),
                     }),
                     out_from: profiled.title.out_from(),
+                    undated: false,
                     item: T::from_details(d)?,
                     profile: profiled.profile,
                 })
@@ -1011,10 +1017,22 @@ fn keyword_url(kind: Kind, id: u64) -> String {
     )
 }
 
-/// What `set` finishes by `deadline`. The rest goes on in the background, so
-/// its answers are saved for the next time.
+/// Adds a request to `set` for [`collect_until`], with its place in the order
+/// they were asked in.
+fn ask<T: Send + 'static>(
+    set: &mut tokio::task::JoinSet<(usize, T)>,
+    request: impl Future<Output = T> + Send + 'static,
+) {
+    let place = set.len();
+    set.spawn(async move { (place, request.await) });
+}
+
+/// What `set` finishes by `deadline`, in the order it was asked for: weights
+/// added up in the order the answers arrive differ in their last digits, which
+/// decides between two titles that are level. The rest goes on in the
+/// background, so its answers are saved for the next time.
 async fn collect_until<T: Send + 'static>(
-    mut set: tokio::task::JoinSet<T>,
+    mut set: tokio::task::JoinSet<(usize, T)>,
     deadline: tokio::time::Instant,
 ) -> Vec<T> {
     let mut done = Vec::with_capacity(set.len());
@@ -1022,7 +1040,8 @@ async fn collect_until<T: Send + 'static>(
         done.extend(joined.ok());
     }
     set.detach_all();
-    done
+    done.sort_unstable_by_key(|(place, _)| *place);
+    done.into_iter().map(|(_, answer)| answer).collect()
 }
 
 #[cfg(test)]
@@ -1054,6 +1073,52 @@ mod tests {
             .iter()
             .map(|f| f.row.id)
             .collect()
+    }
+
+    /// Every order of `n` things.
+    fn orders(n: usize) -> Vec<Vec<usize>> {
+        if n == 0 {
+            return vec![Vec::new()];
+        }
+        let shorter = orders(n - 1);
+        let put = |at: usize| {
+            shorter.iter().map(move |order| {
+                let mut order = order.clone();
+                order.insert(at, n - 1);
+                order
+            })
+        };
+        (0..n).flat_map(put).collect()
+    }
+
+    #[tokio::test]
+    #[allow(clippy::unwrap_used)]
+    async fn answers_count_in_the_order_they_were_asked_for() {
+        // Added up in another order these differ in their last digit.
+        let weights = [0.1_f32, 0.7, 0.3, 0.9];
+        let sum = |all: &[f32]| all.iter().sum::<f32>();
+        let mut sums = HashSet::new();
+        for arrival in orders(weights.len()) {
+            let (send, answers): (Vec<_>, Vec<_>) = weights
+                .map(|_| tokio::sync::oneshot::channel())
+                .into_iter()
+                .unzip();
+            let mut set = tokio::task::JoinSet::new();
+            for answer in answers {
+                ask(&mut set, async move { answer.await.unwrap() });
+            }
+            let mut send: Vec<_> = send.into_iter().map(Some).collect();
+            for i in &arrival {
+                send[*i].take().unwrap().send(weights[*i]).unwrap();
+                // Its request is over before the next one is.
+                tokio::task::yield_now().await;
+            }
+            let end = tokio::time::Instant::now() + Duration::from_secs(5);
+            let all = collect_until(set, end).await;
+            assert_eq!(all, weights, "arrived as {arrival:?}");
+            sums.insert(sum(&arrival.iter().map(|i| weights[*i]).collect::<Vec<_>>()).to_bits());
+        }
+        assert!(sums.len() > 1, "the weights don't show the difference");
     }
 
     #[test]

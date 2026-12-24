@@ -31,7 +31,7 @@ mod tmdb;
 mod wikidata;
 
 pub use cache::without_cache;
-pub use cinemeta::DEFAULT_CATALOG_BASE;
+pub use cinemeta::{DEFAULT_CATALOG_BASE, MAX_DAY_LOOKUPS};
 pub use clock::{Clock, set_utc_offset};
 pub use discover::{DiscoverSource, LocalFacts, ProfiledTitle, Title};
 pub use matching::{
@@ -859,6 +859,21 @@ impl CatalogClient {
             today: self.clock.today(),
         };
         cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
+    }
+
+    /// The release day a list gave for a movie whose own details have none.
+    pub fn listed_day(&self, title: &Title) -> Option<phoenix_core::Day> {
+        let Title::Movie(movie) = title else {
+            return None;
+        };
+        self.active_tmdb()?.noted_day(movie.tmdb_id?)
+    }
+
+    /// Whether the details of a listed title could still say that it isn't out
+    /// on `today`. With TMDB every title comes from its details.
+    pub fn day_is_open(&self, title: &Title, today: phoenix_core::Day) -> bool {
+        matches!(title, Title::Movie(m) if m.release.is_open(m.year, today))
+            && self.provider() != MetadataProvider::Tmdb
     }
 
     /// What this device already knows about each of `ids` beyond its Cinemeta

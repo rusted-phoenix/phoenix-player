@@ -87,17 +87,9 @@ pub(crate) fn release(d: &MovieDetails) -> Release {
     }
 }
 
-/// The first day the movie of a list row counts as out, as far as it tells.
-pub(crate) fn row_out_from(kind: Kind, row: &ListItem) -> Option<Day> {
-    let date = row
-        .release_date
-        .as_deref()
-        .filter(|_| kind == Kind::Movie)?;
-    let release = Release {
-        date: Day::parse(date),
-        in_the_making: false,
-    };
-    release.out_from(year(Some(date)))
+/// The release day in a list row, if it has one.
+pub(crate) fn row_day(row: &ListItem) -> Option<Day> {
+    row.release_date.as_deref().and_then(Day::parse)
 }
 
 /// A movie for the details screen and lists.

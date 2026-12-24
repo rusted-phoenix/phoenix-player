@@ -32,13 +32,15 @@ use crate::bundle::Bundle;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, PoolCache};
 use crate::{CatalogError, Clock, themes};
-use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
-use phoenix_tmdb::{self as api, Kind, MovieDetails, TmdbError, TmdbToken, TvDetails, urls};
+use phoenix_core::{ContentKind, Day, Movie, Show, ShowSummary};
+use phoenix_tmdb::{
+    self as api, Kind, ListItem, MovieDetails, TmdbError, TmdbToken, TvDetails, urls,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 /// Lists, discover and search pages.
@@ -47,6 +49,8 @@ pub(crate) const LIST_TTL: Duration = Duration::from_secs(30 * 60);
 const MOVIE_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Show details (new episodes, air dates) change more often.
 const TV_TTL: Duration = Duration::from_secs(12 * 3600);
+/// How long the release day a list gave is remembered.
+const DAYS_TTL: Duration = Duration::from_secs(24 * 3600);
 /// IMDb → TMDB lookups, person credits and collections.
 const STABLE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 /// One request may take this long.
@@ -132,6 +136,10 @@ pub(crate) struct TmdbProvider {
     counted_themes: Mutex<HashMap<String, Vec<u64>>>,
     /// Names of the keywords seen.
     keyword_names: Mutex<HashMap<u64, String>>,
+    /// When movies that aren't out yet come out, as the lists of the last day
+    /// say (TMDB id → day, noted at). Another list or even a movie's details
+    /// can lack the day; [`Self::announced`] and [`Self::movie_details`] know it.
+    days: Mutex<HashMap<u64, (Day, Instant)>>,
     /// How many known titles have a keyword and how famous they are.
     keyword_counts: Mutex<HashMap<(Kind, u64), subjects::Counted>>,
     /// Built "More Like This" pools (movies).
@@ -182,6 +190,7 @@ impl TmdbProvider {
             theme_keywords: Mutex::new(HashMap::new()),
             counted_themes: Mutex::new(HashMap::new()),
             keyword_names: Mutex::new(HashMap::new()),
+            days: Mutex::new(HashMap::new()),
             keyword_counts: Mutex::new(HashMap::new()),
             movie_pools: PoolCache::default(),
             show_pools: PoolCache::default(),
@@ -423,9 +432,51 @@ impl TmdbProvider {
         Ok(id)
     }
 
-    /// Movie details by TMDB id.
+    /// Notes the release days in the `rows` of a list that are still ahead.
+    /// Lists that disagree: the latest day counts, as films are put off far
+    /// more often than brought forward.
+    fn note_days(&self, kind: Kind, rows: &[ListItem]) {
+        let today = self.clock.today();
+        let ahead = rows
+            .iter()
+            .filter(|row| row.kind_or(kind) == Some(Kind::Movie))
+            .filter_map(|row| Some((row.id, map::row_day(row).filter(|day| *day > today)?)));
+        let Ok(mut days) = self.days.lock() else {
+            return;
+        };
+        for (id, day) in ahead {
+            let noted = days.entry(id).or_insert((day, Instant::now()));
+            if day >= noted.0 || noted.1.elapsed() > DAYS_TTL {
+                *noted = (day, Instant::now());
+            }
+        }
+    }
+
+    /// The day some list gives for a movie that wasn't out when it was read.
+    pub(crate) fn noted_day(&self, id: u64) -> Option<Day> {
+        let days = self.days.lock().ok()?;
+        let (day, at) = days.get(&id)?;
+        (at.elapsed() <= DAYS_TTL).then_some(*day)
+    }
+
+    /// The first day the movie of a list row counts as out, as far as this and
+    /// the other lists tell. A row without a day doesn't take back another's.
+    fn announced(&self, kind: Kind, row: &ListItem) -> Option<Day> {
+        if kind != Kind::Movie {
+            return None;
+        }
+        map::row_day(row).max(self.noted_day(row.id))
+    }
+
+    /// Movie details by TMDB id. Their release day decides; only without one
+    /// does the day a list gave count.
     pub(crate) async fn movie_details(&self, id: u64) -> Result<MovieDetails, CatalogError> {
-        let d: MovieDetails = self.get_json(&urls::movie_details(id), MOVIE_TTL).await?;
+        let mut d: MovieDetails = self.get_json(&urls::movie_details(id), MOVIE_TTL).await?;
+        if map::release(&d).date.is_none()
+            && let Some(day) = self.noted_day(id)
+        {
+            d.release_date = Some(day.to_string());
+        }
         if let Some(imdb) = d.imdb() {
             self.remember_id(imdb, Kind::Movie, d.id);
         }
@@ -1285,6 +1336,50 @@ mod tests {
         p.clock.set(day("2026-12-27"));
         assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3, 4]);
         assert_eq!(asked_since(&canned), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn details_without_a_day_get_the_one_a_list_gave() {
+        let (p, _) = provider(vec![
+            (
+                "/3/movie/2?",
+                200,
+                r#"{"id":2,"imdb_id":"tt0000002","title":"Two"}"#,
+            ),
+            (
+                "/3/movie/3?",
+                200,
+                &tagged(3, 9, &[18], &[]).replace("2015-01-01", "2026-12-20"),
+            ),
+        ])
+        .await;
+        let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+        p.clock.set(day("2026-12-24"));
+        let row = |id: u64, date: Option<&str>| ListItem {
+            id,
+            release_date: date.map(str::to_owned),
+            ..ListItem::default()
+        };
+        let released = async |imdb: &str| p.movie(imdb).await.unwrap().release.date;
+        p.remember_id("tt0000002", Kind::Movie, 2);
+        p.remember_id("tt0000003", Kind::Movie, 3);
+        assert_eq!(released("tt0000002").await, None);
+        // Put off from January to March, says the newer list, and a third one
+        // knows nothing.
+        for date in [Some("2027-03-05"), Some("2027-01-14"), Some(""), None] {
+            p.note_days(Kind::Movie, &[row(2, date), row(3, date)]);
+        }
+        assert_eq!(released("tt0000002").await, Some(day("2027-03-05")));
+        assert_eq!(
+            p.announced(Kind::Movie, &row(2, None)),
+            Some(day("2027-03-05"))
+        );
+        // Details with a day of their own know better.
+        assert_eq!(released("tt0000003").await, Some(day("2026-12-20")));
+        // A series has the same number as some movie.
+        assert_eq!(p.announced(Kind::Tv, &row(2, None)), None);
+        p.note_days(Kind::Tv, &[row(4, Some("2027-03-05"))]);
+        assert_eq!(p.noted_day(4), None);
     }
 
     /// Movie 1 has two subjects, each brings one title (2 and 3).

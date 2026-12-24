@@ -123,6 +123,22 @@ impl Release {
         year.and_then(|y| Day::new(y, 1, 1))
     }
 
+    /// The exact day of a movie of `year`, if the catalog knows it.
+    #[must_use]
+    pub fn day(self, year: Option<u16>) -> Option<Day> {
+        self.date.filter(|day| self.out_from(year) == Some(*day))
+    }
+
+    /// Whether the catalog's fuller details could still say that a movie of
+    /// `year` isn't out on `today`: it is of this year (or of none) and has no
+    /// day. Lists leave the day out for some movies.
+    #[must_use]
+    pub fn is_open(self, year: Option<u16>, today: Day) -> bool {
+        self.day(year).is_none()
+            && !self.is_upcoming(year, today)
+            && year.is_none_or(|y| i64::from(y) >= today.ymd().0)
+    }
+
     /// Whether a movie of `year` isn't out yet on `today`.
     #[must_use]
     pub fn is_upcoming(self, year: Option<u16>, today: Day) -> bool {
@@ -251,5 +267,21 @@ mod tests {
         let json = serde_json::to_string(&known).unwrap();
         assert!(json.contains("2027-12-17"), "{json}");
         assert_eq!(read(&json), known);
+    }
+
+    #[test]
+    fn only_a_new_movie_without_a_day_is_open() {
+        let none = Release::default();
+        assert!(none.is_open(Some(2026), today()));
+        assert!(none.is_open(None, today()));
+        assert!(!none.is_open(Some(2025), today()), "an old movie is out");
+        assert!(
+            !none.is_open(Some(2027), today()),
+            "not out, that is settled"
+        );
+        assert!(!dated("2026-03-05").is_open(Some(2026), today()));
+        assert!(!dated("2027-03-05").is_open(Some(2027), today()));
+        assert_eq!(dated("2026-03-05").day(Some(2026)), Some(day("2026-03-05")));
+        assert_eq!(dated("2027-03-05").day(Some(1999)), None, "a rerun");
     }
 }

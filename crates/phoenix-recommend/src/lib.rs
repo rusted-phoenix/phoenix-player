@@ -33,8 +33,8 @@ pub use taste::{
 };
 
 use phoenix_catalog::{
-    CatalogClient, Clock, DiscoverSource, MetadataProvider, ProfiledTitle, RetrievalSignals,
-    ThemeWeights, Title, TitleProfile, franchise_stem,
+    CatalogClient, Clock, DiscoverSource, MAX_DAY_LOOKUPS, MetadataProvider, ProfiledTitle,
+    RetrievalSignals, ThemeWeights, Title, TitleProfile, franchise_stem,
 };
 use phoenix_core::{ContentKind, Day};
 use std::collections::{HashMap, HashSet};
@@ -537,6 +537,34 @@ impl PreviewSnapshot {
     }
 }
 
+/// The latest release day the lists give for each movie: one list can have the
+/// day another leaves out, and films are put off far more often than brought
+/// forward.
+fn listed_days(pages: &[Arc<Vec<ProfiledTitle>>]) -> HashMap<&str, Day> {
+    let mut days: HashMap<&str, Day> = HashMap::new();
+    for title in pages.iter().flat_map(|page| page.iter()).map(|p| &p.title) {
+        if let Title::Movie(movie) = title
+            && let Some(day) = movie.release_day()
+        {
+            let latest = days.entry(&movie.imdb_id).or_insert(day);
+            *latest = day.max(*latest);
+        }
+    }
+    days
+}
+
+/// `title` coming out on `day`, unless it says so itself.
+fn on_day(title: &Title, day: Option<Day>) -> Option<Title> {
+    match (title, day) {
+        (Title::Movie(movie), Some(_)) if movie.release_day() != day => {
+            let mut movie = movie.clone();
+            movie.release.date = day;
+            Some(Title::Movie(movie))
+        }
+        _ => None,
+    }
+}
+
 /// Allocate lookups by result rank across all pages. A prolific first maker
 /// cannot consume the entire budget before later actors and franchise hits.
 fn search_slots(
@@ -544,7 +572,7 @@ fn search_slots(
     unavailable: &mut HashSet<String>,
     people: &[String],
     seen: &HashSet<String>,
-    today: Day,
+    upcoming: impl Fn(&Title) -> bool,
 ) -> Vec<String> {
     let mut lists: Vec<_> = pages
         .iter()
@@ -556,7 +584,7 @@ fn search_slots(
         for list in &mut lists {
             for p in list.by_ref() {
                 let id = &p.profile.imdb_id;
-                if seen.contains(id) || unavailable.contains(id) || p.title.is_upcoming(today) {
+                if seen.contains(id) || unavailable.contains(id) || upcoming(&p.title) {
                     continue;
                 }
                 let name = p.profile.title.to_lowercase();
@@ -1404,23 +1432,35 @@ impl Recommender {
         );
 
         let today = self.catalog.clock().today();
+        let days = listed_days(&pages);
+        let upcoming = |title: &Title| {
+            let day = days.get(title.imdb_id()).copied().or(title.out_from());
+            day.is_some_and(|day| day > today)
+        };
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
         let mut unavailable = HashSet::new();
-        let mut unique: Vec<_> = pages
+        let mut is_new = |p: &&ProfiledTitle| {
+            p.is_rich()
+                && p.title.kind() == kind
+                && !taste.seen.contains(&p.profile.imdb_id)
+                && unavailable.insert(p.profile.imdb_id.clone())
+        };
+        let listed = pages.iter().flat_map(|p| p.iter());
+        let mut unique: Vec<&ProfiledTitle> = listed.filter(&mut is_new).collect();
+        // The rest come from their own details.
+        let from_lists = unique.len();
+        let looked_up = subject_hits
             .iter()
-            .flat_map(|p| p.iter())
-            .chain(&subject_hits)
-            .chain(local_hits.iter().map(Arc::as_ref))
-            .filter(|p| {
-                p.is_rich()
-                    && p.title.kind() == kind
-                    && !taste.seen.contains(&p.profile.imdb_id)
-                    && unavailable.insert(p.profile.imdb_id.clone())
-            })
-            .collect();
+            .chain(local_hits.iter().map(Arc::as_ref));
+        unique.extend(looked_up.filter(&mut is_new));
         let people_lower: Vec<_> = people.iter().map(|s| s.to_lowercase()).collect();
-        let mut thin_ids =
-            search_slots(&pages, &mut unavailable, &people_lower, &taste.seen, today);
+        let mut thin_ids = search_slots(
+            &pages,
+            &mut unavailable,
+            &people_lower,
+            &taste.seen,
+            upcoming,
+        );
         // Warmed TMDB `/recommendations` pages for eligible non-ignored anchors
         // (strictly cache-only: zero network requests in cold/Legacy/ignored).
         const MAX_WARM_REC_HYDRATE: usize = 8;
@@ -1450,7 +1490,7 @@ impl Recommender {
             .collect();
         let enough = unique
             .iter()
-            .filter(|p| !p.title.is_upcoming(today))
+            .filter(|p| !upcoming(&p.title))
             .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
             .take(limit.saturating_mul(2))
             .count()
@@ -1465,6 +1505,22 @@ impl Recommender {
                 .filter(|p| p.title.kind() == kind)
                 .map(Arc::as_ref),
         );
+        // Movies that come out on another day than they say themselves: a list
+        // knows better than another list, and than details without a day.
+        let mut dated: HashMap<String, Title> = unique
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                let listed = days.get(p.title.imdb_id()).copied();
+                let own = match &p.title {
+                    Title::Movie(movie) if i >= from_lists => movie.release_day(),
+                    _ => None,
+                };
+                let day = own.or(listed);
+                let day = day.or_else(|| self.catalog.listed_day(&p.title));
+                Some((p.profile.imdb_id.clone(), on_day(&p.title, day)?))
+            })
+            .collect();
         // Only clone profiles that gain something. Never clone payloads here.
         let mut enriched = Vec::new();
         let mut plain = Vec::new();
@@ -1496,9 +1552,14 @@ impl Recommender {
             liked = taste.liked.len(),
             "for_you: ranking"
         );
+        let picks = self
+            .pick_released(kind, &taste, &candidates, &mut dated, limit)
+            .await;
+        let title_of = |p: &TitleProfile, t: &Title| dated.get(&p.imdb_id).unwrap_or(t).clone();
+        // A movie that isn't out stays: it joins in on its release day.
         let snapshot_candidates: Vec<(TitleProfile, Title)> = candidates
             .iter()
-            .map(|(p, t)| ((*p).clone(), (*t).clone()))
+            .map(|(p, t)| ((*p).clone(), title_of(p, t)))
             .collect();
         if self.catalog.generation() == generation
             && let Ok(mut lc) = self.last_candidates.lock()
@@ -1528,16 +1589,6 @@ impl Recommender {
             theme_fame: taste.theme_fame.clone(),
             clock: self.catalog.clock().clone(),
         });
-        // Kept above with the rest: a movie joins in on its release day.
-        let mut candidates = candidates;
-        candidates.retain(|(_, title)| !title.is_upcoming(today));
-        let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
-            .into_iter()
-            .map(|(reason, title)| Recommendation {
-                title: title.clone(),
-                reason,
-            })
-            .collect();
         if !capture && let Ok(mut lp) = self.last_picks.lock() {
             lp.insert(
                 kind,
@@ -1545,6 +1596,52 @@ impl Recommender {
             );
         }
         (picks, snapshot)
+    }
+
+    /// The best `limit` of `candidates` that are out, each by its title in
+    /// `dated` if it has one there. Picks that a list named without their day
+    /// could still be ahead: their details are asked, and the next ones take
+    /// the place of a movie that isn't out.
+    async fn pick_released(
+        &self,
+        kind: ContentKind,
+        taste: &TasteProfile,
+        candidates: &[(&TitleProfile, &Title)],
+        dated: &mut HashMap<String, Title>,
+        limit: usize,
+    ) -> Vec<Recommendation> {
+        let today = self.catalog.clock().today();
+        let end = Instant::now() + OPTIONAL_WAIT;
+        let mut tried: HashSet<String> = HashSet::new();
+        loop {
+            let out: Vec<(&TitleProfile, &Title)> = candidates
+                .iter()
+                .map(|(p, title)| (*p, dated.get(&p.imdb_id).unwrap_or(*title)))
+                .filter(|(_, title)| !title.is_upcoming(today))
+                .collect();
+            let ranked = rank::rank_borrowed(taste, out, limit);
+            let open: Vec<String> = ranked
+                .iter()
+                .filter(|(_, title)| self.catalog.day_is_open(title, today))
+                .map(|(_, title)| title.imdb_id().to_owned())
+                .filter(|id| !tried.contains(id))
+                .take(MAX_DAY_LOOKUPS.saturating_sub(tried.len()))
+                .collect();
+            if open.is_empty() {
+                return ranked
+                    .into_iter()
+                    .map(|(reason, title)| Recommendation {
+                        title: title.clone(),
+                        reason,
+                    })
+                    .collect();
+            }
+            tried.extend(open.iter().cloned());
+            let wait = end.saturating_duration_since(Instant::now());
+            for found in self.hydrate(kind, &open, Some(wait)).await {
+                dated.insert(found.profile.imdb_id.clone(), found.title.clone());
+            }
+        }
     }
 
     /// Pure Hidden gems ordering: ranks qualified gem candidates against
@@ -1949,7 +2046,7 @@ mod tests {
             &mut reserved,
             &[],
             &seen,
-            Day::from_number(20_811),
+            |title| title.is_upcoming(Day::from_number(20_811)),
         );
         assert_eq!(ids.len(), MAX_HYDRATE);
         assert_eq!(ids[..3], ["a0", "b1", "c0"]);

@@ -59,7 +59,7 @@ also its release notes on GitHub.
 - On Android TV, the quality filters in the sources panel are only as wide as their names, and the list no longer runs under the key hints.
 - On Android TV, the frame around a selected poster on movie and series pages is no longer cut off at the bottom of the screen.
 - On Android TV, the highlighted row in the player's Audio & subtitles panel is no longer cut off at its left and right edges.
-- Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first.
+- Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first. More Like This keeps its order too.
 - A signal you turn off, such as genres, era or ratings, no longer influences your picks at all: not when Phoenix groups the titles you've watched, not when it searches for new ones and not in the captions.
 - More like this is complete again moments after a failed request instead of missing titles for half an hour. A title you unwatch or no longer hide returns to the row right away.
 - A garbled answer from TMDB or Cinemeta is no longer kept and shown again for up to a week. Phoenix asks again, and also replaces such answers saved by earlier versions.
