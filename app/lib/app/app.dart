@@ -30,6 +30,7 @@ import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_frost_backdrop.dart';
 import '../ui/theme/phoenix_theme.dart';
+import '../ui/tv/tv_browse_screen.dart';
 import '../ui/tv/tv_home_screen.dart';
 import '../ui/tv/tv_movie_screen.dart';
 import '../ui/tv/tv_search_screen.dart';
@@ -45,8 +46,8 @@ export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 /// keeps every view, scroll position, and GPU poster cache alive for instant
 /// zero-lag tab transitions.
 GoRouter createPhoenixRouter(UiMode mode) {
-  // Android TV has its own shell (side rail), Home and search (`ui/tv`) and
-  // uses the desktop screens for everything else.
+  // Android TV has its own shell (side rail), Home, Movies, Series and search
+  // (`ui/tv`) and uses the desktop screens for everything else.
   final isTv = mode == UiMode.tv;
   final isDesktop = mode.isBigScreen;
   Widget shell(BuildContext context, GoRouterState state, StatefulNavigationShell navigationShell) {
@@ -105,7 +106,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/movies',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvBrowseScreen(kind: BrowseKind.movies)
+                : isDesktop
                 ? const DesktopBrowseScreen(
                     key: ValueKey('desktop-movies'),
                     kind: BrowseKind.movies,
@@ -124,7 +127,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/shows',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvBrowseScreen(kind: BrowseKind.shows)
+                : isDesktop
                 ? const DesktopBrowseScreen(
                     key: ValueKey('desktop-shows'),
                     kind: BrowseKind.shows,

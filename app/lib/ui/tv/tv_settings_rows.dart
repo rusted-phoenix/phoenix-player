@@ -43,10 +43,16 @@ class TvChoiceRow<T> extends StatelessWidget {
     required this.label,
     required this.onChanged,
     this.subtitle,
+    this.autofocus = false,
+    this.panelWidth = 380,
   });
 
   final String title;
   final String? subtitle;
+  final bool autofocus;
+
+  /// Width of the panel with the choices.
+  final double panelWidth;
   final T value;
   final List<T> options;
   final String Function(T) label;
@@ -55,7 +61,7 @@ class TvChoiceRow<T> extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final picked = await showTvSidePanel<T>(
       context,
-      width: 380,
+      width: panelWidth,
       builder: (panelContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -108,6 +114,7 @@ class TvChoiceRow<T> extends StatelessWidget {
   Widget build(BuildContext context) => TvPanelRow(
     height: tvSettingsRowHeight,
     title: title,
+    autofocus: autofocus,
     subtitle: subtitle == null ? null : Text(subtitle!),
     trailing: (focused) => _Value(text: label(value), focused: focused),
     onPressed: () => unawaited(_pick(context)),

@@ -27,6 +27,7 @@ import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
+import 'package:phoenix/ui/tv/tv_browse_screen.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
@@ -156,7 +157,7 @@ void main() {
     await _finish(tester);
   });
 
-  testWidgets('TV gets its own shell and Home, and the desktop screens elsewhere', (tester) async {
+  testWidgets('TV gets its own shell, Home and lists', (tester) async {
     final router = await _pumpApp(tester, UiMode.tv);
     expect(find.byType(TvShell), findsOneWidget);
     expect(find.byType(TvHomeScreen), findsOneWidget);
@@ -167,7 +168,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(TvShell), findsOneWidget);
-    expect(find.byType(DesktopBrowseScreen), findsOneWidget);
+    expect(find.byType(TvBrowseScreen), findsOneWidget);
+    expect(find.byType(DesktopBrowseScreen), findsNothing);
 
     // The browse grid asks for a blurred artwork wallpaper; TV keeps the plain one.
     ProviderScope.containerOf(tester.element(find.byType(TvShell)))

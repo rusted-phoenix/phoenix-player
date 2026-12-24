@@ -12,6 +12,7 @@ import '../desktop/desktop_browse_screen.dart' show warmUpBrowsePosters;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_movie_screen.dart' show kTvPosterDecodeWidth;
 import 'tv_theme.dart';
 
 /// Holds the tab pages of the TV shell. Like the default indexed stack, but
@@ -111,7 +112,7 @@ class _TvShellState extends ConsumerState<TvShell> {
     }
     if (!mounted) return;
     _warmUpTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (mounted) unawaited(warmUpBrowsePosters(context, ref));
+      if (mounted) unawaited(warmUpBrowsePosters(context, ref, decodeWidth: kTvPosterDecodeWidth));
     });
   }
 

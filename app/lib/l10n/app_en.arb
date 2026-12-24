@@ -160,6 +160,7 @@
       }
     }
   },
+  "filters": "Filters",
   "filterAll": "All",
   "@filterAll": {
     "description": "Filter option: no genre / every type"

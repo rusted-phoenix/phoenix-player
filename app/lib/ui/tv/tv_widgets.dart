@@ -588,9 +588,15 @@ void tvScrollBy(ScrollController controller, double by) {
   unawaited(controller.animateTo(to, duration: const Duration(milliseconds: 200), curve: Curves.easeOutCubic));
 }
 
+/// Width of a TV side panel.
+const double kTvSidePanelWidth = 430;
+
 /// Opens [builder] in a panel that slides in from the right edge over the
 /// dimmed page. Back closes it.
-Future<T?> showTvSidePanel<T>(BuildContext context, {required WidgetBuilder builder, double width = 430}) {
+Future<T?> showTvSidePanel<T>(BuildContext context, {
+  required WidgetBuilder builder,
+  double width = kTvSidePanelWidth,
+}) {
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,

@@ -346,6 +346,9 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get filters => 'Filter';
+
+  @override
   String get filterAll => 'Alle';
 
   @override

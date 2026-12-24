@@ -66,6 +66,7 @@ Future<void> warmUpBrowsePosters(
   BuildContext context,
   WidgetRef ref, {
   int perKind = 30,
+  int decodeWidth = kPosterDecodeWidth,
 }) async {
   for (final kind in BrowseKind.values) {
     if (!context.mounted) return;
@@ -82,7 +83,7 @@ Future<void> warmUpBrowsePosters(
       await Future.wait([
         for (final url in urls.skip(i).take(6))
           precacheImage(
-            PhoenixNetworkImage.provider(url, kPosterDecodeWidth),
+            PhoenixNetworkImage.provider(url, decodeWidth),
             context,
             onError: (_, _) {},
           ),
@@ -109,23 +110,14 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
     final sort = filter.sortFor(tmdb: tmdb);
-    final sortName = sortLabel(l, sort, tmdb: tmdb);
     final showsYear = filter.showsYear(tmdb: tmdb);
     final showsGenres = filter.showsGenres(tmdb: tmdb);
     // TMDB: null is All years. Legacy's Newest shows one year: the picked
     // one, else the newest the catalog has.
     final year = tmdb ? query.year : query.year ?? years.firstOrNull;
-    final genre = showsGenres ? filter.genre : null;
     final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
     final studioName = studioNameOf(query.studio, studios);
-    final heading = filter.keywords.isNotEmpty
-        ? l.searchHeading(filter.keywords)
-        : [
-            ?studioName,
-            if (genre != null) genreLabel(l, genre),
-            sortName,
-            if (showsYear && year != null) yearLabel(l, year),
-          ].join(' · ');
+    final heading = browseHeading(l, filter, tmdb: tmdb, year: year, studioName: studioName);
     final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
     final first = page.value?.items.firstOrNull;

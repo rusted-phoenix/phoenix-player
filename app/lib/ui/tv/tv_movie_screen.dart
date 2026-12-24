@@ -300,6 +300,7 @@ class TvTitleBlock extends StatelessWidget {
     this.synopsis = '',
     this.credits,
     this.synopsisLines = 3,
+    this.compact = false,
   });
 
   final String kicker;
@@ -309,9 +310,20 @@ class TvTitleBlock extends StatelessWidget {
   final String? credits;
   final int synopsisLines;
 
+  /// Smaller texts, for the lists: the grid needs most of the screen.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     const metaStyle = TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.bodyLarge);
+    final facts = Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (i, w) in meta.indexed) ...[if (i > 0) const Text('·'), w],
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -333,35 +345,33 @@ class TvTitleBlock extends StatelessWidget {
           title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             color: PhoenixColors.textPrimary,
-            fontSize: PhoenixType.jumbo,
+            fontSize: compact ? PhoenixType.display : PhoenixType.jumbo,
             fontWeight: FontWeight.w900,
             height: 1.05,
-            letterSpacing: -1,
+            letterSpacing: compact ? -0.6 : -1,
           ),
         ),
         if (meta.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 8 : 12),
           DefaultTextStyle.merge(
             style: metaStyle,
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final (i, w) in meta.indexed) ...[if (i > 0) const Text('·'), w],
-              ],
-            ),
+            // Compact: one line that shrinks when it is too long.
+            child: compact ? FittedBox(fit: BoxFit.scaleDown, child: facts) : facts,
           ),
         ],
         if (synopsis.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 8 : 12),
           Text(
             synopsis,
             maxLines: synopsisLines,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: TvColors.synopsis, fontSize: PhoenixType.lead, height: 1.45),
+            style: TextStyle(
+              color: TvColors.synopsis,
+              fontSize: compact ? PhoenixType.bodyLarge : PhoenixType.lead,
+              height: 1.45,
+            ),
           ),
         ],
         if (credits != null) ...[
@@ -449,7 +459,7 @@ class TvPosterArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (urls.isNotEmpty) return TvArt(urls: urls, memCacheWidth: 240);
+    if (urls.isNotEmpty) return TvArt(urls: urls, memCacheWidth: kTvPosterDecodeWidth);
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Align(
@@ -464,6 +474,9 @@ class TvPosterArt extends StatelessWidget {
     );
   }
 }
+
+/// Decode width of the TV posters.
+const kTvPosterDecodeWidth = 240;
 
 /// Holding OK on a title card: open it, favorite it, mark it watched.
 Future<void> showTvTitleActions(

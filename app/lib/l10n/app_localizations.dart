@@ -752,6 +752,12 @@ abstract class AppLocalizations {
   /// **'Settings ({shortcut})'**
   String shellSettingsTooltip(String shortcut);
 
+  /// No description provided for @filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get filters;
+
   /// Filter option: no genre / every type
   ///
   /// In en, this message translates to:

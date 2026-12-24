@@ -170,7 +170,9 @@ app/lib/
                                 #   focused card), search, movie & series pages, sources side panel,
                                 #   hold-OK quick actions (tv_widgets.dart), Settings (section list +
                                 #   big rows, choices in a side panel), the player's TV controls
-                                #   (tv_player_chrome.dart); browse grids the desktop ones;
+                                #   (tv_player_chrome.dart); Movies & Series lists (tv_browse_screen.dart,
+                                #   tv_browse_filters.dart); Favorites, Watched and search results
+                                #   use the desktop grids;
                                 #   tv_watch_next.dart keeps the TV home screen's Watch Next row
                                 #   equal to Continue Watching (WatchNext.kt, androidx.tvprovider)
   l10n/                         # UI translations: app_*.arb (en template + de/es/fr/it),
@@ -187,8 +189,9 @@ app/lib/
   which Flutter never recreates) it asks in a native message box to restart, and the runner
   starts the new instance only after the old one is gone (`--wait-for-pid`).
 - Navigation: `go_router`, routed by `uiModeProvider` (`UiMode.desktop` on
-  Windows/macOS/Linux; `UiMode.tv` on Android TV: its own side-rail shell, Home, search and
-  movie/series pages and Settings in `ui/tv/`, the desktop browse grids, no Downloads page (like
+  Windows/macOS/Linux; `UiMode.tv` on Android TV: its own side-rail shell, Home, search,
+  Movies and Series lists, movie/series pages and Settings in `ui/tv/`, the desktop grids for
+  Favorites, Watched and search results, no Downloads page (like
   phones), and the shared player with its own TV controls (`TvPlayerChrome`: title, time of
   day, a seek bar with elapsed / remaining / "ends at", big buttons, a full-height subtitles &
   audio panel; OK pauses, Left/Right move a seek target that is applied a moment later, held

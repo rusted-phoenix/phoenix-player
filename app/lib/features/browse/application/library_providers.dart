@@ -147,6 +147,9 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   void setStudio(String? v) => state = state.copyWith(studio: () => v);
 
   void clearSearch() => state = state.copyWith(keywords: '');
+
+  /// Back to how the page first opens.
+  void reset() => state = const BrowseFilterState();
 }
 
 final browseFilterProvider =
@@ -1581,6 +1584,25 @@ String sortLabel(AppLocalizations l, SortBy s, {bool tmdb = false}) => switch (s
       SortBy.featured => tmdb ? l.sortTopRated : l.sortFeatured,
       SortBy.oldest => l.sortOldest,
     };
+
+/// What a browse list shows, in words: the search, else its filters
+/// ("Pixar · Comedy · Popular · 2010s"; all years are not named).
+String browseHeading(
+  AppLocalizations l,
+  BrowseFilterState filter, {
+  required bool tmdb,
+  required String? year,
+  required String? studioName,
+}) {
+  if (filter.keywords.isNotEmpty) return l.searchHeading(filter.keywords);
+  final genre = filter.showsGenres(tmdb: tmdb) ? filter.genre : null;
+  return [
+    ?studioName,
+    if (genre != null) genreLabel(l, genre),
+    sortLabel(l, filter.sortFor(tmdb: tmdb), tmdb: tmdb),
+    if (filter.showsYear(tmdb: tmdb) && year != null) yearLabel(l, year),
+  ].join(' · ');
+}
 
 /// A year menu entry: a year as is, a decade (`"2010s"`) in the UI language,
 /// `null` as All years.

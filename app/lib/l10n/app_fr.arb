@@ -108,6 +108,7 @@
   "shellShortcutsTooltip": "Raccourcis clavier (?)",
   "shellDownloadsTooltip": "Téléchargements et magnet",
   "shellSettingsTooltip": "Paramètres ({shortcut})",
+  "filters": "Filtres",
   "filterAll": "Tout",
   "genre": "Genre",
   "sortBy": "Trier par",

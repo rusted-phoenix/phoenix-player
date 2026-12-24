@@ -31,6 +31,8 @@ also its release notes on GitHub.
 - TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
 - With Cinemeta, Featured now follows Popular in the Sort menu.
 
+- On Android TV, **Movies** and **Series** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sort, genre, year and studio are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.
+- On Android TV, Home also shows the synopsis of a series.
 - On Android TV, **Sources & addons**, **Updates** and **About** in Settings are made for the remote: one row per addon, setting or action, with details in a side panel. Down scrolls on through the credits, and license texts can be read with the remote too.
 
 ### Removed
@@ -42,6 +44,7 @@ also its release notes on GitHub.
 
 - Movie and series pages no longer stay without **More Like This** and the collection row after the device slept or the connection dropped for a moment. Phoenix notices a dead connection within seconds, opens a new one and asks again while the page is open.
 - When TMDB briefly limits requests, Phoenix waits a few seconds instead of three minutes.
+- On Android TV, a search opened with "Show all" in Movies or Series can be cleared again.
 - On Android TV, the quality filters in the sources panel are only as wide as their names, and the list no longer runs under the key hints.
 - On Android TV, the frame around a selected poster on movie and series pages is no longer cut off at the bottom of the screen.
 - Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first.
