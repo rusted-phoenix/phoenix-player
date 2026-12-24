@@ -18,6 +18,8 @@ import 'package:phoenix/ui/theme/phoenix_menu.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 
+import 'support/focused_row.dart';
+
 const _addonUrl = 'https://addon.example.test/manifest.json';
 
 class _Api implements RustLibApi {
@@ -221,8 +223,10 @@ void main() {
       await _enter(tester);
       await _press(tester, LogicalKeyboardKey.arrowDown, 2);
       expect(_focusedTitle(), 'addon.example.test');
+      expectFocusedRowNotCut(tester);
       await _press(tester, LogicalKeyboardKey.select);
       expect(find.text(_en.tvRemoveAddonTitle), findsOneWidget);
+      expectFocusedRowNotCut(tester);
       expect(_focusedTitle(), _en.cancel);
       await _press(tester, LogicalKeyboardKey.select);
       expect(container.read(settingsProvider).streamAddons, [_addonUrl]);
@@ -331,6 +335,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(_focusedTitle(), '0-open-film');
+      expectFocusedRowNotCut(tester);
       await _press(tester, LogicalKeyboardKey.select);
       expect(find.text('Paragraph 0'), findsOneWidget);
       await _press(tester, LogicalKeyboardKey.arrowDown, 4);

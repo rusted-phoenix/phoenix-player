@@ -280,6 +280,9 @@ class _TopBottomClipper extends CustomClipper<Rect> {
   Rect getClip(Size size) => Rect.fromLTRB(-TvMetrics.safeRight, 0, size.width + TvMetrics.safeRight, size.height);
 
   @override
+  Rect getApproximateClipRect(Size size) => getClip(size);
+
+  @override
   bool shouldReclip(_TopBottomClipper old) => false;
 }
 

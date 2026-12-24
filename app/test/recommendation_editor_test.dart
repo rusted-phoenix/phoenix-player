@@ -26,6 +26,8 @@ import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/mobile/mobile_widgets.dart' show kMobilePagePadding;
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
+import 'support/focused_row.dart';
+
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
 
 RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? movies}) => RecPreferences(
@@ -905,6 +907,7 @@ void main() {
       await press(LogicalKeyboardKey.arrowDown);
     }
     expect(onMore(), isTrue, reason: 'the remote reaches Show more');
+    expectFocusedRowNotCut(tester);
     await press(LogicalKeyboardKey.select);
     // The remote stays where it was, now on the first new title.
     expect(Focus.of(tester.element(find.text('Title 41'))).hasFocus, isTrue);
