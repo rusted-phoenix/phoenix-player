@@ -168,6 +168,7 @@
   "filterMoviesCount": "Filme ({count})",
   "filterSeriesCount": "Serien ({count})",
   "sortLibrary": "Mediathek sortieren",
+  "libraryType": "Typ",
   "sortValue": "Sortierung: {value}",
   "libraryNoMoviesIn": "Noch keine Filme in {library}.",
   "libraryNoSeriesIn": "Noch keine Serien in {library}.",

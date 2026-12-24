@@ -548,6 +548,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sortLibrary => 'Ordina libreria';
 
   @override
+  String get libraryType => 'Tipo';
+
+  @override
   String sortValue(String value) {
     return 'Ordine: $value';
   }

@@ -548,6 +548,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get sortLibrary => 'Mediathek sortieren';
 
   @override
+  String get libraryType => 'Typ';
+
+  @override
   String sortValue(String value) {
     return 'Sortierung: $value';
   }

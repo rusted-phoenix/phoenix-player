@@ -32,6 +32,7 @@ import '../ui/theme/phoenix_frost_backdrop.dart';
 import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_browse_screen.dart';
 import '../ui/tv/tv_home_screen.dart';
+import '../ui/tv/tv_library_screen.dart';
 import '../ui/tv/tv_movie_screen.dart';
 import '../ui/tv/tv_search_screen.dart';
 import '../ui/tv/tv_settings_screen.dart';
@@ -148,7 +149,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/favorites',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvLibraryScreen(watched: false)
+                : isDesktop
                 ? const DesktopLibraryScreen(watched: false)
                 : const MobileLibraryScreen(),
           ),
@@ -161,7 +164,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/watched',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvLibraryScreen(watched: true)
+                : isDesktop
                 ? const DesktopLibraryScreen(watched: true)
                 : const MobileLibraryScreen(initialWatched: true),
           ),

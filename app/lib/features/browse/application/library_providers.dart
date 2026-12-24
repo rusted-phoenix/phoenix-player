@@ -19,6 +19,7 @@ import '../../diagnostics/application/error_report.dart';
 import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
 import 'metadata_source.dart';
+import 'title_details.dart';
 import '../../../l10n/l10n.dart';
 import '../../recommendations/application/recommendation_editor.dart' show recommendationPreferencesRevisionProvider;
 
@@ -224,6 +225,7 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(similarMoviesProvider);
   ref.invalidate(similarShowsProvider);
   ref.invalidate(showDetailProvider);
+  ref.invalidate(titleDetailsProvider);
 }
 
 /// Home "Top rated": well-voted classics by their rating (IMDb's with the

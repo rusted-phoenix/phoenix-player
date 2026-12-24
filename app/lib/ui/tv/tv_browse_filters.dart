@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/library_view.dart';
 import '../../features/browse/application/metadata_source.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
@@ -14,6 +15,49 @@ import 'tv_widgets.dart';
 /// to the list behind the panel; Back closes it.
 Future<void> showTvBrowseFilters(BuildContext context, BrowseKind kind) =>
     showTvSidePanel<void>(context, builder: (_) => _Filters(kind: kind));
+
+/// Opens the filters of Favorites or Watched, like [showTvBrowseFilters].
+Future<void> showTvLibraryFilters(BuildContext context, {required bool watched}) =>
+    showTvSidePanel<void>(context, builder: (_) => _LibraryFilters(watched: watched));
+
+/// Movies or series, and the order.
+class _LibraryFilters extends ConsumerWidget {
+  const _LibraryFilters({required this.watched});
+
+  final bool watched;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final view = ref.watch(libraryViewProvider(watched));
+    final notifier = ref.read(libraryViewProvider(watched).notifier);
+    final all = ref.watch(libraryProvider.select((s) => watched ? s.watched : s.favorites)).values;
+    return _FiltersPanel(
+      rows: [
+        TvChoiceRow<LibraryKind>(
+          key: const ValueKey('type'),
+          autofocus: true,
+          panelWidth: kTvSidePanelWidth,
+          title: l.libraryType,
+          value: view.kind,
+          options: LibraryKind.values,
+          label: (kind) => libraryKindLabel(l, kind, all),
+          onChanged: notifier.setKind,
+        ),
+        TvChoiceRow<LibrarySort>(
+          key: const ValueKey('sort'),
+          panelWidth: kTvSidePanelWidth,
+          title: l.sortBy,
+          value: view.sort,
+          options: LibrarySort.values,
+          label: (sort) => librarySortLabel(l, sort),
+          onChanged: notifier.setSort,
+        ),
+      ],
+      onReset: notifier.reset,
+    );
+  }
+}
 
 /// Sort, genre, year and studio: those this list can be filtered by (the same
 /// rules as on desktop and phones, see [BrowseFilterState]).
@@ -81,14 +125,30 @@ class _Filters extends ConsumerWidget {
           label: (key) => studioNameOf(picked(key), studios) ?? l.filterAllStudios,
           onChanged: (key) => notifier.setStudio(picked(key)),
         ),
+    ];
+    return _FiltersPanel(rows: rows, onReset: notifier.reset);
+  }
+}
+
+/// The panel's title, its [rows] and Reset.
+class _FiltersPanel extends StatelessWidget {
+  const _FiltersPanel({required this.rows, required this.onReset});
+
+  final List<Widget> rows;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final all = [
+      ...rows,
       TvActionRow(
         key: const ValueKey('reset'),
         title: l.reset,
         icon: Icons.restart_alt_rounded,
-        onPressed: notifier.reset,
+        onPressed: onReset,
       ),
     ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -109,7 +169,7 @@ class _Filters extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, row) in rows.indexed)
+                  for (final (i, row) in all.indexed)
                     Padding(key: row.key, padding: EdgeInsets.only(top: i > 0 ? 8 : 0), child: row),
                 ],
               ),

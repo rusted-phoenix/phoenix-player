@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/library_view.dart';
 import '../../features/browse/application/metadata_source.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
@@ -359,10 +360,6 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
   }
 }
 
-enum _LibraryKindFilter { all, movies, series }
-
-enum _LibrarySort { recent, title, rating, year }
-
 /// Favorites or Watched collection screen on Desktop with Movies / Series filter and sort.
 class DesktopLibraryScreen extends ConsumerStatefulWidget {
   const DesktopLibraryScreen({super.key, required this.watched});
@@ -374,15 +371,8 @@ class DesktopLibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
-  _LibraryKindFilter _filter = _LibraryKindFilter.all;
-  _LibrarySort _sort = _LibrarySort.recent;
-
-  String _sortLabel(AppLocalizations l, _LibrarySort s) => switch (s) {
-        _LibrarySort.recent => l.librarySortRecent,
-        _LibrarySort.title => l.librarySortTitle,
-        _LibrarySort.rating => l.librarySortRating,
-        _LibrarySort.year => l.sortYear,
-      };
+  LibraryKind _filter = LibraryKind.all;
+  LibrarySort _sort = LibrarySort.recent;
 
   @override
   Widget build(BuildContext context) {
@@ -407,25 +397,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
 
     // The store lists newest first, titles added since then come last: compare.
     final newest = all.reduce((a, b) => b.stored.addedAt > a.stored.addedAt ? b : a);
-    final movieCount = all.where((e) => e.isMovie).length;
-    final showCount = all.length - movieCount;
-    final entries = all.where((e) {
-      return switch (_filter) {
-        _LibraryKindFilter.all => true,
-        _LibraryKindFilter.movies => e.isMovie,
-        _LibraryKindFilter.series => !e.isMovie,
-      };
-    }).toList();
-    switch (_sort) {
-      case _LibrarySort.recent:
-        entries.sort(compareRecentlyAdded);
-      case _LibrarySort.title:
-        entries.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      case _LibrarySort.rating:
-        entries.sort((a, b) => (b.rating ?? -1).compareTo(a.rating ?? -1));
-      case _LibrarySort.year:
-        entries.sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
-    }
+    final entries = libraryEntries(all, (kind: _filter, sort: _sort));
 
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
@@ -468,27 +440,18 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    FilterPill(
-                      label: l.filterAllCount(all.length),
-                      active: _filter == _LibraryKindFilter.all,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.all),
-                    ),
-                    FilterPill(
-                      label: l.filterMoviesCount(movieCount),
-                      active: _filter == _LibraryKindFilter.movies,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.movies),
-                    ),
-                    FilterPill(
-                      label: l.filterSeriesCount(showCount),
-                      active: _filter == _LibraryKindFilter.series,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.series),
-                    ),
+                    for (final kind in LibraryKind.values)
+                      FilterPill(
+                        label: libraryKindLabel(l, kind, all),
+                        active: _filter == kind,
+                        onTap: () => setState(() => _filter = kind),
+                      ),
                     const SizedBox(width: 6),
-                    PhoenixMenuButton<_LibrarySort>(
+                    PhoenixMenuButton<LibrarySort>(
                       tooltip: l.sortLibrary,
                       selected: _sort,
                       onSelected: (s) => setState(() => _sort = s),
-                      items: [for (final s in _LibrarySort.values) PhoenixMenuItem(value: s, label: _sortLabel(l, s))],
+                      items: [for (final s in LibrarySort.values) PhoenixMenuItem(value: s, label: librarySortLabel(l, s))],
                       child: Container(
                         height: 34,
                         padding: const EdgeInsets.only(left: 14, right: 10),
@@ -501,7 +464,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              l.sortValue(_sortLabel(l, _sort)),
+                              l.sortValue(librarySortLabel(l, _sort)),
                               style: const TextStyle(
                                 color: PhoenixColors.textSecondary,
                                 fontSize: PhoenixType.small,
@@ -528,7 +491,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             hasScrollBody: false,
             child: Center(
               child: Text(
-                _filter == _LibraryKindFilter.movies
+                _filter == LibraryKind.movies
                     ? l.libraryNoMoviesIn(title)
                     : l.libraryNoSeriesIn(title),
                 style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
@@ -585,8 +548,8 @@ class DesktopSearchScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final q = query.trim();
-    final movies = ref.watch(browseProvider(_searchQuery(BrowseKind.movies, q)));
-    final shows = ref.watch(browseProvider(_searchQuery(BrowseKind.shows, q)));
+    final movies = ref.watch(browseProvider(searchQuery(BrowseKind.movies, q)));
+    final shows = ref.watch(browseProvider(searchQuery(BrowseKind.shows, q)));
     final bothEmpty = (movies.value?.items.isEmpty ?? false) && (shows.value?.items.isEmpty ?? false);
 
     return CustomScrollView(
@@ -641,9 +604,6 @@ class DesktopSearchScreen extends ConsumerWidget {
       ],
     );
   }
-
-  static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
-      (kind: kind, keywords: q, sort: SortBy.popular, genre: null, year: null, studio: null);
 
   Widget _section(
     BuildContext context,

@@ -19,6 +19,10 @@ typedef BrowseQuery = ({
   String? studio,
 });
 
+/// The query of a search for [keywords]: it ignores every filter.
+BrowseQuery searchQuery(BrowseKind kind, String keywords) =>
+    (kind: kind, keywords: keywords, sort: SortBy.popular, genre: null, year: null, studio: null);
+
 /// Available genres for movies or shows, sorted by title count.
 final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
   (ref, kind) => catalog.listGenres(movies: kind == BrowseKind.movies),

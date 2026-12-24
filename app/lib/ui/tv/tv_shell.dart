@@ -93,6 +93,14 @@ class _TvShellState extends ConsumerState<TvShell> {
   }
 
   @override
+  void didUpdateWidget(TvShell old) {
+    super.didUpdateWidget(old);
+    // A page that leads to another tab itself ("Browse movies"): the control
+    // that had the focus stays behind. (The rail does this when it closes.)
+    if (old.location != widget.location) _focusContent();
+  }
+
+  @override
   void dispose() {
     FocusManager.instance.removeListener(_trackFocus);
     _warmUpTimer?.cancel();

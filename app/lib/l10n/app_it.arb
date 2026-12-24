@@ -168,6 +168,7 @@
   "filterMoviesCount": "Film ({count})",
   "filterSeriesCount": "Serie TV ({count})",
   "sortLibrary": "Ordina libreria",
+  "libraryType": "Tipo",
   "sortValue": "Ordine: {value}",
   "libraryNoMoviesIn": "Ancora nessun film in {library}.",
   "libraryNoSeriesIn": "Ancora nessuna serie in {library}.",

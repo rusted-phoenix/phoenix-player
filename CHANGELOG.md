@@ -30,8 +30,8 @@ also its release notes on GitHub.
 - With TMDB, series you like now also find movies about the same subjects for Top picks, and movies find series. You choose how much one influences the other in the recommendation settings.
 - TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
 - With Cinemeta, Featured now follows Popular in the Sort menu.
-
-- On Android TV, **Movies** and **Series** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sort, genre, year and studio are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.
+- On Android TV, **Movies**, **Series**, **Favorites** and **Watched** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sorting and filters are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.
+- On Android TV, search results use the same big posters and details, movies first and series below. While you type, the first results show above the keyboard.
 - On Android TV, Home also shows the synopsis of a series.
 - On Android TV, **Sources & addons**, **Updates** and **About** in Settings are made for the remote: one row per addon, setting or action, with details in a side panel. Down scrolls on through the credits, and license texts can be read with the remote too.
 

@@ -357,6 +357,8 @@
     }
   },
   "sortLibrary": "Sort library",
+  "libraryType": "Type",
+  "@libraryType": {"description": "TV filters of Favorites and Watched: all titles, movies or series."},
   "sortValue": "Sort: {value}",
   "@sortValue": {
     "placeholders": {

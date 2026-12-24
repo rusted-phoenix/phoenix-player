@@ -168,6 +168,7 @@
   "filterMoviesCount": "Films ({count})",
   "filterSeriesCount": "Séries ({count})",
   "sortLibrary": "Trier la bibliothèque",
+  "libraryType": "Type",
   "sortValue": "Tri : {value}",
   "libraryNoMoviesIn": "Aucun film dans {library} pour l’instant.",
   "libraryNoSeriesIn": "Aucune série dans {library} pour l’instant.",

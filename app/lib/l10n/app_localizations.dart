@@ -1112,6 +1112,12 @@ abstract class AppLocalizations {
   /// **'Sort library'**
   String get sortLibrary;
 
+  /// TV filters of Favorites and Watched: all titles, movies or series.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get libraryType;
+
   /// No description provided for @sortValue.
   ///
   /// In en, this message translates to:

@@ -34,6 +34,7 @@ import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_search_screen.dart';
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
+import 'package:phoenix/ui/tv/tv_title_page.dart';
 import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow;
 
 MovieItem _movie(int i, String title) => MovieItem(
@@ -386,17 +387,18 @@ void main() {
       await tester.pump();
     }
     expect(find.text('qws'), findsOneWidget); // In the field above the keyboard.
-    expect(find.byType(DesktopSearchScreen), findsNothing);
+    String searchedFor() => tester.widget<TvTitlePage>(find.byType(TvTitlePage)).list as String;
+    expect(searchedFor(), isEmpty);
     // Results show up once typing pauses, under the open keyboard.
     await tester.pump(const Duration(milliseconds: 700));
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
+    expect(searchedFor(), 'qws');
 
     // Back closes the keyboard and keeps the search (in the address too).
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
     expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=qws');
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
+    expect(searchedFor(), 'qws');
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);
   });
