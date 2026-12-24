@@ -193,6 +193,8 @@ pub struct ShowItem {
     pub rating: Option<f32>,
     pub poster: Option<String>,
     pub fanart: Option<String>,
+    /// Plot summary, when the list carries one.
+    pub synopsis: Option<String>,
 }
 
 impl From<core::ShowSummary> for ShowItem {
@@ -205,6 +207,7 @@ impl From<core::ShowSummary> for ShowItem {
             rating: s.rating,
             poster: s.images.poster,
             fanart: s.images.fanart,
+            synopsis: s.synopsis,
         }
     }
 }

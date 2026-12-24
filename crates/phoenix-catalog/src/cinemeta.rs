@@ -278,6 +278,12 @@ pub(crate) fn meta_to_movie(m: CinemetaMeta) -> Option<Movie> {
     })
 }
 
+/// A plot text without the space around it, `None` when there is none.
+pub(crate) fn plot(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 pub(crate) fn meta_to_show_summary(m: CinemetaMeta) -> Option<ShowSummary> {
     let imdb_id = meta_imdb_id(&m)?;
     let year = parse_year(m.year.as_ref(), m.release_info.as_deref());
@@ -296,6 +302,7 @@ pub(crate) fn meta_to_show_summary(m: CinemetaMeta) -> Option<ShowSummary> {
         year,
         num_seasons: u32::try_from(seasons.len()).unwrap_or(0),
         rating,
+        synopsis: m.description.as_deref().and_then(plot),
         images: Images { poster, fanart },
     })
 }
@@ -367,6 +374,7 @@ fn meta_to_show(m: CinemetaMeta) -> Option<Show> {
             year,
             num_seasons: u32::try_from(seasons.len()).unwrap_or(0),
             rating,
+            synopsis: m.description.as_deref().and_then(plot),
             images: Images { poster, fanart },
         },
         synopsis: m.description.unwrap_or_default(),
@@ -2040,7 +2048,7 @@ mod tests {
     fn a_kept_list_page_loses_its_episodes_but_not_the_seasons() {
         let episode = |season: u32, n: u32| serde_json::json!({ "season": season, "episode": n, "overview": "x".repeat(400) });
         let body = serde_json::json!({ "metas": [{
-            "id": "tt1", "name": "Long Show", "genres": ["Drama"],
+            "id": "tt1", "name": "Long Show", "genres": ["Drama"], "description": " A long story. ",
             "links": [{ "name": "8.1", "category": "imdb" }],
             "videos": [episode(0, 1), episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)],
         }, { "id": "tt2", "name": "A Film" }] })
@@ -2056,6 +2064,8 @@ mod tests {
         };
         let (before, after) = (read(body.as_bytes()), read(&lean));
         assert_eq!(after[0].num_seasons, 2);
+        assert_eq!(after[0].synopsis.as_deref(), Some("A long story."));
+        assert_eq!(after[1].synopsis, None);
         assert_eq!(format!("{before:?}"), format!("{after:?}"));
         assert!(lean_list(b"<html>").is_none());
     }

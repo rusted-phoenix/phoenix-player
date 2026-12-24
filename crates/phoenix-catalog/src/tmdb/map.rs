@@ -105,6 +105,7 @@ pub(crate) fn show_summary(d: &TvDetails) -> Option<ShowSummary> {
         year: year(d.first_air_date.as_deref()),
         num_seasons: regular_seasons(d),
         rating: rating(d.vote_average, d.vote_count),
+        synopsis: d.overview.as_deref().and_then(crate::cinemeta::plot),
         images: Images {
             poster: images::poster(d.poster_path.as_deref()),
             fanart: images::backdrop(d.backdrop_path.as_deref()),
@@ -391,6 +392,19 @@ mod tests {
                 .unwrap()
                 .ends_with("/w300/s.jpg")
         );
+    }
+
+    #[test]
+    fn a_listed_show_keeps_its_synopsis() {
+        let mut d: TvDetails = serde_json::from_str(
+            r#"{"id":1,"name":"Open Series","external_ids":{"imdb_id":"tt9000021"},"overview":"Friends make open films."}"#,
+        )
+        .unwrap();
+        let listed = show_summary(&d).unwrap();
+        assert_eq!(listed.synopsis.as_deref(), Some("Friends make open films."));
+
+        d.overview = Some("  ".into());
+        assert_eq!(show_summary(&d).unwrap().synopsis, None);
     }
 
     #[test]

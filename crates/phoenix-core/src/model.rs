@@ -95,6 +95,9 @@ pub struct ShowSummary {
     pub num_seasons: u32,
     /// Rating on a 0–10 scale.
     pub rating: Option<f32>,
+    /// Plot summary, when the list carries one.
+    #[serde(default)]
+    pub synopsis: Option<String>,
     /// Artwork.
     pub images: Images,
 }
@@ -239,6 +242,7 @@ mod tests {
                 year: Some(2010),
                 num_seasons: 2,
                 rating: None,
+                synopsis: None,
                 images: Images::default(),
             },
             synopsis: String::new(),

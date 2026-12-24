@@ -506,6 +506,9 @@ class ShowItem {
   final String? poster;
   final String? fanart;
 
+  /// Plot summary, when the list carries one.
+  final String? synopsis;
+
   const ShowItem({
     required this.imdbId,
     required this.title,
@@ -514,6 +517,7 @@ class ShowItem {
     this.rating,
     this.poster,
     this.fanart,
+    this.synopsis,
   });
 
   @override
@@ -524,7 +528,8 @@ class ShowItem {
       numSeasons.hashCode ^
       rating.hashCode ^
       poster.hashCode ^
-      fanart.hashCode;
+      fanart.hashCode ^
+      synopsis.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -537,7 +542,8 @@ class ShowItem {
           numSeasons == other.numSeasons &&
           rating == other.rating &&
           poster == other.poster &&
-          fanart == other.fanart;
+          fanart == other.fanart &&
+          synopsis == other.synopsis;
 }
 
 /// One page of a series list.

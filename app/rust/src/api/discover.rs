@@ -666,6 +666,7 @@ fn card_items(cards: Vec<(Followed, ShowSummary, NewEpisode)>) -> Vec<NewEpisode
                     rating: m.rating,
                     poster: m.poster,
                     fanart: m.fanart,
+                    synopsis: summary.synopsis,
                 },
                 None => summary.into(),
             };
@@ -880,6 +881,7 @@ mod tests {
             year: None,
             num_seasons: 2,
             rating: None,
+            synopsis: None,
             images: phoenix_core::Images {
                 poster: Some("https://img.example.test/sintel.jpg".into()),
                 fanart: None,

@@ -6198,6 +6198,7 @@ impl SseDecode for crate::api::types::ShowItem {
         let mut var_rating = <Option<f32>>::sse_decode(deserializer);
         let mut var_poster = <Option<String>>::sse_decode(deserializer);
         let mut var_fanart = <Option<String>>::sse_decode(deserializer);
+        let mut var_synopsis = <Option<String>>::sse_decode(deserializer);
         return crate::api::types::ShowItem {
             imdb_id: var_imdbId,
             title: var_title,
@@ -6206,6 +6207,7 @@ impl SseDecode for crate::api::types::ShowItem {
             rating: var_rating,
             poster: var_poster,
             fanart: var_fanart,
+            synopsis: var_synopsis,
         };
     }
 }
@@ -8028,6 +8030,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::ShowItem {
             self.rating.into_into_dart().into_dart(),
             self.poster.into_into_dart().into_dart(),
             self.fanart.into_into_dart().into_dart(),
+            self.synopsis.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9692,6 +9695,7 @@ impl SseEncode for crate::api::types::ShowItem {
         <Option<f32>>::sse_encode(self.rating, serializer);
         <Option<String>>::sse_encode(self.poster, serializer);
         <Option<String>>::sse_encode(self.fanart, serializer);
+        <Option<String>>::sse_encode(self.synopsis, serializer);
     }
 }
 

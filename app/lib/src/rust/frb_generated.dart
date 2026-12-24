@@ -5592,8 +5592,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShowItem dco_decode_show_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ShowItem(
       imdbId: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -5602,6 +5602,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       rating: dco_decode_opt_box_autoadd_f_32(arr[4]),
       poster: dco_decode_opt_String(arr[5]),
       fanart: dco_decode_opt_String(arr[6]),
+      synopsis: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -7514,6 +7515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_rating = sse_decode_opt_box_autoadd_f_32(deserializer);
     var var_poster = sse_decode_opt_String(deserializer);
     var var_fanart = sse_decode_opt_String(deserializer);
+    var var_synopsis = sse_decode_opt_String(deserializer);
     return ShowItem(
       imdbId: var_imdbId,
       title: var_title,
@@ -7522,6 +7524,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       rating: var_rating,
       poster: var_poster,
       fanart: var_fanart,
+      synopsis: var_synopsis,
     );
   }
 
@@ -9335,6 +9338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_f_32(self.rating, serializer);
     sse_encode_opt_String(self.poster, serializer);
     sse_encode_opt_String(self.fanart, serializer);
+    sse_encode_opt_String(self.synopsis, serializer);
   }
 
   @protected
