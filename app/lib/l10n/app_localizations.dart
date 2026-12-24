@@ -5159,7 +5159,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneSetupSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Add sources and set up Trakt and OpenSubtitles with your phone\'s keyboard'**
+  /// **'Add sources and set up TMDB, Trakt and OpenSubtitles with your phone\'s keyboard'**
   String get phoneSetupSubtitle;
 
   /// No description provided for @phoneSetupScan.
@@ -5216,6 +5216,132 @@ abstract class AppLocalizations {
   /// **'Ready, not signed in'**
   String get phoneSetupApiKeyReady;
 
+  /// No description provided for @phonePageConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to the TV'**
+  String get phonePageConnected;
+
+  /// No description provided for @phonePageClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'The setup screen on the TV is closed. Open it again and scan the new code.'**
+  String get phonePageClosed;
+
+  /// No description provided for @phonePageUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV didn\'t answer. Is its setup screen still open?'**
+  String get phonePageUnreachable;
+
+  /// No description provided for @phonePageReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload this page to see changes.'**
+  String get phonePageReload;
+
+  /// No description provided for @phonePageOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get phonePageOptional;
+
+  /// No description provided for @phonePageTmdbBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Using the built-in token'**
+  String get phonePageTmdbBuiltIn;
+
+  /// No description provided for @phonePageTmdbOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Using your token'**
+  String get phonePageTmdbOwn;
+
+  /// No description provided for @phonePageTmdbCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in use: titles come from Cinemeta'**
+  String get phonePageTmdbCinemeta;
+
+  /// No description provided for @phonePageTmdbHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Sign in at TMDB and copy your API Read Access Token (the long one).'**
+  String get phonePageTmdbHelp;
+
+  /// No description provided for @phonePageTmdbPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Paste it here'**
+  String get phonePageTmdbPaste;
+
+  /// No description provided for @phonePageTmdbOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open TMDB\'s API page'**
+  String get phonePageTmdbOpen;
+
+  /// No description provided for @phonePageTmdbSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Check and use it'**
+  String get phonePageTmdbSave;
+
+  /// No description provided for @phonePageTraktStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Asking Trakt for a code…'**
+  String get phonePageTraktStarting;
+
+  /// No description provided for @phonePageTraktWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your approval'**
+  String get phonePageTraktWaiting;
+
+  /// No description provided for @phonePageTraktDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All set. The TV is adding your history.'**
+  String get phonePageTraktDone;
+
+  /// No description provided for @phonePageTraktConnectedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV keeps your history and favorites in step with Trakt. To disconnect, open Settings → Accounts on the TV.'**
+  String get phonePageTraktConnectedHelp;
+
+  /// No description provided for @phoneSetupConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone connected'**
+  String get phoneSetupConnected;
+
+  /// No description provided for @phoneSetupContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue on the phone. Changes show up here right away.'**
+  String get phoneSetupContinue;
+
+  /// No description provided for @phoneSetupShowCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the QR code'**
+  String get phoneSetupShowCode;
+
+  /// No description provided for @phoneSetupCodeFilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Already filled in on the phone'**
+  String get phoneSetupCodeFilled;
+
+  /// No description provided for @tvOwnTokenType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type or remove the token here'**
+  String get tvOwnTokenType;
+
   /// No description provided for @phonePageIntro.
   ///
   /// In en, this message translates to:
@@ -5231,13 +5357,13 @@ abstract class AppLocalizations {
   /// No description provided for @phonePageTraktSignInHelp.
   ///
   /// In en, this message translates to:
-  /// **'Open Trakt\'s activation page, sign in, enter this code and allow Phoenix Player.'**
+  /// **'The code is filled in for you. If Trakt asks for it:'**
   String get phonePageTraktSignInHelp;
 
   /// No description provided for @phonePageTraktOpen.
   ///
   /// In en, this message translates to:
-  /// **'Open Trakt'**
+  /// **'Allow on Trakt'**
   String get phonePageTraktOpen;
 
   /// No description provided for @phonePageTraktChangeClientId.
@@ -5276,16 +5402,10 @@ abstract class AppLocalizations {
   /// **'This page works only while the setup screen is open on the TV.'**
   String get phonePageFooter;
 
-  /// No description provided for @phonePageTraktYourCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Your code'**
-  String get phonePageTraktYourCode;
-
   /// No description provided for @phonePageTraktAfter.
   ///
   /// In en, this message translates to:
-  /// **'The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.'**
+  /// **'The TV then connects by itself.'**
   String get phonePageTraktAfter;
 
   /// No description provided for @phoneSetupTraktCode.
@@ -5347,12 +5467,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Installed'**
   String get phonePageInstalled;
-
-  /// No description provided for @phonePageCatalogDefault.
-  ///
-  /// In en, this message translates to:
-  /// **'Built-in catalog'**
-  String get phonePageCatalogDefault;
 
   /// No description provided for @phonePageNoStream.
   ///

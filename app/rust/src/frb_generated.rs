@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 143186915;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1991674636;
 
 // Section: executor
 
@@ -2506,65 +2506,6 @@ fn wire__crate__api__stream__pause_torrent_impl(
         },
     )
 }
-fn wire__crate__api__phone_setup__phone_setup_running_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "phone_setup_running",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::phone_setup::phone_setup_running())?;
-                std::result::Result::Ok(output_ok)
-            })())
-        },
-    )
-}
-fn wire__crate__api__phone_setup__phone_setup_sources_revision_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "phone_setup_sources_revision",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok =
-                    Ok::<_, ()>(crate::api::phone_setup::phone_setup_sources_revision())?;
-                std::result::Result::Ok(output_ok)
-            })())
-        },
-    )
-}
 fn wire__crate__api__phone_setup__phone_setup_start_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2589,17 +2530,48 @@ fn wire__crate__api__phone_setup__phone_setup_start_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_text =
                 <crate::api::phone_setup::PhoneSetupTextItem>::sse_decode(&mut deserializer);
+            let api_card =
+                <Option<crate::api::phone_setup::PhoneSetupCard>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::phone_setup::phone_setup_start(api_text).await?;
+                            crate::api::phone_setup::phone_setup_start(api_text, api_card).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__phone_setup__phone_setup_status_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "phone_setup_status",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::phone_setup::phone_setup_status())?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -2635,35 +2607,6 @@ fn wire__crate__api__phone_setup__phone_setup_stop_impl(
                     .await,
                 )
             }
-        },
-    )
-}
-fn wire__crate__api__phone_setup__phone_setup_trakt_code_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "phone_setup_trakt_code",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::phone_setup::phone_setup_trakt_code())?;
-                std::result::Result::Ok(output_ok)
-            })())
         },
     )
 }
@@ -5670,6 +5613,19 @@ impl SseDecode for Option<crate::api::types::MovieItem> {
     }
 }
 
+impl SseDecode for Option<crate::api::phone_setup::PhoneSetupCard> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::phone_setup::PhoneSetupCard>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::phone_setup::PhoneSetupTraktCodeItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5788,6 +5744,20 @@ impl SseDecode for Option<Vec<u8>> {
     }
 }
 
+impl SseDecode for crate::api::phone_setup::PhoneSetupCard {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::phone_setup::PhoneSetupCard::Sources,
+            1 => crate::api::phone_setup::PhoneSetupCard::Tmdb,
+            2 => crate::api::phone_setup::PhoneSetupCard::Trakt,
+            3 => crate::api::phone_setup::PhoneSetupCard::OpenSubtitles,
+            _ => unreachable!("Invalid variant for PhoneSetupCard: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::phone_setup::PhoneSetupInfoItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5802,12 +5772,41 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupInfoItem {
     }
 }
 
+impl SseDecode for crate::api::phone_setup::PhoneSetupStatusItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_running = <bool>::sse_decode(deserializer);
+        let mut var_phoneOpened = <bool>::sse_decode(deserializer);
+        let mut var_settingsRevision = <u32>::sse_decode(deserializer);
+        let mut var_accountsRevision = <u32>::sse_decode(deserializer);
+        let mut var_lastSet =
+            <Option<crate::api::phone_setup::PhoneSetupCard>>::sse_decode(deserializer);
+        let mut var_traktCode =
+            <Option<crate::api::phone_setup::PhoneSetupTraktCodeItem>>::sse_decode(deserializer);
+        return crate::api::phone_setup::PhoneSetupStatusItem {
+            running: var_running,
+            phone_opened: var_phoneOpened,
+            settings_revision: var_settingsRevision,
+            accounts_revision: var_accountsRevision,
+            last_set: var_lastSet,
+            trakt_code: var_traktCode,
+        };
+    }
+}
+
 impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_lang = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_intro = <String>::sse_decode(deserializer);
+        let mut var_connected = <String>::sse_decode(deserializer);
+        let mut var_closed = <String>::sse_decode(deserializer);
+        let mut var_unreachable = <String>::sse_decode(deserializer);
+        let mut var_busy = <String>::sse_decode(deserializer);
+        let mut var_reloadHelp = <String>::sse_decode(deserializer);
+        let mut var_optional = <String>::sse_decode(deserializer);
+        let mut var_notSetUp = <String>::sse_decode(deserializer);
         let mut var_sourcesHeading = <String>::sse_decode(deserializer);
         let mut var_addAddonHelp = <String>::sse_decode(deserializer);
         let mut var_addAddonLabel = <String>::sse_decode(deserializer);
@@ -5818,29 +5817,46 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
         let mut var_installed = <String>::sse_decode(deserializer);
         let mut var_streamLabel = <String>::sse_decode(deserializer);
         let mut var_subtitlesLabel = <String>::sse_decode(deserializer);
-        let mut var_catalogLabel = <String>::sse_decode(deserializer);
-        let mut var_catalogDefault = <String>::sse_decode(deserializer);
         let mut var_noStream = <String>::sse_decode(deserializer);
         let mut var_remove = <String>::sse_decode(deserializer);
+        let mut var_tmdbHeading = <String>::sse_decode(deserializer);
+        let mut var_tmdbHelp = <String>::sse_decode(deserializer);
+        let mut var_tmdbOpen = <String>::sse_decode(deserializer);
+        let mut var_tmdbTokenLabel = <String>::sse_decode(deserializer);
+        let mut var_tmdbTokenName = <String>::sse_decode(deserializer);
+        let mut var_tmdbSave = <String>::sse_decode(deserializer);
+        let mut var_tmdbRemove = <String>::sse_decode(deserializer);
+        let mut var_tmdbBuiltIn = <String>::sse_decode(deserializer);
+        let mut var_tmdbOwnToken = <String>::sse_decode(deserializer);
+        let mut var_tmdbCinemeta = <String>::sse_decode(deserializer);
+        let mut var_tmdbRefused = <String>::sse_decode(deserializer);
         let mut var_traktHeading = <String>::sse_decode(deserializer);
         let mut var_traktClientIdHelp = <String>::sse_decode(deserializer);
         let mut var_traktClientIdLabel = <String>::sse_decode(deserializer);
-        let mut var_traktSignInHelp = <String>::sse_decode(deserializer);
+        let mut var_traktStarting = <String>::sse_decode(deserializer);
+        let mut var_traktWaiting = <String>::sse_decode(deserializer);
         let mut var_traktOpenSignIn = <String>::sse_decode(deserializer);
-        let mut var_traktCodeLabel = <String>::sse_decode(deserializer);
+        let mut var_traktCodeHelp = <String>::sse_decode(deserializer);
         let mut var_traktAfterHelp = <String>::sse_decode(deserializer);
+        let mut var_traktFinished = <String>::sse_decode(deserializer);
+        let mut var_traktConnectedHelp = <String>::sse_decode(deserializer);
         let mut var_traktChangeClientId = <String>::sse_decode(deserializer);
+        let mut var_traktConnectedAs = <String>::sse_decode(deserializer);
         let mut var_osHeading = <String>::sse_decode(deserializer);
         let mut var_osApiKeyHelp = <String>::sse_decode(deserializer);
         let mut var_osApiKeyLabel = <String>::sse_decode(deserializer);
         let mut var_osUsernameLabel = <String>::sse_decode(deserializer);
         let mut var_osPasswordLabel = <String>::sse_decode(deserializer);
+        let mut var_osReady = <String>::sse_decode(deserializer);
         let mut var_save = <String>::sse_decode(deserializer);
         let mut var_signIn = <String>::sse_decode(deserializer);
         let mut var_signedInAs = <String>::sse_decode(deserializer);
         let mut var_saved = <String>::sse_decode(deserializer);
         let mut var_fillIn = <String>::sse_decode(deserializer);
         let mut var_footer = <String>::sse_decode(deserializer);
+        let mut var_tmdbAccepted = <String>::sse_decode(deserializer);
+        let mut var_tmdbUnchecked = <String>::sse_decode(deserializer);
+        let mut var_errorTmdbToken = <String>::sse_decode(deserializer);
         let mut var_errorTraktClientId = <String>::sse_decode(deserializer);
         let mut var_errorOsLogin = <String>::sse_decode(deserializer);
         let mut var_errorOsApiKey = <String>::sse_decode(deserializer);
@@ -5849,6 +5865,13 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
             lang: var_lang,
             title: var_title,
             intro: var_intro,
+            connected: var_connected,
+            closed: var_closed,
+            unreachable: var_unreachable,
+            busy: var_busy,
+            reload_help: var_reloadHelp,
+            optional: var_optional,
+            not_set_up: var_notSetUp,
             sources_heading: var_sourcesHeading,
             add_addon_help: var_addAddonHelp,
             add_addon_label: var_addAddonLabel,
@@ -5859,29 +5882,46 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
             installed: var_installed,
             stream_label: var_streamLabel,
             subtitles_label: var_subtitlesLabel,
-            catalog_label: var_catalogLabel,
-            catalog_default: var_catalogDefault,
             no_stream: var_noStream,
             remove: var_remove,
+            tmdb_heading: var_tmdbHeading,
+            tmdb_help: var_tmdbHelp,
+            tmdb_open: var_tmdbOpen,
+            tmdb_token_label: var_tmdbTokenLabel,
+            tmdb_token_name: var_tmdbTokenName,
+            tmdb_save: var_tmdbSave,
+            tmdb_remove: var_tmdbRemove,
+            tmdb_built_in: var_tmdbBuiltIn,
+            tmdb_own_token: var_tmdbOwnToken,
+            tmdb_cinemeta: var_tmdbCinemeta,
+            tmdb_refused: var_tmdbRefused,
             trakt_heading: var_traktHeading,
             trakt_client_id_help: var_traktClientIdHelp,
             trakt_client_id_label: var_traktClientIdLabel,
-            trakt_sign_in_help: var_traktSignInHelp,
+            trakt_starting: var_traktStarting,
+            trakt_waiting: var_traktWaiting,
             trakt_open_sign_in: var_traktOpenSignIn,
-            trakt_code_label: var_traktCodeLabel,
+            trakt_code_help: var_traktCodeHelp,
             trakt_after_help: var_traktAfterHelp,
+            trakt_finished: var_traktFinished,
+            trakt_connected_help: var_traktConnectedHelp,
             trakt_change_client_id: var_traktChangeClientId,
+            trakt_connected_as: var_traktConnectedAs,
             os_heading: var_osHeading,
             os_api_key_help: var_osApiKeyHelp,
             os_api_key_label: var_osApiKeyLabel,
             os_username_label: var_osUsernameLabel,
             os_password_label: var_osPasswordLabel,
+            os_ready: var_osReady,
             save: var_save,
             sign_in: var_signIn,
             signed_in_as: var_signedInAs,
             saved: var_saved,
             fill_in: var_fillIn,
             footer: var_footer,
+            tmdb_accepted: var_tmdbAccepted,
+            tmdb_unchecked: var_tmdbUnchecked,
+            error_tmdb_token: var_errorTmdbToken,
             error_trakt_client_id: var_errorTraktClientId,
             error_os_login: var_errorOsLogin,
             error_os_api_key: var_errorOsApiKey,
@@ -6899,137 +6939,137 @@ fn pde_ffi_dispatcher_primary_impl(
             wire__crate__api__accounts__opensubtitles_status_impl(port, ptr, rust_vec_len, data_len)
         }
         70 => wire__crate__api__stream__pause_torrent_impl(port, ptr, rust_vec_len, data_len),
-        73 => {
+        71 => {
             wire__crate__api__phone_setup__phone_setup_start_impl(port, ptr, rust_vec_len, data_len)
         }
-        74 => {
+        73 => {
             wire__crate__api__phone_setup__phone_setup_stop_impl(port, ptr, rust_vec_len, data_len)
         }
-        77 => wire__crate__api__catalog__prefetch_themes_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__recommendations__preview_recommendations_impl(
+        75 => wire__crate__api__catalog__prefetch_themes_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__recommendations__preview_recommendations_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        79 => wire__crate__api__stream__queue_download_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__recommendations__recommendation_history_impl(
+        77 => wire__crate__api__stream__queue_download_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__recommendations__recommendation_history_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__api__recommendations__recommendation_history_summary_impl(
+        79 => wire__crate__api__recommendations__recommendation_history_summary_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => {
+        81 => {
             wire__crate__api__discover__recommended_movies_impl(port, ptr, rust_vec_len, data_len)
         }
-        84 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
-        85 => {
+        82 => wire__crate__api__discover__recommended_shows_impl(port, ptr, rust_vec_len, data_len),
+        83 => {
             wire__crate__api__discover__record_pick_activity_impl(port, ptr, rust_vec_len, data_len)
         }
-        86 => wire__crate__api__store__record_playback_completion_impl(
+        84 => wire__crate__api__store__record_playback_completion_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
-        92 => {
+        87 => wire__crate__api__stream__remove_torrent_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__stream__resume_torrent_impl(port, ptr, rust_vec_len, data_len),
+        90 => {
             wire__crate__api__catalog__save_tmdb_own_token_impl(port, ptr, rust_vec_len, data_len)
         }
-        93 => wire__crate__api__store__save_watch_progress_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__discover__set_new_episodes_hidden_impl(
+        91 => wire__crate__api__store__save_watch_progress_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__subtitles__search_subtitles_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__discover__set_new_episodes_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => wire__crate__api__discover__set_recommendation_hidden_impl(
+        95 => wire__crate__api__discover__set_recommendation_hidden_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
-        104 => {
+        98 => wire__crate__api__catalog__show_detail_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__catalog__similar_movies_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__catalog__similar_shows_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__stream__start_stream_impl(port, ptr, rust_vec_len, data_len),
+        102 => {
             wire__crate__api__update__start_update_download_impl(port, ptr, rust_vec_len, data_len)
         }
-        105 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
-        109 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
-        110 => wire__crate__api__subtitles__sync_subtitle_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__accounts__trakt_clear_client_id_impl(
+        103 => wire__crate__api__stream__stop_stream_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__store__sync_show_watched_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__subtitles__sync_subtitle_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__discover__top_rated_movies_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__accounts__trakt_clear_client_id_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        119 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
+        117 => wire__crate__api__accounts__trakt_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__accounts__trakt_finish_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        121 => {
+        119 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        122 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
+        120 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        124 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
+        122 => wire__crate__api__accounts__trakt_start_mobile_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        125 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
+        123 => wire__crate__api__accounts__trakt_status_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__accounts__trakt_sync_now_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__accounts__trakt_sync_report_item_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        128 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
+        126 => wire__crate__api__accounts__trakt_wait_desktop_auth_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        129 => {
+        127 => {
             wire__crate__api__update__update_download_status_impl(port, ptr, rust_vec_len, data_len)
         }
-        131 => {
+        129 => {
             wire__crate__api__discover__wait_library_learned_impl(port, ptr, rust_vec_len, data_len)
         }
-        132 => wire__crate__api__discover__wait_library_progress_impl(
+        130 => wire__crate__api__discover__wait_library_progress_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        133 => wire__crate__api__catalog__wait_metadata_provider_change_impl(
+        131 => wire__crate__api__catalog__wait_metadata_provider_change_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        134 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7079,39 +7119,31 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__diagnostics__open_error_log_folder_impl(ptr, rust_vec_len, data_len)
         }
         64 => wire__crate__api__app__open_external_url_impl(ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__phone_setup__phone_setup_running_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__phone_setup__phone_setup_sources_revision_impl(
+        72 => wire__crate__api__phone_setup__phone_setup_status_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__catalog__pick_best_source_impl(ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__recommendations__recommendation_settings_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => {
-            wire__crate__api__phone_setup__phone_setup_trakt_code_impl(ptr, rust_vec_len, data_len)
-        }
-        76 => wire__crate__api__catalog__pick_best_source_impl(ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__recommendations__recommendation_settings_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        87 => wire__crate__api__stream__release_stream_priority_impl(ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__store__remember_tracks_impl(ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__store__series_tracks_impl(ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
-        111 => {
+        85 => wire__crate__api__stream__release_stream_priority_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__store__remember_tracks_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__store__save_settings_impl(ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__store__series_tracks_impl(ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__store__set_season_watched_impl(ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__stream__set_stream_duration_impl(ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__stream__storage_space_impl(ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__stream__stream_pieces_impl(ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__stream__stream_progress_impl(ptr, rust_vec_len, data_len),
+        109 => {
             wire__crate__api__cast__take_last_ended_cast_session_impl(ptr, rust_vec_len, data_len)
         }
-        112 => wire__crate__api__catalog__tmdb_built_in_impl(ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__catalog__tmdb_built_in_impl(ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__store__toggle_episode_watched_impl(ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
+        113 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7588,6 +7620,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::accounts::OpenSubtitlesStatus
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupCard {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Sources => 0.into_dart(),
+            Self::Tmdb => 1.into_dart(),
+            Self::Trakt => 2.into_dart(),
+            Self::OpenSubtitles => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::phone_setup::PhoneSetupCard
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupCard>
+    for crate::api::phone_setup::PhoneSetupCard
+{
+    fn into_into_dart(self) -> crate::api::phone_setup::PhoneSetupCard {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupInfoItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -7610,12 +7665,44 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupInfoIt
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupStatusItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.running.into_into_dart().into_dart(),
+            self.phone_opened.into_into_dart().into_dart(),
+            self.settings_revision.into_into_dart().into_dart(),
+            self.accounts_revision.into_into_dart().into_dart(),
+            self.last_set.into_into_dart().into_dart(),
+            self.trakt_code.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::phone_setup::PhoneSetupStatusItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupStatusItem>
+    for crate::api::phone_setup::PhoneSetupStatusItem
+{
+    fn into_into_dart(self) -> crate::api::phone_setup::PhoneSetupStatusItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTextItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.lang.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.intro.into_into_dart().into_dart(),
+            self.connected.into_into_dart().into_dart(),
+            self.closed.into_into_dart().into_dart(),
+            self.unreachable.into_into_dart().into_dart(),
+            self.busy.into_into_dart().into_dart(),
+            self.reload_help.into_into_dart().into_dart(),
+            self.optional.into_into_dart().into_dart(),
+            self.not_set_up.into_into_dart().into_dart(),
             self.sources_heading.into_into_dart().into_dart(),
             self.add_addon_help.into_into_dart().into_dart(),
             self.add_addon_label.into_into_dart().into_dart(),
@@ -7626,29 +7713,46 @@ impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTextIt
             self.installed.into_into_dart().into_dart(),
             self.stream_label.into_into_dart().into_dart(),
             self.subtitles_label.into_into_dart().into_dart(),
-            self.catalog_label.into_into_dart().into_dart(),
-            self.catalog_default.into_into_dart().into_dart(),
             self.no_stream.into_into_dart().into_dart(),
             self.remove.into_into_dart().into_dart(),
+            self.tmdb_heading.into_into_dart().into_dart(),
+            self.tmdb_help.into_into_dart().into_dart(),
+            self.tmdb_open.into_into_dart().into_dart(),
+            self.tmdb_token_label.into_into_dart().into_dart(),
+            self.tmdb_token_name.into_into_dart().into_dart(),
+            self.tmdb_save.into_into_dart().into_dart(),
+            self.tmdb_remove.into_into_dart().into_dart(),
+            self.tmdb_built_in.into_into_dart().into_dart(),
+            self.tmdb_own_token.into_into_dart().into_dart(),
+            self.tmdb_cinemeta.into_into_dart().into_dart(),
+            self.tmdb_refused.into_into_dart().into_dart(),
             self.trakt_heading.into_into_dart().into_dart(),
             self.trakt_client_id_help.into_into_dart().into_dart(),
             self.trakt_client_id_label.into_into_dart().into_dart(),
-            self.trakt_sign_in_help.into_into_dart().into_dart(),
+            self.trakt_starting.into_into_dart().into_dart(),
+            self.trakt_waiting.into_into_dart().into_dart(),
             self.trakt_open_sign_in.into_into_dart().into_dart(),
-            self.trakt_code_label.into_into_dart().into_dart(),
+            self.trakt_code_help.into_into_dart().into_dart(),
             self.trakt_after_help.into_into_dart().into_dart(),
+            self.trakt_finished.into_into_dart().into_dart(),
+            self.trakt_connected_help.into_into_dart().into_dart(),
             self.trakt_change_client_id.into_into_dart().into_dart(),
+            self.trakt_connected_as.into_into_dart().into_dart(),
             self.os_heading.into_into_dart().into_dart(),
             self.os_api_key_help.into_into_dart().into_dart(),
             self.os_api_key_label.into_into_dart().into_dart(),
             self.os_username_label.into_into_dart().into_dart(),
             self.os_password_label.into_into_dart().into_dart(),
+            self.os_ready.into_into_dart().into_dart(),
             self.save.into_into_dart().into_dart(),
             self.sign_in.into_into_dart().into_dart(),
             self.signed_in_as.into_into_dart().into_dart(),
             self.saved.into_into_dart().into_dart(),
             self.fill_in.into_into_dart().into_dart(),
             self.footer.into_into_dart().into_dart(),
+            self.tmdb_accepted.into_into_dart().into_dart(),
+            self.tmdb_unchecked.into_into_dart().into_dart(),
+            self.error_tmdb_token.into_into_dart().into_dart(),
             self.error_trakt_client_id.into_into_dart().into_dart(),
             self.error_os_login.into_into_dart().into_dart(),
             self.error_os_api_key.into_into_dart().into_dart(),
@@ -9345,6 +9449,16 @@ impl SseEncode for Option<crate::api::types::MovieItem> {
     }
 }
 
+impl SseEncode for Option<crate::api::phone_setup::PhoneSetupCard> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::phone_setup::PhoneSetupCard>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::phone_setup::PhoneSetupTraktCodeItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9445,6 +9559,24 @@ impl SseEncode for Option<Vec<u8>> {
     }
 }
 
+impl SseEncode for crate::api::phone_setup::PhoneSetupCard {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::phone_setup::PhoneSetupCard::Sources => 0,
+                crate::api::phone_setup::PhoneSetupCard::Tmdb => 1,
+                crate::api::phone_setup::PhoneSetupCard::Trakt => 2,
+                crate::api::phone_setup::PhoneSetupCard::OpenSubtitles => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::phone_setup::PhoneSetupInfoItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9454,12 +9586,34 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupInfoItem {
     }
 }
 
+impl SseEncode for crate::api::phone_setup::PhoneSetupStatusItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.running, serializer);
+        <bool>::sse_encode(self.phone_opened, serializer);
+        <u32>::sse_encode(self.settings_revision, serializer);
+        <u32>::sse_encode(self.accounts_revision, serializer);
+        <Option<crate::api::phone_setup::PhoneSetupCard>>::sse_encode(self.last_set, serializer);
+        <Option<crate::api::phone_setup::PhoneSetupTraktCodeItem>>::sse_encode(
+            self.trakt_code,
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::phone_setup::PhoneSetupTextItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.lang, serializer);
         <String>::sse_encode(self.title, serializer);
         <String>::sse_encode(self.intro, serializer);
+        <String>::sse_encode(self.connected, serializer);
+        <String>::sse_encode(self.closed, serializer);
+        <String>::sse_encode(self.unreachable, serializer);
+        <String>::sse_encode(self.busy, serializer);
+        <String>::sse_encode(self.reload_help, serializer);
+        <String>::sse_encode(self.optional, serializer);
+        <String>::sse_encode(self.not_set_up, serializer);
         <String>::sse_encode(self.sources_heading, serializer);
         <String>::sse_encode(self.add_addon_help, serializer);
         <String>::sse_encode(self.add_addon_label, serializer);
@@ -9470,29 +9624,46 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTextItem {
         <String>::sse_encode(self.installed, serializer);
         <String>::sse_encode(self.stream_label, serializer);
         <String>::sse_encode(self.subtitles_label, serializer);
-        <String>::sse_encode(self.catalog_label, serializer);
-        <String>::sse_encode(self.catalog_default, serializer);
         <String>::sse_encode(self.no_stream, serializer);
         <String>::sse_encode(self.remove, serializer);
+        <String>::sse_encode(self.tmdb_heading, serializer);
+        <String>::sse_encode(self.tmdb_help, serializer);
+        <String>::sse_encode(self.tmdb_open, serializer);
+        <String>::sse_encode(self.tmdb_token_label, serializer);
+        <String>::sse_encode(self.tmdb_token_name, serializer);
+        <String>::sse_encode(self.tmdb_save, serializer);
+        <String>::sse_encode(self.tmdb_remove, serializer);
+        <String>::sse_encode(self.tmdb_built_in, serializer);
+        <String>::sse_encode(self.tmdb_own_token, serializer);
+        <String>::sse_encode(self.tmdb_cinemeta, serializer);
+        <String>::sse_encode(self.tmdb_refused, serializer);
         <String>::sse_encode(self.trakt_heading, serializer);
         <String>::sse_encode(self.trakt_client_id_help, serializer);
         <String>::sse_encode(self.trakt_client_id_label, serializer);
-        <String>::sse_encode(self.trakt_sign_in_help, serializer);
+        <String>::sse_encode(self.trakt_starting, serializer);
+        <String>::sse_encode(self.trakt_waiting, serializer);
         <String>::sse_encode(self.trakt_open_sign_in, serializer);
-        <String>::sse_encode(self.trakt_code_label, serializer);
+        <String>::sse_encode(self.trakt_code_help, serializer);
         <String>::sse_encode(self.trakt_after_help, serializer);
+        <String>::sse_encode(self.trakt_finished, serializer);
+        <String>::sse_encode(self.trakt_connected_help, serializer);
         <String>::sse_encode(self.trakt_change_client_id, serializer);
+        <String>::sse_encode(self.trakt_connected_as, serializer);
         <String>::sse_encode(self.os_heading, serializer);
         <String>::sse_encode(self.os_api_key_help, serializer);
         <String>::sse_encode(self.os_api_key_label, serializer);
         <String>::sse_encode(self.os_username_label, serializer);
         <String>::sse_encode(self.os_password_label, serializer);
+        <String>::sse_encode(self.os_ready, serializer);
         <String>::sse_encode(self.save, serializer);
         <String>::sse_encode(self.sign_in, serializer);
         <String>::sse_encode(self.signed_in_as, serializer);
         <String>::sse_encode(self.saved, serializer);
         <String>::sse_encode(self.fill_in, serializer);
         <String>::sse_encode(self.footer, serializer);
+        <String>::sse_encode(self.tmdb_accepted, serializer);
+        <String>::sse_encode(self.tmdb_unchecked, serializer);
+        <String>::sse_encode(self.error_tmdb_token, serializer);
         <String>::sse_encode(self.error_trakt_client_id, serializer);
         <String>::sse_encode(self.error_os_login, serializer);
         <String>::sse_encode(self.error_os_api_key, serializer);

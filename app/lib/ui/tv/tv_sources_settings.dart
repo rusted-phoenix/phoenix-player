@@ -9,8 +9,10 @@ import '../../features/diagnostics/application/error_report.dart';
 import '../../features/sources/application/addons.dart';
 import '../../features/sources/presentation/metadata_source_panel.dart';
 import '../../l10n/l10n.dart';
+import '../../src/rust/api/phone_setup.dart' show PhoneSetupCard;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_phone_setup.dart';
 import 'tv_settings_rows.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
@@ -97,13 +99,20 @@ class _TvSourcesSettingsState extends ConsumerState<TvSourcesSettings> {
           notifier.setMetadataSource(c);
         },
       ),
-      if (settings.metadataSource == MetadataSourceChoice.tmdbOwnToken)
+      if (settings.metadataSource == MetadataSourceChoice.tmdbOwnToken) ...[
+        // Far too long for a remote: the phone pastes it.
         TvActionRow(
           title: l.tvOwnTokenTitle,
           subtitle: _tokenNotice ?? (hasOwnToken ? l.tmdbOwnTokenSaved : l.tmdbOwnTokenMissing),
-          icon: Icons.key_rounded,
-          onPressed: () => unawaited(_ownToken()),
+          icon: Icons.qr_code_2_rounded,
+          onPressed: () {
+            setState(() => _tokenNotice = null);
+            unawaited(showTvPhoneSetup(context, ref, card: PhoneSetupCard.tmdb));
+          },
         ),
+        // For networks where a phone can't reach the TV.
+        TvActionRow(title: l.tvOwnTokenType, icon: Icons.key_rounded, onPressed: () => unawaited(_ownToken())),
+      ],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

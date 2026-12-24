@@ -3061,7 +3061,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phoneSetupSubtitle =>
-      'Añade fuentes y configura Trakt y OpenSubtitles con el teclado del móvil';
+      'Añade fuentes y configura TMDB, Trakt y OpenSubtitles con el teclado del móvil';
 
   @override
   String get phoneSetupScan =>
@@ -3097,6 +3097,76 @@ class AppLocalizationsEs extends AppLocalizations {
   String get phoneSetupApiKeyReady => 'Listo, sin iniciar sesión';
 
   @override
+  String get phonePageConnected => 'Conectado al televisor';
+
+  @override
+  String get phonePageClosed =>
+      'La pantalla de configuración del televisor está cerrada. Ábrela de nuevo y escanea el código nuevo.';
+
+  @override
+  String get phonePageUnreachable =>
+      'El televisor no respondió. ¿Sigue abierta su pantalla de configuración?';
+
+  @override
+  String get phonePageReload => 'Recarga esta página para ver los cambios.';
+
+  @override
+  String get phonePageOptional => 'Opcional';
+
+  @override
+  String get phonePageTmdbBuiltIn => 'Se usa el token integrado';
+
+  @override
+  String get phonePageTmdbOwn => 'Se usa tu token';
+
+  @override
+  String get phonePageTmdbCinemeta =>
+      'Sin usar: los títulos vienen de Cinemeta';
+
+  @override
+  String get phonePageTmdbHelp =>
+      '1. Inicia sesión en TMDB y copia tu token de acceso de lectura de la API (el largo).';
+
+  @override
+  String get phonePageTmdbPaste => '2. Pégalo aquí';
+
+  @override
+  String get phonePageTmdbOpen => 'Abrir la página de la API de TMDB';
+
+  @override
+  String get phonePageTmdbSave => 'Comprobar y usar';
+
+  @override
+  String get phonePageTraktStarting => 'Pidiendo un código a Trakt…';
+
+  @override
+  String get phonePageTraktWaiting => 'Esperando tu aprobación';
+
+  @override
+  String get phonePageTraktDone =>
+      'Todo listo. El televisor está añadiendo tu historial.';
+
+  @override
+  String get phonePageTraktConnectedHelp =>
+      'El televisor mantiene tu historial y tus favoritos al día con Trakt. Para desconectar, abre Ajustes → Cuentas en el televisor.';
+
+  @override
+  String get phoneSetupConnected => 'Móvil conectado';
+
+  @override
+  String get phoneSetupContinue =>
+      'Sigue en el móvil. Los cambios aparecen aquí al momento.';
+
+  @override
+  String get phoneSetupShowCode => 'Mostrar el código QR';
+
+  @override
+  String get phoneSetupCodeFilled => 'Ya está rellenado en el móvil';
+
+  @override
+  String get tvOwnTokenType => 'Escribir o quitar el token aquí';
+
+  @override
   String get phonePageIntro =>
       'Escribe aquí en vez de con el mando. Lo que guardes llega directamente al televisor.';
 
@@ -3106,10 +3176,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phonePageTraktSignInHelp =>
-      'Abre la página de activación de Trakt, inicia sesión, introduce este código y permite Phoenix Player.';
+      'El código ya está rellenado. Si Trakt lo pide:';
 
   @override
-  String get phonePageTraktOpen => 'Abrir Trakt';
+  String get phonePageTraktOpen => 'Permitir en Trakt';
 
   @override
   String get phonePageTraktChangeClientId => 'Usar otro Client ID';
@@ -3132,11 +3202,7 @@ class AppLocalizationsEs extends AppLocalizations {
       'Esta página solo funciona mientras la pantalla de configuración esté abierta en el televisor.';
 
   @override
-  String get phonePageTraktYourCode => 'Tu código';
-
-  @override
-  String get phonePageTraktAfter =>
-      'El televisor inicia sesión solo; recarga esta página para verlo. El código vale unos minutos; después, al recargar aparece uno nuevo.';
+  String get phonePageTraktAfter => 'El televisor se conecta entonces solo.';
 
   @override
   String phoneSetupTraktCode(String code, String url) {
@@ -3172,9 +3238,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phonePageInstalled => 'Instalados';
-
-  @override
-  String get phonePageCatalogDefault => 'Catálogo integrado';
 
   @override
   String get phonePageNoStream =>

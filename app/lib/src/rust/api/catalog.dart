@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current_watched_ids`, `known`, `provider_info`, `query`, `watched_ids`
+// These functions are ignored because they are not marked as `pub`: `choose_metadata_source`, `current_watched_ids`, `drop_tmdb_own_token`, `known`, `provider_info`, `query`, `use_tmdb_own_token`, `watched_ids`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// The active metadata source.

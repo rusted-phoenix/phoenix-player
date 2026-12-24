@@ -82,6 +82,28 @@ pub(crate) struct PendingTraktAuth {
     /// TV sign-in from the phone setup page (`api::phone_setup`): a Trakt
     /// device code and the task waiting for its approval.
     phone: Option<(DeviceAuth, tokio::task::JoinHandle<()>)>,
+    /// Why Trakt gave the phone page no code, and when. The page updates every
+    /// two seconds; Trakt is asked again only after [`PHONE_RETRY`].
+    phone_error: Option<(Instant, String)>,
+    /// Changes when the phone sign-in is dropped (the page closed, another
+    /// Client ID): a code Trakt sends for an earlier request is thrown away.
+    phone_round: u64,
+}
+
+/// How long the phone page shows why Trakt gave no code before asking again.
+const PHONE_RETRY: Duration = Duration::from_secs(30);
+/// How long the phone page waits for Trakt's code before it says so instead.
+const PHONE_CODE_WAIT: Duration = Duration::from_secs(3);
+
+/// How far the phone page's Trakt sign-in is.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) enum PhoneTraktSignIn {
+    /// Trakt hasn't answered yet.
+    Starting,
+    /// The code waits for the user's approval.
+    Code(DeviceAuth),
+    /// Trakt gave no code: its error.
+    Failed(String),
 }
 
 impl PendingTraktAuth {
@@ -90,6 +112,19 @@ impl PendingTraktAuth {
         if let Some((_, task)) = self.phone.take() {
             task.abort();
         }
+        self.phone_error = None;
+        self.phone_round += 1;
+    }
+
+    /// What is known without asking Trakt again.
+    fn phone_sign_in(&self) -> Option<PhoneTraktSignIn> {
+        if let Some(auth) = self.live_phone() {
+            return Some(PhoneTraktSignIn::Code(auth));
+        }
+        self.phone_error
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < PHONE_RETRY)
+            .map(|(_, e)| PhoneTraktSignIn::Failed(e.clone()))
     }
 
     /// The phone page's device code while it still works and nobody used it.
@@ -518,39 +553,69 @@ pub fn trakt_cancel_auth() -> Result<()> {
     Ok(())
 }
 
-/// The phone setup page's Trakt device code: the live one, or a new one
-/// whose approval is then awaited in the background (the TV signs in by
-/// itself when the user enters the code on Trakt's page).
-pub(crate) async fn trakt_phone_device_auth(acct: Arc<TraktAccount>) -> Result<DeviceAuth> {
+/// The phone setup page's Trakt sign-in: the live code, or a new one whose
+/// approval is then awaited in the background (the TV signs in by itself when
+/// the user allows it on Trakt's page). Never holds the page up for long.
+pub(crate) async fn trakt_phone_sign_in(acct: Arc<TraktAccount>) -> Result<PhoneTraktSignIn> {
     let st = state()?;
-    if let Some(auth) = st
-        .trakt_auth
-        .lock()
-        .map_err(|_| anyhow!("trakt auth lock poisoned"))?
-        .live_phone()
-    {
-        return Ok(auth);
-    }
-    let waiter = acct.clone();
-    let auth = run(async move { Ok(waiter.begin_device_auth().await?) }).await?;
-    let mut guard = st
-        .trakt_auth
-        .lock()
-        .map_err(|_| anyhow!("trakt auth lock poisoned"))?;
-    // Another page load may have started one meanwhile: keep that one.
-    if let Some(live) = guard.live_phone() {
-        return Ok(live);
-    }
-    guard.drop_phone();
-    let waiting = auth.clone();
-    let task = st.runtime.spawn(async move {
-        match acct.wait_device_auth(&waiting).await {
-            Ok(name) => tracing::info!(user = %name, "trakt signed in from the phone setup page"),
-            Err(e) => tracing::info!(error = %e, "trakt device sign-in ended"),
+    let pending = || {
+        st.trakt_auth
+            .lock()
+            .map_err(|_| anyhow!("trakt auth lock poisoned"))
+    };
+    let round = {
+        let guard = pending()?;
+        if let Some(known) = guard.phone_sign_in() {
+            return Ok(known);
         }
-    });
-    guard.phone = Some((auth.clone(), task));
-    Ok(auth)
+        guard.phone_round
+    };
+    let start = st.runtime.spawn(start_phone_sign_in(acct, round));
+    // A slow Trakt goes on in the background; a later page update shows it.
+    let _ = tokio::time::timeout(PHONE_CODE_WAIT, start).await;
+    let known = pending()?.phone_sign_in();
+    Ok(known.unwrap_or(PhoneTraktSignIn::Starting))
+}
+
+/// Asks Trakt for a device code and waits for its approval in the background.
+async fn start_phone_sign_in(acct: Arc<TraktAccount>, round: u64) {
+    // Every page update meanwhile lands here too: only the first one asks.
+    static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _asking = ASKING.lock().await;
+    let Ok(st) = state() else { return };
+    let outdated = |p: &PendingTraktAuth| p.phone_round != round || p.phone_sign_in().is_some();
+    if st.trakt_auth.lock().map_or(true, |p| outdated(&p)) {
+        return;
+    }
+    let answer = acct.begin_device_auth().await;
+    let Ok(mut pending) = st.trakt_auth.lock() else {
+        return;
+    };
+    if outdated(&pending) {
+        return;
+    }
+    match answer {
+        Ok(auth) => {
+            let waiting = auth.clone();
+            let task = st.runtime.spawn(async move {
+                match acct.wait_device_auth(&waiting).await {
+                    Ok(_) => {
+                        tracing::info!("trakt signed in from the phone setup page");
+                        super::phone_setup::trakt_approved();
+                    }
+                    Err(e) => tracing::info!(error = %e, "trakt device sign-in ended"),
+                }
+            });
+            // The one before has ended or run out.
+            if let Some((_, ended)) = pending.phone.replace((auth, task)) {
+                ended.abort();
+            }
+        }
+        Err(e) => {
+            tracing::warn!(target: "phoenix_diag::accounts.pair::failed", "pairing failed");
+            pending.phone_error = Some((Instant::now(), e.to_string()));
+        }
+    }
 }
 
 /// The phone setup page's Trakt code while it still works (for the TV screen).
@@ -1434,6 +1499,20 @@ pub async fn opensubtitles_status() -> Result<OpenSubtitlesStatusItem> {
     })
 }
 
+/// Whether OpenSubtitles.com has an API key, and who is signed in, without
+/// asking its server (the phone setup page looks every two seconds).
+pub(crate) fn opensubtitles_account() -> (bool, Option<String>) {
+    let Some(provider) = current_oscom() else {
+        return (false, None);
+    };
+    let name = state()
+        .ok()
+        .filter(|_| provider.is_signed_in())
+        .and_then(|st| load_os_login(st.secrets.as_ref()))
+        .map(|login| login.username);
+    (true, name)
+}
+
 /// Saves an OpenSubtitles.com consumer API key without requiring a user login,
 /// enabling guest mode (~5 downloads/day per IP, used as last resort after
 /// embedded subtitles and Stremio v3).
@@ -1536,6 +1615,28 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use phoenix_secrets::MemorySecretStore;
+
+    #[test]
+    fn a_refused_phone_sign_in_is_kept_for_a_while_and_dropped_with_the_page() {
+        let mut pending = PendingTraktAuth::default();
+        assert!(pending.phone_sign_in().is_none(), "Trakt is asked");
+        pending.phone_error = Some((Instant::now(), "invalid_client".into()));
+        assert!(matches!(
+            pending.phone_sign_in(),
+            Some(PhoneTraktSignIn::Failed(e)) if e == "invalid_client"
+        ));
+        if let Some(long_ago) = Instant::now().checked_sub(PHONE_RETRY) {
+            pending.phone_error = Some((long_ago, "invalid_client".into()));
+            assert!(pending.phone_sign_in().is_none(), "asked again");
+        }
+        // Another Client ID or a closed page: start over, and throw away what
+        // Trakt still answers to the request before.
+        pending.phone_error = Some((Instant::now(), "invalid_client".into()));
+        let round = pending.phone_round;
+        pending.drop_phone();
+        assert!(pending.phone_sign_in().is_none());
+        assert_ne!(pending.phone_round, round);
+    }
 
     #[test]
     fn episode_plan_owns_series_and_preserves_unresolved_removals() {

@@ -1,0 +1,53 @@
+:root{color-scheme:dark;--bg:#070709;--card:#15171d;--line:#262932;--field:#0b0c10;--text:#f4f4f6;--soft:#a1a6b2;--green:#34c759;--red:#ff8a80}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:12px}
+body{margin:0;background:radial-gradient(130% 420px at 50% -60px,#2e333d 0,var(--bg) 100%) no-repeat var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:540px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(36px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.01em;margin:0 0 6px}
+p{margin:0 0 12px}
+.soft{color:var(--soft)}
+.small{font-size:14px}
+.link{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-size:14px;color:var(--green)}
+.link[hidden]{display:none}
+.link::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:currentColor;animation:pulse 2s ease-in-out infinite}
+.link.closed{color:var(--red)}
+.link.closed::before{animation:none}
+@keyframes pulse{50%{opacity:.35}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;margin:14px 0;overflow:hidden}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+.fold>summary{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 16px}
+.name{flex:1;min-width:0}
+.name b{display:block;font-size:17px;font-weight:600}
+.name span{display:block;color:var(--soft);font-size:14px;overflow-wrap:anywhere}
+.mark{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid #4b4f5a}
+[data-done="1"] .mark{border:0;background:var(--green);display:grid;place-items:center}
+[data-done="1"] .mark::after{content:"";width:5px;height:10px;margin-top:-3px;border:solid #04240d;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.fold>summary::after{content:"";flex:none;width:8px;height:8px;margin:-4px 4px 0;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.fold[open]>summary::after{margin-top:4px;transform:rotate(225deg)}
+.body{padding:2px 16px 16px}
+.note{margin:0 16px 16px;padding:11px 13px;border-radius:12px;font-size:15px}
+.note:empty{display:none}
+.good{background:#11301c;color:#8ee6a5}
+.bad{background:#3a1518;color:#ffb8b3}
+form{margin:0 0 14px}
+form:last-child{margin-bottom:0}
+label{display:block;color:var(--soft);font-size:14px;margin:0 0 10px}
+input,textarea{display:block;width:100%;margin-top:6px;padding:13px;font-family:inherit;font-size:16px;line-height:1.4;color:var(--text);background:var(--field);border:1px solid #3a3e4c;border-radius:12px}
+textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button,.button{display:block;width:100%;min-height:48px;padding:12px 18px;font:600 16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;text-decoration:none;color:var(--text);background:#2a2d38;border:0;border-radius:999px;cursor:pointer}
+.main{color:#09090b;background:#f5f5f7}
+.button{margin:0 0 14px}
+button:active,.button:active{opacity:.75}
+button:disabled{opacity:.6}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.fold>summary:focus-visible{outline-offset:-3px;border-radius:18px}
+.more>summary{display:inline-block;padding:10px 0;color:var(--soft);font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.more{margin-bottom:6px}
+h3{font-size:14px;font-weight:600;color:var(--soft);margin:14px 0 4px}
+.row{display:flex;align-items:center;gap:12px;margin:0;padding:6px 0}
+.row span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+.row button{width:auto;min-height:44px;padding:8px 16px;font-size:14px}
+.code{margin:0;font:700 34px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:4px;cursor:pointer;-webkit-user-select:all;user-select:all}
+.addr{font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--soft);-webkit-user-select:all;user-select:all}
+@media (prefers-reduced-motion:reduce){.link::before{animation:none}}

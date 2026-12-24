@@ -9,6 +9,7 @@ also its release notes on GitHub.
 
 ### Added
 
+- TV: paste your own TMDB token on your phone. The TV checks it and starts using it.
 - Tune your picks in **Settings → Recommendations** on desktop, phone and Android TV. Adjust how much themes, genres, directors, creators, cast, era, ratings and recent viewing matter. Choose how much movies influence series picks and vice versa, or steer your picks toward lesser-known or popular titles.
 - Pin up to eight movies and eight series to give them more influence, or ignore titles you watched for someone else. Preview new and moved picks before applying changes. You can restore the defaults at any time.
 - **New episodes** on Home shows what to watch next when a new episode airs. It follows your favorite series and shows you watched in the past three months, including season premieres for favorites you haven't started. Series pages show the next air date and let you hide a show from this row.
@@ -20,6 +21,7 @@ also its release notes on GitHub.
 
 ### Changed
 
+- TV: the setup page on your phone has a new look and updates by itself, and the TV shows each step as you finish it. The Trakt button opens Trakt with the code filled in.
 - On iPhone and iPad, movie and series pages and Settings slide in like in other iOS apps, and a swipe from the left edge goes back.
 - Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
 - With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films. It also compares what the stories are about, so one shared keyword or a broad genre such as Drama no longer decides alone, and fame only helps titles that are really alike. Films from the same era as a classic come first. It also finds titles that TMDB's lists miss through what Wikidata knows about them, so Casablanca now leads to To Have and Have Not. That information comes with the app and needs no extra requests.
@@ -45,6 +47,7 @@ also its release notes on GitHub.
 
 ### Fixed
 
+- TV: after you allow Trakt on your phone, the TV adds your Trakt history right away and says what it added.
 - Signing in to Trakt with a code no longer stops when the connection drops for a moment or Trakt has a short outage.
 - Back from a movie or series you opened in **More Like This** or a collection returns to the title you came from, one by one, instead of skipping straight to Home or the list.
 - Movie and series pages no longer stay without **More Like This** and the collection row after the device slept or the connection dropped for a moment. Phoenix notices a dead connection within seconds, opens a new one and asks again while the page is open.

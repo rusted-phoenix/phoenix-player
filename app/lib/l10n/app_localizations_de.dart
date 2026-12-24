@@ -3052,7 +3052,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phoneSetupSubtitle =>
-      'Quellen hinzufügen und Trakt und OpenSubtitles mit der Handy-Tastatur einrichten';
+      'Quellen hinzufügen und TMDB, Trakt und OpenSubtitles mit der Handy-Tastatur einrichten';
 
   @override
   String get phoneSetupScan =>
@@ -3088,6 +3088,76 @@ class AppLocalizationsDe extends AppLocalizations {
   String get phoneSetupApiKeyReady => 'Bereit, nicht angemeldet';
 
   @override
+  String get phonePageConnected => 'Mit dem Fernseher verbunden';
+
+  @override
+  String get phonePageClosed =>
+      'Der Einrichtungsbildschirm auf dem Fernseher ist geschlossen. Öffne ihn erneut und scanne den neuen Code.';
+
+  @override
+  String get phonePageUnreachable =>
+      'Der Fernseher hat nicht geantwortet. Ist der Einrichtungsbildschirm noch offen?';
+
+  @override
+  String get phonePageReload => 'Lade diese Seite neu, um Änderungen zu sehen.';
+
+  @override
+  String get phonePageOptional => 'Optional';
+
+  @override
+  String get phonePageTmdbBuiltIn => 'Eingebautes Token wird verwendet';
+
+  @override
+  String get phonePageTmdbOwn => 'Dein Token wird verwendet';
+
+  @override
+  String get phonePageTmdbCinemeta =>
+      'Nicht in Verwendung: Titel kommen von Cinemeta';
+
+  @override
+  String get phonePageTmdbHelp =>
+      '1. Melde dich bei TMDB an und kopiere dein API-Lesezugriffstoken (das lange).';
+
+  @override
+  String get phonePageTmdbPaste => '2. Füge es hier ein';
+
+  @override
+  String get phonePageTmdbOpen => 'API-Seite von TMDB öffnen';
+
+  @override
+  String get phonePageTmdbSave => 'Prüfen und verwenden';
+
+  @override
+  String get phonePageTraktStarting => 'Trakt wird nach einem Code gefragt…';
+
+  @override
+  String get phonePageTraktWaiting => 'Wartet auf deine Zustimmung';
+
+  @override
+  String get phonePageTraktDone =>
+      'Alles bereit. Der Fernseher übernimmt deinen Verlauf.';
+
+  @override
+  String get phonePageTraktConnectedHelp =>
+      'Der Fernseher gleicht Verlauf und Favoriten mit Trakt ab. Zum Trennen öffne auf dem Fernseher Einstellungen → Konten.';
+
+  @override
+  String get phoneSetupConnected => 'Handy verbunden';
+
+  @override
+  String get phoneSetupContinue =>
+      'Mach auf dem Handy weiter. Änderungen erscheinen hier sofort.';
+
+  @override
+  String get phoneSetupShowCode => 'QR-Code anzeigen';
+
+  @override
+  String get phoneSetupCodeFilled => 'Auf dem Handy bereits ausgefüllt';
+
+  @override
+  String get tvOwnTokenType => 'Token hier eingeben oder entfernen';
+
+  @override
   String get phonePageIntro =>
       'Hier tippen statt mit der Fernbedienung. Was du speicherst, landet direkt auf dem Fernseher.';
 
@@ -3097,10 +3167,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phonePageTraktSignInHelp =>
-      'Öffne die Aktivierungsseite von Trakt, melde dich an, gib diesen Code ein und erlaube Phoenix Player.';
+      'Der Code ist schon ausgefüllt. Falls Trakt danach fragt:';
 
   @override
-  String get phonePageTraktOpen => 'Trakt öffnen';
+  String get phonePageTraktOpen => 'Auf Trakt erlauben';
 
   @override
   String get phonePageTraktChangeClientId => 'Andere Client ID verwenden';
@@ -3123,11 +3193,8 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Seite funktioniert nur, solange der Einrichtungsbildschirm auf dem Fernseher offen ist.';
 
   @override
-  String get phonePageTraktYourCode => 'Dein Code';
-
-  @override
   String get phonePageTraktAfter =>
-      'Der Fernseher meldet sich dann von selbst an; lade diese Seite neu, um es zu sehen. Der Code gilt einige Minuten; danach zeigt Neuladen einen neuen.';
+      'Der Fernseher verbindet sich dann von selbst.';
 
   @override
   String phoneSetupTraktCode(String code, String url) {
@@ -3163,9 +3230,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phonePageInstalled => 'Installiert';
-
-  @override
-  String get phonePageCatalogDefault => 'Eingebauter Katalog';
 
   @override
   String get phonePageNoStream =>

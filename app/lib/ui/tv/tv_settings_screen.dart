@@ -16,6 +16,7 @@ import '../../src/rust/api/accounts.dart' as accounts_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
+import '../../src/rust/api/phone_setup.dart' show PhoneSetupCard;
 import '../desktop/desktop_settings_screen.dart'
     show settingsSectionIcons, subtitleBgOptions, subtitleColorOptions, subtitleLanguageOptions;
 import '../theme/phoenix_focus.dart';
@@ -353,7 +354,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             title: l.phoneSetupTitle,
             subtitle: l.phoneSetupSubtitle,
             icon: Icons.qr_code_2_rounded,
-            onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
+            onPressed: () => unawaited(showTvPhoneSetup(context, ref, card: PhoneSetupCard.sources)),
           ),
           const TvSourcesSettings(),
         ],
@@ -372,7 +373,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             title: l.phoneSetupTitle,
             subtitle: l.phoneSetupSubtitle,
             icon: Icons.qr_code_2_rounded,
-            onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
+            onPressed: () => unawaited(showTvPhoneSetup(context, ref, card: PhoneSetupCard.trakt)),
           ),
           // No Client ID / API key fields on TV: the phone page sets them.
           const _TvAccountRows(),
@@ -695,7 +696,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
             overflow: TextOverflow.ellipsis,
           ),
           onPressed: () =>
-              unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref)),
+              unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref, card: PhoneSetupCard.trakt)),
         ),
         const SizedBox(height: 8),
         TvPanelRow(
@@ -720,7 +721,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
                     confirm: l.signOut,
                     action: accounts_api.opensubtitlesLogout,
                   )
-                : showTvPhoneSetup(context, ref),
+                : showTvPhoneSetup(context, ref, card: PhoneSetupCard.openSubtitles),
           ),
         ),
       ],

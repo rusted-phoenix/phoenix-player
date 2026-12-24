@@ -46,7 +46,11 @@ class _CountingSettings extends SettingsNotifier {
 }
 
 class _Fake {
-  BigInt revision = BigInt.zero;
+  int revision = 0;
+  int accounts = 0;
+  int syncs = 0;
+  bool opened = false;
+  phone.PhoneSetupCard? lastSet;
   final starts = <phone.PhoneSetupTextItem>[];
   int stops = 0;
   bool running = true;
@@ -56,13 +60,22 @@ class _Fake {
   var trakt = _trakt();
   var os = _os();
 
-  Future<phone.PhoneSetupInfoItem> start(phone.PhoneSetupTextItem text) async {
+  Future<phone.PhoneSetupInfoItem> start(phone.PhoneSetupTextItem text, phone.PhoneSetupCard? card) async {
     starts.add(text);
     if (failWith case final e?) throw e;
     return _info();
   }
 
   Future<void> stop() async => stops++;
+
+  phone.PhoneSetupStatusItem status() => phone.PhoneSetupStatusItem(
+    running: running,
+    phoneOpened: opened,
+    settingsRevision: revision,
+    accountsRevision: accounts,
+    lastSet: lastSet,
+    traktCode: traktCode,
+  );
 }
 
 Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const Duration(seconds: 1)}) async {
@@ -90,9 +103,11 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
                     builder: (_) => TvPhoneSetupScreen(
                       start: fake.start,
                       stop: fake.stop,
-                      running: () => fake.running,
-                      traktCode: () => fake.traktCode,
-                      sourcesRevision: () => fake.revision,
+                      status: fake.status,
+                      syncTrakt: (_) async {
+                        fake.syncs++;
+                        return 'Added 12 movies';
+                      },
                       pollEvery: pollEvery,
                     ),
                   ),
@@ -127,7 +142,7 @@ void main() {
 
     // The phone changed the sources: the TV reloads them.
     expect(fake.settings.reloads, 0);
-    fake.revision = BigInt.one;
+    fake.revision = 1;
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(fake.settings.reloads, 1);
@@ -136,11 +151,19 @@ void main() {
 
     // The phone saves a Client ID, then signs in; OpenSubtitles too.
     fake
+      ..opened = true
+      ..accounts = 1
       ..trakt = _trakt(configured: true)
       ..os = _os(configured: true);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Client ID saved, not signed in yet'), findsOneWidget);
+
+    expect(find.byType(PhoneSetupQr), findsNothing, reason: 'the phone is there');
+    expect(find.text('Phone connected'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show the QR code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhoneSetupQr), findsOneWidget);
 
     // The phone page asked Trakt for a code: the TV shows it too.
     fake.traktCode = const phone.PhoneSetupTraktCodeItem(
@@ -149,19 +172,25 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
+    expect(find.text('5055CC52'), findsOneWidget, reason: 'large, instead of the QR code');
     expect(find.text('Enter 5055CC52 at trakt.tv/activate'), findsOneWidget);
     expect(find.text('Ready, not signed in'), findsOneWidget);
 
     fake
+      ..accounts = 2
+      ..lastSet = phone.PhoneSetupCard.trakt
+      ..traktCode = null
       ..trakt = _trakt(configured: true, connected: true, username: 'sintel')
       ..os = _os(configured: true, signedIn: true, username: 'bunny');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('Connected as sintel'), findsOneWidget);
+    // The TV syncs at once and says what it added (the step and the Trakt line).
+    expect(fake.syncs, 1);
+    expect(find.text('Added 12 movies'), findsNWidgets(2));
     expect(find.text('Signed in as bunny'), findsOneWidget);
 
     // Close stops the page.
-    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
     await tester.pumpAndSettle();
     expect(find.byType(TvPhoneSetupScreen), findsNothing);
     expect(fake.stops, 1);
@@ -170,8 +199,8 @@ void main() {
   testWidgets('a sources change the phone made just before closing is still loaded', (tester) async {
     final fake = _Fake();
     await _pump(tester, fake, pollEvery: const Duration(hours: 1));
-    fake.revision = BigInt.one;
-    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    fake.revision = 1;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
     await tester.pumpAndSettle();
     expect(fake.stops, 1);
     expect(fake.settings.reloads, 1);
@@ -219,9 +248,12 @@ void main() {
         t.errorNoManifest,
         t.intro,
         t.traktClientIdHelp,
-        t.traktSignInHelp,
+        t.traktCodeHelp,
+        t.traktFinished,
+        t.tmdbHelp,
+        t.tmdbOpen,
+        t.closed,
         t.traktOpenSignIn,
-        t.traktCodeLabel,
         t.traktAfterHelp,
         t.osApiKeyHelp,
         t.saved,

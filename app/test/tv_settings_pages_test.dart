@@ -243,7 +243,7 @@ void main() {
       container.read(settingsProvider.notifier).setMetadataSource(MetadataSourceChoice.tmdbOwnToken);
       await tester.pumpAndSettle();
       await _enter(tester);
-      await _downTo(tester, _en.tvOwnTokenTitle);
+      await _downTo(tester, _en.tvOwnTokenType);
       await _press(tester, LogicalKeyboardKey.select);
       tester.widget<PhoenixTextField>(find.byType(PhoenixTextField)).controller.text = 'test-token';
       expect(_focusedTitle(), _en.save);

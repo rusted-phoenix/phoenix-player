@@ -228,8 +228,8 @@ pub(crate) async fn add_addon_by_url(url: String) -> Result<()> {
     Ok(())
 }
 
-/// Removes an installed addon from one list (`catalog`: back to the built-in
-/// catalog) and applies the change (phone setup page).
+/// Removes an installed addon from one list and applies the change (phone
+/// setup page).
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) -> Result<()> {
     use phoenix_phone_setup::SourceKind;
@@ -239,8 +239,6 @@ pub(crate) fn remove_source(kind: phoenix_phone_setup::SourceKind, url: &str) ->
     match kind {
         SourceKind::Stream => settings.stream_addons.retain(|u| u != url),
         SourceKind::Subtitles => settings.subtitle_addons.retain(|u| u != url),
-        // No catalog addon is listed any more; a stale page's request is a no-op.
-        SourceKind::Catalog => {}
     }
     st.store.save_settings(settings.clone())?;
     apply_sources_settings(st, &previous, &settings);

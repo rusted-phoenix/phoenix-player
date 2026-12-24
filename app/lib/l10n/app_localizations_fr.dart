@@ -3068,7 +3068,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get phoneSetupSubtitle =>
-      'Ajoutez des sources et configurez Trakt et OpenSubtitles avec le clavier du téléphone';
+      'Ajoutez des sources et configurez TMDB, Trakt et OpenSubtitles avec le clavier du téléphone';
 
   @override
   String get phoneSetupScan =>
@@ -3104,6 +3104,77 @@ class AppLocalizationsFr extends AppLocalizations {
   String get phoneSetupApiKeyReady => 'Prêt, non connecté';
 
   @override
+  String get phonePageConnected => 'Connecté au téléviseur';
+
+  @override
+  String get phonePageClosed =>
+      'L\'écran de configuration du téléviseur est fermé. Rouvrez-le et scannez le nouveau code.';
+
+  @override
+  String get phonePageUnreachable =>
+      'Le téléviseur n\'a pas répondu. Son écran de configuration est-il toujours ouvert ?';
+
+  @override
+  String get phonePageReload =>
+      'Rechargez cette page pour voir les changements.';
+
+  @override
+  String get phonePageOptional => 'Facultatif';
+
+  @override
+  String get phonePageTmdbBuiltIn => 'Jeton intégré utilisé';
+
+  @override
+  String get phonePageTmdbOwn => 'Votre jeton est utilisé';
+
+  @override
+  String get phonePageTmdbCinemeta =>
+      'Non utilisé : les titres viennent de Cinemeta';
+
+  @override
+  String get phonePageTmdbHelp =>
+      '1. Connectez-vous à TMDB et copiez votre jeton d\'accès en lecture à l\'API (le long).';
+
+  @override
+  String get phonePageTmdbPaste => '2. Collez-le ici';
+
+  @override
+  String get phonePageTmdbOpen => 'Ouvrir la page API de TMDB';
+
+  @override
+  String get phonePageTmdbSave => 'Vérifier et utiliser';
+
+  @override
+  String get phonePageTraktStarting => 'Demande d\'un code à Trakt…';
+
+  @override
+  String get phonePageTraktWaiting => 'En attente de votre accord';
+
+  @override
+  String get phonePageTraktDone =>
+      'C\'est prêt. Le téléviseur ajoute votre historique.';
+
+  @override
+  String get phonePageTraktConnectedHelp =>
+      'Le téléviseur synchronise votre historique et vos favoris avec Trakt. Pour déconnecter, ouvrez Paramètres → Comptes sur le téléviseur.';
+
+  @override
+  String get phoneSetupConnected => 'Téléphone connecté';
+
+  @override
+  String get phoneSetupContinue =>
+      'Continuez sur le téléphone. Les changements s\'affichent ici aussitôt.';
+
+  @override
+  String get phoneSetupShowCode => 'Afficher le code QR';
+
+  @override
+  String get phoneSetupCodeFilled => 'Déjà rempli sur le téléphone';
+
+  @override
+  String get tvOwnTokenType => 'Saisir ou supprimer le jeton ici';
+
+  @override
   String get phonePageIntro =>
       'Saisissez ici plutôt qu\'avec la télécommande. Ce que vous enregistrez va directement sur le téléviseur.';
 
@@ -3113,10 +3184,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get phonePageTraktSignInHelp =>
-      'Ouvrez la page d\'activation de Trakt, connectez-vous, saisissez ce code et autorisez Phoenix Player.';
+      'Le code est déjà rempli. Si Trakt le demande :';
 
   @override
-  String get phonePageTraktOpen => 'Ouvrir Trakt';
+  String get phonePageTraktOpen => 'Autoriser sur Trakt';
 
   @override
   String get phonePageTraktChangeClientId => 'Utiliser un autre Client ID';
@@ -3139,11 +3210,8 @@ class AppLocalizationsFr extends AppLocalizations {
       'Cette page ne fonctionne que tant que l\'écran de configuration est ouvert sur le téléviseur.';
 
   @override
-  String get phonePageTraktYourCode => 'Votre code';
-
-  @override
   String get phonePageTraktAfter =>
-      'Le téléviseur se connecte alors tout seul ; rechargez cette page pour le voir. Le code est valable quelques minutes ; ensuite, recharger en affiche un nouveau.';
+      'Le téléviseur se connecte alors tout seul.';
 
   @override
   String phoneSetupTraktCode(String code, String url) {
@@ -3179,9 +3247,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get phonePageInstalled => 'Installés';
-
-  @override
-  String get phonePageCatalogDefault => 'Catalogue intégré';
 
   @override
   String get phonePageNoStream =>

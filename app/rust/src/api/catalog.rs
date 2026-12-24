@@ -129,6 +129,36 @@ pub fn clear_tmdb_own_token() -> Result<()> {
     Ok(())
 }
 
+/// Checks and saves the user's TMDB token (phone setup page) and, unless TMDB
+/// refuses it, uses it from now on, also when Cinemeta was chosen before.
+pub(crate) async fn use_tmdb_own_token(token: String) -> Result<TmdbTokenCheck> {
+    let check = save_tmdb_own_token(token).await?;
+    if check != TmdbTokenCheck::Rejected {
+        choose_metadata_source(phoenix_store::MetadataSource::TmdbOwnToken)?;
+    }
+    Ok(check)
+}
+
+/// Deletes the user's TMDB token (phone setup page); if it was in use, TMDB
+/// goes on with the app's own token.
+pub(crate) fn drop_tmdb_own_token() -> Result<()> {
+    if state()?.store.load_settings().metadata_source == phoenix_store::MetadataSource::TmdbOwnToken
+    {
+        choose_metadata_source(phoenix_store::MetadataSource::Tmdb)?;
+    }
+    clear_tmdb_own_token()
+}
+
+fn choose_metadata_source(source: phoenix_store::MetadataSource) -> Result<()> {
+    let st = state()?;
+    let previous = st.store.load_settings();
+    let mut settings = previous.clone();
+    settings.metadata_source = source;
+    st.store.save_settings(settings.clone())?;
+    super::app::apply_sources_settings(st, &previous, &settings);
+    Ok(())
+}
+
 fn query(
     page: u32,
     sort: SortBy,

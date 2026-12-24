@@ -8,20 +8,24 @@
 //! path answers 404, and the server stops when the TV screen closes or after
 //! its lifetime.
 //!
-//! The page is plain HTML forms (no scripts). What the forms do is up to the
-//! app's [`SetupHandler`]; all text on the page comes from the app
-//! ([`PageText`]), already translated.
+//! The page is one card per thing to set up, with plain HTML forms. A small
+//! script (its own file; inline scripts are not allowed) asks for the cards
+//! every two seconds and sends the forms without leaving the page, so what
+//! happens on the TV or at Trakt shows up by itself; without it, forms reload
+//! the page. What the forms do is up to the app's [`SetupHandler`]; all text on
+//! the page comes from the app ([`PageText`]), already translated.
 
 mod page;
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tokio::sync::Notify;
@@ -42,11 +46,60 @@ pub enum SetupError {
     Qr(String),
 }
 
+/// The page's cards, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCard {
+    /// Sources & addons.
+    Sources,
+    /// TMDB.
+    Tmdb,
+    /// Trakt.
+    Trakt,
+    /// OpenSubtitles.com.
+    OpenSubtitles,
+}
+
+impl SetupCard {
+    /// The card's `id` on the page (`#trakt` in an address opens it).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Sources => "sources",
+            Self::Tmdb => "tmdb",
+            Self::Trakt => "trakt",
+            Self::OpenSubtitles => "opensubtitles",
+        }
+    }
+}
+
+/// Where titles, posters and ratings come from right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TmdbStatus {
+    /// TMDB, with the token built into the app.
+    BuiltInToken,
+    /// TMDB, with the user's own token.
+    OwnToken,
+    /// TMDB was chosen but refused the token.
+    Refused,
+    /// Cinemeta: chosen, or there is no token.
+    Cinemeta,
+}
+
+/// TMDB as the page shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TmdbSetup {
+    /// What is in use.
+    pub status: TmdbStatus,
+    /// The user saved a token of their own (it can be removed).
+    pub has_own_token: bool,
+}
+
 /// Trakt as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraktSetup {
     /// No Client ID yet: the page asks for one.
     NeedsClientId,
+    /// Trakt was asked for a code and hasn't answered yet.
+    Starting,
     /// A Client ID is set: the user enters `user_code` on Trakt's
     /// `verification_url` page, and the device signs in by itself.
     SignIn {
@@ -83,8 +136,6 @@ pub enum SourceKind {
     Stream,
     /// Subtitle addons.
     Subtitles,
-    /// The catalog addon replacing the built-in one.
-    Catalog,
 }
 
 impl SourceKind {
@@ -92,7 +143,6 @@ impl SourceKind {
         match self {
             Self::Stream => "stream",
             Self::Subtitles => "subtitles",
-            Self::Catalog => "catalog",
         }
     }
 
@@ -100,7 +150,6 @@ impl SourceKind {
         match s {
             "stream" => Some(Self::Stream),
             "subtitles" => Some(Self::Subtitles),
-            "catalog" => Some(Self::Catalog),
             _ => None,
         }
     }
@@ -113,15 +162,16 @@ pub struct SourcesSetup {
     pub stream: Vec<String>,
     /// Subtitle addon addresses.
     pub subtitles: Vec<String>,
-    /// The catalog addon address, or `None` for the built-in catalog.
-    pub catalog: Option<String>,
 }
 
-/// What the page shows, read from the app on every page load.
+/// What the page shows, read from the app on every page load and every two
+/// seconds while a phone has the page open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupState {
     /// Sources & addons.
     pub sources: SourcesSetup,
+    /// TMDB.
+    pub tmdb: TmdbSetup,
     /// Trakt.
     pub trakt: TraktSetup,
     /// OpenSubtitles.com.
@@ -135,13 +185,17 @@ pub enum SetupAction {
     AddAddon(String),
     /// Import a sources bundle: pasted JSON or the bundle's address.
     ImportSources(String),
-    /// Remove an installed addon (for the catalog: back to the built-in one).
+    /// Remove an installed addon.
     RemoveSource {
         /// Which list.
         kind: SourceKind,
         /// The address as saved.
         url: String,
     },
+    /// Check, save and use this TMDB API Read Access Token.
+    TmdbToken(String),
+    /// Forget the user's TMDB token.
+    RemoveTmdbToken,
     /// Save this Trakt Client ID.
     TraktClientId(String),
     /// Save this OpenSubtitles.com API key.
@@ -164,14 +218,33 @@ impl std::fmt::Debug for SetupAction {
             Self::RemoveSource { kind, .. } => match kind {
                 SourceKind::Stream => "RemoveSource(stream)",
                 SourceKind::Subtitles => "RemoveSource(subtitles)",
-                SourceKind::Catalog => "RemoveSource(catalog)",
             },
+            Self::TmdbToken(_) => "TmdbToken",
+            Self::RemoveTmdbToken => "RemoveTmdbToken",
             Self::TraktClientId(_) => "TraktClientId",
             Self::OpenSubtitlesApiKey(_) => "OpenSubtitlesApiKey",
             Self::OpenSubtitlesLogin { .. } => "OpenSubtitlesLogin",
         };
         f.write_str(name)
     }
+}
+
+/// The card whose form sends `action`.
+fn card_of(action: &str) -> Option<SetupCard> {
+    match action {
+        "add_addon" | "import_sources" | "remove_source" => Some(SetupCard::Sources),
+        "tmdb_token" | "tmdb_remove" => Some(SetupCard::Tmdb),
+        "trakt_client_id" => Some(SetupCard::Trakt),
+        "os_api_key" | "os_login" => Some(SetupCard::OpenSubtitles),
+        _ => None,
+    }
+}
+
+/// The card a form body came from, also when its fields are empty.
+fn form_card(body: &[u8]) -> Option<SetupCard> {
+    url::form_urlencoded::parse(body)
+        .find(|(k, _)| k == "action")
+        .and_then(|(_, v)| card_of(&v))
 }
 
 impl SetupAction {
@@ -202,6 +275,8 @@ impl SetupAction {
                 kind: SourceKind::parse(&kind)?,
                 url: filled(value)?,
             }),
+            "tmdb_token" => filled(value).map(Self::TmdbToken),
+            "tmdb_remove" => Some(Self::RemoveTmdbToken),
             "trakt_client_id" => filled(value).map(Self::TraktClientId),
             "os_api_key" => filled(value).map(Self::OpenSubtitlesApiKey),
             "os_login" if !username.is_empty() && !password.is_empty() => {
@@ -215,18 +290,29 @@ impl SetupAction {
 /// The app side of the page: reads what to show and applies what the phone sends.
 #[async_trait::async_trait]
 pub trait SetupHandler: Send + Sync + 'static {
-    /// The accounts as they are now.
+    /// Everything as it is now. Asked for every two seconds: answer from what
+    /// the app knows, without waiting for other servers.
     async fn state(&self) -> SetupState;
 
-    /// Applies a form. `Err` carries a short message the page shows.
-    async fn apply(&self, action: SetupAction) -> Result<(), String>;
+    /// Applies a form. Both results can carry a short message for the page
+    /// (`Ok(None)`: the usual "Saved").
+    async fn apply(&self, action: SetupAction) -> Result<Option<String>, String>;
 }
 
-/// The result of the last form, shown once on the next page load.
+/// The result of a form. For a browser without scripts it is kept and shown
+/// once, on the next page load.
 #[derive(Debug, Clone)]
-struct Flash {
+struct Note {
+    /// The card it stands on (none: above the cards).
+    card: Option<SetupCard>,
     ok: bool,
     message: String,
+}
+
+impl Note {
+    fn class(&self) -> &'static str {
+        if self.ok { "note good" } else { "note bad" }
+    }
 }
 
 #[derive(Clone)]
@@ -234,13 +320,15 @@ struct ServerState {
     token: Arc<str>,
     text: Arc<PageText>,
     handler: Arc<dyn SetupHandler>,
-    flash: Arc<Mutex<Option<Flash>>>,
+    note: Arc<Mutex<Option<Note>>>,
+    opened: Arc<AtomicBool>,
 }
 
 /// A running setup page. Stop it with [`SetupServer::stop`]; it also stops by
 /// itself after the lifetime given to [`SetupServer::start`].
 pub struct SetupServer {
     url: String,
+    opened: Arc<AtomicBool>,
     stop: Arc<Notify>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -281,14 +369,18 @@ impl SetupServer {
             IpAddr::V6(v6) => format!("[{v6}]"),
         };
         let url = format!("http://{host}:{port}/s/{token}");
+        let opened = Arc::new(AtomicBool::new(false));
         let state = ServerState {
             token: Arc::from(token.as_str()),
             text: Arc::new(text),
             handler,
-            flash: Arc::new(Mutex::new(None)),
+            note: Arc::new(Mutex::new(None)),
+            opened: opened.clone(),
         };
         let app = Router::new()
             .route("/s/{token}", get(show_page).post(submit_form))
+            .route("/s/{token}/live", get(live_cards))
+            .route("/s/{token}/app.js", get(page_script))
             .fallback(|| async { StatusCode::NOT_FOUND })
             .layer(DefaultBodyLimit::max(MAX_FORM_BYTES))
             .with_state(state);
@@ -308,12 +400,27 @@ impl SetupServer {
                 tracing::warn!(error = %e, "phone setup page stopped");
             }
         });
-        Ok(Self { url, stop, task })
+        Ok(Self {
+            url,
+            opened,
+            stop,
+            task,
+        })
     }
 
     /// The page's address (with its one-time token) for the QR code.
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The page's address opening `card`, for a QR code.
+    pub fn url_for(&self, card: SetupCard) -> String {
+        format!("{}#{}", self.url, card.id())
+    }
+
+    /// Whether a phone has opened the page.
+    pub fn opened(&self) -> bool {
+        self.opened.load(Ordering::Relaxed)
     }
 
     /// Whether the page still answers (false after its lifetime ran out).
@@ -340,73 +447,106 @@ fn token_matches(expected: &str, given: &str) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Headers on every page answer: no caching (the page holds the token and
-/// account names), no referrer (the Trakt link would otherwise send the token
-/// to Trakt), nothing loaded from elsewhere.
-fn page_response(status: StatusCode, html: String) -> Response {
-    let mut resp = (status, html).into_response();
+/// Headers on every answer: no caching (the page holds the token and account
+/// names), no referrer (the links to Trakt and TMDB would otherwise send the
+/// token there), nothing loaded from elsewhere, and only the page's own script
+/// file runs.
+fn answer(content_type: &'static str, body: String) -> Response {
+    let mut resp = body.into_response();
     let h = resp.headers_mut();
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/html; charset=utf-8"),
-    );
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    for (name, value) in [
+        (header::CONTENT_TYPE, content_type),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; script-src 'self'; connect-src 'self'; \
+             style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
         ),
-    );
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    ] {
+        h.insert(name, HeaderValue::from_static(value));
+    }
     resp
+}
+
+/// The cards (and a form's result) for the page's script.
+fn cards_json(st: &ServerState, state: &SetupState, note: Option<&Note>) -> Response {
+    let cards: Vec<_> = page::cards(&st.text, state)
+        .iter()
+        .map(|c| serde_json::json!({ "id": c.id, "hash": c.hash, "html": c.html(false, None) }))
+        .collect();
+    let note = note.map(|n| serde_json::json!({ "ok": n.ok, "message": n.message }));
+    answer(
+        "application/json",
+        serde_json::json!({ "cards": cards, "note": note }).to_string(),
+    )
 }
 
 async fn show_page(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
     if !token_matches(&st.token, &token) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let flash = st.flash.lock().ok().and_then(|mut f| f.take());
+    st.opened.store(true, Ordering::Relaxed);
+    let note = st.note.lock().ok().and_then(|mut n| n.take());
     let state = st.handler.state().await;
-    page_response(
-        StatusCode::OK,
-        page::render(
-            &st.text,
-            &state,
-            flash.as_ref().map(|f| (f.ok, f.message.as_str())),
-        ),
+    let script = format!("/s/{}/app.js", st.token);
+    answer(
+        "text/html; charset=utf-8",
+        page::render(&st.text, &state, note.as_ref(), &script),
     )
+}
+
+async fn live_cards(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
+    if !token_matches(&st.token, &token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let state = st.handler.state().await;
+    cards_json(&st, &state, None)
+}
+
+async fn page_script(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
+    if !token_matches(&st.token, &token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    answer("text/javascript; charset=utf-8", page::SCRIPT.to_owned())
 }
 
 async fn submit_form(
     State(st): State<ServerState>,
     Path(token): Path<String>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     if !token_matches(&st.token, &token) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let flash = match SetupAction::from_form(&body) {
-        None => Flash {
-            ok: false,
-            message: st.text.fill_in.clone(),
-        },
+    let (ok, message) = match SetupAction::from_form(&body) {
+        None => (false, st.text.fill_in.clone()),
         Some(action) => {
             tracing::info!(?action, "phone setup form");
             match st.handler.apply(action).await {
-                Ok(()) => Flash {
-                    ok: true,
-                    message: st.text.saved.clone(),
-                },
-                Err(message) => Flash { ok: false, message },
+                Ok(message) => (true, message.unwrap_or_else(|| st.text.saved.clone())),
+                Err(message) => (false, message),
             }
         }
     };
-    if let Ok(mut f) = st.flash.lock() {
-        *f = Some(flash);
+    let note = Note {
+        card: form_card(&body),
+        ok,
+        message,
+    };
+    let from_script = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("application/json"));
+    if from_script {
+        let state = st.handler.state().await;
+        return cards_json(&st, &state, Some(&note));
+    }
+    if let Ok(mut n) = st.note.lock() {
+        *n = Some(note);
     }
     // Back to the page with a GET, so reloading it doesn't send the form again.
     let mut resp = StatusCode::SEE_OTHER.into_response();
@@ -490,6 +630,15 @@ mod tests {
             })
         );
         assert_eq!(
+            SetupAction::from_form(b"action=tmdb_token&value=+eyJ.abc.def%0A"),
+            Some(SetupAction::TmdbToken("eyJ.abc.def".into()))
+        );
+        assert_eq!(SetupAction::from_form(b"action=tmdb_token&value="), None);
+        assert_eq!(
+            SetupAction::from_form(b"action=tmdb_remove"),
+            Some(SetupAction::RemoveTmdbToken)
+        );
+        assert_eq!(
             SetupAction::from_form(b"action=remove_source&kind=all&value=x"),
             None
         );
@@ -507,6 +656,10 @@ mod tests {
         };
         assert_eq!(format!("{a:?}"), "OpenSubtitlesLogin");
         assert!(!format!("{:?}", SetupAction::TraktClientId("id-123".into())).contains("id-123"));
+        assert_eq!(
+            format!("{:?}", SetupAction::TmdbToken("eyJ".into())),
+            "TmdbToken"
+        );
     }
 
     #[test]
@@ -543,6 +696,10 @@ mod tests {
                 .any(|a| matches!(a, SetupAction::TraktClientId(_)));
             SetupState {
                 sources: SourcesSetup::default(),
+                tmdb: TmdbSetup {
+                    status: TmdbStatus::BuiltInToken,
+                    has_own_token: false,
+                },
                 trakt: if has_id {
                     TraktSetup::SignIn {
                         verification_url: "https://trakt.example.test/activate".into(),
@@ -558,17 +715,18 @@ mod tests {
             }
         }
 
-        async fn apply(&self, action: SetupAction) -> Result<(), String> {
+        async fn apply(&self, action: SetupAction) -> Result<Option<String>, String> {
             if action == SetupAction::OpenSubtitlesApiKey("bad".into()) {
                 return Err("That key didn't work".into());
             }
+            let message = matches!(action, SetupAction::TmdbToken(_))
+                .then(|| "TMDB accepted the token".to_owned());
             self.applied.lock().unwrap().push(action);
-            Ok(())
+            Ok(message)
         }
     }
 
-    #[tokio::test]
-    async fn the_page_answers_only_with_its_token_and_applies_forms() {
+    async fn start() -> (SetupServer, Arc<FakeAccounts>, reqwest::Client) {
         let accounts = Arc::new(FakeAccounts {
             applied: Mutex::new(Vec::new()),
         });
@@ -580,12 +738,104 @@ mod tests {
         )
         .await
         .unwrap();
-        let url = server.url().to_owned();
-        assert!(url.starts_with("http://127.0.0.1:"));
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
+        (server, accounts, http)
+    }
+
+    async fn json(resp: reqwest::Response) -> serde_json::Value {
+        assert_eq!(resp.status(), 200);
+        assert_eq!(resp.headers()["content-type"], "application/json");
+        serde_json::from_str(&resp.text().await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_script_gets_the_cards_and_the_result_of_its_forms() {
+        let (server, accounts, http) = start().await;
+        let url = server.url().to_owned();
+        assert!(!server.opened());
+        let page = http.get(&url).send().await.unwrap();
+        assert!(server.opened(), "the TV can say that a phone is there");
+        let csp = page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(csp.contains("script-src 'self';") && csp.contains("connect-src 'self';"));
+        let html = page.text().await.unwrap();
+        let script = format!("/s/{}/app.js", url.rsplit('/').next().unwrap());
+        assert!(html.contains(&format!(r#"<script src="{script}"></script>"#)));
+        let resp = http.get(format!("{url}/app.js")).send().await.unwrap();
+        assert!(
+            resp.headers()["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/javascript")
+        );
+
+        let live = json(http.get(format!("{url}/live")).send().await.unwrap()).await;
+        let cards = live["cards"].as_array().unwrap();
+        let ids: Vec<_> = cards.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["sources", "tmdb", "trakt", "opensubtitles"]);
+        // The page's first cards have the same hashes: nothing is replaced.
+        for c in cards {
+            let hash = c["hash"].as_str().unwrap();
+            assert!(html.contains(&format!(r#"data-hash="{hash}""#)));
+        }
+
+        let post = |body: &'static str| {
+            http.post(&url)
+                .header("accept", "application/json")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(body)
+                .send()
+        };
+        let sent = json(post("action=trakt_client_id&value=abc").await.unwrap()).await;
+        assert_eq!(sent["note"]["ok"], true);
+        assert_eq!(sent["note"]["message"], "Saved");
+        assert_ne!(sent["cards"][2]["hash"], live["cards"][2]["hash"]);
+        assert!(
+            sent["cards"][2]["html"]
+                .as_str()
+                .unwrap()
+                .contains("5055CC52")
+        );
+        let sent = json(post("action=tmdb_token&value=eyJ").await.unwrap()).await;
+        assert_eq!(sent["note"]["message"], "TMDB accepted the token");
+        let sent = json(post("action=os_api_key&value=bad").await.unwrap()).await;
+        assert_eq!(sent["note"]["ok"], false);
+        assert_eq!(sent["note"]["message"], "That key didn't work");
+        let sent = json(post("action=os_api_key&value=+").await.unwrap()).await;
+        assert_eq!(sent["note"]["message"], "Fill in the field first.");
+        assert_eq!(accounts.applied.lock().unwrap().len(), 2);
+
+        // The answer to a script is not shown again on the next page load.
+        let html = http.get(&url).send().await.unwrap().text().await.unwrap();
+        assert!(!html.contains("Fill in the field first."));
+
+        // The token guards every address.
+        let wrong = url.replace("/s/", "/s/0");
+        for path in ["", "/live", "/app.js"] {
+            let resp = http.get(format!("{wrong}{path}")).send().await.unwrap();
+            assert_eq!(resp.status(), 404, "{path}");
+        }
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn an_address_can_open_one_card() {
+        let (server, _, http) = start().await;
+        let url = server.url_for(SetupCard::Tmdb);
+        assert_eq!(url, format!("{}#tmdb", server.url()));
+        assert_eq!(http.get(&url).send().await.unwrap().status(), 200);
+    }
+
+    #[tokio::test]
+    async fn the_page_answers_only_with_its_token_and_applies_forms() {
+        let (server, accounts, http) = start().await;
+        let url = server.url().to_owned();
+        assert!(url.starts_with("http://127.0.0.1:"));
 
         let page = http.get(&url).send().await.unwrap();
         assert_eq!(page.status(), 200);
@@ -614,7 +864,7 @@ mod tests {
         );
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
         assert!(html.contains("Saved"));
-        assert!(html.contains("https://trakt.example.test/activate"));
+        assert!(html.contains("https://trakt.example.test/activate/5055CC52"));
         assert!(html.contains("5055CC52"));
         let html = http.get(&url).send().await.unwrap().text().await.unwrap();
         assert!(!html.contains("Saved"), "the result shows once");
