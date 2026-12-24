@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/top_route.dart';
 import '../../../l10n/l10n.dart';
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
+import '../../../ui/theme/phoenix_focus.dart' show isTvUi;
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../../src/rust/api/update.dart' as update_api;
 import '../../browse/application/library_providers.dart';
@@ -23,6 +24,9 @@ const Duration kStartupUpdateCheckDelay = Duration(seconds: 5);
 /// install it (ADR 0032), Download (release page) elsewhere. Then tells when the update
 /// is ready to install, or why it stopped. Never interrupts the player; Settings shows
 /// the same state.
+///
+/// No snack bars on a TV: the remote can't reach them on Home, which has a button of its
+/// own instead (`TvUpdateButton`).
 class UpdateNoticeHost extends ConsumerStatefulWidget {
   const UpdateNoticeHost({
     super.key,
@@ -116,6 +120,7 @@ class _UpdateNoticeHostState extends ConsumerState<UpdateNoticeHost> {
   }
 
   void _snack(String text, SnackBarAction? action) {
+    if (isTvUi) return;
     widget.messengerKey.currentState?.showSnackBar(
       SnackBar(
         backgroundColor: PhoenixColors.glassPopover,

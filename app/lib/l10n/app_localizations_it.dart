@@ -2734,6 +2734,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get installUpdate => 'Installa';
 
   @override
+  String tvUpdateTo(String version) {
+    return 'Aggiorna a $version';
+  }
+
+  @override
+  String tvUpdateDownloading(int percent) {
+    return 'Download… $percent%';
+  }
+
+  @override
   String get updateFailedNetwork =>
       'Impossibile scaricare l\'aggiornamento. Controlla la connessione e riprova.';
 

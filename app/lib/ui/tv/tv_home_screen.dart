@@ -20,6 +20,7 @@ import 'tv_shell.dart' show TvShellScope;
 import 'tv_movie_screen.dart' show showTvTitleActions;
 import 'tv_poster_marks.dart';
 import 'tv_theme.dart';
+import 'tv_update_button.dart';
 import 'tv_widgets.dart';
 import '../../features/browse/presentation/metadata_source_down.dart';
 import '../../features/browse/application/metadata_source.dart';
@@ -30,7 +31,8 @@ import '../../features/browse/application/metadata_source.dart';
 ///
 /// Left/Right moves along a row, which slides so the focused card stays at
 /// the left edge; Up/Down moves between rows, each remembering its place.
-/// Left on a row's first card opens the side rail (see `TvShell`).
+/// Left on a row's first card opens the side rail (see `TvShell`), Up from the
+/// first row reaches the update button while a newer version is known.
 class TvHomeScreen extends ConsumerStatefulWidget {
   const TvHomeScreen({super.key});
 
@@ -126,6 +128,7 @@ class _RowState {
 class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
   final _vScroll = ScrollController();
   final _rowStates = <String, _RowState>{};
+  final _updateNode = FocusNode(debugLabel: 'tv-update');
   List<_TvRowData> _rows = const [];
   String? _focusedRow;
   int? _lastFocusedIndex;
@@ -135,6 +138,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
   @override
   void dispose() {
     _vScroll.dispose();
+    _updateNode.dispose();
     for (final s in _rowStates.values) {
       s.dispose();
     }
@@ -212,6 +216,15 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     });
   }
 
+  /// From the update button back to the card the focus came from.
+  void _leaveUpdateButton() => _focusCard(_focusedIndex, _stateOf(_rows[_focusedIndex].id).col);
+
+  Widget _updateButton({VoidCallback? onLeave}) => Positioned(
+    top: TvMetrics.safeTop,
+    right: TvMetrics.safeRight,
+    child: TvUpdateButton(focusNode: _updateNode, onLeave: onLeave),
+  );
+
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is KeyUpEvent || _rows.isEmpty) return KeyEventResult.ignored;
     final primary = FocusManager.instance.primaryFocus;
@@ -237,7 +250,13 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     }
     if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
       final next = r + (key == LogicalKeyboardKey.arrowDown ? 1 : -1);
-      if (next >= 0 && next < _rows.length) _focusCard(next, _stateOf(_rows[next].id).col);
+      if (next >= 0 && next < _rows.length) {
+        _focusCard(next, _stateOf(_rows[next].id).col);
+      } else if (next < 0 && event is KeyDownEvent && (_updateNode.context?.mounted ?? false)) {
+        // Only a new press: holding Up to get back to the top must not end on
+        // a button whose OK starts an update.
+        _updateNode.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -417,7 +436,15 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     final feed = ref.watch(homeFeedProvider);
     final data = feed.value;
     if (data == null) {
-      if (feed.hasError) return MetadataSourceDownView(error: feed.error!);
+      if (feed.hasError) {
+        // An update may be what brings the source back.
+        return Stack(
+          children: [
+            Positioned.fill(child: MetadataSourceDownView(error: feed.error!)),
+            _updateButton(),
+          ],
+        );
+      }
       return const Center(
         child: SizedBox(
           width: 24,
@@ -490,6 +517,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
             ),
           ),
         ),
+        _updateButton(onLeave: _rows.isEmpty ? null : _leaveUpdateButton),
       ],
     );
   }

@@ -748,6 +748,8 @@
   "updateReadyRestartHint": "Phoenix Player si chiude, la installa e si riapre. I download in corso riprendono dopo.",
   "restartToUpdate": "Riavvia e aggiorna",
   "installUpdate": "Installa",
+  "tvUpdateTo": "Aggiorna a {version}",
+  "tvUpdateDownloading": "Download… {percent}%",
   "updateFailedNetwork": "Impossibile scaricare l'aggiornamento. Controlla la connessione e riprova.",
   "updateFailedVerification": "L'aggiornamento non ha superato il controllo di sicurezza e non è stato installato.",
   "updateFailedStorage": "Impossibile salvare l'aggiornamento. Libera spazio e riprova.",

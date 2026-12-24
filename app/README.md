@@ -33,6 +33,7 @@ app/lib/
     tv/                       # Android TV surface (TvShell side rail, TvHomeScreen, TvSearchScreen,
                               #   TvBrowseScreen, TvLibraryScreen (all lists share TvTitlePage),
                               #   TvMovieScreen / TvShowScreen, sources side panel, TvSettingsScreen,
+                              #   TvUpdateButton (new version, top right of Home),
                               #   TvPlayerChrome: the player's controls and subtitle panel on TV,
                               #   tv_widgets.dart: TvButton, TvCardRow, side panels, hold-OK actions);
                               #   no Downloads page (as on phones)

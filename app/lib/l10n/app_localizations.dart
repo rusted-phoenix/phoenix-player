@@ -4592,6 +4592,18 @@ abstract class AppLocalizations {
   /// **'Install'**
   String get installUpdate;
 
+  /// TV Home button that starts the update
+  ///
+  /// In en, this message translates to:
+  /// **'Update to {version}'**
+  String tvUpdateTo(String version);
+
+  /// TV Home button while the update downloads
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {percent}%'**
+  String tvUpdateDownloading(int percent);
+
   /// No description provided for @updateFailedNetwork.
   ///
   /// In en, this message translates to:

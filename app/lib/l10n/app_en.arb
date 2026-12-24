@@ -2045,6 +2045,24 @@
   "updateReadyRestartHint": "Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.",
   "restartToUpdate": "Restart to update",
   "installUpdate": "Install",
+  "tvUpdateTo": "Update to {version}",
+  "@tvUpdateTo": {
+    "description": "TV Home button that starts the update",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "tvUpdateDownloading": "Downloading {percent}%",
+  "@tvUpdateDownloading": {
+    "description": "TV Home button while the update downloads",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "updateFailedNetwork": "Couldn't download the update. Check your connection and try again.",
   "updateFailedVerification": "The update didn't pass the safety check, so it wasn't installed.",
   "updateFailedStorage": "Couldn't save the update. Free up some space and try again.",

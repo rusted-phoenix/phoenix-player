@@ -124,8 +124,9 @@ those as well, delete `%LOCALAPPDATA%\Phoenix Player` (see Privacy below).
   your watch history is never sent to Wikidata.
 - A few seconds after launch the app asks GitHub (`api.github.com`) whether a newer
   release exists and, if so, offers it. Nothing is downloaded or installed on its own:
-  only when you press **Update now** does the app download the new version from GitHub,
-  and it installs it only if its checksums are signed with the project's update key.
+  only when you press **Update now** (on Android TV also the update button on Home) does
+  the app download the new version from GitHub, and it installs it only if its checksums
+  are signed with the project's update key.
   Turn the check off in **Settings → Updates**.
 - BitTorrent shows your IP address to the other peers in a swarm. Use a VPN if
   that matters to you.
