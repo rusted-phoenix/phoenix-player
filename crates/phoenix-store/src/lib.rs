@@ -274,21 +274,20 @@ fn is_unknown(release: &Release) -> bool {
 }
 
 /// How long after its release day a saved movie may still turn out to have
-/// been put off.
-const PUT_OFF_DAYS: i32 = 14;
+/// been put off. Pages ask again for as long.
+const PUT_OFF_DAYS: i32 = 90;
 
 impl StoredMedia {
     /// Whether it is worth asking the catalog again when this movie comes out:
-    /// it isn't out yet, only just is, or it is new and has no date.
+    /// it isn't out yet, not for long, or it is new and has no date.
     pub fn release_is_unsettled(&self, today: Day) -> bool {
         if self.kind != MediaKind::Movie {
             return false;
         }
-        let this_year = today.ymd().0;
         let recent = Day::from_number(today.number() - PUT_OFF_DAYS);
         match self.release.date {
             Some(date) => date > recent,
-            None => self.year.is_none_or(|y| i64::from(y) >= this_year),
+            None => self.year.is_none_or(|y| i64::from(y) >= recent.ymd().0),
         }
     }
 }
@@ -3346,8 +3345,7 @@ mod tests {
 
     #[test]
     fn only_movies_that_may_still_move_are_checked_again() {
-        let today = Day::parse("2026-12-24").unwrap();
-        let checked = |year: Option<u16>, date: &str| {
+        let checked_on = |today: &str, year: Option<u16>, date: &str| {
             let release = Release {
                 date: Day::parse(date),
                 in_the_making: false,
@@ -3357,19 +3355,23 @@ mod tests {
                 release,
                 ..sample_movie("tt1")
             };
-            movie.release_is_unsettled(today)
+            movie.release_is_unsettled(Day::parse(today).unwrap())
         };
+        let checked = |year, date| checked_on("2026-12-24", year, date);
         assert!(checked(Some(2027), "2027-05-01"), "it can be put off");
         assert!(checked(Some(2026), "2026-12-20"), "or just was");
-        assert!(!checked(Some(2026), "2026-11-20"));
+        assert!(checked(Some(2026), "2026-11-20"), "or a while ago");
+        assert!(!checked(Some(2026), "2026-09-20"));
         assert!(checked(Some(2026), ""), "new, saved without a date");
         assert!(checked(None, ""));
         assert!(!checked(Some(2025), ""));
+        assert!(checked_on("2027-01-10", Some(2026), ""), "a December film");
+        assert!(!checked_on("2027-04-10", Some(2026), ""));
         let show = StoredMedia {
             kind: MediaKind::Show,
             year: Some(2027),
             ..sample_movie("tt2")
         };
-        assert!(!show.release_is_unsettled(today));
+        assert!(!show.release_is_unsettled(Day::parse("2026-12-24").unwrap()));
     }
 }
