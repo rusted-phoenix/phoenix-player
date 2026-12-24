@@ -74,7 +74,6 @@ struct SparqlResponse {
 
 #[derive(Debug, Deserialize)]
 struct SparqlResults {
-    #[serde(default)]
     bindings: Vec<HashMap<String, SparqlValue>>,
 }
 
@@ -337,8 +336,13 @@ fn get_url(query: &str) -> Result<url::Url, CatalogError> {
         .map_err(|e| CatalogError::Upstream(e.to_string()))
 }
 
-/// Runs `query` as a cached GET (short queries, shared cache entries).
-async fn get(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
+/// Runs `query` as a cached GET (short queries, shared cache entries) and reads
+/// the answer with `parse`.
+async fn get<T>(
+    ctx: &Ctx,
+    query: &str,
+    parse: impl Fn(&[u8]) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
     #[cfg(test)]
     REQUESTS.fetch_add(1, Ordering::SeqCst);
     let url = get_url(query)?;
@@ -350,6 +354,7 @@ async fn get(ctx: &Ctx, query: &str) -> Result<Arc<[u8]>, CatalogError> {
         url,
         LIST_TTL,
         Some(TIMEOUT),
+        parse,
         || {
             ctx.http
                 .get(url)
@@ -779,7 +784,7 @@ async fn fetch_one_with_names(ctx: &Ctx, imdb_id: &str) -> bool {
     let res = match facets_query(imdb_id) {
         // A short, repeatable public query for an explicitly opened title.
         // Use the same cacheable GET path as theme lists. Large batches stay POST.
-        Some(q) => get(ctx, &q).await.and_then(|b| parse_facets(&b)),
+        Some(q) => get(ctx, &q, parse_facets).await,
         None => Ok(TitleFacts::default()),
     };
     let ok = match res {
@@ -855,7 +860,7 @@ pub(crate) fn spawn_titles_with(
             return Some(known);
         }
         let q = titles_query(&qids, kind)?;
-        match get(&ctx, &q).await.and_then(|b| parse_titles(&b)) {
+        match get(&ctx, &q, parse_titles).await {
             Ok(ids) => Some(ids),
             Err(e) => {
                 tracing::debug!(?qids, error = %e, "wikidata: theme titles failed");
@@ -875,8 +880,7 @@ pub(crate) async fn cached_titles_with(ctx: &Ctx, qids: &[String], kind: &str) -
     }
     let cached = async {
         let url = get_url(&titles_query(qids, kind)?).ok()?;
-        let body = ctx.cache.peek(url.as_str(), LIST_TTL).await?;
-        parse_titles(&body).ok()
+        ctx.cache.peek(url.as_str(), LIST_TTL, parse_titles).await
     };
     cached.await.unwrap_or(known)
 }

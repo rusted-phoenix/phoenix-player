@@ -51,6 +51,7 @@ also its release notes on GitHub.
 - Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first.
 - A signal you turn off, such as genres, era or ratings, no longer influences your picks at all: not when Phoenix groups the titles you've watched, not when it searches for new ones and not in the captions.
 - More like this is complete again moments after a failed request instead of missing titles for half an hour. A title you unwatch or no longer hide returns to the row right away.
+- A garbled answer from TMDB or Cinemeta is no longer kept and shown again for up to a week. Phoenix asks again, and also replaces such answers saved by earlier versions.
 - Captions under picks no longer shorten a title like "Mission: Impossible - Dead Reckoning" to "Mission".
 - Recommendations now learn from your whole library, including titles synced from Trakt, not only the 40 that matter most. Phoenix looks up large libraries once in the background and remembers them after a restart.
 - Posters in the recommendation preview are sharp.

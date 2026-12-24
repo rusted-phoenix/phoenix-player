@@ -166,10 +166,16 @@ impl CatalogError {
     /// again soon won't help, unlike after a network failure.
     pub fn is_missing_title(&self) -> bool {
         match self {
-            Self::NotFound | Self::Parse(_) => true,
+            Self::NotFound => true,
             Self::Http(e) => e.status() == Some(reqwest::StatusCode::NOT_FOUND),
             _ => false,
         }
+    }
+
+    /// The source answered something that can't be read. Usually over by the
+    /// next time, so such an answer is never kept.
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, Self::Parse(_))
     }
 }
 
@@ -1561,8 +1567,16 @@ mod provider_tests {
         let drama = r#","genres":["Drama"],"imdbRating":"7.5","director":["Ann Maker"]"#;
         let one = |id: u8| format!(r#"{{"meta":{{{}}}}}"#, meta(id, drama));
         let list = |row: String| format!(r#"{{"metas":[{{{row}}}]}}"#);
-        for broken in ["/catalog/movie/top/genre=", "/meta/movie/tt0000003"] {
+        let sources = ["/catalog/movie/top/genre=", "/meta/movie/tt0000003"];
+        // An error, broken JSON and JSON that is something else.
+        let answers = [None, Some(r#"{"metas":["#), Some(r#""busy""#)];
+        for (n, (broken, garbled)) in sources
+            .into_iter()
+            .flat_map(|s| answers.map(|a| (s, a)))
+            .enumerate()
+        {
             let canned = Arc::new(Canned {
+                garbled,
                 routes: [
                     ("/meta/movie/tt0000001.json", one(1)),
                     ("/meta/movie/tt0000003.json", one(3)),
@@ -1576,34 +1590,46 @@ mod provider_tests {
                 ..Canned::default()
             });
             let base = start(Arc::clone(&canned)).await;
-            let c = CatalogClient::build(None, None, None, None).unwrap();
-            if let Ok(mut b) = c.stremio_base.write() {
-                *b = base.trim_end_matches("/3").to_owned();
-            }
-            // Wikidata has nothing about any of them.
-            for id in 1..4 {
-                c.facets.remember_nothing_for_test(&format!("tt000000{id}"));
-            }
-            let row = async || -> Vec<String> {
+            let dir = format!("phoenix-legacy-garbled-{}-{n}", std::process::id());
+            let dir = std::env::temp_dir().join(dir);
+            let _ = std::fs::remove_dir_all(&dir);
+            let open = || {
+                let c = CatalogClient::build(None, Some(dir.clone()), None, None).unwrap();
+                if let Ok(mut b) = c.stremio_base.write() {
+                    *b = base.trim_end_matches("/3").to_owned();
+                }
+                // Wikidata has nothing about any of them.
+                for id in 1..4 {
+                    c.facets.remember_nothing_for_test(&format!("tt000000{id}"));
+                }
+                c
+            };
+            let c = open();
+            let row_of = async |c: &CatalogClient| -> Vec<String> {
                 let picks = c.similar_movies("tt0000001", &HashSet::new(), 10).await;
                 let mut ids: Vec<_> = picks.unwrap().into_iter().map(|m| m.imdb_id).collect();
                 ids.sort();
                 ids
             };
+            let row = async || row_of(&c).await;
+            let broken_with = format!("{broken} {garbled:?}");
             let asked = || std::mem::take(&mut *canned.asked.lock().unwrap()).len();
             *canned.broken.lock().unwrap() = Some(broken.to_owned());
-            assert_eq!(row().await.len(), 1, "{broken}");
+            assert_eq!(row().await.len(), 1, "{broken_with}");
             *canned.broken.lock().unwrap() = None;
             asked();
-            assert_eq!(row().await.len(), 1, "{broken}");
-            assert_eq!(asked(), 0, "{broken}");
+            assert_eq!(row().await.len(), 1, "{broken_with}");
+            assert_eq!(asked(), 0, "{broken_with}");
             c.movie_pools.age(cinemeta::PARTIAL_TTL);
-            assert_eq!(row().await, ["tt0000002", "tt0000003"], "{broken}");
-            assert!(asked() > 0, "{broken}");
+            assert_eq!(row().await, ["tt0000002", "tt0000003"], "{broken_with}");
+            assert!(asked() > 0, "{broken_with}");
             // Complete now. Lists the catalog doesn't have (404) are no failure.
             c.movie_pools.age(cinemeta::PARTIAL_TTL);
-            assert_eq!(row().await.len(), 2, "{broken}");
-            assert_eq!(asked(), 0, "{broken}");
+            assert_eq!(row().await.len(), 2, "{broken_with}");
+            assert_eq!(asked(), 0, "{broken_with}");
+            // And nothing unreadable waits on disk for the next start.
+            assert_eq!(row_of(&open()).await.len(), 2, "{broken_with}");
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

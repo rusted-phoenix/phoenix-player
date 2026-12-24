@@ -5,6 +5,8 @@
 //! request; subsequent callers within the TTL receive a cheap `Arc<[u8]>` clone
 //! from RAM or a persisted file in the optional disk cache directory.
 //! Transient errors are never cached so failover and retries work immediately.
+//! Neither is an answer its reader can't make sense of: whoever asks brings the
+//! parser, and only what it accepts is kept. A file it refuses is deleted.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -92,10 +94,13 @@ fn insert_bounded(
 }
 
 impl InFlightGuard<'_> {
-    fn finish(mut self, value: Option<Arc<[u8]>>, ttl: Duration, max_entries: usize) {
+    /// Ends the request and hands `value` to everyone waiting for it. It is
+    /// kept for `ttl`; without one only those waiting get to see it.
+    fn finish(mut self, value: Option<Arc<[u8]>>, ttl: Option<Duration>, max_entries: usize) {
         if let Ok(mut g) = self.inner.lock() {
             g.in_flight.remove(&self.key);
             if let Some(ref bytes) = value
+                && let Some(ttl) = ttl
                 && !keeps_nothing()
             {
                 insert_bounded(
@@ -181,6 +186,14 @@ fn write_disk_entry(dir: &Path, key: &str, bytes: &[u8]) {
     } else {
         let _ = std::fs::remove_file(&tmp_path);
     }
+}
+
+/// Deletes the file of `key`, whose content nobody can read.
+async fn drop_disk_entry(dir: PathBuf, key: String) {
+    let _ = tokio::task::spawn_blocking(move || {
+        std::fs::remove_file(dir.join(disk_cache_filename(&key)))
+    })
+    .await;
 }
 
 /// Removes expired, oversized, or excess cache files from `dir` (best
@@ -313,23 +326,35 @@ impl ResponseCache {
         Some(Lookup::Leader(tx))
     }
 
-    /// Cached bytes for `key` within `ttl` (memory, then disk), without
-    /// fetching anything and without waiting for a fetch in flight. A disk
-    /// hit is kept in memory, so the next peek costs no file read.
-    pub(crate) async fn peek(&self, key: &str, ttl: Duration) -> Option<Arc<[u8]>> {
-        if let Ok(g) = self.inner.lock()
-            && let Some((at, entry_ttl, bytes)) = g.entries.get(key)
-            && at.elapsed() < (*entry_ttl).min(ttl)
-        {
-            return Some(Arc::clone(bytes));
+    /// The cached answer for `key` within `ttl` (memory, then disk) as `parse`
+    /// reads it, without fetching anything and without waiting for a fetch in
+    /// flight. A disk hit is kept in memory, so the next peek costs no file read.
+    pub(crate) async fn peek<T, E>(
+        &self,
+        key: &str,
+        ttl: Duration,
+        parse: impl Fn(&[u8]) -> Result<T, E>,
+    ) -> Option<T> {
+        let in_memory = self.inner.lock().ok().and_then(|g| {
+            let (at, entry_ttl, bytes) = g.entries.get(key)?;
+            (at.elapsed() < (*entry_ttl).min(ttl)).then(|| Arc::clone(bytes))
+        });
+        if let Some(bytes) = in_memory {
+            return parse(&bytes).ok();
         }
         let dir = self.disk_dir.clone()?;
         let k = key.to_owned();
-        let (bytes, remaining) =
-            tokio::task::spawn_blocking(move || read_disk_entry(&dir, &k, ttl))
-                .await
-                .ok()
-                .flatten()?;
+        let (bytes, remaining) = tokio::task::spawn_blocking({
+            let dir = dir.clone();
+            move || read_disk_entry(&dir, &k, ttl)
+        })
+        .await
+        .ok()
+        .flatten()?;
+        let Ok(parsed) = parse(&bytes) else {
+            drop_disk_entry(dir, key.to_owned()).await;
+            return None;
+        };
         if let Ok(mut g) = self.inner.lock() {
             insert_bounded(
                 &mut g,
@@ -339,7 +364,7 @@ impl ResponseCache {
                 self.max_entries,
             );
         }
-        Some(bytes)
+        Some(parsed)
     }
 
     /// Returns cached bytes for `key` using the cache's default TTL.
@@ -352,9 +377,8 @@ impl ResponseCache {
         self.get_or_fetch_with_ttl(key, self.ttl, fetch).await
     }
 
-    /// Returns cached bytes for `key` within `ttl` (checking memory, then
-    /// optional disk cache), waits for an identical in-flight fetch, or runs
-    /// `fetch` once and shares its successful result with all waiters.
+    /// [`Self::get_or_fetch_parsed`] for tests that only care about bytes.
+    #[cfg(test)]
     pub(crate) async fn get_or_fetch_with_ttl<E, F, Fut>(
         &self,
         key: &str,
@@ -365,13 +389,34 @@ impl ResponseCache {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<Arc<[u8]>, E>>,
     {
+        self.get_or_fetch_parsed(key, ttl, |b| Ok(Arc::from(b)), fetch)
+            .await
+    }
+
+    /// The answer for `key` as `parse` reads it: from memory, then the optional
+    /// disk cache, if not older than `ttl`; else from an identical fetch in
+    /// flight, or `fetch` runs once and everyone waiting shares its result.
+    ///
+    /// An answer `parse` refuses is an error for all of them and is not kept, so
+    /// the next call asks again.
+    pub(crate) async fn get_or_fetch_parsed<T, E, F, Fut>(
+        &self,
+        key: &str,
+        ttl: Duration,
+        parse: impl Fn(&[u8]) -> Result<T, E>,
+        fetch: F,
+    ) -> Result<T, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<Arc<[u8]>, E>>,
+    {
         match self.lookup(key, ttl) {
-            Some(Lookup::Hit(bytes)) => Ok(bytes),
+            Some(Lookup::Hit(bytes)) => parse(&bytes),
             Some(Lookup::Wait(mut rx)) => {
                 loop {
                     if let Some(outcome) = rx.borrow().clone() {
                         if let Some(bytes) = outcome {
-                            return Ok(bytes);
+                            return parse(&bytes);
                         }
                         break;
                     }
@@ -380,7 +425,7 @@ impl ResponseCache {
                     }
                 }
                 // Leader failed or was cancelled; run our own attempt directly.
-                fetch().await
+                parse(&fetch().await?)
             }
             Some(Lookup::Leader(tx)) => {
                 let guard = InFlightGuard {
@@ -389,21 +434,26 @@ impl ResponseCache {
                     tx: Some(tx),
                 };
                 if let Some(ref dir) = self.disk_dir {
-                    let dir = dir.clone();
-                    let k = key.to_owned();
-                    let disk_hit =
-                        tokio::task::spawn_blocking(move || read_disk_entry(&dir, &k, ttl))
-                            .await
-                            .ok()
-                            .flatten();
+                    let disk_hit = tokio::task::spawn_blocking({
+                        let (dir, k) = (dir.clone(), key.to_owned());
+                        move || read_disk_entry(&dir, &k, ttl)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
                     if let Some((bytes, remaining_ttl)) = disk_hit {
-                        guard.finish(Some(Arc::clone(&bytes)), remaining_ttl, self.max_entries);
-                        return Ok(bytes);
+                        if let Ok(parsed) = parse(&bytes) {
+                            guard.finish(Some(bytes), Some(remaining_ttl), self.max_entries);
+                            return Ok(parsed);
+                        }
+                        drop_disk_entry(dir.clone(), key.to_owned()).await;
                     }
                 }
                 match fetch().await {
                     Ok(bytes) => {
-                        if let Some(ref dir) = self.disk_dir
+                        let parsed = parse(&bytes);
+                        if parsed.is_ok()
+                            && let Some(ref dir) = self.disk_dir
                             && !keeps_nothing()
                         {
                             let dir = dir.clone();
@@ -413,16 +463,17 @@ impl ResponseCache {
                                 write_disk_entry(&dir, &k, &to_write);
                             });
                         }
-                        guard.finish(Some(Arc::clone(&bytes)), ttl, self.max_entries);
-                        Ok(bytes)
+                        let keep = parsed.is_ok().then_some(ttl);
+                        guard.finish(Some(bytes), keep, self.max_entries);
+                        parsed
                     }
                     Err(e) => {
-                        guard.finish(None, ttl, self.max_entries);
+                        guard.finish(None, None, self.max_entries);
                         Err(e)
                     }
                 }
             }
-            None => fetch().await,
+            None => parse(&fetch().await?),
         }
     }
 }
@@ -585,19 +636,127 @@ mod tests {
         assert!(len <= 4, "cache grew past bound: {len}");
     }
 
+    #[allow(clippy::unnecessary_wraps)] // a parser that takes everything
+    fn bytes(b: &[u8]) -> Result<Vec<u8>, ()> {
+        Ok(b.to_vec())
+    }
+
+    /// Reads a number; anything else is malformed.
+    fn number(b: &[u8]) -> Result<u32, String> {
+        let text = std::str::from_utf8(b).map_err(|e| e.to_string())?;
+        text.parse().map_err(|_| format!("not a number: {text}"))
+    }
+
+    /// Asks `cache` for a number the source answers with `answer`; also whether
+    /// the source was asked.
+    async fn ask(cache: &ResponseCache, answer: &'static str) -> (Result<u32, String>, bool) {
+        let mut asked = false;
+        let fetch = || {
+            asked = true;
+            async move { Ok(Arc::from(answer.as_bytes())) }
+        };
+        let ttl = Duration::from_secs(3600);
+        let got = cache.get_or_fetch_parsed("k", ttl, number, fetch).await;
+        (got, asked)
+    }
+
+    /// Waits until the file of "k" holds `content` (written in the background).
+    async fn on_disk(dir: &Path, content: &str) -> bool {
+        for _ in 0..200 {
+            let file = std::fs::read(dir.join(disk_cache_filename("k")));
+            if file.is_ok_and(|b| b == content.as_bytes()) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_answer_is_kept_neither_in_memory_nor_on_disk() {
+        let dir = unique_temp_dir("unreadable");
+        let open = || ResponseCache::with_disk_dir(Duration::ZERO, 16, Some(dir.clone()));
+        let cache = open();
+        assert!(ask(&cache, "{\"results\":[").await.0.is_err());
+        // Neither this run nor the next one takes it for an answer.
+        assert!(!dir.join(disk_cache_filename("k")).exists());
+        let ttl = Duration::from_secs(3600);
+        assert_eq!(cache.peek("k", ttl, number).await, None);
+        assert_eq!(ask(&open(), "7").await, (Ok(7), true));
+        // The good answer is kept in both.
+        assert!(on_disk(&dir, "7").await);
+        assert_eq!(ask(&cache, "8").await, (Ok(7), false));
+        assert_eq!(ask(&open(), "8").await, (Ok(7), false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Older versions kept such answers for up to a week.
+    #[tokio::test]
+    async fn an_unreadable_file_of_an_older_version_is_deleted_and_asked_for_again() {
+        let dir = unique_temp_dir("old-unreadable");
+        let open = || ResponseCache::with_disk_dir(Duration::ZERO, 16, Some(dir.clone()));
+        let file = dir.join(disk_cache_filename("k"));
+        let other = dir.join(disk_cache_filename("other"));
+        write_disk_entry(&dir, "other", b"1");
+        write_disk_entry(&dir, "k", b"<html>");
+        // Only reading: gone, and not in the way of the next question.
+        let cache = open();
+        let ttl = Duration::from_secs(3600);
+        assert_eq!(cache.peek("k", ttl, number).await, None);
+        assert!(!file.exists());
+        assert_eq!(ask(&cache, "7").await, (Ok(7), true));
+        assert!(on_disk(&dir, "7").await);
+        // Asking: replaced in one go, even if the source is down at first.
+        write_disk_entry(&dir, "k", b"<html>");
+        let cache = open();
+        assert!(ask(&cache, "still broken").await.0.is_err());
+        assert!(!file.exists());
+        assert_eq!(ask(&cache, "9").await, (Ok(9), true));
+        assert!(on_disk(&dir, "9").await);
+        assert!(other.exists(), "nothing else is thrown away");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn everyone_waiting_for_an_unreadable_answer_shares_that_one_request() {
+        let cache = Arc::new(ResponseCache::new(Duration::ZERO, 16));
+        let asked = Arc::new(AtomicU64::new(0));
+        let mut set = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let (cache, asked) = (Arc::clone(&cache), Arc::clone(&asked));
+            set.spawn(async move {
+                let ttl = Duration::from_secs(3600);
+                let fetch = || async {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    Ok(Arc::from(&b"oops"[..]))
+                };
+                cache.get_or_fetch_parsed("k", ttl, number, fetch).await
+            });
+        }
+        while let Some(got) = set.join_next().await {
+            assert!(got.unwrap().is_err());
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert_eq!(ask(&cache, "7").await, (Ok(7), true));
+    }
+
     #[tokio::test]
     async fn peek_reads_memory_and_disk_but_never_fetches() {
         let dir = unique_temp_dir("peek");
         let cache = ResponseCache::with_disk_dir(Duration::from_secs(60), 16, Some(dir.clone()));
         let ttl = Duration::from_secs(3600);
-        assert!(cache.peek("k", ttl).await.is_none());
+        assert!(cache.peek("k", ttl, bytes).await.is_none());
         cache
             .get_or_fetch_with_ttl("k", ttl, || async {
                 Ok::<_, ()>(Arc::<[u8]>::from(&b"v"[..]))
             })
             .await
             .unwrap();
-        assert_eq!(cache.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        assert_eq!(
+            cache.peek("k", ttl, bytes).await.as_deref(),
+            Some(&b"v"[..])
+        );
         for _ in 0..40 {
             if dir.join(disk_cache_filename("k")).is_file() {
                 break;
@@ -605,10 +764,16 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let fresh = ResponseCache::with_disk_dir(Duration::from_secs(60), 16, Some(dir.clone()));
-        assert_eq!(fresh.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        assert_eq!(
+            fresh.peek("k", ttl, bytes).await.as_deref(),
+            Some(&b"v"[..])
+        );
         // Kept in memory now: found even with the file gone.
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(fresh.peek("k", ttl).await.as_deref(), Some(&b"v"[..]));
+        assert_eq!(
+            fresh.peek("k", ttl, bytes).await.as_deref(),
+            Some(&b"v"[..])
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

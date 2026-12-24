@@ -60,7 +60,7 @@ const CINEMETA_GENRES: &[&str] = &[
 
 #[derive(Debug, Deserialize)]
 struct CatalogResponse {
-    #[serde(default)]
+    /// Always there, also when empty; an error report has none.
     metas: Vec<CinemetaMeta>,
 }
 
@@ -505,34 +505,38 @@ fn catalog_url(base: &str, kind: &str, query: &ListQuery, page: u32) -> String {
     }
 }
 
-async fn fetch_cached_bytes(
+async fn fetch_cached_json<T: serde::de::DeserializeOwned>(
     http: &reqwest::Client,
     cache: &ResponseCache,
     cooldown: &HostCooldown,
     url: &str,
     ttl: Duration,
     timeout: Option<Duration>,
-) -> Result<Arc<[u8]>, CatalogError> {
-    fetch_cached_request(cache, cooldown, url, url, ttl, timeout, || http.get(url)).await
+) -> Result<T, CatalogError> {
+    let parse = |b: &[u8]| Ok(serde_json::from_slice(b)?);
+    let request = || http.get(url);
+    fetch_cached_request(cache, cooldown, url, url, ttl, timeout, parse, request).await
 }
 
-/// Like [`fetch_cached_bytes`] for any request (`make` builds it, e.g. a POST),
-/// cached under `key`; `url` names the host for rate-limit cooldowns.
-pub(crate) async fn fetch_cached_request(
+/// Like [`fetch_cached_json`] for any request (`make` builds it, e.g. a POST),
+/// cached under `key`; `url` names the host for rate-limit cooldowns. Only what
+/// `parse` can read is kept.
+#[allow(clippy::too_many_arguments)] // one call per provider
+pub(crate) async fn fetch_cached_request<T>(
     cache: &ResponseCache,
     cooldown: &HostCooldown,
     key: &str,
     url: &str,
     ttl: Duration,
     timeout: Option<Duration>,
+    parse: impl Fn(&[u8]) -> Result<T, CatalogError>,
     make: impl Fn() -> reqwest::RequestBuilder,
-) -> Result<Arc<[u8]>, CatalogError> {
-    cache
-        .get_or_fetch_with_ttl(key, ttl, || request_bytes(cooldown, url, timeout, make))
-        .await
+) -> Result<T, CatalogError> {
+    let fetch = || request_bytes(cooldown, url, timeout, make);
+    cache.get_or_fetch_parsed(key, ttl, parse, fetch).await
 }
 
-/// A catalog list page, cached under its URL without what no list shows: a page
+/// The metas of a catalog list page, cached under its URL without what no list shows: a page
 /// of series brings every episode of all of them, four fifths of its size.
 async fn fetch_cached_list(
     http: &reqwest::Client,
@@ -541,13 +545,13 @@ async fn fetch_cached_list(
     url: &str,
     ttl: Duration,
     timeout: Option<Duration>,
-) -> Result<Arc<[u8]>, CatalogError> {
-    cache
-        .get_or_fetch_with_ttl(url, ttl, || async {
-            let body = request_bytes(cooldown, url, timeout, || http.get(url)).await?;
-            Ok(lean_list(&body).map_or(body, Arc::from))
-        })
-        .await
+) -> Result<Vec<CinemetaMeta>, CatalogError> {
+    let parse = |b: &[u8]| Ok(serde_json::from_slice::<CatalogResponse>(b)?.metas);
+    let fetch = || async {
+        let body = request_bytes(cooldown, url, timeout, || http.get(url)).await?;
+        Ok(lean_list(&body).map_or(body, Arc::from))
+    };
+    cache.get_or_fetch_parsed(url, ttl, parse, fetch).await
 }
 
 /// A list page with one episode per season (a card shows how many seasons there
@@ -650,9 +654,7 @@ async fn fetch_catalog_metas(
     cooldown: &HostCooldown,
     url: &str,
 ) -> Result<Vec<CinemetaMeta>, CatalogError> {
-    let body = fetch_cached_list(http, cache, cooldown, url, CATALOG_LIST_TTL, None).await?;
-    let parsed: CatalogResponse = serde_json::from_slice(&body)?;
-    Ok(parsed.metas)
+    fetch_cached_list(http, cache, cooldown, url, CATALOG_LIST_TTL, None).await
 }
 
 /// One page of a movie or series list.
@@ -708,8 +710,8 @@ pub(crate) async fn fetch_movie(
     imdb_id: &str,
 ) -> Result<Movie, CatalogError> {
     let url = format!("{base}/meta/movie/{imdb_id}.json");
-    let body = fetch_cached_bytes(http, cache, cooldown, &url, MOVIE_META_TTL, None).await?;
-    let parsed: MetaResponse = serde_json::from_slice(&body)?;
+    let parsed: MetaResponse =
+        fetch_cached_json(http, cache, cooldown, &url, MOVIE_META_TTL, None).await?;
     parsed
         .meta
         .and_then(meta_to_movie)
@@ -743,8 +745,8 @@ pub(crate) async fn fetch_show(
     imdb_id: &str,
 ) -> Result<Show, CatalogError> {
     let url = format!("{base}/meta/series/{imdb_id}.json");
-    let body = fetch_cached_bytes(http, cache, cooldown, &url, SHOW_META_TTL, None).await?;
-    let parsed: MetaResponse = serde_json::from_slice(&body)?;
+    let parsed: MetaResponse =
+        fetch_cached_json(http, cache, cooldown, &url, SHOW_META_TTL, None).await?;
     parsed
         .meta
         .and_then(meta_to_show)
@@ -787,8 +789,8 @@ pub(crate) async fn fetch_years(
     kind: &str,
 ) -> Result<Vec<String>, CatalogError> {
     let url = format!("{base}/manifest.json");
-    let body = fetch_cached_bytes(http, cache, cooldown, &url, MANIFEST_TTL, None).await?;
-    let manifest: Manifest = serde_json::from_slice(&body)?;
+    let manifest: Manifest =
+        fetch_cached_json(http, cache, cooldown, &url, MANIFEST_TTL, None).await?;
     Ok(manifest
         .catalogs
         .into_iter()
@@ -912,14 +914,7 @@ pub(crate) async fn get_metas(
     url: String,
     ttl: Duration,
 ) -> (Vec<CinemetaMeta>, bool) {
-    let res = async {
-        let body =
-            fetch_cached_list(&http, &cache, &cooldown, &url, ttl, Some(SIMILAR_TIMEOUT)).await?;
-        let parsed: CatalogResponse = serde_json::from_slice(&body)?;
-        Ok::<_, CatalogError>(parsed.metas)
-    }
-    .await;
-    match res {
+    match fetch_cached_list(&http, &cache, &cooldown, &url, ttl, Some(SIMILAR_TIMEOUT)).await {
         Ok(metas) => (metas, true),
         Err(e) => {
             tracing::debug!(%url, error = %e, "similar: candidate source failed");
@@ -937,7 +932,7 @@ pub(crate) async fn get_meta(
     imdb_id: &str,
 ) -> Result<CinemetaMeta, CatalogError> {
     let url = format!("{base}/meta/{kind}/{imdb_id}.json");
-    let body = fetch_cached_bytes(
+    let parsed: MetaResponse = fetch_cached_json(
         http,
         cache,
         cooldown,
@@ -946,7 +941,6 @@ pub(crate) async fn get_meta(
         Some(SIMILAR_TIMEOUT),
     )
     .await?;
-    let parsed: MetaResponse = serde_json::from_slice(&body)?;
     parsed.meta.ok_or(CatalogError::NotFound)
 }
 
@@ -958,9 +952,8 @@ pub(crate) async fn peek_meta(
     imdb_id: &str,
 ) -> Option<CinemetaMeta> {
     let url = format!("{base}/meta/{kind}/{imdb_id}.json");
-    let body = cache.peek(&url, meta_ttl(kind)).await?;
-    let parsed: MetaResponse = serde_json::from_slice(&body).ok()?;
-    parsed.meta
+    let parse = |b: &[u8]| serde_json::from_slice::<MetaResponse>(b);
+    cache.peek(&url, meta_ttl(kind), parse).await?.meta
 }
 
 pub(crate) fn search_url(base: &str, kind: &str, query: &str) -> String {

@@ -29,8 +29,7 @@ pub struct Page<T> {
     /// 1-based page.
     #[serde(default)]
     pub page: u32,
-    /// Rows.
-    #[serde(default = "Vec::new")]
+    /// Rows. Always there, also when empty; an error report has none.
     pub results: Vec<T>,
     /// Number of pages TMDB has (it serves at most 500).
     #[serde(default)]
@@ -616,11 +615,9 @@ impl TvDetails {
 /// `/find/{imdb}?external_source=imdb_id`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct FindResult {
-    /// Movies.
-    #[serde(default)]
+    /// Movies. Always there, also when empty; an error report has none.
     pub movie_results: Vec<ListItem>,
     /// Shows.
-    #[serde(default)]
     pub tv_results: Vec<ListItem>,
 }
 
@@ -643,11 +640,9 @@ pub struct PersonHit {
 /// `/person/{id}/combined_credits`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct PersonCredits {
-    /// Acting credits.
-    #[serde(default)]
+    /// Acting credits. Always there, also when empty; an error report has none.
     pub cast: Vec<ListItem>,
     /// Crew credits.
-    #[serde(default)]
     pub crew: Vec<ListItem>,
 }
 
@@ -660,8 +655,7 @@ pub struct Collection {
     /// Name.
     #[serde(default)]
     pub name: String,
-    /// Movies in it.
-    #[serde(default)]
+    /// Movies in it. Always there, also when empty; an error report has none.
     pub parts: Vec<ListItem>,
 }
 

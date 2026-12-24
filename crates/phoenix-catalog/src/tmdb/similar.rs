@@ -327,8 +327,9 @@ impl TmdbProvider {
         url: &str,
         ttl: Duration,
     ) -> Option<T> {
-        let body = self.cache.peek(&self.at(url), ttl).await?;
-        phoenix_tmdb::parse(&body).ok()
+        self.cache
+            .peek(&self.at(url), ttl, phoenix_tmdb::parse)
+            .await
     }
 
     /// Titles for a viewer who likes `anchors` (their own kind and IMDb id,

@@ -505,7 +505,9 @@ impl Library {
                     added += 1;
                     self.remember(kind, &title.profile, now);
                 }
-                Ok((kind, id, _, Err(e))) if e.is_missing_title() => {
+                Ok((kind, id, tries, Err(e)))
+                    if e.is_missing_title() || (e.is_unreadable() && tries >= MAX_TRIES) =>
+                {
                     failures = 0;
                     if let Ok(mut s) = self.state.lock() {
                         s.unavailable.insert((kind, id), now + UNAVAILABLE_SECS);

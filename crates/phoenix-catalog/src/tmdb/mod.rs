@@ -91,6 +91,7 @@ fn catalog_error(e: TmdbError) -> CatalogError {
     match e {
         TmdbError::Unauthorized => CatalogError::Unauthorized,
         TmdbError::NotFound => CatalogError::NotFound,
+        TmdbError::Parse(e) => CatalogError::Parse(serde::de::Error::custom(e)),
         other => CatalogError::Upstream(other.to_string()),
     }
 }
@@ -208,9 +209,14 @@ impl TmdbProvider {
             .header(reqwest::header::ACCEPT, "application/json")
     }
 
-    /// One answer, cached under its URL for `ttl` (the token is a header,
-    /// so URLs and cache files hold no secret).
-    pub(crate) async fn get(&self, url: &str, ttl: Duration) -> Result<Arc<[u8]>, CatalogError> {
+    /// One answer as `parse` reads it, cached under its URL for `ttl` (the token
+    /// is a header, so URLs and cache files hold no secret).
+    async fn get<T>(
+        &self,
+        url: &str,
+        ttl: Duration,
+        parse: impl Fn(&[u8]) -> Result<T, TmdbError>,
+    ) -> Result<T, CatalogError> {
         if self.is_rejected() {
             return Err(CatalogError::Unauthorized);
         }
@@ -222,6 +228,7 @@ impl TmdbProvider {
             &url,
             ttl,
             Some(TIMEOUT),
+            |body| parse(body).map_err(catalog_error),
             || self.request(&url),
         )
         .await;
@@ -249,8 +256,7 @@ impl TmdbProvider {
         url: &str,
         ttl: Duration,
     ) -> Result<T, CatalogError> {
-        let body = self.get(url, ttl).await?;
-        api::parse(&body).map_err(catalog_error)
+        self.get(url, ttl, api::parse).await
     }
 
     /// Checks the token once (`/authentication`, never cached). `Ok(false)`
@@ -421,8 +427,8 @@ impl TmdbProvider {
 
     /// Show details by TMDB id (no seasons).
     pub(crate) async fn tv_details(&self, id: u64) -> Result<TvDetails, CatalogError> {
-        let body = self.get(&urls::tv_details(id), TV_TTL).await?;
-        let d = api::parse_tv(&body).map_err(catalog_error)?;
+        let url = urls::tv_details(id);
+        let d = self.get(&url, TV_TTL, api::parse_tv).await?;
         if let Some(imdb) = d.imdb() {
             self.remember_id(imdb, Kind::Tv, d.id);
         }
@@ -508,8 +514,7 @@ impl TmdbProvider {
         let seasons = d.season_numbers();
         let mut loaded = Vec::new();
         for url in urls::tv_seasons(id, &seasons) {
-            let body = self.get(&url, TV_TTL).await?;
-            let part = api::parse_tv(&body).map_err(catalog_error)?;
+            let part = self.get(&url, TV_TTL, api::parse_tv).await?;
             loaded.extend(part.season_details);
         }
         loaded.sort_by_key(|s| s.season_number);
@@ -547,8 +552,8 @@ impl TmdbProvider {
             id
         } else {
             let find_url = self.at(&urls::find_imdb(imdb));
-            let body = self.cache.peek(&find_url, STABLE_TTL).await?;
-            let found: api::FindResult = serde_json::from_slice(&body).ok()?;
+            let parse = api::parse::<api::FindResult>;
+            let found = self.cache.peek(&find_url, STABLE_TTL, parse).await?;
             let rows = match k {
                 Kind::Movie => found.movie_results,
                 Kind::Tv => found.tv_results,
@@ -560,14 +565,12 @@ impl TmdbProvider {
         let details = match k {
             Kind::Movie => {
                 let url = self.at(&urls::movie_details(id));
-                let body = self.cache.peek(&url, MOVIE_TTL).await?;
-                let d: MovieDetails = serde_json::from_slice(&body).ok()?;
+                let d = self.cache.peek(&url, MOVIE_TTL, api::parse).await?;
                 Details::Movie(Box::new(d))
             }
             Kind::Tv => {
                 let url = self.at(&urls::tv_details(id));
-                let body = self.cache.peek(&url, TV_TTL).await?;
-                let d = api::parse_tv(&body).ok()?;
+                let d = self.cache.peek(&url, TV_TTL, api::parse_tv).await?;
                 Details::Tv(Box::new(d))
             }
         };
@@ -632,6 +635,8 @@ pub(crate) mod test_server {
         pub slow: Option<(String, std::time::Duration)>,
         /// Paths that match answer with an error for now.
         pub broken: Mutex<Option<String>>,
+        /// They answer with this and 200 instead of 500.
+        pub garbled: Option<&'static str>,
     }
 
     /// Starts the server; returns its base URL (`http://127.0.0.1:port/3`).
@@ -675,7 +680,9 @@ pub(crate) mod test_server {
                             |(_, s, b)| (*s, b.clone()),
                         );
                     let (status, body) = match broken {
-                        Some(p) if matches(&p) => (500, String::new()),
+                        Some(p) if matches(&p) => canned
+                            .garbled
+                            .map_or((500, String::new()), |b| (200, b.to_owned())),
                         _ => (status, body),
                     };
                     if let Some((_, wait)) = canned.slow.as_ref().filter(|(p, _)| matches(p)) {
@@ -1283,6 +1290,56 @@ mod tests {
             p.movie_pools.age(crate::cinemeta::PARTIAL_TTL);
             assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3], "{broken}");
             assert_eq!(asked_since(&canned), Vec::<String>::new(), "{broken}");
+        }
+    }
+
+    /// Broken JSON, and an error report that comes with 200: neither may be
+    /// kept, or the row lacks a title for a week.
+    #[tokio::test]
+    async fn an_unreadable_answer_is_asked_for_again_also_after_a_restart() {
+        for (n, garbled) in [
+            r#"{"page":1,"results":["#,
+            r#"{"success":false,"status_code":11,"status_message":"Internal error"}"#,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (m, broken) in ["~with_keywords=20", "/3/movie/3?"].into_iter().enumerate() {
+                let (_, plain) = two_subjects().await;
+                let canned = Arc::new(Canned {
+                    routes: plain.routes.clone(),
+                    garbled: Some(garbled),
+                    ..Canned::default()
+                });
+                let base = test_server::start(Arc::clone(&canned)).await;
+                let dir = format!("phoenix-garbled-{}-{n}{m}", std::process::id());
+                let dir = std::env::temp_dir().join(dir);
+                let _ = std::fs::remove_dir_all(&dir);
+                let open = || {
+                    let token = TmdbToken::new("eyJtest-token").unwrap();
+                    let http = reqwest::Client::new();
+                    Arc::new(TmdbProvider::with_base(
+                        token,
+                        http,
+                        Some(dir.clone()),
+                        &base,
+                    ))
+                };
+                let (running, seen) = (open(), format!("{broken} {garbled}"));
+                *canned.broken.lock().unwrap() = Some(broken.to_owned());
+                assert_eq!(more_like_1(&running, &[]).await.unwrap(), [2], "{seen}");
+                *canned.broken.lock().unwrap() = None;
+                asked_since(&canned);
+                // The app that kept running, and one started afresh.
+                running.movie_pools.age(crate::cinemeta::PARTIAL_TTL);
+                let row = more_like_1(&running, &[]).await.unwrap();
+                assert_eq!(row, [2, 3], "{seen}");
+                let asked = asked_since(&canned);
+                assert!(asked.len() <= 2, "only what was unreadable: {asked:?}");
+                let row = more_like_1(&open(), &[]).await.unwrap();
+                assert_eq!(row, [2, 3], "{seen}");
+                let _ = std::fs::remove_dir_all(&dir);
+            }
         }
     }
 
