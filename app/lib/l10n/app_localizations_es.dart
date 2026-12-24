@@ -3091,7 +3091,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phoneSetupExpired =>
-      'La página de configuración se cerró tras 30 minutos.';
+      'La página de configuración se cerró tras 30 minutos sin uso.';
 
   @override
   String get phoneSetupRestart => 'Mostrar un código nuevo';

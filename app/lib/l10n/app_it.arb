@@ -849,7 +849,7 @@
   "phoneSetupOrOpen": "Oppure apri questo indirizzo nel browser del telefono:",
   "phoneSetupStarting": "Apertura della pagina di configurazione…",
   "phoneSetupFailed": "Impossibile aprire la pagina di configurazione: {error}",
-  "phoneSetupExpired": "La pagina di configurazione si è chiusa dopo 30 minuti.",
+  "phoneSetupExpired": "La pagina di configurazione si è chiusa dopo 30 minuti di inattività.",
   "phoneSetupRestart": "Mostra un nuovo codice",
   "phoneSetupNotSetUp": "Non configurato",
   "phoneSetupClientIdSaved": "Client ID salvato, accesso non ancora effettuato",

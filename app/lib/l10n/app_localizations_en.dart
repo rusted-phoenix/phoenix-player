@@ -3062,7 +3062,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get phoneSetupExpired => 'The setup page closed after 30 minutes.';
+  String get phoneSetupExpired =>
+      'The setup page closed after 30 minutes without use.';
 
   @override
   String get phoneSetupRestart => 'Show a new code';

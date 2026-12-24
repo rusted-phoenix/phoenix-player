@@ -77,7 +77,7 @@ class PhoneSetupInfoItem {
 /// What the phone did so far. Cheap (nothing is asked over the network), so the
 /// TV screen reads it every second.
 class PhoneSetupStatusItem {
-  /// The page is still open (it closes by itself after 30 minutes).
+  /// The page is still open (it closes by itself after 30 minutes without use).
   final bool running;
 
   /// A phone has opened it.

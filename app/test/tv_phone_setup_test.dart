@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/player/application/keep_awake.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/phone_setup.dart' as phone;
@@ -56,6 +57,9 @@ class _Fake {
   bool running = true;
   phone.PhoneSetupTraktCodeItem? traktCode;
   final settings = _CountingSettings();
+
+  /// What the TV's screen was told: stay on (true) or may sleep (false).
+  final awake = <bool>[];
   Object? failWith;
   var trakt = _trakt();
   var os = _os();
@@ -109,6 +113,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
                         return 'Added 12 movies';
                       },
                       pollEvery: pollEvery,
+                      keepAwake: KeepAwake(apply: (on) async => fake.awake.add(on)),
                     ),
                   ),
                 ),
@@ -213,7 +218,7 @@ void main() {
     fake.running = false;
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('The setup page closed after 30 minutes.'), findsOneWidget);
+    expect(find.text('The setup page closed after 30 minutes without use.'), findsOneWidget);
     expect(find.byType(PhoneSetupQr), findsNothing);
     expect(find.text(_url), findsNothing);
 
@@ -222,6 +227,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.starts, hasLength(2));
     expect(find.byType(PhoneSetupQr), findsOneWidget);
+  });
+
+  testWidgets('the TV stays on while the setup page is open', (tester) async {
+    final fake = _Fake();
+    await _pump(tester, fake);
+    expect(fake.awake, [true]);
+
+    fake.running = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false], reason: 'nothing is open any more');
+
+    fake.running = true;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show a new code'));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false, true]);
+
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false, true, false]);
   });
 
   testWidgets('without a network it says why and can try again', (tester) async {

@@ -3098,7 +3098,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get phoneSetupExpired =>
-      'La page de configuration s\'est fermée après 30 minutes.';
+      'La page de configuration s\'est fermée après 30 minutes sans utilisation.';
 
   @override
   String get phoneSetupRestart => 'Afficher un nouveau code';

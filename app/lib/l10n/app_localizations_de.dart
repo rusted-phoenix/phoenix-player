@@ -3082,7 +3082,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phoneSetupExpired =>
-      'Die Einrichtungsseite wurde nach 30 Minuten geschlossen.';
+      'Die Einrichtungsseite wurde geschlossen, weil sie 30 Minuten nicht benutzt wurde.';
 
   @override
   String get phoneSetupRestart => 'Neuen Code anzeigen';

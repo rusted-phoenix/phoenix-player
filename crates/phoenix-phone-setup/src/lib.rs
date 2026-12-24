@@ -5,8 +5,8 @@
 //! too much. The TV starts a [`SetupServer`] on its LAN address and shows the
 //! page's address as a QR code ([`qr_code`]); the phone opens it and types with
 //! its own keyboard. The address carries a random one-time token: every other
-//! path answers 404, and the server stops when the TV screen closes or after
-//! its lifetime.
+//! path answers 404, and the server stops when the TV screen closes or when no
+//! phone has used the page for a while.
 //!
 //! The page is one card per thing to set up, with plain HTML forms. A small
 //! script (its own file; inline scripts are not allowed) asks for the cards
@@ -329,10 +329,23 @@ struct ServerState {
     handler: Arc<dyn SetupHandler>,
     note: Arc<Mutex<Option<Note>>>,
     opened: Arc<AtomicBool>,
+    /// Told about every request with the right token.
+    used: Arc<Notify>,
+}
+
+impl ServerState {
+    /// Whether `token` is the page's; if so, the page counts as used.
+    fn admits(&self, token: &str) -> bool {
+        let ok = token_matches(&self.token, token);
+        if ok {
+            self.used.notify_one();
+        }
+        ok
+    }
 }
 
 /// A running setup page. Stop it with [`SetupServer::stop`]; it also stops by
-/// itself after the lifetime given to [`SetupServer::start`].
+/// itself after going unused for as long as [`SetupServer::start`] allows.
 pub struct SetupServer {
     url: String,
     opened: Arc<AtomicBool>,
@@ -349,13 +362,13 @@ impl std::fmt::Debug for SetupServer {
 
 impl SetupServer {
     /// Opens the page on `ip` (the device's LAN address) at a free port and
-    /// serves it until [`Self::stop`] or `lifetime` runs out. Call inside a
-    /// Tokio runtime.
+    /// serves it until [`Self::stop`], or until no request with its token came
+    /// for `idle`. Call inside a Tokio runtime.
     pub async fn start(
         ip: IpAddr,
         text: PageText,
         handler: Arc<dyn SetupHandler>,
-        lifetime: Duration,
+        idle: Duration,
     ) -> Result<Self, SetupError> {
         // Every interface, so the phone reaches the address shown even when the
         // TV has a second network (Ethernet + Wi-Fi); the token guards the page.
@@ -377,12 +390,14 @@ impl SetupServer {
         };
         let url = format!("http://{host}:{port}/s/{token}");
         let opened = Arc::new(AtomicBool::new(false));
+        let used = Arc::new(Notify::new());
         let state = ServerState {
             token: Arc::from(token.as_str()),
             text: Arc::new(text),
             handler,
             note: Arc::new(Mutex::new(None)),
             opened: opened.clone(),
+            used: used.clone(),
         };
         let app = Router::new()
             .route("/s/{token}", get(show_page).post(submit_form))
@@ -395,9 +410,12 @@ impl SetupServer {
         let stop_wait = stop.clone();
         let task = tokio::spawn(async move {
             let shutdown = async move {
-                tokio::select! {
-                    () = stop_wait.notified() => {}
-                    () = tokio::time::sleep(lifetime) => {}
+                loop {
+                    tokio::select! {
+                        () = stop_wait.notified() => break,
+                        () = used.notified() => {}
+                        () = tokio::time::sleep(idle) => break,
+                    }
                 }
             };
             if let Err(e) = axum::serve(listener, app)
@@ -430,7 +448,7 @@ impl SetupServer {
         self.opened.load(Ordering::Relaxed)
     }
 
-    /// Whether the page still answers (false after its lifetime ran out).
+    /// Whether the page still answers (false once it went unused for too long).
     pub fn is_running(&self) -> bool {
         !self.task.is_finished()
     }
@@ -492,7 +510,7 @@ fn cards_json(st: &ServerState, state: &SetupState, note: Option<&Note>) -> Resp
 }
 
 async fn show_page(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
-    if !token_matches(&st.token, &token) {
+    if !st.admits(&token) {
         return StatusCode::NOT_FOUND.into_response();
     }
     st.opened.store(true, Ordering::Relaxed);
@@ -507,7 +525,7 @@ async fn show_page(State(st): State<ServerState>, Path(token): Path<String>) -> 
 }
 
 async fn live_cards(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
-    if !token_matches(&st.token, &token) {
+    if !st.admits(&token) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let state = st.handler.state().await;
@@ -515,7 +533,7 @@ async fn live_cards(State(st): State<ServerState>, Path(token): Path<String>) ->
 }
 
 async fn page_script(State(st): State<ServerState>, Path(token): Path<String>) -> Response {
-    if !token_matches(&st.token, &token) {
+    if !st.admits(&token) {
         return StatusCode::NOT_FOUND.into_response();
     }
     answer("text/javascript; charset=utf-8", page::SCRIPT.to_owned())
@@ -527,7 +545,7 @@ async fn submit_form(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !token_matches(&st.token, &token) {
+    if !st.admits(&token) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let (ok, message) = match SetupAction::from_form(&body) {
@@ -952,7 +970,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_page_stops_by_itself_after_its_lifetime() {
+    async fn the_page_stays_open_while_a_phone_uses_it() {
+        let accounts = Arc::new(FakeAccounts {
+            applied: Mutex::new(Vec::new()),
+        });
+        let server = SetupServer::start(
+            IpAddr::from([127, 0, 0, 1]),
+            PageText::english_for_tests(),
+            accounts,
+            Duration::from_millis(500),
+        )
+        .await
+        .unwrap();
+        let url = server.url().to_owned();
+        let http = reqwest::Client::new();
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let live = http.get(format!("{url}/live")).send().await.unwrap();
+            assert_eq!(live.status(), 200);
+        }
+        assert!(server.is_running(), "in use for 1.2 s, may idle for 0.5 s");
+        // Requests without the token don't keep it open.
+        let wrong = url.replace("/s/", "/s/0");
+        for _ in 0..12 {
+            if !server.is_running() {
+                break; // Windows takes two seconds to refuse a closed port.
+            }
+            let _ = http.get(&wrong).send().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(!server.is_running());
+    }
+
+    #[tokio::test]
+    async fn the_page_stops_by_itself_when_unused() {
         let accounts = Arc::new(FakeAccounts {
             applied: Mutex::new(Vec::new()),
         });

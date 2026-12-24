@@ -22,8 +22,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-/// How long a page stays open if the TV screen is left open.
-const PAGE_LIFETIME: Duration = Duration::from_secs(30 * 60);
+/// How long a page stays open without a phone using it.
+const PAGE_IDLE: Duration = Duration::from_secs(30 * 60);
 
 static SERVER: StdMutex<Option<SetupServer>> = StdMutex::new(None);
 
@@ -220,7 +220,7 @@ pub async fn phone_setup_start(
     let page = page_text(text);
     set_last(None);
     let server = run(async move {
-        Ok(SetupServer::start(ip, page, Arc::new(TvSetup { messages }), PAGE_LIFETIME).await?)
+        Ok(SetupServer::start(ip, page, Arc::new(TvSetup { messages }), PAGE_IDLE).await?)
     })
     .await?;
     let address = match card {
@@ -252,7 +252,7 @@ pub struct PhoneSetupTraktCodeItem {
 /// TV screen reads it every second.
 #[derive(Debug, Clone)]
 pub struct PhoneSetupStatusItem {
-    /// The page is still open (it closes by itself after 30 minutes).
+    /// The page is still open (it closes by itself after 30 minutes without use).
     pub running: bool,
     /// A phone has opened it.
     pub phone_opened: bool,

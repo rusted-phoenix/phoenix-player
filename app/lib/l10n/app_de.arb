@@ -849,7 +849,7 @@
   "phoneSetupOrOpen": "Oder öffne diese Adresse im Browser des Handys:",
   "phoneSetupStarting": "Einrichtungsseite wird geöffnet…",
   "phoneSetupFailed": "Einrichtungsseite konnte nicht geöffnet werden: {error}",
-  "phoneSetupExpired": "Die Einrichtungsseite wurde nach 30 Minuten geschlossen.",
+  "phoneSetupExpired": "Die Einrichtungsseite wurde geschlossen, weil sie 30 Minuten nicht benutzt wurde.",
   "phoneSetupRestart": "Neuen Code anzeigen",
   "phoneSetupNotSetUp": "Nicht eingerichtet",
   "phoneSetupClientIdSaved": "Client-ID gespeichert, noch nicht angemeldet",

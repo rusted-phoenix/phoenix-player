@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
+import '../../features/player/application/keep_awake.dart';
 import '../../features/sources/presentation/metadata_source_panel.dart';
 import '../../src/rust/api/types.dart';
 import '../../l10n/l10n.dart';
@@ -112,7 +113,7 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
 /// Setup from a phone: a QR code for a one-time page on this TV's Wi-Fi
 /// address, where the phone's keyboard fills in sources, TMDB, Trakt and
 /// OpenSubtitles.com. Once a phone is there, the QR code gives way to the
-/// current step. The page closes with this screen (or after 30 minutes).
+/// current step. The page closes with this screen (or after 30 minutes without use).
 class TvPhoneSetupScreen extends ConsumerStatefulWidget {
   const TvPhoneSetupScreen({
     super.key,
@@ -122,6 +123,7 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
     this.status = phone.phoneSetupStatus,
     this.syncTrakt = _syncNow,
     this.pollEvery = const Duration(seconds: 1),
+    this.keepAwake,
   });
 
   /// The card the QR code opens.
@@ -135,6 +137,9 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
   /// Syncs with Trakt right after the approval; returns what it did.
   final Future<String> Function(ProviderContainer container) syncTrakt;
   final Duration pollEvery;
+
+  /// Keeps the TV's screen on while the page is open (tests pass their own).
+  final KeepAwake? keepAwake;
 
   static Future<phone.PhoneSetupInfoItem> _startPage(phone.PhoneSetupTextItem text, phone.PhoneSetupCard? card) =>
       phone.phoneSetupStart(text: text, card: card);
@@ -160,6 +165,10 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   phone.PhoneSetupStatusItem? _status;
   Timer? _poll;
 
+  /// Making the accounts on the phone takes a while: without this the TV's
+  /// screensaver would start meanwhile.
+  late final KeepAwake _keepAwake = widget.keepAwake ?? KeepAwake();
+
   /// Outlives the screen, unlike `ref`: a change made just before it closes
   /// must still reach the app.
   late ProviderContainer _container;
@@ -184,6 +193,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
       final info = await widget.start(text, widget.card);
       if (!mounted) return;
       setState(() => _info = info);
+      _keepAwake.set(true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = friendlyAccountError(e, operation: 'accounts.pair'));
@@ -203,6 +213,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
       if (now.lastSet != before?.lastSet || now.traktCode != before?.traktCode) _showQr = false;
       if (_info != null && !now.running) _expired = true;
     });
+    if (_expired) _keepAwake.set(false);
   }
 
   /// Loads what the phone changed between two looks at it.
@@ -235,6 +246,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _keepAwake.set(false);
     // A change the phone made since the last look (or while the page shuts
     // down) must still reach the app's settings, or the next settings change
     // on the TV would save the old addon lists over it.

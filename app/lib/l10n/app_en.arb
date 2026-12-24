@@ -2395,7 +2395,7 @@
       }
     }
   },
-  "phoneSetupExpired": "The setup page closed after 30 minutes.",
+  "phoneSetupExpired": "The setup page closed after 30 minutes without use.",
   "phoneSetupRestart": "Show a new code",
   "phoneSetupNotSetUp": "Not set up",
   "phoneSetupClientIdSaved": "Client ID saved, not signed in yet",

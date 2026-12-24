@@ -5201,7 +5201,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneSetupExpired.
   ///
   /// In en, this message translates to:
-  /// **'The setup page closed after 30 minutes.'**
+  /// **'The setup page closed after 30 minutes without use.'**
   String get phoneSetupExpired;
 
   /// No description provided for @phoneSetupRestart.
