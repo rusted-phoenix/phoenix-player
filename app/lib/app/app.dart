@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,6 +72,13 @@ GoRouter createPhoenixRouter(UiMode mode) {
             child: navigationShell,
           );
   }
+
+  // Title pages, Settings and Downloads. iPhone and iPad: the system's own slide,
+  // with the drag from the left edge to go back. The player keeps the fade: an
+  // edge drag there would close the video instead of seeking.
+  final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
+  Page<void> subpage(LocalKey key, Widget child) =>
+      iosPages ? MaterialPage<void>(key: key, child: child) : _cinemaTransition(key, child);
 
   final branches = <StatefulShellBranch>[
     StatefulShellBranch(
@@ -189,7 +197,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
         path: '/movie',
         pageBuilder: (_, state) {
           final movie = state.extra! as MovieItem;
-          return _cinemaTransition(
+          return subpage(
             state.pageKey,
             isTv
                 ? TvMovieScreen(movie: movie)
@@ -206,7 +214,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
           final route = extra is ShowRoute ? extra : ShowRoute(extra as ShowItem);
           final show = route.show;
           final requested = route.requested;
-          return _cinemaTransition(
+          return subpage(
             state.pageKey,
             isTv
                 ? TvShowScreen(show: show, requested: requested)
@@ -218,14 +226,14 @@ GoRouter createPhoenixRouter(UiMode mode) {
       ),
       GoRoute(
         path: '/downloads',
-        pageBuilder: (_, state) => _cinemaTransition(state.pageKey, const DesktopDownloadsScreen()),
+        pageBuilder: (_, state) => subpage(state.pageKey, const DesktopDownloadsScreen()),
       ),
       GoRoute(
         path: '/settings',
         pageBuilder: (_, state) {
           // `/settings?section=sources` opens on Sources & addons.
           final sources = state.uri.queryParameters['section'] == 'sources';
-          return _cinemaTransition(
+          return subpage(
             state.pageKey,
             isTv ? TvSettingsScreen(openSources: sources) : DesktopSettingsScreen(openSources: sources),
           );

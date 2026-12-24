@@ -20,6 +20,7 @@ also its release notes on GitHub.
 
 ### Changed
 
+- On iPhone and iPad, movie and series pages and Settings slide in like in other iOS apps, and a swipe from the left edge goes back.
 - Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
 - With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films. It also compares what the stories are about, so one shared keyword or a broad genre such as Drama no longer decides alone, and fame only helps titles that are really alike. Films from the same era as a classic come first.
 - With Cinemeta, More Like This is more precise too. It picks from many more titles, compares the finer genres and subjects Wikidata knows about them, and gives the rare ones more weight than a broad genre or a high rating. Spin-offs and other titles of the same franchise appear even when their names have nothing in common. Facts about the best-known 33,000 films and series now come with the app, so the row is good the first time you open a title, appears faster and asks Wikidata far less often.

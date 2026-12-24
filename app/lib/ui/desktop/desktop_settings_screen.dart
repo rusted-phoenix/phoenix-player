@@ -894,7 +894,9 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     final description = active < descriptions.length ? descriptions[active] : null;
 
     return PopScope(
-      canPop: false,
+      // Only unsaved Recommendations changes hold the page: a page that can
+      // refuse to close has no back swipe on iOS.
+      canPop: !ref.watch(recEditorDirtyProvider) && !ref.watch(recEditorApplyingProvider),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_handleBack());
       },
