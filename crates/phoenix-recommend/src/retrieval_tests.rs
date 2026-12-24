@@ -1004,8 +1004,9 @@ async fn a_day_learned_later_reaches_the_rows_that_are_already_there() {
                 assert_eq!(row.len(), 10, "the next one takes its place");
             }
         }
-        assert_eq!(*asked.lock().unwrap(), [""; 0], "all of it is there");
+        // Neither do Home's picks when they are worked out again.
         assert!(!rows.home().await.iter().any(|id| id == SECOND));
+        assert_eq!(*asked.lock().unwrap(), [""; 0], "all of it is there");
 
         rows.catalog
             .clock()
