@@ -3158,6 +3158,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get tvOwnTokenType => 'Token hier eingeben oder entfernen';
 
   @override
+  String get phonePageTraktRefused =>
+      'Trakt kennt diese Client ID nicht. Kopiere sie noch einmal aus deiner App bei Trakt.';
+
+  @override
+  String get phonePageAddonFailed =>
+      'Der Fernseher kann diese Adresse nicht öffnen. Füge die vollständige Adresse des Addons ein, beginnend mit https://.';
+
+  @override
+  String get phonePageOffline =>
+      'Der Fernseher bekommt keine Verbindung. Prüfe seine Internetverbindung und versuche es erneut.';
+
+  @override
   String get phonePageIntro =>
       'Hier tippen statt mit der Fernbedienung. Was du speicherst, landet direkt auf dem Fernseher.';
 
@@ -3220,7 +3232,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phonePageAddAddonHelp =>
-      'Füge die Adresse eines Addons ein (seine Manifest-URL). Es wird dort hinzugefügt, wo sein Manifest es vorsieht: Streams, Untertitel oder Katalog.';
+      'Füge die Adresse eines Addons ein (seine Manifest-URL). Es wird dort hinzugefügt, wo sein Manifest es vorsieht: Streams oder Untertitel.';
 
   @override
   String get phonePageAddonAddress => 'Addon-Adresse';

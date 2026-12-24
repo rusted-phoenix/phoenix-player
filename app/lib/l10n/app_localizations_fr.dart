@@ -3175,6 +3175,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get tvOwnTokenType => 'Saisir ou supprimer le jeton ici';
 
   @override
+  String get phonePageTraktRefused =>
+      'Trakt ne reconnaît pas ce Client ID. Copiez-le à nouveau depuis votre application sur Trakt.';
+
+  @override
+  String get phonePageAddonFailed =>
+      'Le téléviseur ne peut pas ouvrir cette adresse. Collez l\'adresse complète de l\'addon, qui commence par https://.';
+
+  @override
+  String get phonePageOffline =>
+      'Le téléviseur n\'arrive pas à se connecter. Vérifiez sa connexion internet et réessayez.';
+
+  @override
   String get phonePageIntro =>
       'Saisissez ici plutôt qu\'avec la télécommande. Ce que vous enregistrez va directement sur le téléviseur.';
 
@@ -3237,7 +3249,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get phonePageAddAddonHelp =>
-      'Collez l\'adresse d\'un addon (l\'URL de son manifest). Il est ajouté là où son manifest l\'indique : flux, sous-titres ou catalogue.';
+      'Collez l\'adresse d\'un addon (l\'URL de son manifest). Il est ajouté là où son manifest l\'indique : flux ou sous-titres.';
 
   @override
   String get phonePageAddonAddress => 'Adresse de l\'addon';

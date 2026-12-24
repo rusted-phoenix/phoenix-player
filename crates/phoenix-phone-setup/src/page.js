@@ -73,7 +73,9 @@
       const finished = old.dataset.done === '0' && card.dataset.done === '1';
       card.querySelector('.fold').open = !finished && old.querySelector('.fold').open;
       const note = old.querySelector('.note');
-      if (note.textContent) setNote(card, note.classList.contains('good'), note.textContent);
+      const good = note.classList.contains('good');
+      // "Saved" doesn't stay on a card that turned out to have failed.
+      if (note.textContent && !(good && card.dataset.failed)) setNote(card, good, note.textContent);
       if (finished && card.dataset.finished) setNote(card, true, card.dataset.finished);
       const refocus = id === sent ? () => {} : carryOver(old, card);
       old.replaceWith(card);
@@ -120,8 +122,8 @@
       });
       if (!answer.ok) throw new Error(String(answer.status));
       const { cards, note } = await answer.json();
-      show(cards, note.ok ? card.id : undefined);
-      setNote(document.getElementById(card.id), note.ok, note.message);
+      show(cards, note?.ok ? card.id : undefined);
+      if (note) setNote(document.getElementById(card.id), note.ok, note.message);
       connected(true);
     } catch {
       setNote(document.getElementById(card.id), false, link.dataset.unreachable);

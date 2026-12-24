@@ -181,6 +181,8 @@ pub(crate) struct Card {
     pub hash: String,
     /// Nothing left to do here: the card is folded and has a check mark.
     done: bool,
+    /// The status says what went wrong (shown in red).
+    failed: bool,
     /// Said by the script when the card becomes done while the page is open.
     finished: Option<String>,
     /// Heading, status and body.
@@ -201,6 +203,7 @@ impl Card {
             id: card.id(),
             hash: format!("{:x}", h.finish()),
             done,
+            failed: false,
             finished: None,
             summary,
             body,
@@ -217,10 +220,15 @@ impl Card {
         let (class, message) =
             note.map_or(("note", String::new()), |n| (n.class(), escape(&n.message)));
         format!(
-            r#"<section class="card" id="{id}" data-hash="{hash}" data-done="{done}"{finished}><details class="fold"{open}>{summary}<div class="body">{body}</div></details><p class="{class}" role="status">{message}</p></section>"#,
+            r#"<section class="card" id="{id}" data-hash="{hash}" data-done="{done}"{failed}{finished}><details class="fold"{open}>{summary}<div class="body">{body}</div></details><p class="{class}" role="status">{message}</p></section>"#,
             id = self.id,
             hash = self.hash,
             done = u8::from(self.done),
+            failed = if self.failed {
+                r#" data-failed="1""#
+            } else {
+                ""
+            },
             open = if open { " open" } else { "" },
             summary = self.summary,
             body = self.body,
@@ -423,6 +431,7 @@ fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
         ),
     };
     let mut card = Card::new(SetupCard::Trakt, &text.trakt_heading, &status, done, body);
+    card.failed = matches!(trakt, TraktSetup::Failed { .. });
     card.finished = done.then(|| text.trakt_finished.clone());
     card
 }
@@ -693,6 +702,7 @@ mod tests {
         let html = page(&state(failed), None);
         let trakt = card(&html, "trakt");
         assert!(trakt.contains("Trakt refused the Client ID"));
+        assert!(trakt.contains(r#" data-failed="1""#));
         assert!(trakt.contains(r#"value="trakt_client_id""#));
 
         let connected = TraktSetup::Connected {

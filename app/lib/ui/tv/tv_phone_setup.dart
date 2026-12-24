@@ -100,10 +100,13 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   saved: l.phonePageSaved,
   fillIn: l.phonePageFillIn,
   footer: l.phonePageFooter,
-  errorTraktClientId: l.errorTraktClientId,
+  errorTraktClientId: l.phonePageTraktRefused,
   errorOsLogin: l.errorOsLogin,
   errorOsApiKey: l.errorOsApiKey,
   errorNoManifest: l.errorNoManifest,
+  errorAddonAddress: l.phonePageAddonFailed,
+  errorCatalogAddon: l.catalogAddonNotUsed,
+  errorOffline: l.phonePageOffline,
 );
 
 /// Setup from a phone: a QR code for a one-time page on this TV's Wi-Fi
@@ -256,20 +259,15 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
     if (code != null) {
       return _Step(icon: Icons.hourglass_top_rounded, title: code.userCode, big: true, text: l.phoneSetupCodeFilled);
     }
-    return switch (_status?.lastSet) {
-      null => _Step(icon: Icons.phone_android_rounded, title: l.phoneSetupConnected, text: l.phoneSetupContinue),
-      final card => _Step(
-        icon: Icons.check_circle_rounded,
-        color: PhoenixColors.healthyGreen,
-        title: switch (card) {
-          phone.PhoneSetupCard.sources => l.settingsSourcesAddons,
-          phone.PhoneSetupCard.tmdb => 'TMDB',
-          phone.PhoneSetupCard.trakt => 'Trakt',
-          phone.PhoneSetupCard.openSubtitles => 'OpenSubtitles.com',
-        },
-        text: card == phone.PhoneSetupCard.trakt && _traktNotice != null ? _traktNotice! : l.phoneSetupContinue,
-      ),
-    };
+    final last = _status?.lastSet;
+    if (last == null) return _Step(icon: Icons.phone_android_rounded, title: l.phoneSetupConnected);
+    final card = _cardStatus(ref, l, last);
+    return _Step(
+      icon: card.done ? Icons.check_circle_rounded : Icons.phone_android_rounded,
+      color: card.done ? PhoenixColors.healthyGreen : TvColors.textSoft,
+      title: card.name,
+      text: last == phone.PhoneSetupCard.trakt ? _traktNotice ?? card.text : card.text,
+    );
   }
 
   @override
@@ -333,7 +331,7 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
                     ),
                   ],
                   const SizedBox(height: 22),
-                  _AccountStatusRows(traktCode: _expired ? null : _status?.traktCode, traktNotice: _traktNotice),
+                  _AccountStatusRows(traktCode: _expired ? null : _status?.traktCode),
                   const SizedBox(height: 22),
                   SizedBox(
                     width: 360,
@@ -389,7 +387,7 @@ class _Step extends StatelessWidget {
   const _Step({
     required this.icon,
     required this.title,
-    required this.text,
+    this.text,
     this.color = TvColors.textSoft,
     this.big = false,
   });
@@ -397,7 +395,7 @@ class _Step extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
-  final String text;
+  final String? text;
 
   /// A code to read across the room.
   final bool big;
@@ -418,92 +416,98 @@ class _Step extends StatelessWidget {
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.lead, height: 1.4),
-      ),
+      if (text case final text?) ...[
+        const SizedBox(height: 10),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.lead, height: 1.4),
+        ),
+      ],
     ],
   );
 }
 
-/// Everything the phone sets up, as it is on the TV right now.
+/// One of the things the phone sets up, as it is on the TV right now.
+/// [traktCode] waits for the user's approval on Trakt.
+({String name, String text, bool done}) _cardStatus(
+  WidgetRef ref,
+  AppLocalizations l,
+  phone.PhoneSetupCard card, {
+  phone.PhoneSetupTraktCodeItem? traktCode,
+}) {
+  switch (card) {
+    case phone.PhoneSetupCard.sources:
+      final addons = ref.watch(settingsProvider.select((s) => s.streamAddons.length));
+      return (name: l.settingsSourcesAddons, text: l.phoneSetupSourcesCount(addons), done: addons > 0);
+    case phone.PhoneSetupCard.tmdb:
+      final source = ref.watch(settingsProvider.select((s) => s.metadataSource));
+      final own = source == MetadataSourceChoice.tmdbOwnToken && ref.watch(ownTmdbTokenProvider);
+      final problem = metadataSourceProblem(ref, l);
+      final text = switch (source) {
+        MetadataSourceChoice.cinemeta => l.phonePageTmdbCinemeta,
+        _ when own => l.phonePageTmdbOwn,
+        _ => l.phonePageTmdbBuiltIn,
+      };
+      return (name: 'TMDB', text: problem ?? text, done: own && problem == null);
+    case phone.PhoneSetupCard.trakt:
+      final trakt = ref.watch(traktStatusProvider).value;
+      final text = switch (trakt) {
+        null => '…',
+        final t when t.connected => l.connectedAs(t.username ?? ''),
+        _ when traktCode != null => l.phoneSetupTraktCode(traktCode.userCode, shortUrl(traktCode.verificationUrl)),
+        final t when t.configured => l.phoneSetupClientIdSaved,
+        _ => l.phoneSetupNotSetUp,
+      };
+      return (name: 'Trakt', text: text, done: trakt?.connected ?? false);
+    case phone.PhoneSetupCard.openSubtitles:
+      final os = ref.watch(openSubtitlesStatusProvider).value;
+      final text = switch (os) {
+        null => '…',
+        final o when o.signedIn => l.signedInAs(o.username ?? ''),
+        final o when o.configured => l.phoneSetupApiKeyReady,
+        _ => l.phoneSetupNotSetUp,
+      };
+      return (name: 'OpenSubtitles.com', text: text, done: os?.signedIn ?? false);
+  }
+}
+
+/// Every [_cardStatus], one line each.
 class _AccountStatusRows extends ConsumerWidget {
-  const _AccountStatusRows({this.traktCode, this.traktNotice});
+  const _AccountStatusRows({this.traktCode});
 
-  /// The sync after the approval, once connected.
-  final String? traktNotice;
-
-  /// Shown on the Trakt line while the phone page's code waits for approval.
   final phone.PhoneSetupTraktCodeItem? traktCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final trakt = ref.watch(traktStatusProvider).value;
-    final os = ref.watch(openSubtitlesStatusProvider).value;
-    final streamAddons = ref.watch(settingsProvider.select((s) => s.streamAddons.length));
-    final source = ref.watch(settingsProvider.select((s) => s.metadataSource));
-    final ownToken = source == MetadataSourceChoice.tmdbOwnToken && ref.watch(ownTmdbTokenProvider);
-    final tmdbProblem = metadataSourceProblem(ref, l);
-    final tmdbText =
-        tmdbProblem ??
-        switch (source) {
-          MetadataSourceChoice.cinemeta => l.phonePageTmdbCinemeta,
-          _ when ownToken => l.phonePageTmdbOwn,
-          _ => l.phonePageTmdbBuiltIn,
-        };
-    final traktText = switch (trakt) {
-      null => '…',
-      final t when t.connected => traktNotice ?? l.connectedAs(t.username ?? ''),
-      _ when traktCode != null => l.phoneSetupTraktCode(traktCode!.userCode, shortUrl(traktCode!.verificationUrl)),
-      final t when t.configured => l.phoneSetupClientIdSaved,
-      _ => l.phoneSetupNotSetUp,
-    };
-    final osText = switch (os) {
-      null => '…',
-      final o when o.signedIn => l.signedInAs(o.username ?? ''),
-      final o when o.configured => l.phoneSetupApiKeyReady,
-      _ => l.phoneSetupNotSetUp,
-    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
       children: [
-        _StatusLine(
-          name: l.settingsSourcesAddons,
-          text: l.phoneSetupSourcesCount(streamAddons),
-          done: streamAddons > 0,
-        ),
-        const SizedBox(height: 8),
-        _StatusLine(name: 'TMDB', text: tmdbText, done: ownToken && tmdbProblem == null),
-        const SizedBox(height: 8),
-        _StatusLine(name: 'Trakt', text: traktText, done: trakt?.connected ?? false),
-        const SizedBox(height: 8),
-        _StatusLine(name: 'OpenSubtitles.com', text: osText, done: os?.signedIn ?? false),
+        for (final card in phone.PhoneSetupCard.values)
+          _StatusLine(status: _cardStatus(ref, l, card, traktCode: traktCode)),
       ],
     );
   }
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.name, required this.text, required this.done});
+  const _StatusLine({required this.status});
 
-  final String name;
-  final String text;
-  final bool done;
+  final ({String name, String text, bool done}) status;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
       Icon(
-        done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+        status.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
         size: 20,
-        color: done ? PhoenixColors.healthyGreen : PhoenixColors.textMuted,
+        color: status.done ? PhoenixColors.healthyGreen : PhoenixColors.textMuted,
       ),
       const SizedBox(width: 10),
       Text(
-        '$name  ',
+        '${status.name}  ',
         style: const TextStyle(
           color: PhoenixColors.textPrimary,
           fontSize: PhoenixType.bodyLarge,
@@ -512,7 +516,7 @@ class _StatusLine extends StatelessWidget {
       ),
       Flexible(
         child: Text(
-          text,
+          status.text,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.bodyLarge),

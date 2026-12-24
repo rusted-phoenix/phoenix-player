@@ -5342,6 +5342,24 @@ abstract class AppLocalizations {
   /// **'Type or remove the token here'**
   String get tvOwnTokenType;
 
+  /// No description provided for @phonePageTraktRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt doesn\'t know this Client ID. Copy it again from your app on Trakt.'**
+  String get phonePageTraktRefused;
+
+  /// No description provided for @phonePageAddonFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV can\'t open that address. Paste the addon\'s full address, starting with https://.'**
+  String get phonePageAddonFailed;
+
+  /// No description provided for @phonePageOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV can\'t connect. Check its internet connection and try again.'**
+  String get phonePageOffline;
+
   /// No description provided for @phonePageIntro.
   ///
   /// In en, this message translates to:
@@ -5447,7 +5465,7 @@ abstract class AppLocalizations {
   /// No description provided for @phonePageAddAddonHelp.
   ///
   /// In en, this message translates to:
-  /// **'Paste an addon\'s address (its manifest URL). It is added where its manifest says: streams, subtitles or catalog.'**
+  /// **'Paste an addon\'s address (its manifest URL). It is added where its manifest says: streams or subtitles.'**
   String get phonePageAddAddonHelp;
 
   /// No description provided for @phonePageAddonAddress.

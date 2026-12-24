@@ -5861,6 +5861,9 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
         let mut var_errorOsLogin = <String>::sse_decode(deserializer);
         let mut var_errorOsApiKey = <String>::sse_decode(deserializer);
         let mut var_errorNoManifest = <String>::sse_decode(deserializer);
+        let mut var_errorAddonAddress = <String>::sse_decode(deserializer);
+        let mut var_errorCatalogAddon = <String>::sse_decode(deserializer);
+        let mut var_errorOffline = <String>::sse_decode(deserializer);
         return crate::api::phone_setup::PhoneSetupTextItem {
             lang: var_lang,
             title: var_title,
@@ -5926,6 +5929,9 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
             error_os_login: var_errorOsLogin,
             error_os_api_key: var_errorOsApiKey,
             error_no_manifest: var_errorNoManifest,
+            error_addon_address: var_errorAddonAddress,
+            error_catalog_addon: var_errorCatalogAddon,
+            error_offline: var_errorOffline,
         };
     }
 }
@@ -7757,6 +7763,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTextIt
             self.error_os_login.into_into_dart().into_dart(),
             self.error_os_api_key.into_into_dart().into_dart(),
             self.error_no_manifest.into_into_dart().into_dart(),
+            self.error_addon_address.into_into_dart().into_dart(),
+            self.error_catalog_addon.into_into_dart().into_dart(),
+            self.error_offline.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9668,6 +9677,9 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTextItem {
         <String>::sse_encode(self.error_os_login, serializer);
         <String>::sse_encode(self.error_os_api_key, serializer);
         <String>::sse_encode(self.error_no_manifest, serializer);
+        <String>::sse_encode(self.error_addon_address, serializer);
+        <String>::sse_encode(self.error_catalog_addon, serializer);
+        <String>::sse_encode(self.error_offline, serializer);
     }
 }
 

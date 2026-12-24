@@ -184,9 +184,10 @@ void main() {
       ..os = _os(configured: true, signedIn: true, username: 'bunny');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    // The TV syncs at once and says what it added (the step and the Trakt line).
+    // The TV syncs at once and says what it added.
     expect(fake.syncs, 1);
-    expect(find.text('Added 12 movies'), findsNWidgets(2));
+    expect(find.text('Added 12 movies'), findsOneWidget);
+    expect(find.text('Connected as sintel'), findsOneWidget);
     expect(find.text('Signed in as bunny'), findsOneWidget);
 
     // Close stops the page.
@@ -253,6 +254,9 @@ void main() {
         t.tmdbHelp,
         t.tmdbOpen,
         t.closed,
+        t.errorAddonAddress,
+        t.errorCatalogAddon,
+        t.errorOffline,
         t.traktOpenSignIn,
         t.traktAfterHelp,
         t.osApiKeyHelp,

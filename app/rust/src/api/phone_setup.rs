@@ -176,6 +176,12 @@ pub struct PhoneSetupTextItem {
     pub error_os_api_key: String,
     /// Shown when an addon address has no manifest (HTTP 404).
     pub error_no_manifest: String,
+    /// Shown when an addon address isn't one or doesn't answer.
+    pub error_addon_address: String,
+    /// Shown when an addon only has a catalog.
+    pub error_catalog_addon: String,
+    /// Shown when Trakt or OpenSubtitles.com can't be reached.
+    pub error_offline: String,
 }
 
 /// The running page: its address and a QR code for it.
@@ -207,6 +213,9 @@ pub async fn phone_setup_start(
         os_login: text.error_os_login.clone(),
         os_api_key: text.error_os_api_key.clone(),
         no_manifest: text.error_no_manifest.clone(),
+        addon_address: text.error_addon_address.clone(),
+        catalog_addon: text.error_catalog_addon.clone(),
+        offline: text.error_offline.clone(),
     };
     let page = page_text(text);
     set_last(None);
@@ -366,6 +375,9 @@ struct Messages {
     os_login: String,
     os_api_key: String,
     no_manifest: String,
+    addon_address: String,
+    catalog_addon: String,
+    offline: String,
 }
 
 impl Messages {
@@ -388,7 +400,24 @@ impl Messages {
             {
                 self.os_api_key.clone()
             }
-            _ => raw.lines().next().unwrap_or_default().to_owned(),
+            SetupAction::AddAddon(_) if raw.contains("catalog-only addon") => {
+                self.catalog_addon.clone()
+            }
+            SetupAction::AddAddon(_) | SetupAction::ImportSources(_)
+                if raw.contains("invalid addon URL") || raw.contains("network error") =>
+            {
+                self.addon_address.clone()
+            }
+            _ => self.other(&raw),
+        }
+    }
+
+    /// Any other failure: no connection, or the first line of what it says.
+    fn other(&self, raw: &str) -> String {
+        if raw.contains("network error") {
+            self.offline.clone()
+        } else {
+            raw.lines().next().unwrap_or_default().to_owned()
         }
     }
 
@@ -400,7 +429,7 @@ impl Messages {
         {
             self.trakt_client_id.clone()
         } else {
-            raw.lines().next().unwrap_or_default().to_owned()
+            self.other(raw)
         }
     }
 }
@@ -480,18 +509,22 @@ impl SetupHandler for TvSetup {
 
     async fn apply(&self, action: SetupAction) -> Result<Option<String>, String> {
         let m = &self.messages;
-        // `Some`: a message of its own instead of "Saved".
+        // `Some`: a message of its own instead of "Saved"; none after removing
+        // something, which the card shows by itself.
+        let removed = || Some(String::new());
         let result = match action.clone() {
             SetupAction::AddAddon(url) => add_addon_by_url(url).await.map(|()| None),
             SetupAction::ImportSources(input) => import_sources_json(input).await.map(|_| None),
-            SetupAction::RemoveSource { kind, url } => remove_source(kind, &url).map(|()| None),
+            SetupAction::RemoveSource { kind, url } => {
+                remove_source(kind, &url).map(|()| removed())
+            }
             SetupAction::TmdbToken(token) => match use_tmdb_own_token(token).await {
                 Ok(TmdbTokenCheck::Accepted) => Ok(Some(m.tmdb_accepted.clone())),
                 Ok(TmdbTokenCheck::Unchecked) => Ok(Some(m.tmdb_unchecked.clone())),
                 Ok(TmdbTokenCheck::Rejected) => return Err(m.tmdb_token.clone()),
                 Err(e) => Err(e),
             },
-            SetupAction::RemoveTmdbToken => drop_tmdb_own_token().map(|()| None),
+            SetupAction::RemoveTmdbToken => drop_tmdb_own_token().map(|()| removed()),
             SetupAction::TraktClientId(id) => trakt_save_client_id(id).await.map(|_| None),
             SetupAction::OpenSubtitlesApiKey(key) => {
                 opensubtitles_save_api_key(key).await.map(|_| None)
@@ -525,6 +558,9 @@ mod tests {
             os_login: "bad login".into(),
             os_api_key: "bad key".into(),
             no_manifest: "no manifest".into(),
+            addon_address: "bad address".into(),
+            catalog_addon: "only a catalog".into(),
+            offline: "offline".into(),
         }
     }
 
@@ -547,6 +583,21 @@ mod tests {
         );
         assert_eq!(e.trakt_start("Trakt returned HTTP 403: nope"), "bad id");
         assert_eq!(e.trakt_start("network down\nmore"), "network down");
+        assert_eq!(
+            e.trakt_start("Trakt network error: error sending request"),
+            "offline"
+        );
+        for (raw, expected) in [
+            ("invalid source query: invalid addon URL: x", "bad address"),
+            (
+                "sources network error: error sending request for url (http://a.example.test/)",
+                "bad address",
+            ),
+            ("catalog-only addon: metadata comes from", "only a catalog"),
+        ] {
+            let add = SetupAction::AddAddon("a.example.test".into());
+            assert_eq!(e.error(&add, &anyhow!(raw)), expected);
+        }
         let login = SetupAction::OpenSubtitlesLogin {
             username: "u".into(),
             password: "p".into(),

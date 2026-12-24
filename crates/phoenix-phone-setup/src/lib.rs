@@ -313,6 +313,13 @@ impl Note {
     fn class(&self) -> &'static str {
         if self.ok { "note good" } else { "note bad" }
     }
+
+    /// The note, unless it says "Saved" on a card that says it failed: a
+    /// Trakt Client ID can be saved and still be refused.
+    fn unless_failed(self, state: &SetupState) -> Option<Self> {
+        let failed = matches!(state.trakt, TraktSetup::Failed { .. });
+        (!(self.ok && failed && self.card == Some(SetupCard::Trakt))).then_some(self)
+    }
 }
 
 #[derive(Clone)]
@@ -491,6 +498,7 @@ async fn show_page(State(st): State<ServerState>, Path(token): Path<String>) -> 
     st.opened.store(true, Ordering::Relaxed);
     let note = st.note.lock().ok().and_then(|mut n| n.take());
     let state = st.handler.state().await;
+    let note = note.and_then(|n| n.unless_failed(&state));
     let script = format!("/s/{}/app.js", st.token);
     answer(
         "text/html; charset=utf-8",
@@ -543,7 +551,7 @@ async fn submit_form(
         .is_some_and(|v| v.contains("application/json"));
     if from_script {
         let state = st.handler.state().await;
-        return cards_json(&st, &state, Some(&note));
+        return cards_json(&st, &state, note.unless_failed(&state).as_ref());
     }
     if let Ok(mut n) = st.note.lock() {
         *n = Some(note);
@@ -688,25 +696,31 @@ mod tests {
     #[async_trait::async_trait]
     impl SetupHandler for FakeAccounts {
         async fn state(&self) -> SetupState {
-            let has_id = self
+            let client_id = self
                 .applied
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|a| matches!(a, SetupAction::TraktClientId(_)));
+                .rev()
+                .find_map(|a| match a {
+                    SetupAction::TraktClientId(id) => Some(id.clone()),
+                    _ => None,
+                });
             SetupState {
                 sources: SourcesSetup::default(),
                 tmdb: TmdbSetup {
                     status: TmdbStatus::BuiltInToken,
                     has_own_token: false,
                 },
-                trakt: if has_id {
-                    TraktSetup::SignIn {
+                trakt: match client_id.as_deref() {
+                    None => TraktSetup::NeedsClientId,
+                    Some("unknown") => TraktSetup::Failed {
+                        message: "Trakt doesn't know it".into(),
+                    },
+                    Some(_) => TraktSetup::SignIn {
                         verification_url: "https://trakt.example.test/activate".into(),
                         user_code: "5055CC52".into(),
-                    }
-                } else {
-                    TraktSetup::NeedsClientId
+                    },
                 },
                 opensubtitles: OpenSubtitlesSetup {
                     has_api_key: false,
@@ -820,6 +834,29 @@ mod tests {
             let resp = http.get(format!("{wrong}{path}")).send().await.unwrap();
             assert_eq!(resp.status(), 404, "{path}");
         }
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_client_id_is_not_called_saved() {
+        let (server, _, http) = start().await;
+        let form = "action=trakt_client_id&value=unknown";
+        let post = |accept: &'static str| {
+            http.post(server.url())
+                .header("accept", accept)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(form)
+                .send()
+        };
+        let sent = json(post("application/json").await.unwrap()).await;
+        assert!(sent["note"].is_null(), "{}", sent["note"]);
+        let card = sent["cards"][2]["html"].as_str().unwrap();
+        assert!(card.contains("Trakt doesn&#39;t know it") && card.contains("data-failed"));
+        // The same without the script.
+        assert_eq!(post("text/html").await.unwrap().status(), 303);
+        let html = http.get(server.url()).send().await.unwrap();
+        let html = html.text().await.unwrap();
+        assert!(html.contains("Trakt doesn&#39;t know it") && !html.contains(">Saved<"));
         server.stop().await;
     }
 

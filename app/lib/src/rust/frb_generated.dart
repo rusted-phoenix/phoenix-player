@@ -5291,8 +5291,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PhoneSetupTextItem dco_decode_phone_setup_text_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 64)
-      throw Exception('unexpected arr length: expect 64 but see ${arr.length}');
+    if (arr.length != 67)
+      throw Exception('unexpected arr length: expect 67 but see ${arr.length}');
     return PhoneSetupTextItem(
       lang: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -5358,6 +5358,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorOsLogin: dco_decode_String(arr[61]),
       errorOsApiKey: dco_decode_String(arr[62]),
       errorNoManifest: dco_decode_String(arr[63]),
+      errorAddonAddress: dco_decode_String(arr[64]),
+      errorCatalogAddon: dco_decode_String(arr[65]),
+      errorOffline: dco_decode_String(arr[66]),
     );
   }
 
@@ -7269,6 +7272,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_errorOsLogin = sse_decode_String(deserializer);
     var var_errorOsApiKey = sse_decode_String(deserializer);
     var var_errorNoManifest = sse_decode_String(deserializer);
+    var var_errorAddonAddress = sse_decode_String(deserializer);
+    var var_errorCatalogAddon = sse_decode_String(deserializer);
+    var var_errorOffline = sse_decode_String(deserializer);
     return PhoneSetupTextItem(
       lang: var_lang,
       title: var_title,
@@ -7334,6 +7340,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       errorOsLogin: var_errorOsLogin,
       errorOsApiKey: var_errorOsApiKey,
       errorNoManifest: var_errorNoManifest,
+      errorAddonAddress: var_errorAddonAddress,
+      errorCatalogAddon: var_errorCatalogAddon,
+      errorOffline: var_errorOffline,
     );
   }
 
@@ -9312,6 +9321,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.errorOsLogin, serializer);
     sse_encode_String(self.errorOsApiKey, serializer);
     sse_encode_String(self.errorNoManifest, serializer);
+    sse_encode_String(self.errorAddonAddress, serializer);
+    sse_encode_String(self.errorCatalogAddon, serializer);
+    sse_encode_String(self.errorOffline, serializer);
   }
 
   @protected

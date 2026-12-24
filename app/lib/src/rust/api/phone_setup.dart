@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `error`, `note_change`, `page_text`, `set_last`, `tmdb_status`, `trakt_approved`, `trakt_start`
+// These functions are ignored because they are not marked as `pub`: `error`, `note_change`, `other`, `page_text`, `set_last`, `tmdb_status`, `trakt_approved`, `trakt_start`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Messages`, `TvSetup`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `state`
 
@@ -208,6 +208,15 @@ class PhoneSetupTextItem {
   /// Shown when an addon address has no manifest (HTTP 404).
   final String errorNoManifest;
 
+  /// Shown when an addon address isn't one or doesn't answer.
+  final String errorAddonAddress;
+
+  /// Shown when an addon only has a catalog.
+  final String errorCatalogAddon;
+
+  /// Shown when Trakt or OpenSubtitles.com can't be reached.
+  final String errorOffline;
+
   const PhoneSetupTextItem({
     required this.lang,
     required this.title,
@@ -273,6 +282,9 @@ class PhoneSetupTextItem {
     required this.errorOsLogin,
     required this.errorOsApiKey,
     required this.errorNoManifest,
+    required this.errorAddonAddress,
+    required this.errorCatalogAddon,
+    required this.errorOffline,
   });
 
   @override
@@ -340,7 +352,10 @@ class PhoneSetupTextItem {
       errorTraktClientId.hashCode ^
       errorOsLogin.hashCode ^
       errorOsApiKey.hashCode ^
-      errorNoManifest.hashCode;
+      errorNoManifest.hashCode ^
+      errorAddonAddress.hashCode ^
+      errorCatalogAddon.hashCode ^
+      errorOffline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -410,7 +425,10 @@ class PhoneSetupTextItem {
           errorTraktClientId == other.errorTraktClientId &&
           errorOsLogin == other.errorOsLogin &&
           errorOsApiKey == other.errorOsApiKey &&
-          errorNoManifest == other.errorNoManifest;
+          errorNoManifest == other.errorNoManifest &&
+          errorAddonAddress == other.errorAddonAddress &&
+          errorCatalogAddon == other.errorCatalogAddon &&
+          errorOffline == other.errorOffline;
 }
 
 /// The Trakt code waiting for approval, shown on the TV too.
