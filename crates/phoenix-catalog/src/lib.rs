@@ -19,6 +19,7 @@ mod concepts;
 mod discover;
 mod facts;
 pub mod matching;
+mod net;
 pub mod new_episodes;
 pub mod plot;
 mod similar;
@@ -410,14 +411,7 @@ impl CatalogClient {
             Some(url) => normalize_stremio_base_url(url)?,
             None => DEFAULT_CATALOG_BASE.to_owned(),
         };
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("PhoenixPlayer/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(20))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .tcp_nodelay(true)
-            .gzip(true)
-            .build()?;
+        let http = net::client_builder().build()?;
         let facets = Arc::new(wikidata::FacetStore::new(
             disk_cache_dir.as_deref(),
             bundle::Bundle::get(),
@@ -1128,9 +1122,18 @@ impl CatalogClient {
     }
 
     /// The collection a movie belongs to, with all its parts (TMDB only;
-    /// `None` in Legacy mode, for a movie without one, or when TMDB fails).
-    pub async fn movie_collection(&self, imdb_id: &str) -> Option<MovieCollection> {
-        self.active_tmdb()?.movie_collection(imdb_id).await
+    /// `None` in Legacy mode and for a movie without one).
+    pub async fn movie_collection(
+        &self,
+        imdb_id: &str,
+    ) -> Result<Option<MovieCollection>, CatalogError> {
+        let Some(t) = self.active_tmdb() else {
+            return Ok(None);
+        };
+        match t.movie_collection(imdb_id).await {
+            Err(CatalogError::NotFound) => Ok(None),
+            other => other,
+        }
     }
 
     /// Home "Hidden gems" (TMDB only; empty in Legacy mode). Titles in

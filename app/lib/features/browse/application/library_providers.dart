@@ -449,37 +449,39 @@ final _watchedSignatureProvider = Provider<String>((ref) {
   return watched.join(',');
 });
 
+/// The rows of an open title page try again three times after a failure: the
+/// first request after the device slept can be lost with its connection, and
+/// the row would stay away for as long as the page is open.
+Duration? titleRowRetry(int retryCount, Object error) =>
+    retryCount < 3 ? Duration(seconds: const [2, 5, 10][retryCount]) : null;
+
 /// "More Like This" movies for a movie's IMDb id, ranked in Rust by genre
 /// overlap, shared themes (Wikidata), director, cast, franchise, year and
-/// rating (`phoenix-catalog` `similar.rs`), without watched titles. Empty on
-/// failure so the rail simply hides.
+/// rating (`phoenix-catalog` `similar.rs`), without watched titles. After a
+/// failure it tries again ([titleRowRetry]); until then the rail is hidden.
 final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>, String>(
+  retry: titleRowRetry,
   (ref, imdbId) async {
-    ref.cacheFor(const Duration(seconds: 10));
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
     ref.watch(recommendationPreferencesRevisionProvider);
-    try {
-      return await catalog.similarMovies(imdbId: imdbId);
-    } catch (_) {
-      return const [];
-    }
+    final movies = await catalog.similarMovies(imdbId: imdbId);
+    if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
+    return movies;
   },
 );
 
 /// TMDB: the collection a movie belongs to ("Dune" with its films in release
-/// order, the movie itself included). `null` in Legacy mode, for a movie
-/// without one, or on failure, so the row simply hides.
+/// order, the movie itself included). `null` in Legacy mode and for a movie
+/// without one. A failure is tried again ([titleRowRetry]) and never kept.
 final movieCollectionProvider = FutureProvider.autoDispose.family<MovieCollectionItem?, String>(
+  retry: titleRowRetry,
   (ref, imdbId) async {
-    ref.cacheFor(const Duration(minutes: 5));
     if (!ref.watch(usesTmdbProvider)) return null;
-    try {
-      return await catalog.movieCollection(imdbId: imdbId);
-    } catch (_) {
-      return null;
-    }
+    final collection = await catalog.movieCollection(imdbId: imdbId);
+    if (ref.mounted) ref.cacheFor(const Duration(minutes: 5));
+    return collection;
   },
 );
 
@@ -497,19 +499,17 @@ List<MovieItem> similarBesides(List<MovieItem> similar, List<MovieItem> collecti
 }
 
 /// "More Like This" shows for a show's IMDb id (same ranking; creators in place
-/// of directors). Empty on failure so the rail simply hides.
+/// of directors, same retries).
 final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, String>(
+  retry: titleRowRetry,
   (ref, imdbId) async {
-    ref.cacheFor(const Duration(seconds: 10));
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
     ref.watch(recommendationPreferencesRevisionProvider);
-    try {
-      return await catalog.similarShows(imdbId: imdbId);
-    } catch (_) {
-      return const [];
-    }
+    final shows = await catalog.similarShows(imdbId: imdbId);
+    if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
+    return shows;
   },
 );
 

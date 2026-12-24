@@ -517,7 +517,7 @@ pub(crate) async fn fetch_cached_request(
     url: &str,
     ttl: Duration,
     timeout: Option<Duration>,
-    make: impl FnOnce() -> reqwest::RequestBuilder,
+    make: impl Fn() -> reqwest::RequestBuilder,
 ) -> Result<Arc<[u8]>, CatalogError> {
     cache
         .get_or_fetch_with_ttl(key, ttl, || request_bytes(cooldown, url, timeout, make))
@@ -568,11 +568,12 @@ fn lean_list(body: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Sends the request `make` builds, unless `url`'s host asked for a pause.
-async fn request_bytes(
+/// When the connection is lost before the time is up, it is sent once more.
+pub(crate) async fn request_bytes(
     cooldown: &HostCooldown,
     url: &str,
     timeout: Option<Duration>,
-    make: impl FnOnce() -> reqwest::RequestBuilder,
+    make: impl Fn() -> reqwest::RequestBuilder,
 ) -> Result<Arc<[u8]>, CatalogError> {
     let host = HostCooldown::host_key(url);
     if let Some(ref h) = host
@@ -582,13 +583,31 @@ async fn request_bytes(
             "{h}: rate-limited (cooldown {rem}s)"
         )));
     }
+    let started = tokio::time::Instant::now();
+    match send_once(cooldown, host.as_deref(), timeout, &make).await {
+        Err(CatalogError::Http(e))
+            if crate::net::connection_lost(&e)
+                && started.elapsed() < timeout.unwrap_or(crate::net::REQUEST_TIMEOUT) =>
+        {
+            send_once(cooldown, host.as_deref(), timeout, &make).await
+        }
+        other => other,
+    }
+}
+
+async fn send_once(
+    cooldown: &HostCooldown,
+    host: Option<&str>,
+    timeout: Option<Duration>,
+    make: &impl Fn() -> reqwest::RequestBuilder,
+) -> Result<Arc<[u8]>, CatalogError> {
     let mut req = make();
     if let Some(t) = timeout {
         req = req.timeout(t);
     }
     let resp = req.send().await?;
     let status = resp.status();
-    if let Some(ref h) = host {
+    if let Some(h) = host {
         let retry_after = resp
             .headers()
             .get(reqwest::header::RETRY_AFTER)
@@ -1220,7 +1239,12 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
             // themes can be reconsidered together. Never promote one to 30 min.
             pool.pending &= complete;
             let pool = Arc::new(pool);
-            if !ctx.local_only && !pool.entries.is_empty() {
+            // Every film shares its genre with some other, so nothing at all
+            // means the catalog didn't answer.
+            if !ctx.local_only && pool.entries.is_empty() {
+                return Err(CatalogError::Upstream("no similar title arrived".into()));
+            }
+            if !ctx.local_only {
                 ctx.pools.put(
                     key,
                     Arc::clone(&pool),

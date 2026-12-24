@@ -6,7 +6,7 @@ use super::types::{
     SourceItem, SourceResultsItem, StudioItem,
 };
 use anyhow::Result;
-use phoenix_catalog::{ListQuery, Section};
+use phoenix_catalog::{CatalogError, ListQuery, Section};
 use phoenix_core::ContentKind;
 use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
 use std::collections::HashSet;
@@ -247,10 +247,19 @@ pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
     run(async move {
         let movies = catalog
             .similar_movies_for(&imdb_id, &exclude, SIMILAR_LIMIT, &prefs)
-            .await?;
-        Ok(movies.into_iter().map(MovieItem::from).collect())
+            .await;
+        Ok(known(movies)?.into_iter().map(MovieItem::from).collect())
     })
     .await
+}
+
+/// A title the catalog doesn't know has no similar ones; that is an answer,
+/// not a failure to try again.
+fn known<T>(similar: Result<Vec<T>, CatalogError>) -> Result<Vec<T>, CatalogError> {
+    match similar {
+        Err(CatalogError::NotFound) => Ok(Vec::new()),
+        other => other,
+    }
 }
 
 /// "More Like This" shows for a show, best match first (genres, themes,
@@ -273,8 +282,8 @@ pub async fn similar_shows(imdb_id: String) -> Result<Vec<ShowItem>> {
     run(async move {
         let shows = catalog
             .similar_shows_for(&imdb_id, &exclude, SIMILAR_LIMIT, &prefs)
-            .await?;
-        Ok(shows.into_iter().map(ShowItem::from).collect())
+            .await;
+        Ok(known(shows)?.into_iter().map(ShowItem::from).collect())
     })
     .await
 }
@@ -314,7 +323,7 @@ pub async fn list_years(movies: bool) -> Result<Vec<String>> {
 /// mode, for a movie without one, or when TMDB fails.
 pub async fn movie_collection(imdb_id: String) -> Result<Option<MovieCollectionItem>> {
     let catalog = state()?.catalog.clone();
-    let found = run(async move { Ok(catalog.movie_collection(&imdb_id).await) }).await?;
+    let found = run(async move { Ok(catalog.movie_collection(&imdb_id).await?) }).await?;
     Ok(found.map(|c| MovieCollectionItem {
         name: c.name,
         movies: c.movies.into_iter().map(MovieItem::from).collect(),

@@ -2,7 +2,7 @@
 //! Dune: Part Three, in release order. TMDB only.
 
 use super::{Details, STABLE_TTL, TmdbProvider, map};
-use crate::MovieCollection;
+use crate::{CatalogError, MovieCollection};
 use phoenix_tmdb::{Collection, Kind, ListItem, urls};
 use std::sync::Arc;
 
@@ -19,17 +19,17 @@ fn collection_name(name: &str) -> String {
 impl TmdbProvider {
     /// The collection `imdb` belongs to with all its parts (the movie itself
     /// included) in release order, undated parts last; `None` when it has
-    /// none, or only itself, or TMDB fails.
-    pub(crate) async fn movie_collection(self: &Arc<Self>, imdb: &str) -> Option<MovieCollection> {
-        let id = self.tmdb_id(Kind::Movie, imdb.trim()).await.ok()?;
-        let Details::Movie(d) = self.details(Kind::Movie, id).await.ok()? else {
-            return None;
+    /// none, or only itself.
+    pub(crate) async fn movie_collection(
+        self: &Arc<Self>,
+        imdb: &str,
+    ) -> Result<Option<MovieCollection>, CatalogError> {
+        let id = self.tmdb_id(Kind::Movie, imdb.trim()).await?;
+        let d = self.movie_details(id).await?;
+        let Some(c) = d.belongs_to_collection.as_ref().filter(|c| c.id > 0) else {
+            return Ok(None);
         };
-        let c = d.belongs_to_collection.as_ref().filter(|c| c.id > 0)?;
-        let collection = self
-            .get_json::<Collection>(&urls::collection(c.id), STABLE_TTL)
-            .await
-            .ok()?;
+        let collection: Collection = self.get_json(&urls::collection(c.id), STABLE_TTL).await?;
         let mut parts: Vec<ListItem> = collection.parts;
         parts.sort_by(|a, b| {
             let date = |p: &ListItem| p.release_date.clone().filter(|d| !d.is_empty());
@@ -40,7 +40,11 @@ impl TmdbProvider {
                 (None, None) => a.id.cmp(&b.id),
             }
         });
-        let (details, _) = self.hydrate(&map::row_ids(&parts, Kind::Movie), None).await;
+        let ids = map::row_ids(&parts, Kind::Movie);
+        let (details, _) = self.hydrate(&ids, None).await;
+        if details.is_empty() && !ids.is_empty() {
+            return Err(CatalogError::Upstream("no film of the collection".into()));
+        }
         let movies: Vec<_> = details
             .iter()
             .filter_map(|d| match d {
@@ -48,10 +52,10 @@ impl TmdbProvider {
                 Details::Tv(_) => None,
             })
             .collect();
-        (movies.len() >= 2).then(|| MovieCollection {
+        Ok((movies.len() >= 2).then(|| MovieCollection {
             name: collection_name(&collection.name),
             movies,
-        })
+        }))
     }
 }
 
@@ -117,7 +121,7 @@ mod tests {
             ),
         ])
         .await;
-        let c = p.movie_collection("tt0000002").await.unwrap();
+        let c = p.movie_collection("tt0000002").await.unwrap().unwrap();
         assert_eq!(c.name, "Dune");
         let ids: Vec<&str> = c.movies.iter().map(|m| m.imdb_id.as_str()).collect();
         assert_eq!(ids, ["tt0000001", "tt0000002", "tt0000003", "tt0000004"]);
@@ -139,7 +143,28 @@ mod tests {
             ),
         ])
         .await;
-        assert!(p.movie_collection("tt0000001").await.is_none());
-        assert!(p.movie_collection("tt0000005").await.is_none());
+        assert!(p.movie_collection("tt0000001").await.unwrap().is_none());
+        assert!(p.movie_collection("tt0000005").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_lookup_is_not_the_same_as_no_collection() {
+        let dune = r#","belongs_to_collection":{"id":10,"name":"Dune Collection"}"#;
+        let list = r#"{"id":10,"name":"Dune Collection","parts":[
+            {"id":2,"release_date":"2024-02-27"},{"id":3,"release_date":"2026-12-16"}]}"#;
+        let mut routes = vec![
+            find(1),
+            ("/3/movie/1?".into(), 200, film(1, "2021-09-15", dune)),
+            ("/3/collection/10".into(), 500, String::new()),
+        ];
+        let p = provider(routes.clone()).await;
+        assert!(p.movie_collection("tt0000001").await.is_err());
+
+        // The list arrives, its films don't.
+        routes[2] = ("/3/collection/10".into(), 200, list.into());
+        routes.push(("/3/movie/2?".into(), 500, String::new()));
+        routes.push(("/3/movie/3?".into(), 500, String::new()));
+        let p = provider(routes).await;
+        assert!(p.movie_collection("tt0000001").await.is_err());
     }
 }

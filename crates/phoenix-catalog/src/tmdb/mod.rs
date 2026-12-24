@@ -159,7 +159,7 @@ impl TmdbProvider {
                 DISK_FILES,
                 DISK_BYTES,
             )),
-            cooldown: Arc::new(HostCooldown::default()),
+            cooldown: Arc::new(HostCooldown::per_second()),
             rejected: AtomicBool::new(false),
             ids: Mutex::new(HashMap::new()),
             library_ids: Mutex::new(HashMap::new()),
@@ -713,6 +713,31 @@ mod tests {
             p.audience_candidates = true;
         }
         (Arc::new(p), canned)
+    }
+
+    #[tokio::test]
+    async fn more_like_this_without_any_answer_is_a_failure_not_an_empty_row() {
+        let (p, _) = provider(vec![
+            (
+                "/3/find/tt1727587",
+                200,
+                r#"{"movie_results":[{"id":45745}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/45745", 200, MOVIE),
+            ("/3/", 500, ""),
+        ])
+        .await;
+        let r = p
+            .similar(
+                ContentKind::Movie,
+                "tt1727587",
+                &HashSet::new(),
+                10,
+                Some(&crate::SimilarPreferences::default()),
+                &p.movie_pools,
+            )
+            .await;
+        assert!(r.is_err(), "{r:?}");
     }
 
     #[tokio::test]

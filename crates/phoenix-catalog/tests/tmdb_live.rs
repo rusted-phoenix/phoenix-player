@@ -154,7 +154,7 @@ async fn tmdb_home_rows_live() {
         taste("tt7660850", Show, 200),
     ];
     let t = std::time::Instant::now();
-    let dune = client.movie_collection("tt15239678").await;
+    let dune = client.movie_collection("tt15239678").await.unwrap();
     println!("\nDune: Part Two's collection ({:?}):", t.elapsed());
     let Some(dune) = dune else {
         panic!("Dune: Part Two has a collection")
@@ -167,7 +167,13 @@ async fn tmdb_home_rows_live() {
     let ids: Vec<&str> = dune.movies.iter().map(|m| m.imdb_id.as_str()).collect();
     assert_eq!(&ids[..2], ["tt1160419", "tt15239678"], "release order");
     // A film without a collection.
-    assert!(client.movie_collection("tt6710474").await.is_none());
+    assert!(
+        client
+            .movie_collection("tt6710474")
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let t = std::time::Instant::now();
     let gems = client.hidden_gems(&history, &none, now, 20).await;

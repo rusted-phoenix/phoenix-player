@@ -303,6 +303,10 @@ impl OpenSubtitlesV3Provider {
             .connect_timeout(Duration::from_secs(6))
             .timeout(Duration::from_secs(15))
             .pool_idle_timeout(Duration::from_secs(60))
+            // Notices a connection that died while the device slept.
+            .http2_keep_alive_interval(Duration::from_secs(5))
+            .http2_keep_alive_timeout(Duration::from_secs(5))
+            .http2_keep_alive_while_idle(true)
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;

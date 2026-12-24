@@ -553,7 +553,12 @@ impl TmdbProvider {
                     .build_pool::<T>(kind, imdb.trim(), exclude, local_only)
                     .await?;
                 let pool = Arc::new(pool);
-                if !local_only && !pool.entries.is_empty() {
+                // Every film shares its genre with some other, so nothing at
+                // all means TMDB didn't answer.
+                if !local_only && pool.entries.is_empty() {
+                    return Err(CatalogError::Upstream("no similar title arrived".into()));
+                }
+                if !local_only {
                     pools.put(
                         key,
                         Arc::clone(&pool),

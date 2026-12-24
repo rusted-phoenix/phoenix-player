@@ -430,6 +430,8 @@ impl ResponseCache {
 /// Default cooldown when an upstream returns `429`, `403`, or `503` without a
 /// `Retry-After` header (3 minutes).
 const DEFAULT_COOLDOWN_SECS: u64 = 180;
+/// The same after `429` from an API with a limit per second.
+const PER_SECOND_COOLDOWN_SECS: u64 = 5;
 /// Lower bound for `Retry-After` clamping (30 seconds).
 const MIN_COOLDOWN_SECS: u64 = 30;
 /// Upper bound for `Retry-After` clamping (10 minutes).
@@ -439,9 +441,19 @@ const MAX_COOLDOWN_SECS: u64 = 600;
 #[derive(Debug, Default)]
 pub(crate) struct HostCooldown {
     until: Mutex<HashMap<String, Instant>>,
+    per_second: bool,
 }
 
 impl HostCooldown {
+    /// For an API that limits requests per second: after `429` it is asked
+    /// again within seconds, not minutes.
+    pub(crate) fn per_second() -> Self {
+        Self {
+            per_second: true,
+            ..Self::default()
+        }
+    }
+
     /// Extracts a lowercase host key from an HTTP(S) URL.
     pub(crate) fn host_key(url: &str) -> Option<String> {
         url::Url::parse(url)
@@ -478,11 +490,15 @@ impl HostCooldown {
         ) {
             return None;
         }
+        let brief = self.per_second && status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+        let (default, min) = if brief {
+            (PER_SECOND_COOLDOWN_SECS, 1)
+        } else {
+            (DEFAULT_COOLDOWN_SECS, MIN_COOLDOWN_SECS)
+        };
         let secs = retry_after
             .and_then(|s| s.trim().parse::<u64>().ok())
-            .map_or(DEFAULT_COOLDOWN_SECS, |s| {
-                s.clamp(MIN_COOLDOWN_SECS, MAX_COOLDOWN_SECS)
-            });
+            .map_or(default, |s| s.clamp(min, MAX_COOLDOWN_SECS));
         let dur = Duration::from_secs(secs);
         if let Ok(mut g) = self.until.lock() {
             g.insert(host.to_ascii_lowercase(), Instant::now() + dur);
@@ -740,5 +756,20 @@ mod tests {
 
         cd.clear();
         assert!(cd.remaining_secs("example.test").is_none());
+    }
+
+    #[test]
+    fn too_many_requests_pause_a_per_second_limit_only_briefly() {
+        let cd = HostCooldown::per_second();
+        let too_many = reqwest::StatusCode::TOO_MANY_REQUESTS;
+        let pause = |after| cd.record_http_status("api.example.test", too_many, after);
+        assert_eq!(pause(None), Some(Duration::from_secs(5)));
+        assert_eq!(pause(Some("1")), Some(Duration::from_secs(1)));
+        assert_eq!(pause(Some("120")), Some(Duration::from_secs(120)));
+        // Being blocked or down is no matter of seconds.
+        assert_eq!(
+            cd.record_http_status("api.example.test", reqwest::StatusCode::FORBIDDEN, None),
+            Some(Duration::from_secs(DEFAULT_COOLDOWN_SECS))
+        );
     }
 }

@@ -2340,6 +2340,8 @@ dependencies = [
 name = "phoenix-catalog"
 version = "1.0.0"
 dependencies = [
+ "h2",
+ "http",
  "phoenix-core",
  "phoenix-tmdb",
  "reqwest 0.12.28",
