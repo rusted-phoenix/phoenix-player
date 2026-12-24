@@ -88,6 +88,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: '$locale');
+      // "Both lines" must look like two lines.
+      for (final uri in traktRedirectUris) {
+        expect(tester.getSize(find.text(uri)).height, lessThan(24), reason: '$locale: $uri');
+      }
       // Trakt's site is in English: its button names stay as they are there.
       for (final name in ['Connect GitHub', 'Create app', 'Redirect URIs', 'Client ID']) {
         expect(find.textContaining(name), findsWidgets, reason: '$locale: $name');

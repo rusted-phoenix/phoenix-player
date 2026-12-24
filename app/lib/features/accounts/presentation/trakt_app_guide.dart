@@ -77,12 +77,17 @@ class _TraktAppGuideState extends State<TraktAppGuide> {
             spacing: 4,
             children: [
               for (final uri in traktRedirectUris)
-                SelectableText(
-                  uri,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontFamily: 'monospace',
+                // Smaller rather than broken: "both lines" has to look like two.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    uri,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.small,
+                      fontFamily: 'monospace',
+                    ),
                   ),
                 ),
               const SizedBox(height: 4),

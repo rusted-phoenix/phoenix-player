@@ -56,5 +56,5 @@ h3{font-size:14px;font-weight:600;color:var(--soft);margin:14px 0 4px}
 .steps li::marker{color:var(--soft);font-weight:600}
 .steps li>.button,.steps li>.copy{margin:10px 0 0}
 .steps label{color:var(--text);font-size:16px}
-.lines{margin:10px 0 0;padding:12px 13px;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--field);border:1px solid #3a3e4c;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
+.lines{margin:10px 0 0;padding:12px 10px;font:clamp(10px,3vw,14px)/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--field);border:1px solid #3a3e4c;border-radius:12px;white-space:pre;overflow-x:auto;-webkit-user-select:all;user-select:all}
 @media (prefers-reduced-motion:reduce){.link::before{animation:none}}

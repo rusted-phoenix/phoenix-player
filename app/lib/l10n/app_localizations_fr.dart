@@ -1733,18 +1733,18 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get traktGuideAccount =>
-      'Ouvrez Trakt, connectez-vous en haut à droite et choisissez « Connect GitHub ». Pas de compte GitHub ? Créez-en d’abord un gratuit.';
+      'Ouvrez Trakt, connectez-vous en haut à droite et choisissez « Connect GitHub ». Pas de compte GitHub ? Créez-en d’abord un gratuit.';
 
   @override
   String get traktGuideOpen => 'Ouvrir Trakt';
 
   @override
   String get traktGuideCreate =>
-      'Choisissez « Create app ». N’importe quel nom convient.';
+      'Choisissez « Create app ». N’importe quel nom convient.';
 
   @override
   String get traktGuideRedirects =>
-      'Collez les deux lignes dans « Redirect URIs », puis créez l’app.';
+      'Collez les deux lignes dans « Redirect URIs », puis créez l’app.';
 
   @override
   String get traktGuideCopy => 'Copier les deux lignes';
@@ -1758,7 +1758,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get traktGuideReuse =>
-      'Vous en avez déjà une d’un autre appareil ? Utilisez le même Client ID et vérifiez que les deux lignes figurent dans ses Redirect URIs.';
+      'Vous en avez déjà une d’un autre appareil ? Utilisez le même Client ID et vérifiez que les deux lignes figurent dans ses Redirect URIs.';
 
   @override
   String get traktGuideUnused =>
@@ -1766,7 +1766,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String traktConnectHelp(String edit) {
-    return 'Trakt affiche une erreur ? Annulez, choisissez « $edit » et reprenez les étapes.';
+    return 'Trakt affiche une erreur ? Annulez, choisissez « $edit » et reprenez les étapes.';
   }
 
   @override
