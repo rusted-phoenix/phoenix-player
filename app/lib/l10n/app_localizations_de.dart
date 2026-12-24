@@ -1680,11 +1680,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String copiedRedirectUri(String uri) {
-    return 'Weiterleitungs-URI kopiert: $uri';
-  }
-
-  @override
   String get statusChecking => 'Wird geprüft…';
 
   @override
@@ -1721,15 +1716,45 @@ class AppLocalizationsDe extends AppLocalizations {
   String get editClientId => 'Client-ID bearbeiten';
 
   @override
-  String traktSetupHint(String uri, String store) {
-    return 'Trakt braucht eine eigene kostenlose App: Leg sie bei Trakt an, trage $uri als Redirect URI ein und füge dann unten ihre Client-ID ein. Ein Client Secret ist nicht nötig. Sicher gespeichert in $store.';
+  String get traktGuideIntro =>
+      'Trakt braucht eine eigene kostenlose App. Du legst sie einmal an und nutzt sie auf allen deinen Geräten.';
+
+  @override
+  String get traktGuideAccount =>
+      'Öffne Trakt, melde dich oben rechts an und wähle „Connect GitHub“. Kein GitHub-Konto? Leg zuerst ein kostenloses an.';
+
+  @override
+  String get traktGuideOpen => 'Trakt öffnen';
+
+  @override
+  String get traktGuideCreate => 'Wähle „Create app“. Der Name ist egal.';
+
+  @override
+  String get traktGuideRedirects =>
+      'Füge beide Zeilen bei „Redirect URIs“ ein und erstelle die App.';
+
+  @override
+  String get traktGuideCopy => 'Beide Zeilen kopieren';
+
+  @override
+  String get traktGuideCopied => 'Kopiert';
+
+  @override
+  String get traktGuideClientId =>
+      'Kopiere die Client ID der App und füge sie hier ein';
+
+  @override
+  String get traktGuideReuse =>
+      'Schon eine App von einem anderen Gerät? Nimm dieselbe Client ID und prüfe, ob beide Zeilen in ihren Redirect URIs stehen.';
+
+  @override
+  String get traktGuideUnused =>
+      'Trakt löscht Apps, die 30 Tage lang niemand nutzt. Dann legst du hier einfach eine neue an.';
+
+  @override
+  String traktConnectHelp(String edit) {
+    return 'Zeigt Trakt einen Fehler? Brich ab, wähle „$edit“ und geh die Schritte noch einmal durch.';
   }
-
-  @override
-  String get createTraktApp => 'Trakt-App anlegen';
-
-  @override
-  String get copyRedirectUri => 'Weiterleitungs-URI kopieren';
 
   @override
   String get clientId => 'Client-ID';

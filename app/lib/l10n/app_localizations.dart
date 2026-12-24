@@ -2822,12 +2822,6 @@ abstract class AppLocalizations {
   /// **'Disconnect failed: {error}'**
   String disconnectFailed(String error);
 
-  /// No description provided for @copiedRedirectUri.
-  ///
-  /// In en, this message translates to:
-  /// **'Copied redirect URI: {uri}'**
-  String copiedRedirectUri(String uri);
-
   /// No description provided for @statusChecking.
   ///
   /// In en, this message translates to:
@@ -2894,23 +2888,71 @@ abstract class AppLocalizations {
   /// **'Edit Client ID'**
   String get editClientId;
 
-  /// No description provided for @traktSetupHint.
+  /// No description provided for @traktGuideIntro.
   ///
   /// In en, this message translates to:
-  /// **'Trakt needs a free app of your own: create one on Trakt, set its redirect URI to {uri}, then paste its Client ID below. No Client Secret is needed. Saved securely in {store}.'**
-  String traktSetupHint(String uri, String store);
+  /// **'Trakt needs a free app of your own. You make it once and use it on all your devices.'**
+  String get traktGuideIntro;
 
-  /// No description provided for @createTraktApp.
+  /// No description provided for @traktGuideAccount.
   ///
   /// In en, this message translates to:
-  /// **'Create Trakt app'**
-  String get createTraktApp;
+  /// **'Open Trakt, sign in at the top right and choose “Connect GitHub”. No GitHub account? Create a free one first.'**
+  String get traktGuideAccount;
 
-  /// No description provided for @copyRedirectUri.
+  /// No description provided for @traktGuideOpen.
   ///
   /// In en, this message translates to:
-  /// **'Copy redirect URI'**
-  String get copyRedirectUri;
+  /// **'Open Trakt'**
+  String get traktGuideOpen;
+
+  /// No description provided for @traktGuideCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose “Create app”. Any name works.'**
+  String get traktGuideCreate;
+
+  /// No description provided for @traktGuideRedirects.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste both lines into “Redirect URIs” and create the app.'**
+  String get traktGuideRedirects;
+
+  /// No description provided for @traktGuideCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy both lines'**
+  String get traktGuideCopy;
+
+  /// No description provided for @traktGuideCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get traktGuideCopied;
+
+  /// No description provided for @traktGuideClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the app\'s Client ID and paste it here'**
+  String get traktGuideClientId;
+
+  /// No description provided for @traktGuideReuse.
+  ///
+  /// In en, this message translates to:
+  /// **'Already have one from another device? Use the same Client ID, and check that both lines are in the app\'s Redirect URIs.'**
+  String get traktGuideReuse;
+
+  /// No description provided for @traktGuideUnused.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt deletes apps nobody uses for 30 days. If that happens, make a new one here.'**
+  String get traktGuideUnused;
+
+  /// No description provided for @traktConnectHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Does Trakt show an error? Cancel, choose “{edit}” and go through the steps again.'**
+  String traktConnectHelp(String edit);
 
   /// No description provided for @clientId.
   ///

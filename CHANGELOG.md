@@ -10,6 +10,7 @@ also its release notes on GitHub.
 ### Added
 
 - TV: paste your own TMDB token on your phone. The TV checks it and starts using it.
+- Connecting Trakt now comes with step-by-step instructions, and one button copies everything Trakt's form needs. The same Client ID works on your computer, phone and TV.
 - Tune your picks in **Settings → Recommendations** on desktop, phone and Android TV. Adjust how much themes, genres, directors, creators, cast, era, ratings and recent viewing matter. Choose how much movies influence series picks and vice versa, or steer your picks toward lesser-known or popular titles.
 - Pin up to eight movies and eight series to give them more influence, or ignore titles you watched for someone else. Preview new and moved picks before applying changes. You can restore the defaults at any time.
 - **New episodes** on Home shows what to watch next when a new episode airs. It follows your favorite series and shows you watched in the past three months, including season premieres for favorites you haven't started. Series pages show the next air date and let you hide a show from this row.

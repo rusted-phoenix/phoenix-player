@@ -1671,11 +1671,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String copiedRedirectUri(String uri) {
-    return 'Copied redirect URI: $uri';
-  }
-
-  @override
   String get statusChecking => 'Checking…';
 
   @override
@@ -1712,15 +1707,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editClientId => 'Edit Client ID';
 
   @override
-  String traktSetupHint(String uri, String store) {
-    return 'Trakt needs a free app of your own: create one on Trakt, set its redirect URI to $uri, then paste its Client ID below. No Client Secret is needed. Saved securely in $store.';
+  String get traktGuideIntro =>
+      'Trakt needs a free app of your own. You make it once and use it on all your devices.';
+
+  @override
+  String get traktGuideAccount =>
+      'Open Trakt, sign in at the top right and choose “Connect GitHub”. No GitHub account? Create a free one first.';
+
+  @override
+  String get traktGuideOpen => 'Open Trakt';
+
+  @override
+  String get traktGuideCreate => 'Choose “Create app”. Any name works.';
+
+  @override
+  String get traktGuideRedirects =>
+      'Paste both lines into “Redirect URIs” and create the app.';
+
+  @override
+  String get traktGuideCopy => 'Copy both lines';
+
+  @override
+  String get traktGuideCopied => 'Copied';
+
+  @override
+  String get traktGuideClientId =>
+      'Copy the app\'s Client ID and paste it here';
+
+  @override
+  String get traktGuideReuse =>
+      'Already have one from another device? Use the same Client ID, and check that both lines are in the app\'s Redirect URIs.';
+
+  @override
+  String get traktGuideUnused =>
+      'Trakt deletes apps nobody uses for 30 days. If that happens, make a new one here.';
+
+  @override
+  String traktConnectHelp(String edit) {
+    return 'Does Trakt show an error? Cancel, choose “$edit” and go through the steps again.';
   }
-
-  @override
-  String get createTraktApp => 'Create Trakt app';
-
-  @override
-  String get copyRedirectUri => 'Copy redirect URI';
 
   @override
   String get clientId => 'Client ID';

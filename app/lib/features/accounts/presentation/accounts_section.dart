@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/accounts.dart' as accounts;
-import '../../../ui/mobile/mobile_platform.dart' show isMobileHost, openExternalLink;
+import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
 import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
@@ -15,16 +15,12 @@ import '../application/accounts_providers.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
+import 'trakt_app_guide.dart';
 
-const _traktAppsUrl = 'https://trakt.tv/oauth/applications';
-const _traktDesktopRedirectUri = 'http://127.0.0.1:43821/trakt/callback';
-const _traktMobileRedirectUri = 'phoenix://trakt/callback';
 const _traktMobileScheme = 'phoenix';
 const _authChannel = MethodChannel('app.phoenix.player/auth');
 const _osConsumersUrl = 'https://www.opensubtitles.com/consumers';
 const _osSignUpUrl = 'https://www.opensubtitles.com/users/sign_up';
-
-String get _traktRedirectUri => isMobileHost ? _traktMobileRedirectUri : _traktDesktopRedirectUri;
 
 /// Settings → Accounts: Trakt.tv and OpenSubtitles.com cards.
 class AccountsSettingsSection extends StatelessWidget {
@@ -324,12 +320,6 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     }
   }
 
-  void _copyRedirectUri() {
-    final uri = _traktRedirectUri;
-    unawaited(Clipboard.setData(ClipboardData(text: uri)));
-    setState(() => _notice = context.l10n.copiedRedirectUri(uri));
-  }
-
   @override
   Widget build(BuildContext context) {
     final status = ref.watch(traktStatusProvider);
@@ -418,32 +408,12 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    l.traktSetupHint(_traktRedirectUri, _secretStoreName(l)),
-                    style: _bodyStyle,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 14,
-                    runSpacing: 6,
-                    children: [
-                      _HelperLink(
-                        label: l.createTraktApp,
-                        icon: Icons.open_in_new_rounded,
-                        onTap: () => _openUrl(_traktAppsUrl),
-                      ),
-                      _HelperLink(
-                        label: l.copyRedirectUri,
-                        icon: Icons.content_copy_rounded,
-                        onTap: _copyRedirectUri,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  PhoenixTextField(
-                    controller: _clientId,
-                    hintText: l.clientId,
-                    onSubmitted: (_) => _saveAndConnect(),
+                  TraktAppGuide(
+                    clientIdField: PhoenixTextField(
+                      controller: _clientId,
+                      hintText: l.clientId,
+                      onSubmitted: (_) => _saveAndConnect(),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -698,6 +668,10 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
                       ),
                     ],
                   ),
+                  if (!_finishing) ...[
+                    const SizedBox(height: 16),
+                    Text(context.l10n.traktConnectHelp(context.l10n.editClientId), style: _bodyStyle),
+                  ],
                 ],
               ),
       ),

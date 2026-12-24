@@ -549,6 +549,18 @@ impl SetupHandler for TvSetup {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_guide_shows_the_redirect_uris_the_sign_in_uses() {
+        let guide =
+            include_str!("../../../lib/features/accounts/presentation/trakt_app_guide.dart");
+        for uri in [
+            phoenix_trakt::DESKTOP_REDIRECT_URI,
+            phoenix_trakt::MOBILE_REDIRECT_URI,
+        ] {
+            assert!(guide.contains(&format!("'{uri}'")), "{uri}");
+        }
+    }
+
     fn messages() -> Messages {
         Messages {
             tmdb_accepted: "token ok".into(),

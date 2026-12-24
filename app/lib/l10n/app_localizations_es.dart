@@ -1688,11 +1688,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String copiedRedirectUri(String uri) {
-    return 'URI de redirección copiada: $uri';
-  }
-
-  @override
   String get statusChecking => 'Comprobando…';
 
   @override
@@ -1729,15 +1724,44 @@ class AppLocalizationsEs extends AppLocalizations {
   String get editClientId => 'Editar Client ID';
 
   @override
-  String traktSetupHint(String uri, String store) {
-    return 'Trakt necesita una app gratuita propia: créala en Trakt, pon $uri como URI de redirección y pega abajo su Client ID. No hace falta Client Secret. Se guarda de forma segura en $store.';
+  String get traktGuideIntro =>
+      'Trakt necesita una app gratuita propia. La creas una vez y la usas en todos tus dispositivos.';
+
+  @override
+  String get traktGuideAccount =>
+      'Abre Trakt, inicia sesión arriba a la derecha y elige «Connect GitHub». ¿No tienes cuenta de GitHub? Crea antes una gratuita.';
+
+  @override
+  String get traktGuideOpen => 'Abrir Trakt';
+
+  @override
+  String get traktGuideCreate => 'Elige «Create app». Sirve cualquier nombre.';
+
+  @override
+  String get traktGuideRedirects =>
+      'Pega las dos líneas en «Redirect URIs» y crea la app.';
+
+  @override
+  String get traktGuideCopy => 'Copiar las dos líneas';
+
+  @override
+  String get traktGuideCopied => 'Copiado';
+
+  @override
+  String get traktGuideClientId => 'Copia el Client ID de la app y pégalo aquí';
+
+  @override
+  String get traktGuideReuse =>
+      '¿Ya tienes una de otro dispositivo? Usa el mismo Client ID y comprueba que las dos líneas estén en sus Redirect URIs.';
+
+  @override
+  String get traktGuideUnused =>
+      'Trakt elimina las apps que nadie usa durante 30 días. Si pasa, crea otra aquí.';
+
+  @override
+  String traktConnectHelp(String edit) {
+    return '¿Trakt muestra un error? Cancela, elige «$edit» y repite los pasos.';
   }
-
-  @override
-  String get createTraktApp => 'Crear app de Trakt';
-
-  @override
-  String get copyRedirectUri => 'Copiar URI de redirección';
 
   @override
   String get clientId => 'Client ID';
