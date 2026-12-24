@@ -92,6 +92,22 @@ async fn serve() -> (String, Mock) {
                     if b["code"] == "denied_code" {
                         return (StatusCode::IM_A_TEAPOT, axum::Json(Value::Null));
                     }
+                    // A connection that drops, then a server hiccup, then the approval.
+                    if b["code"] == "flaky_code" {
+                        match polls {
+                            1 => panic!("the connection drops here (expected in this test)"),
+                            2 => {
+                                return (
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    axum::Json(Value::Null),
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    if b["code"] == "unknown_code" {
+                        return (StatusCode::NOT_FOUND, axum::Json(Value::Null));
+                    }
                     // Like Trakt: 400 while the user hasn't approved yet.
                     if polls < 2 {
                         return (StatusCode::BAD_REQUEST, axum::Json(Value::Null));
@@ -1071,6 +1087,28 @@ async fn device_sign_in_waits_for_approval_with_the_client_id_only() {
         assert_eq!(body["client_id"], "cid");
         assert!(body.get("client_secret").is_none());
     }
+}
+
+#[tokio::test]
+async fn device_sign_in_survives_a_dropped_connection_and_a_server_error() {
+    let (base, _mock) = serve().await;
+    let acct = TraktAccount::new(cfg(&base), Arc::new(MemorySecretStore::default())).unwrap();
+    let mut auth = acct.begin_device_auth().await.unwrap();
+    auth.device_code = "flaky_code".into();
+    assert_eq!(acct.wait_device_auth(&auth).await.unwrap(), "phoenix_fan");
+    assert!(acct.is_connected().await);
+}
+
+#[tokio::test]
+async fn device_sign_in_gives_up_on_an_unknown_code() {
+    let (base, _mock) = serve().await;
+    let acct = TraktAccount::new(cfg(&base), Arc::new(MemorySecretStore::default())).unwrap();
+    let mut auth = acct.begin_device_auth().await.unwrap();
+    auth.device_code = "unknown_code".into();
+    assert!(matches!(
+        acct.wait_device_auth(&auth).await,
+        Err(TraktError::Status { status: 404, .. })
+    ));
 }
 
 #[tokio::test]

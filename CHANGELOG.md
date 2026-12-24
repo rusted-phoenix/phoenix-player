@@ -45,6 +45,7 @@ also its release notes on GitHub.
 
 ### Fixed
 
+- Signing in to Trakt with a code no longer stops when the connection drops for a moment or Trakt has a short outage.
 - Back from a movie or series you opened in **More Like This** or a collection returns to the title you came from, one by one, instead of skipping straight to Home or the list.
 - Movie and series pages no longer stay without **More Like This** and the collection row after the device slept or the connection dropped for a moment. Phoenix notices a dead connection within seconds, opens a new one and asks again while the page is open.
 - When TMDB briefly limits requests, Phoenix waits a few seconds instead of three minutes.

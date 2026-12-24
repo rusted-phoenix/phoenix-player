@@ -113,6 +113,18 @@ pub enum TraktError {
     SessionExpired,
 }
 
+impl TraktError {
+    /// Whether asking again a little later can work: the connection failed, or
+    /// Trakt's servers had a problem.
+    fn is_temporary(&self) -> bool {
+        match self {
+            Self::Http(_) => true,
+            Self::Status { status, .. } => matches!(status, 408 | 500..=599),
+            _ => false,
+        }
+    }
+}
+
 /// Movie or show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TraktKind {
@@ -1773,7 +1785,8 @@ impl TraktAccount {
 
     /// Waits until the user approves `auth` on Trakt's page (checking at the
     /// interval Trakt asked for), saves the tokens and returns the username.
-    /// Fails when the code expires or is denied. Drop the future to stop.
+    /// Fails when the code expires or is denied; network and server errors in
+    /// between are waited out. Drop the future to stop.
     pub async fn wait_device_auth(&self, auth: &DeviceAuth) -> Result<String, TraktError> {
         let mut interval = auth.interval;
         loop {
@@ -1781,10 +1794,16 @@ impl TraktAccount {
             if !auth.is_live() {
                 return Err(TraktError::AuthTimedOut);
             }
-            match self.client.device_token(auth).await? {
-                DevicePoll::Pending => {}
-                DevicePoll::SlowDown => interval += Duration::from_secs(1),
-                DevicePoll::Approved(t) => return self.signed_in(t).await,
+            match self.client.device_token(auth).await {
+                Ok(DevicePoll::Pending) => {}
+                Ok(DevicePoll::SlowDown) => interval += Duration::from_secs(1),
+                Ok(DevicePoll::Approved(t)) => return self.signed_in(t).await,
+                // The user may be approving right now: a dropped connection
+                // must not end the sign-in. The code's lifetime ends the loop.
+                Err(e) if e.is_temporary() => {
+                    tracing::debug!(error = %e, "trakt device check failed, trying again");
+                }
+                Err(e) => return Err(e),
             }
         }
     }
