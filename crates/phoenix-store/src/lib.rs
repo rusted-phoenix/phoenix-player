@@ -1606,13 +1606,9 @@ impl AppStore for JsonFileStore {
                 let playing = g.progress.values_mut().map(|p| &mut p.media);
                 let playing = playing.filter(|m| m.imdb_id == *id);
                 for m in saved.into_iter().flatten().chain(playing) {
-                    // An answer without anything takes nothing back.
-                    if *release == Release::default() && m.release.date.is_some() {
-                        continue;
-                    }
-                    let year = year.or(m.year);
-                    if (m.year, m.release) != (year, *release) {
-                        (m.year, m.release) = (year, *release);
+                    let news = Release::updated((m.release, m.year), (*release, *year));
+                    if (m.release, m.year) != news {
+                        (m.release, m.year) = news;
                         changed += 1;
                     }
                 }
@@ -3304,6 +3300,76 @@ mod tests {
             .remove(0);
         assert_eq!((saved.year, saved.release), (Some(2027), release));
         assert_eq!(saved.added_at, 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Answers that say less leave a saved movie as it is, also over a restart.
+    #[test]
+    fn saved_release_dates_only_change_for_better_ones() {
+        let dir = temp_path("release-evidence");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let day = |text: &str| Release {
+            date: Day::parse(text),
+            in_the_making: false,
+        };
+        let (nothing, status) = (
+            Release::default(),
+            Release {
+                date: None,
+                in_the_making: true,
+            },
+        );
+        for (saved, answer, kept) in [
+            // No day, or only a status or year.
+            (("2027-03-05", 2027), (nothing, None), ("2027-03-05", 2027)),
+            (
+                ("2027-03-05", 2027),
+                (status, Some(2026)),
+                ("2027-03-05", 2027),
+            ),
+            (("", 2027), (nothing, Some(2026)), ("", 2027)),
+            (("", 2027), (nothing, None), ("", 2027)),
+            // A day, later or earlier.
+            (
+                ("2026-12-18", 2026),
+                (day("2027-03-05"), Some(2027)),
+                ("2027-03-05", 2027),
+            ),
+            (
+                ("2027-03-05", 2027),
+                (day("2026-12-11"), Some(2026)),
+                ("2026-12-11", 2026),
+            ),
+            (
+                ("", 2027),
+                (day("2026-12-11"), Some(2026)),
+                ("2026-12-11", 2026),
+            ),
+        ] {
+            let store = JsonFileStore::open(&path).unwrap();
+            let id = "tt0000001";
+            store.remove_favorites(&[id.to_owned()]).unwrap();
+            store
+                .add_favorites(vec![StoredMedia {
+                    year: Some(saved.1),
+                    release: day(saved.0),
+                    ..sample_movie(id)
+                }])
+                .unwrap();
+            store
+                .set_releases(&[(id.to_owned(), answer.1, answer.0)])
+                .unwrap();
+            let m = JsonFileStore::open(&path)
+                .unwrap()
+                .list_favorites()
+                .remove(0);
+            assert_eq!(
+                (m.release, m.year),
+                (day(kept.0), Some(kept.1)),
+                "{saved:?}, {answer:?}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

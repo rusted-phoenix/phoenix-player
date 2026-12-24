@@ -113,14 +113,43 @@ impl Release {
     /// still being made.
     #[must_use]
     pub fn out_from(self, year: Option<u16>) -> Option<Day> {
-        let rerun = |date: &Day| year.is_some_and(|y| date.ymd().0 > i64::from(y) + RERUN_YEARS);
-        if let Some(date) = self.date.filter(|d| !rerun(d)) {
+        if let Some(date) = self.date.filter(|day| Self::fits(*day, year)) {
             return Some(date);
         }
         if self.in_the_making {
             return Some(Day::UNKNOWN);
         }
         year.and_then(|y| Day::new(y, 1, 1))
+    }
+
+    /// Whether `day` can be the release of a movie of `year` and isn't a rerun.
+    #[must_use]
+    pub fn fits(day: Day, year: Option<u16>) -> bool {
+        year.is_none_or(|y| day.ymd().0 <= i64::from(y) + RERUN_YEARS)
+    }
+
+    /// What a movie's full details make of the release and year `known` before.
+    ///
+    /// Their exact day decides, earlier or later. Without one they take nothing
+    /// back that says more: a day that was known, or else the later year.
+    #[must_use]
+    pub fn updated(
+        known: (Self, Option<u16>),
+        details: (Self, Option<u16>),
+    ) -> (Self, Option<u16>) {
+        let (release, year) = details;
+        let year = year.or(known.1);
+        if release.day(year).is_some() {
+            return (release, year);
+        }
+        let day = known.0.day(known.1);
+        if day.is_some_and(|day| Self::fits(day, year)) {
+            return (known.0, known.1.or(year));
+        }
+        let later = known.1.filter(|y| {
+            year.is_some_and(|d| *y > d && i64::from(*y) <= i64::from(d) + RERUN_YEARS)
+        });
+        (release, later.or(year))
     }
 
     /// The exact day of a movie of `year`, if the catalog knows it.
@@ -283,5 +312,34 @@ mod tests {
         assert!(!dated("2027-03-05").is_open(Some(2027), today()));
         assert_eq!(dated("2026-03-05").day(Some(2026)), Some(day("2026-03-05")));
         assert_eq!(dated("2027-03-05").day(Some(1999)), None, "a rerun");
+    }
+
+    #[test]
+    fn details_correct_a_day_but_never_take_one_back() {
+        let none = Release::default();
+        let known = (dated("2026-12-18"), Some(2026));
+        // Put off and brought forward.
+        for moved in ["2027-03-05", "2026-11-20"] {
+            let details = (dated(moved), Some(2026));
+            assert_eq!(Release::updated(known, details), details);
+        }
+        // Weaker answers: the year only, nothing at all, only a status.
+        for (weak, year) in [(none, Some(2026)), (none, None), (MAKING, Some(2026))] {
+            let (release, year) = Release::updated(known, (weak, year));
+            assert_eq!(release.day(year), Some(day("2026-12-18")));
+        }
+        // Without any day the later year stays, unless it is a rerun's.
+        let year = |known, details| Release::updated((none, known), (none, details)).1;
+        assert_eq!(year(Some(2027), Some(2026)), Some(2027));
+        assert_eq!(year(Some(2026), Some(2027)), Some(2027));
+        assert_eq!(year(Some(2027), None), Some(2027));
+        assert_eq!(year(None, Some(2027)), Some(2027));
+        assert_eq!(year(Some(2027), Some(1942)), Some(1942));
+        // A status is as new as the details that have it.
+        let made = Release::updated((MAKING, Some(2026)), (none, Some(2026)));
+        assert_eq!(made.0, none);
+        // The date of a rerun is no day to keep.
+        let classic = Release::updated((dated("2027-01-20"), None), (none, Some(1942)));
+        assert!(!classic.0.is_upcoming(classic.1, today()));
     }
 }
