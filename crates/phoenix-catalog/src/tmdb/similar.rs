@@ -705,7 +705,7 @@ impl TmdbProvider {
                         .chain(c.crew)
                         .filter(|r| r.kind_or(k) == Some(k))
                         .collect();
-                    rows.sort_by(|a, b| b.vote_count.unwrap_or(0).cmp(&a.vote_count.unwrap_or(0)));
+                    rows.sort_by_key(|r| std::cmp::Reverse(r.vote_count.unwrap_or(0)));
                     rows.dedup_by_key(|r| r.id);
                     rows.truncate(PERSON_TITLES);
                     rows
