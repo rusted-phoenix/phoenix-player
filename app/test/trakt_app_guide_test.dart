@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,7 +8,23 @@ import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
 import 'package:phoenix/features/accounts/presentation/trakt_app_guide.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/src/rust/frb_generated.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
+
+class _FakeApi implements RustLibApi {
+  @override
+  Future<accounts_api.TraktAuthStartItem> crateApiAccountsTraktStartMobileAuth() async =>
+      const accounts_api.TraktAuthStartItem(
+        authorizeUrl: 'https://trakt.example.test/authorize',
+        redirectUri: 'phoenix://trakt/callback',
+      );
+
+  @override
+  void crateApiAccountsTraktCancelAuth() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('not mocked');
+}
 
 Widget _app(Widget body, {Locale locale = const Locale('en')}) => MaterialApp(
   locale: locale,
@@ -43,6 +60,8 @@ Widget _accounts({bool configured = false, bool connected = false}) => ProviderS
 );
 
 void main() {
+  setUpAll(() => RustLib.initMock(api: _FakeApi()));
+
   testWidgets('copies both redirect URIs at once', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -121,5 +140,28 @@ void main() {
     await tester.pumpWidget(_accounts(configured: true, connected: true));
     await tester.pumpAndSettle();
     expect(find.byType(TraktAppGuide), findsNothing);
+  });
+
+  testWidgets('iPhone: closing the sign-in sheet leaves the help on screen', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    const channel = MethodChannel('app.phoenix.player/auth');
+    // Trakt's error page covers the app: its Cancel is the only way out.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'webAuth') throw PlatformException(code: 'CANCELLED');
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(_accounts(configured: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect Trakt'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Does Trakt show an error?'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Does Trakt show an error?'), findsNothing);
+    expect(find.text('Edit Client ID'), findsOneWidget, reason: 'Settings is still open');
+    debugDefaultTargetPlatformOverride = null;
   });
 }

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -484,7 +484,10 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
   bool _finishing = false;
   bool _succeeded = false;
 
-  bool get _isIos => !kIsWeb && Platform.isIOS;
+  /// iOS: the sign-in sheet was closed without a sign-in.
+  bool _sheetClosed = false;
+
+  bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
   bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
   @override
@@ -568,7 +571,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         });
         if (!mounted) return;
         if (callbackUrl == null || callbackUrl.isEmpty) {
-          Navigator.of(context).pop(false);
+          setState(() => _sheetClosed = true);
           return;
         }
         await _finishMobileCallback(callbackUrl);
@@ -595,7 +598,9 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
     } on PlatformException catch (e) {
       if (!mounted) return;
       if (e.code == 'CANCELLED') {
-        Navigator.of(context).pop(false);
+        // The sheet covered this dialog, and closing it is the only way out of
+        // an error page of Trakt's: now is the first chance to read the help.
+        setState(() => _sheetClosed = true);
         return;
       }
       final shown = e.message ?? context.l10n.traktSignInFailed;
@@ -636,6 +641,8 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
         width: 380,
         child: _error != null
             ? PhoenixErrorText(_error!)
+            : _sheetClosed
+            ? Text(context.l10n.traktConnectHelp(context.l10n.editClientId), style: _bodyStyle)
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
