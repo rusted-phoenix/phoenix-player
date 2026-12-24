@@ -142,6 +142,155 @@ void main() {
     expect(agreedRelease(justAYear, _someDay), _someDay);
   });
 
+  ReleaseItem inYear(int year) => ReleaseItem(inTheMaking: false, outFrom: calendarDay(DateTime(year)));
+
+  test('of what lists say, the strongest counts in any order', () {
+    final (past, soon, later) = (_on(2026, 11, 20), _on(2026, 12, 29), _on(2027, 3, 5));
+    for (final (weaker, stronger) in [
+      (null, inYear(2026)),
+      (inYear(2026), inYear(2027)),
+      (inYear(2026), _someDay),
+      (null, soon),
+      (inYear(2026), soon),
+      (inYear(2027), soon),
+      (_someDay, soon),
+      (inYear(2027), past),
+      (past, soon),
+      (soon, later),
+      // An old film does not come out again, whatever day a list has for it.
+      (later, inYear(1942)),
+      (inYear(2027), inYear(1942)),
+    ]) {
+      expect(latestRelease(weaker, stronger), stronger, reason: '$weaker, $stronger');
+      expect(latestRelease(stronger, weaker), stronger, reason: '$stronger, $weaker');
+    }
+  });
+
+  test('details without a day take back neither a day nor a year to come', () {
+    expect(agreedRelease(inYear(2027), inYear(2026)), inYear(2027));
+    expect(agreedRelease(inYear(2027), null), inYear(2027));
+    expect(agreedRelease(inYear(2026), inYear(2027)), inYear(2027));
+    expect(agreedRelease(_someDay, inYear(2026)), inYear(2026), reason: 'no longer in the making');
+    expect(agreedRelease(_on(2027, 3, 5), inYear(1942)), inYear(1942), reason: 'a rerun');
+  });
+
+  group('what is known about a release', () {
+    final day = calendarDay(DateTime(2026, 12));
+    const id = 'tt1';
+    late ProviderContainer container;
+    late FreshReleases fresh;
+    setUp(() {
+      container = ProviderContainer();
+      fresh = container.read(freshReleasesProvider.notifier);
+    });
+    tearDown(() => container.dispose());
+    ReleaseItem? shown(ReleaseItem? listed) => fresh.resolve(id, listed, container.read(freshReleasesProvider)[id]);
+
+    test('is never replaced by details that say less', () {
+      fresh.note(_movie(id, 'Sintel', release: _on(2026, 12, 18)));
+      for (final weak in [null, inYear(2026), _someDay, inYear(2027)]) {
+        fresh.note(_movie(id, 'Sintel', release: weak), listed: weak);
+        for (final listed in [null, inYear(2026), _on(2026, 12, 18), _on(2027, 3, 5)]) {
+          expect(shown(listed), _on(2026, 12, 18), reason: '$weak, $listed');
+        }
+      }
+    });
+
+    test('follows the details both ways', () {
+      for (final next in [_on(2026, 12, 18), _on(2027, 3, 5), _on(2026, 12, 11), _on(2026, 11, 20)]) {
+        fresh.note(_movie(id, 'Sintel', release: next), listed: _on(2026, 12, 18));
+        expect(shown(_on(2026, 12, 18)), next);
+      }
+    });
+
+    test('comes from any poster, and all hear of it at once', () async {
+      var told = 0;
+      container.listen(freshReleasesProvider, (_, _) => told++);
+      for (final (movie, listed) in [
+        (id, inYear(2026)),
+        (id, _on(2026, 12, 18)),
+        (id, null),
+        (id, _on(2026, 12, 11)),
+        ('tt2', _on(2027, 1, 14)),
+        // Long out: nothing a badge needs.
+        ('tt3', _on(2025, 1, 14)),
+        ('tt4', inYear(1999)),
+      ]) {
+        fresh.hear((id: movie, listed: listed), day);
+      }
+      expect(told, 0, reason: 'not while widgets are built');
+      await Future<void>.value();
+      expect(told, 1);
+      expect(container.read(freshReleasesProvider), {id: _on(2026, 12, 18), 'tt2': _on(2027, 1, 14)});
+      // The same again is no news.
+      fresh.hear((id: id, listed: _on(2026, 12, 18)), day);
+      await Future<void>.value();
+      expect(told, 1);
+      // Nor is a list once the details have told.
+      fresh.note(_movie(id, 'Sintel', release: _on(2026, 12, 4)));
+      fresh.hear((id: id, listed: _on(2027, 3, 5)), day);
+      await Future<void>.value();
+      expect(shown(_on(2027, 3, 5)), _on(2026, 12, 4));
+    });
+  });
+
+  test('a row is filled again when one of its movies turns out to be upcoming', () async {
+    var asked = 0;
+    final row = FutureProvider<List<MovieItem>>((ref) async {
+      asked++;
+      final movies = [for (var i = asked; i < asked + 3; i++) _movie('tt$i', 'Film $i', year: 2026)];
+      refillWhenUpcoming(ref, movies);
+      return movies;
+    });
+    final container = ProviderContainer(overrides: [_at(DateTime(2026, 12))]);
+    addTearDown(container.dispose);
+    container.listen(row, (_, _) {});
+    await container.read(row.future);
+    final fresh = container.read(freshReleasesProvider.notifier);
+
+    // Others, a film that is out and more about the same change nothing.
+    fresh.note(_movie('tt9', 'Elsewhere', release: _on(2027, 3, 5)));
+    fresh.note(_movie('tt2', 'Film 2', release: _on(2026, 11, 20)));
+    await container.pump();
+    expect(asked, 1);
+    fresh.note(_movie('tt1', 'Film 1', release: _on(2026, 12, 18)));
+    await container.pump();
+    final ids = [for (final m in await container.read(row.future)) m.imdbId];
+    expect(ids, ['tt2', 'tt3', 'tt4']);
+    fresh.note(_movie('tt1', 'Film 1', release: _on(2027, 3, 5)));
+    await container.pump();
+    expect(asked, 2, reason: 'it is gone already');
+  });
+
+  test('a row that keeps an upcoming movie is not asked for again and again', () async {
+    var asked = 0;
+    final row = FutureProvider<List<MovieItem>>((ref) async {
+      asked++;
+      final movies = [_movie('tt1', 'Film 1', year: 2026), _movie('tt2', 'Film 2', year: 2026)];
+      refillWhenUpcoming(ref, movies);
+      return movies;
+    });
+    final container = ProviderContainer(overrides: [_at(DateTime(2026, 12))]);
+    addTearDown(container.dispose);
+    container.listen(row, (_, _) {});
+    await container.read(row.future);
+    final fresh = container.read(freshReleasesProvider.notifier);
+    for (final (id, day, times) in [
+      ('tt1', _on(2026, 12, 18), 2),
+      ('tt1', _on(2027, 3, 5), 2),
+      ('tt2', _on(2026, 12, 18), 3),
+      // Out after all.
+      ('tt1', _on(2026, 11, 20), 3),
+    ]) {
+      fresh.note(_movie(id, id, release: day));
+      for (var i = 0; i < 3; i++) {
+        await container.pump();
+        await container.read(row.future);
+      }
+      expect(asked, times, reason: '$id on ${day.date}');
+    }
+  });
+
   test('details are only asked for while a release may still move', () {
     final today = calendarDay(_today);
     bool settled(ReleaseItem? release, int? year) =>
@@ -422,6 +571,48 @@ void main() {
           expect(tester.takeException(), isNull);
           await finishTitles(tester);
         });
+      }
+
+      // Home knows the day. The same movie is opened from there or from a list
+      // that only has the year, and its details have the day, the year or nothing.
+      final dated = _on(2026, 12, 18);
+      final thisYear = ReleaseItem(inTheMaking: false, outFrom: calendarDay(DateTime(2026)));
+      for (final (from, opened) in [('Home', dated), ('a list with the year', thisYear), ('one with nothing', null)]) {
+        for (final (what, told) in [('the day', dated), ('the year', thisYear), ('nothing', null)]) {
+          testWidgets('opened from $from, details with $what: the badge stays', (tester) async {
+            MovieItem film(ReleaseItem? release) => _movie('tt9100019', 'Next Film', release: release, year: 2026);
+            final asked = <String>[];
+            final router = await pumpTitleApp(
+              tester,
+              mode,
+              feed: HomeFeed(spotlight: [film(dated)], topTenMovies: [film(dated), out], trendingShows: const []),
+              collectionMovies: [out],
+              extra: [
+                _at(DateTime(2026, 12)),
+                titleDetailsProvider.overrideWith((ref, key) async {
+                  asked.add(key.id);
+                  return film(told);
+                }),
+              ],
+            );
+            // The other film, out on December 24, has one too.
+            final before = find.text('Upcoming').evaluate().length;
+            expect(before, greaterThan(0));
+            for (var visit = 0; visit < 2; visit++) {
+              unawaited(router.push('/movie', extra: film(opened)));
+              await settleTitles(tester);
+              final onPage = find.descendant(of: find.byType(page()), matching: find.text('Upcoming · Dec 18, 2026'));
+              expect(onPage, findsOneWidget, reason: 'visit $visit');
+              router.pop();
+              await settleTitles(tester);
+              expect(find.byType(page()), findsNothing);
+              expect(find.text('Upcoming').evaluate().length, before, reason: 'visit $visit');
+            }
+            expect(asked.length, lessThanOrEqualTo(2), reason: 'only the page asks');
+            expect(tester.takeException(), isNull);
+            await finishTitles(tester);
+          });
+        }
       }
 
       testWidgets('every poster of a movie agrees with its page afterwards', (tester) async {

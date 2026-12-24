@@ -400,7 +400,9 @@ final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>
   ref.watch(libraryLearnedProvider);
   ref.watch(todayProvider); // A movie joins on its release day.
   try {
-    return await discover.recommendedMovies();
+    final picks = await discover.recommendedMovies();
+    if (ref.mounted) refillWhenUpcoming(ref, picks.map((p) => p.movie));
+    return picks;
   } catch (_) {
     return const [];
   }
@@ -429,7 +431,9 @@ final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>((ref) as
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(todayProvider);
   try {
-    return await discover.hiddenGemMovies();
+    final gems = await discover.hiddenGemMovies();
+    if (ref.mounted) refillWhenUpcoming(ref, gems.map((g) => g.movie));
+    return gems;
   } catch (_) {
     return const [];
   }
@@ -475,7 +479,10 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     ref.watch(recommendationPreferencesRevisionProvider);
     ref.watch(todayProvider);
     final movies = await catalog.similarMovies(imdbId: imdbId);
-    if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
+    if (ref.mounted) {
+      ref.cacheFor(const Duration(seconds: 10));
+      refillWhenUpcoming(ref, movies);
+    }
     return movies;
   },
 );
