@@ -1033,5 +1033,7 @@
   "recNoticeTooManyPinsMovies": "Höchstens {maxPins} Filme können angeheftet werden.",
   "recNoticeTooManyPinsShows": "Höchstens {maxPins} Serien können angeheftet werden.",
   "recNoticeTooManyChoices": "Zu viele angeheftete oder ignorierte Titel.",
-  "recWhyTitle": "Warum dieser Tipp"
+  "recWhyTitle": "Warum dieser Tipp",
+  "upcoming": "Demnächst",
+  "upcomingOn": "Demnächst · {date}"
 }

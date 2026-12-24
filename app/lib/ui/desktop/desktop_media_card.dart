@@ -8,6 +8,7 @@ import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import '../tv/tv_widgets.dart' show TvAction, showTvActions;
 import '../../l10n/l10n.dart';
+import '../../src/rust/api/types.dart' show ReleaseItem;
 
 /// Decode width (physical px) of grid posters; [warmUpPosters] uses the same
 /// value so warmed images are cache hits for the cards.
@@ -29,6 +30,7 @@ class DesktopMediaCard extends StatefulWidget {
     required this.onTap,
     required this.onToggleFavorite,
     required this.onToggleWatched,
+    this.release,
     this.posterOnly = false,
     this.subtitleTooltip,
   });
@@ -40,6 +42,9 @@ class DesktopMediaCard extends StatefulWidget {
   final String? subtitleTooltip;
   final String? poster;
   final double? rating;
+
+  /// When a movie comes out: until then the poster says "Upcoming".
+  final ReleaseItem? release;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onTap;
@@ -204,10 +209,10 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         child: RatingPill(rating: widget.rating!),
                       ),
                     // Quick actions appear cleanly on hover (or if favorited/watched)
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: AnimatedOpacity(
+                    PosterBottomMarks(
+                      inset: 8,
+                      release: widget.release,
+                      marks: AnimatedOpacity(
                         duration: const Duration(milliseconds: 140),
                         // TV: the remote can't reach them; they only show the state.
                         opacity:

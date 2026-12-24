@@ -8,7 +8,9 @@ use super::map::{self, FromDetails};
 use super::related_genres;
 use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
 use crate::bundle::Alike;
-use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
+use crate::cinemeta::{
+    PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool, wait_for,
+};
 use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
     Evidence, FROM_COLLECTION, FROM_FACTS, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE,
@@ -483,8 +485,10 @@ impl TmdbProvider {
             lists.iter().map(|(id, p)| (*id, p.total_results)).collect();
 
         let known = self.seen_ids(k, seen);
+        let today = self.clock.today();
         let shown = |row: &ListItem| {
             row.adult != Some(true)
+                && map::row_out_from(k, row).is_none_or(|day| day <= today)
                 && !known.contains(&row.id)
                 && map::rating(row.vote_average, row.vote_count).is_none_or(|r| r >= LOWEST_RATING)
         };
@@ -590,7 +594,9 @@ impl TmdbProvider {
             next = rest;
             let (details, _) = self.hydrate(ids, Some(deadline)).await;
             let found = details.iter().filter_map(map::profiled);
-            titles.extend(found.filter(|p| !seen.contains(&p.profile.imdb_id)));
+            titles.extend(
+                found.filter(|p| !seen.contains(&p.profile.imdb_id) && !p.title.is_upcoming(today)),
+            );
             if tokio::time::Instant::now() >= deadline {
                 break;
             }
@@ -669,7 +675,11 @@ impl TmdbProvider {
         let cached = pools.get(&key);
         // Titles that were left out as watched and no longer are would be
         // missing. Most of what a new pool needs is still there.
-        let usable = cached.as_ref().filter(|p| p.left_out.is_subset(exclude));
+        // The same goes for movies that have come out since.
+        let today = self.clock.today();
+        let usable = cached
+            .as_ref()
+            .filter(|p| p.left_out.is_subset(exclude) && p.is_current(today));
         let pool = if let Some(pool) = usable {
             Arc::clone(pool)
         } else {
@@ -694,7 +704,7 @@ impl TmdbProvider {
                 (Err(e), None) => return Err(e),
             }
         };
-        Ok(rank_pool(&pool, exclude, limit, preferences))
+        Ok(rank_pool(&pool, exclude, limit, preferences, today))
     }
 
     /// Gathers, hydrates and describes the candidates for one seed. Titles of
@@ -833,6 +843,9 @@ impl TmdbProvider {
         // Merge by TMDB id.
         let hidden = self.seen_titles(k, exclude);
         let mut left_out = HashSet::new();
+        let today = self.clock.today();
+        let mut opens = None;
+        let mut waiting = HashSet::new();
         let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
         for Hits {
             flag,
@@ -857,6 +870,12 @@ impl TmdbProvider {
                     left_out.insert(imdb.clone());
                     continue;
                 }
+                // Not out yet: the lookup goes to a movie that is.
+                if let Some(day) = map::row_out_from(rk, &row).filter(|day| *day > today) {
+                    waiting.insert(row.id);
+                    wait_for(&mut opens, day);
+                    continue;
+                }
                 let entry = found.entry((rk, row.id)).or_insert_with(|| Found {
                     kind: rk,
                     flags: 0,
@@ -878,7 +897,8 @@ impl TmdbProvider {
         let mut added = 0;
         for (place, title) in alike.iter().enumerate() {
             by_facts.entry(title.tmdb_id).or_insert(place);
-            if added == FACT_TITLES || title.tmdb_id == seed_id {
+            let skip = title.tmdb_id == seed_id || waiting.contains(&title.tmdb_id);
+            if added == FACT_TITLES || skip {
                 continue;
             }
             let Entry::Vacant(entry) = found.entry((k, title.tmdb_id)) else {
@@ -945,6 +965,7 @@ impl TmdbProvider {
                             .zip(own.certification.as_ref())
                             .map(|(a, b)| a == b),
                     }),
+                    out_from: profiled.title.out_from(),
                     item: T::from_details(d)?,
                     profile: profiled.profile,
                 })
@@ -964,6 +985,7 @@ impl TmdbProvider {
                 seed_facts: None,
                 entries,
                 left_out,
+                opens,
                 pending: false,
             },
             complete,

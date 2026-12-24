@@ -765,6 +765,7 @@ mod tests {
             poster: Some(format!("https://img.example.test/{id}.jpg")),
             fanart: None,
             added_at: 0,
+            release: phoenix_core::Release::default(),
         }
     }
 
@@ -988,6 +989,7 @@ mod tests {
             poster: None,
             fanart: None,
             added_at: at,
+            release: phoenix_core::Release::default(),
         }
     }
 

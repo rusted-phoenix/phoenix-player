@@ -99,6 +99,14 @@ Future<bool> fillWatchedShowEpisodes({required String showImdbId}) => RustLib
 Future<bool> syncShowWatched({required String showImdbId}) =>
     RustLib.instance.api.crateApiStoreSyncShowWatched(showImdbId: showImdbId);
 
+/// Asks the catalog again when saved movies come out that aren't out yet, or
+/// that were saved without a date and could be new. Everything else is settled,
+/// so this is a few lookups at most, and usually none leave the device (details
+/// are kept for days). Returns `true` when something changed (reload the
+/// library then).
+Future<bool> refreshSavedReleases() =>
+    RustLib.instance.api.crateApiStoreRefreshSavedReleases();
+
 /// Returns in-progress movies & episodes for "Continue Watching".
 List<WatchProgressItem> listContinueWatching() =>
     RustLib.instance.api.crateApiStoreListContinueWatching();

@@ -10,6 +10,7 @@ import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'details_common.dart';
 import 'watch_now_split_button.dart';
@@ -124,6 +125,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                   title: m.title,
                   eyebrow: m.genres.take(3).map((g) => genreLabel(context.l10n, g).toUpperCase()).join('  ·  '),
                   meta: DetailsMetaLine(
+                    lead: UpcomingMovieBadge(movie: m, padding: const EdgeInsets.only(right: 12)),
                     items: [
                       if (m.year != null) DetailsMetaLine.text('${m.year}'),
                       if (m.runtimeMinutes != null) DetailsMetaLine.text(context.l10n.runtimeMinutes(m.runtimeMinutes!)),
@@ -266,6 +268,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
+                            release: item.release,
                             onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
@@ -294,6 +297,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
+                            release: item.release,
                             onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)

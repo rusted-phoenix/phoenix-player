@@ -71,6 +71,8 @@ Future<GoRouter> pumpTitleApp(
   WidgetTester tester,
   UiMode mode, {
   bool collection = false,
+  HomeFeed? feed,
+  List<MovieItem>? collectionMovies,
   List<Override> extra = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -90,7 +92,9 @@ Future<GoRouter> pumpTitleApp(
       retry: (_, _) => null,
       overrides: [
         homeFeedProvider.overrideWith(
-          (ref) async => HomeFeed(spotlight: [titleMovies.first], topTenMovies: const [], trendingShows: const []),
+          (ref) async =>
+              feed ??
+              HomeFeed(spotlight: [titleMovies.first], topTenMovies: const [], trendingShows: const []),
         ),
         newReleasesProvider.overrideWith((ref) async => const []),
         topRatedMoviesProvider.overrideWith((ref) async => const []),
@@ -102,10 +106,12 @@ Future<GoRouter> pumpTitleApp(
         episodeSourcesProvider.overrideWith((ref, q) async => emptySourceResults),
         cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
         movieCollectionProvider.overrideWith(
-          (ref, id) async => collection ? MovieCollectionItem(name: 'Open Movies', movies: titleMovies) : null,
+          (ref, id) async => collection || collectionMovies != null
+              ? MovieCollectionItem(name: 'Open Movies', movies: collectionMovies ?? titleMovies)
+              : null,
         ),
         similarMoviesProvider.overrideWith(
-          (ref, id) async => collection ? const [] : [for (final m in titleMovies) if (m.imdbId != id) m],
+          (ref, id) async => collection || collectionMovies != null ? const [] : [for (final m in titleMovies) if (m.imdbId != id) m],
         ),
         similarShowsProvider.overrideWith((ref, id) async => [for (final s in titleShows) if (s.imdbId != id) s]),
         showDetailProvider.overrideWith(

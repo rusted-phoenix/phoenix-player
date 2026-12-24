@@ -96,6 +96,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecWeights dco_decode_box_autoadd_rec_weights(dynamic raw);
 
   @protected
+  ReleaseItem dco_decode_box_autoadd_release_item(dynamic raw);
+
+  @protected
   SeriesTrackItem dco_decode_box_autoadd_series_track_item(dynamic raw);
 
   @protected
@@ -314,6 +317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecWeights? dco_decode_opt_box_autoadd_rec_weights(dynamic raw);
 
   @protected
+  ReleaseItem? dco_decode_opt_box_autoadd_release_item(dynamic raw);
+
+  @protected
   SeriesTrackItem? dco_decode_opt_box_autoadd_series_track_item(dynamic raw);
 
   @protected
@@ -390,6 +396,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
     dynamic raw,
   );
+
+  @protected
+  ReleaseItem dco_decode_release_item(dynamic raw);
 
   @protected
   SeriesTrackItem dco_decode_series_track_item(dynamic raw);
@@ -575,6 +584,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecWeights sse_decode_box_autoadd_rec_weights(SseDeserializer deserializer);
+
+  @protected
+  ReleaseItem sse_decode_box_autoadd_release_item(SseDeserializer deserializer);
 
   @protected
   SeriesTrackItem sse_decode_box_autoadd_series_track_item(
@@ -859,6 +871,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ReleaseItem? sse_decode_opt_box_autoadd_release_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SeriesTrackItem? sse_decode_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
@@ -951,6 +968,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_record_opt_box_autoadd_series_track_item_opt_box_autoadd_series_track_item(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ReleaseItem sse_decode_release_item(SseDeserializer deserializer);
 
   @protected
   SeriesTrackItem sse_decode_series_track_item(SseDeserializer deserializer);
@@ -1184,6 +1204,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_rec_weights(
     RecWeights self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_release_item(
+    ReleaseItem self,
     SseSerializer serializer,
   );
 
@@ -1557,6 +1583,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_release_item(
+    ReleaseItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_series_track_item(
     SeriesTrackItem? self,
     SseSerializer serializer,
@@ -1691,6 +1723,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     (SeriesTrackItem?, SeriesTrackItem?) self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_release_item(ReleaseItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_series_track_item(

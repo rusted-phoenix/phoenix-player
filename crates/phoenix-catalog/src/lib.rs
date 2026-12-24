@@ -15,6 +15,7 @@
 mod bundle;
 mod cache;
 mod cinemeta;
+mod clock;
 mod concepts;
 mod discover;
 mod facts;
@@ -31,6 +32,7 @@ mod wikidata;
 
 pub use cache::without_cache;
 pub use cinemeta::DEFAULT_CATALOG_BASE;
+pub use clock::{Clock, set_utc_offset};
 pub use discover::{DiscoverSource, LocalFacts, ProfiledTitle, Title};
 pub use matching::{
     NormalizedTitle, PairMatch, ThemeWeights, match_titles, normalize_key, shared_keys,
@@ -219,12 +221,15 @@ fn make_tmdb(
     disk_cache_dir: Option<PathBuf>,
     base: Option<&str>,
     token: &str,
+    clock: &Clock,
 ) -> Option<Arc<tmdb::TmdbProvider>> {
     let token = phoenix_tmdb::TmdbToken::new(token)?;
-    Some(Arc::new(match base {
+    let mut provider = match base {
         Some(base) => tmdb::TmdbProvider::with_base(token, http.clone(), disk_cache_dir, base),
         None => tmdb::TmdbProvider::new(token, http.clone(), disk_cache_dir),
-    }))
+    };
+    provider.clock = clock.clone();
+    Some(Arc::new(provider))
 }
 
 /// Where titles, posters and ratings come from.
@@ -338,6 +343,8 @@ pub struct CatalogClient {
     http: reqwest::Client,
     cache: Arc<ResponseCache>,
     cooldown: Arc<HostCooldown>,
+    /// Tells which movies are not out yet.
+    clock: Clock,
     stremio_base: RwLock<String>,
     /// Wikidata themes per title ("More Like This"), memory + disk.
     facets: Arc<wikidata::FacetStore>,
@@ -422,9 +429,11 @@ impl CatalogClient {
             disk_cache_dir.as_deref(),
             bundle::Bundle::get(),
         ));
-        let tmdb =
-            tmdb_token.and_then(|token| make_tmdb(&http, disk_cache_dir.clone(), tmdb_base, token));
+        let clock = Clock::default();
+        let tmdb = tmdb_token
+            .and_then(|token| make_tmdb(&http, disk_cache_dir.clone(), tmdb_base, token, &clock));
         Ok(Self {
+            clock,
             http,
             cache: Arc::new(ResponseCache::with_disk_dir(
                 CACHE_TTL,
@@ -443,6 +452,11 @@ impl CatalogClient {
             generation: AtomicU64::new(0),
             fell_back: AtomicBool::new(false),
         })
+    }
+
+    /// The clock that decides which movies are not out yet.
+    pub fn clock(&self) -> &Clock {
+        &self.clock
     }
 
     /// Where metadata comes from right now.
@@ -476,6 +490,7 @@ impl CatalogClient {
                 self.disk_cache_dir.clone(),
                 self.tmdb_base.as_deref(),
                 token,
+                &self.clock,
             )
         });
         if let Ok(mut slot) = self.tmdb.write() {
@@ -491,7 +506,8 @@ impl CatalogClient {
     /// Asks TMDB whether `token` is accepted, without using it. `Ok(false)`:
     /// rejected; `Err`: TMDB could not be asked (network).
     pub async fn check_tmdb_token(&self, token: &str) -> Result<bool, CatalogError> {
-        match make_tmdb(&self.http, None, self.tmdb_base.as_deref(), token) {
+        let base = self.tmdb_base.as_deref();
+        match make_tmdb(&self.http, None, base, token, &self.clock) {
             Some(t) => t.verify().await,
             None => Ok(false),
         }
@@ -840,6 +856,7 @@ impl CatalogClient {
             pools: self.pools(),
             local_only: preferences.is_none(),
             preferences,
+            today: self.clock.today(),
         };
         cinemeta::similar_titles(&ctx, &base, kind, imdb_id, exclude, limit, convert).await
     }
@@ -1557,6 +1574,64 @@ mod provider_tests {
         );
         let titles: Vec<&str> = show.episodes.iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["Merged Pilot"], "TMDB's episodes after the budget");
+    }
+
+    #[tokio::test]
+    async fn legacy_more_like_this_waits_for_the_release_day() {
+        let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+        let meta = |id: u8, more: &str| {
+            format!(r#"{{"imdb_id":"tt000000{id}","name":"Film {id}","type":"movie"{more}}}"#)
+        };
+        let drama = r#","genres":["Drama"],"imdbRating":"7.5","director":["Ann Maker"]"#;
+        let on = |date: &str| format!(r#"{drama},"released":"{date}T00:00:00.000Z""#);
+        let one = |id: u8, more: &str| format!(r#"{{"meta":{}}}"#, meta(id, more));
+        let list = |rows: &[String]| format!(r#"{{"metas":[{}]}}"#, rows.join(","));
+        let canned = Arc::new(Canned {
+            routes: [
+                ("/meta/movie/tt0000001.json", one(1, drama)),
+                ("/meta/movie/tt0000004.json", one(4, &on("2027-01-01"))),
+                ("/meta/movie/tt0000005.json", one(5, &on("2026-12-26"))),
+                (
+                    "/catalog/movie/top/genre=Drama.json",
+                    list(&[
+                        meta(2, &on("2026-12-24")),
+                        meta(3, &on("2026-12-26")),
+                        // No date at all: nothing says that it isn't out.
+                        meta(6, drama),
+                    ]),
+                ),
+                // A search tells the year at most.
+                (
+                    "/catalog/movie/top/search=Ann",
+                    list(&[meta(4, r#","releaseInfo":"2027""#), meta(5, "")]),
+                ),
+            ]
+            .into_iter()
+            .map(|(path, body)| (path.to_owned(), 200, body))
+            .collect(),
+            ..Canned::default()
+        });
+        let base = start(Arc::clone(&canned)).await;
+        let c = CatalogClient::build(None, None, None, None).unwrap();
+        if let Ok(mut b) = c.stremio_base.write() {
+            *b = base.trim_end_matches("/3").to_owned();
+        }
+        for id in 1..7 {
+            c.facets.remember_nothing_for_test(&format!("tt000000{id}"));
+        }
+        let row = async |today: &str| -> Vec<String> {
+            c.clock().set(day(today));
+            let picks = c.similar_movies("tt0000001", &HashSet::new(), 10).await;
+            let mut ids: Vec<_> = picks.unwrap().into_iter().map(|m| m.imdb_id).collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(row("2026-12-24").await, ["tt0000002", "tt0000006"]);
+        let asked = std::mem::take(&mut *canned.asked.lock().unwrap());
+        assert!(!asked.iter().any(|a| a.contains("tt0000004")), "{asked:?}");
+        let ready = ["tt0000002", "tt0000003", "tt0000005", "tt0000006"];
+        assert_eq!(row("2026-12-26").await, ready);
+        assert_eq!(row("2027-01-01").await.len(), 5);
     }
 
     #[tokio::test]

@@ -311,6 +311,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       title: m.title,
                       poster: m.poster,
                       rating: m.rating,
+                      release: m.release,
                       imdbId: m.imdbId,
                       onTap: () => context.push('/movie', extra: m),
                     ),
@@ -440,6 +441,7 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                   title: e.title,
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.release,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );

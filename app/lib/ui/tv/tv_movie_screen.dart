@@ -12,7 +12,9 @@ import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../desktop/details_common.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_poster_marks.dart';
 import 'tv_sources_panel.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
@@ -165,6 +167,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                             child: TvTitleBlock(
                               kicker: kicker,
                               title: m.title,
+                              badge: UpcomingMovieBadge(movie: m, padding: const EdgeInsets.only(right: 12)),
                               meta: [
                                 if (m.year != null) Text('${m.year}'),
                                 if (m.runtimeMinutes != null && m.runtimeMinutes! > 0)
@@ -252,6 +255,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                           semanticLabel: (i) => collectionMovies[i].title,
                           cardBuilder: (context, i, _) => TvPosterArt(
                             title: collectionMovies[i].title,
+                            release: collectionMovies[i].release,
                             urls: [?collectionMovies[i].poster, ?collectionMovies[i].fanart],
                           ),
                           onActivate: (i) => context.push('/movie', extra: collectionMovies[i]),
@@ -271,6 +275,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                           semanticLabel: (i) => similar[i].title,
                           cardBuilder: (context, i, _) => TvPosterArt(
                             title: similar[i].title,
+                            release: similar[i].release,
                             urls: [?similar[i].poster, ?similar[i].fanart],
                           ),
                           onActivate: (i) => context.push('/movie', extra: similar[i]),
@@ -301,11 +306,15 @@ class TvTitleBlock extends StatelessWidget {
     this.credits,
     this.synopsisLines = 3,
     this.compact = false,
+    this.badge,
   });
 
   final String kicker;
   final String title;
   final List<Widget> meta;
+
+  /// Stands before [meta] (a movie's "Upcoming").
+  final Widget? badge;
   final String synopsis;
   final String? credits;
   final int synopsisLines;
@@ -316,7 +325,7 @@ class TvTitleBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const metaStyle = TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.bodyLarge);
-    final facts = Wrap(
+    final line = Wrap(
       spacing: 10,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -324,6 +333,10 @@ class TvTitleBlock extends StatelessWidget {
         for (final (i, w) in meta.indexed) ...[if (i > 0) const Text('·'), w],
       ],
     );
+    final badge = this.badge;
+    final facts = badge == null
+        ? line
+        : Wrap(runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [badge, line]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -452,13 +465,28 @@ class TvSourceSummary extends StatelessWidget {
 
 /// A poster card's artwork, or its title when there is none.
 class TvPosterArt extends StatelessWidget {
-  const TvPosterArt({super.key, required this.title, required this.urls});
+  const TvPosterArt({super.key, required this.title, required this.urls, this.release});
 
   final String title;
   final List<String> urls;
 
+  /// When a movie comes out, for cards without [TvPosterMarks].
+  final ReleaseItem? release;
+
   @override
   Widget build(BuildContext context) {
+    final art = _art();
+    if (release == null) return art;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        art,
+        if (urls.isEmpty) TvTopUpcoming(release: release) else PosterBottomMarks(inset: 8, release: release),
+      ],
+    );
+  }
+
+  Widget _art() {
     if (urls.isNotEmpty) return TvArt(urls: urls, memCacheWidth: kTvPosterDecodeWidth);
     return Padding(
       padding: const EdgeInsets.all(10),

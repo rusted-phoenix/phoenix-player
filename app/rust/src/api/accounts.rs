@@ -681,6 +681,7 @@ fn to_stored(m: &TraktMedia) -> StoredMedia {
         )),
         // When Trakt saw it watched / bookmarked; 0 = now (set by the store).
         added_at: m.at.unwrap_or(0),
+        release: phoenix_core::Release::default(),
     }
 }
 

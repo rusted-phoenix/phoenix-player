@@ -439,6 +439,7 @@ mod tests {
             poster: None,
             fanart: None,
             added_at: 0,
+            release: phoenix_core::Release::default(),
         }
     }
 

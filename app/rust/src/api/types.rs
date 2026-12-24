@@ -143,12 +143,44 @@ impl SourceItem {
     }
 }
 
+/// When a movie comes out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseItem {
+    /// `YYYY-MM-DD`, if the catalog has a day.
+    pub date: Option<String>,
+    /// The catalog says it is still being made.
+    pub in_the_making: bool,
+    /// The first day it counts as out, in days since 1970-01-01: it is
+    /// upcoming before that. The largest number: some day not known yet.
+    pub out_from: i32,
+}
+
+impl ReleaseItem {
+    fn new(release: core::Release, year: Option<u16>) -> Option<Self> {
+        let out_from = release.out_from(year)?;
+        Some(Self {
+            date: release.date.map(|d| d.to_string()),
+            in_the_making: release.in_the_making,
+            out_from: out_from.number(),
+        })
+    }
+
+    /// What is worth keeping: the facts, not what followed from them.
+    fn facts(self) -> core::Release {
+        core::Release {
+            date: self.date.as_deref().and_then(core::Day::parse),
+            in_the_making: self.in_the_making,
+        }
+    }
+}
+
 /// A movie.
 #[derive(Debug, Clone)]
 pub struct MovieItem {
     pub imdb_id: String,
     pub title: String,
     pub year: Option<u16>,
+    pub release: Option<ReleaseItem>,
     pub synopsis: String,
     pub runtime_minutes: Option<u32>,
     pub genres: Vec<String>,
@@ -166,6 +198,7 @@ impl From<core::Movie> for MovieItem {
     fn from(m: core::Movie) -> Self {
         Self {
             sources: m.torrents.iter().map(SourceItem::from).collect(),
+            release: ReleaseItem::new(m.release, m.year),
             imdb_id: m.imdb_id,
             title: m.title,
             year: m.year,
@@ -538,13 +571,17 @@ pub struct StoredMediaItem {
     pub poster: Option<String>,
     pub fanart: Option<String>,
     pub added_at: i64,
+    /// When a movie comes out (`None` for shows).
+    pub release: Option<ReleaseItem>,
 }
 
 impl From<phoenix_store::StoredMedia> for StoredMediaItem {
     fn from(m: phoenix_store::StoredMedia) -> Self {
+        let is_movie = m.kind == phoenix_store::MediaKind::Movie;
         Self {
+            release: ReleaseItem::new(m.release, m.year).filter(|_| is_movie),
             imdb_id: m.imdb_id,
-            is_movie: m.kind == phoenix_store::MediaKind::Movie,
+            is_movie,
             title: m.title,
             year: m.year,
             num_seasons: m.num_seasons,
@@ -559,6 +596,7 @@ impl From<phoenix_store::StoredMedia> for StoredMediaItem {
 impl From<StoredMediaItem> for phoenix_store::StoredMedia {
     fn from(m: StoredMediaItem) -> Self {
         Self {
+            release: m.release.map(ReleaseItem::facts).unwrap_or_default(),
             imdb_id: m.imdb_id,
             kind: if m.is_movie {
                 phoenix_store::MediaKind::Movie

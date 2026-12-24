@@ -1,0 +1,255 @@
+//! When a movie comes out, and whether that is still ahead.
+//!
+//! The one place that decides what "upcoming" means. Release dates are
+//! calendar days without a time zone, so they are compared with the calendar
+//! day where the viewer is: a movie counts as out from the start of its
+//! release day there. Nothing stores the answer, only what it follows from.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::fmt;
+
+/// A calendar day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Day(i32);
+
+/// Days from 0000-03-01 to 1970-01-01 (years start in March below).
+const EPOCH: i64 = 719_468;
+
+impl Day {
+    /// Later than any date: out one day, nobody knows when.
+    pub const UNKNOWN: Self = Self(i32::MAX);
+
+    /// The day `days` after 1970-01-01.
+    #[must_use]
+    pub const fn from_number(days: i32) -> Self {
+        Self(days)
+    }
+
+    /// Days since 1970-01-01.
+    #[must_use]
+    pub const fn number(self) -> i32 {
+        self.0
+    }
+
+    /// A day of the calendar, `None` if there is no such day.
+    #[must_use]
+    pub fn new(year: u16, month: u8, day: u8) -> Option<Self> {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let last = match month {
+            2 if leap => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            1..=12 => 31,
+            _ => return None,
+        };
+        if !(1..=last).contains(&day) {
+            return None;
+        }
+        // Howard Hinnant's days_from_civil.
+        let (y, m, d) = (i64::from(year), i64::from(month), i64::from(day));
+        let y = y - i64::from(m <= 2);
+        let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        i32::try_from(era * 146_097 + doe - EPOCH).ok().map(Self)
+    }
+
+    /// The day in `2027-12-17` or `2027-12-17T00:00:00.000Z`.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let date = text.trim().split(['T', ' ']).next()?;
+        let mut parts = date.split('-');
+        let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+        if y.len() != 4 || parts.next().is_some() {
+            return None;
+        }
+        let year = y.parse().ok().filter(|y| (1870..=2200).contains(y))?;
+        Self::new(year, m.parse().ok()?, d.parse().ok()?)
+    }
+
+    /// Year, month and day.
+    #[must_use]
+    pub fn ymd(self) -> (i64, i64, i64) {
+        let z = i64::from(self.0) + EPOCH;
+        let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        (year, month, doy - (153 * mp + 2) / 5 + 1)
+    }
+}
+
+impl fmt::Display for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (y, m, d) = self.ymd();
+        write!(f, "{y:04}-{m:02}-{d:02}")
+    }
+}
+
+/// A date this many years after the movie's own year is a rerun or a new
+/// edition, not its release.
+const RERUN_YEARS: i64 = 2;
+
+/// What a catalog says about when a movie comes out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    /// The day people can first watch it, if the catalog has one.
+    #[serde(default, serialize_with = "to_text", deserialize_with = "from_text")]
+    pub date: Option<Day>,
+    /// The catalog says it is still being made. Only counts without a date.
+    #[serde(default)]
+    pub in_the_making: bool,
+}
+
+impl Release {
+    /// The first day a movie of `year` counts as out. `None` when nothing says
+    /// it isn't: an unknown date alone makes no movie upcoming.
+    ///
+    /// A date decides, whatever the status says (that one is often behind).
+    /// Without one, the year does: a movie of 2027 is out from New Year's Day,
+    /// as nothing better is known, and one of this year already is unless it is
+    /// still being made.
+    #[must_use]
+    pub fn out_from(self, year: Option<u16>) -> Option<Day> {
+        let rerun = |date: &Day| year.is_some_and(|y| date.ymd().0 > i64::from(y) + RERUN_YEARS);
+        if let Some(date) = self.date.filter(|d| !rerun(d)) {
+            return Some(date);
+        }
+        if self.in_the_making {
+            return Some(Day::UNKNOWN);
+        }
+        year.and_then(|y| Day::new(y, 1, 1))
+    }
+
+    /// Whether a movie of `year` isn't out yet on `today`.
+    #[must_use]
+    pub fn is_upcoming(self, year: Option<u16>, today: Day) -> bool {
+        self.out_from(year).is_some_and(|day| day > today)
+    }
+}
+
+#[allow(clippy::ref_option)] // the signature serde wants
+fn to_text<S: Serializer>(day: &Option<Day>, s: S) -> Result<S::Ok, S::Error> {
+    day.map(|d| d.to_string()).serialize(s)
+}
+
+/// Anything that is no date counts as none, so a saved title always loads.
+fn from_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Day>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.and_then(|t| Day::parse(&t)))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn day(text: &str) -> Day {
+        Day::parse(text).unwrap()
+    }
+
+    /// Christmas Eve 2026.
+    fn today() -> Day {
+        day("2026-12-24")
+    }
+
+    fn dated(text: &str) -> Release {
+        Release {
+            date: Day::parse(text),
+            in_the_making: false,
+        }
+    }
+
+    const MAKING: Release = Release {
+        date: None,
+        in_the_making: true,
+    };
+
+    #[test]
+    fn days_are_read_and_written() {
+        assert_eq!(day("1970-01-01").number(), 0);
+        assert_eq!(day("2027-12-17T00:00:00.000Z"), day("2027-12-17"));
+        for text in ["1895-12-28", "1999-12-31", "2000-02-29", "2027-03-01"] {
+            assert_eq!(day(text).to_string(), text);
+        }
+        for text in [
+            "",
+            "2027",
+            "2027-13-01",
+            "2027-02-29",
+            "2026-04-31",
+            "2027-00-10",
+            "0000-00-00",
+            "soon",
+            "27-01-01",
+            "2027-1-1-1",
+            "9999-01-01",
+        ] {
+            assert_eq!(Day::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_movie_is_upcoming_until_its_release_day() {
+        let on = |date: &str| dated(date).is_upcoming(Some(2026), today());
+        assert!(on("2026-12-31"), "later this year");
+        assert!(on("2026-12-25"), "tomorrow");
+        assert!(!on("2026-12-24"), "today");
+        assert!(!on("2026-12-23"), "yesterday");
+        assert!(dated("2027-12-17").is_upcoming(Some(2027), today()));
+        // The same facts, a day later: nothing was stored that has to change.
+        assert!(!dated("2026-12-25").is_upcoming(Some(2026), day("2026-12-25")));
+    }
+
+    #[test]
+    fn an_unknown_date_alone_makes_no_movie_upcoming() {
+        let none = Release::default();
+        assert!(!none.is_upcoming(None, today()));
+        assert!(!none.is_upcoming(Some(2026), today()), "this year");
+        assert!(!none.is_upcoming(Some(1999), today()));
+        assert!(!dated("2026-02-31").is_upcoming(Some(2026), today()));
+        // A later year is enough, until it begins.
+        assert!(none.is_upcoming(Some(2027), today()));
+        assert!(!none.is_upcoming(Some(2027), day("2027-01-01")));
+    }
+
+    #[test]
+    fn a_movie_still_being_made_is_upcoming_without_a_date() {
+        assert!(MAKING.is_upcoming(None, today()));
+        assert!(MAKING.is_upcoming(Some(2026), today()));
+        assert_eq!(MAKING.out_from(Some(2026)), Some(Day::UNKNOWN));
+        // A date says more than the status, both ways.
+        let made = |date| Release {
+            in_the_making: true,
+            ..dated(date)
+        };
+        assert!(!made("2026-12-01").is_upcoming(Some(2026), today()));
+        assert_eq!(
+            made("2027-05-01").out_from(Some(2027)),
+            Some(day("2027-05-01"))
+        );
+    }
+
+    #[test]
+    fn conflicting_dates_are_judged_by_the_year() {
+        // A classic back in cinemas next month is out.
+        assert!(!dated("2027-01-20").is_upcoming(Some(1942), today()));
+        // Shown at a festival last year, in cinemas next month: not yet.
+        assert!(dated("2027-01-20").is_upcoming(Some(2025), today()));
+        // An exact date in the past wins over a later year.
+        assert!(!dated("2026-11-05").is_upcoming(Some(2027), today()));
+    }
+
+    #[test]
+    fn old_and_broken_saved_data_still_loads() {
+        let read = |json: &str| serde_json::from_str::<Release>(json).unwrap();
+        assert_eq!(read("{}"), Release::default());
+        assert_eq!(read(r#"{"date":"soon"}"#), Release::default());
+        assert_eq!(read(r#"{"date":null}"#), Release::default());
+        let known = dated("2027-12-17");
+        let json = serde_json::to_string(&known).unwrap();
+        assert!(json.contains("2027-12-17"), "{json}");
+        assert_eq!(read(&json), known);
+    }
+}

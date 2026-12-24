@@ -233,8 +233,49 @@ pub async fn sync_show_watched(show_imdb_id: String) -> Result<bool> {
             poster: s.images.poster,
             fanart: s.images.fanart,
             added_at: 0,
+            release: phoenix_core::Release::default(),
         };
         Ok(store.sync_show_watched(media, &aired)?.is_some())
+    })
+    .await
+}
+
+/// Most saved movies [`refresh_saved_releases`] looks up in one run.
+const RELEASE_LOOKUPS: usize = 40;
+
+/// Asks the catalog again when saved movies come out that aren't out yet, or
+/// that were saved without a date and could be new. Everything else is settled,
+/// so this is a few lookups at most, and usually none leave the device (details
+/// are kept for days). Returns `true` when something changed (reload the
+/// library then).
+pub async fn refresh_saved_releases() -> Result<bool> {
+    let st = state()?;
+    let (catalog, store) = (st.catalog.clone(), st.store.clone());
+    run(async move {
+        let today = catalog.clock().today();
+        let mut seen = std::collections::HashSet::new();
+        let mut lookups = tokio::task::JoinSet::new();
+        for m in store
+            .list_favorites()
+            .into_iter()
+            .chain(store.list_watched())
+        {
+            if lookups.len() == RELEASE_LOOKUPS {
+                break;
+            }
+            if m.release_is_unsettled(today) && seen.insert(m.imdb_id.clone()) {
+                let catalog = catalog.clone();
+                lookups.spawn(async move {
+                    let movie = catalog.movie(&m.imdb_id).await.ok()?;
+                    Some((m.imdb_id, movie.year, movie.release))
+                });
+            }
+        }
+        let mut news = Vec::new();
+        while let Some(found) = lookups.join_next().await {
+            news.extend(found.ok().flatten());
+        }
+        Ok(store.set_releases(&news)? > 0)
     })
     .await
 }

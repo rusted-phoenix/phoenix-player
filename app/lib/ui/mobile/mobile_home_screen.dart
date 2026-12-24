@@ -425,6 +425,7 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.release,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );
@@ -584,6 +585,7 @@ class _MobileHeroBanner extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                UpcomingBadge(release: movie.release, dated: true, padding: const EdgeInsets.only(bottom: 12)),
                 // A caption, not a control: spaced capitals, no glass capsule.
                 Text(
                   [
@@ -745,6 +747,7 @@ class _MobilePosterRail extends StatelessWidget {
                   subtitle: sub,
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.release,
                   imdbId: m.imdbId,
                   onTap: () {
                     if (trackActivity) pickActivity.note(m.imdbId, opened: true);
@@ -862,6 +865,7 @@ class _ContinueWatchingRail extends StatelessWidget {
                   title: code == null ? p.media.title : '${p.media.title} · $code',
                   poster: p.media.poster,
                   rating: null,
+                  release: p.media.release,
                   progress: fraction,
                   onTap: () => onTap(p),
                   onLongPress: () => onLongPress(p),
@@ -892,11 +896,15 @@ class MobilePosterTile extends ConsumerWidget {
     this.subtitle,
     this.onLongPress,
     this.imdbId,
+    this.release,
   });
 
   final String title;
   final String? poster;
   final double? rating;
+
+  /// When a movie comes out: until then the poster says "Upcoming".
+  final ReleaseItem? release;
   final VoidCallback onTap;
 
   /// Optional long-press action (e.g. the Continue Watching actions sheet).
@@ -956,12 +964,13 @@ class MobilePosterTile extends ConsumerWidget {
                         if (watched) const Positioned(top: 7, left: 7, child: PosterWatchedBadge()),
                         if (rating != null)
                           Positioned(top: 7, right: 7, child: RatingPill(rating: rating!)),
-                        if (watched || favorite)
-                          Positioned(
-                            right: 7,
-                            bottom: 7,
-                            child: PosterStateMarks(isWatched: watched, isFavorite: favorite),
-                          ),
+                        PosterBottomMarks(
+                          inset: progress == null ? 7 : 10,
+                          release: release,
+                          marks: watched || favorite
+                              ? PosterStateMarks(isWatched: watched, isFavorite: favorite)
+                              : null,
+                        ),
                         if (progress != null)
                           Positioned(
                             left: 0,

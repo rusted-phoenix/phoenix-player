@@ -488,9 +488,12 @@ class DetailsHeroStage extends StatelessWidget {
 
 /// Dot-separated meta line (`2026 · 173 min · [R] · ★ 8.4`).
 class DetailsMetaLine extends StatelessWidget {
-  const DetailsMetaLine({super.key, required this.items});
+  const DetailsMetaLine({super.key, required this.items, this.lead});
 
   final List<Widget> items;
+
+  /// Stands before the items, without a dot (a movie's "Upcoming").
+  final Widget? lead;
 
   /// Plain meta text (year, runtime, status, network…).
   static Widget text(String s) => Text(
@@ -554,7 +557,7 @@ class DetailsMetaLine extends StatelessWidget {
       }
       parts.add(item);
     }
-    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: parts);
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: [?lead, ...parts]);
   }
 }
 
@@ -1483,6 +1486,7 @@ class SimilarRailTitle {
     required this.onTap,
     required this.onToggleFavorite,
     required this.onToggleWatched,
+    this.release,
   });
 
   final String imdbId;
@@ -1490,6 +1494,7 @@ class SimilarRailTitle {
   final int? year;
   final String? poster;
   final double? rating;
+  final ReleaseItem? release;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
   final VoidCallback onToggleWatched;
@@ -1588,6 +1593,7 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
                     subtitle: item.year?.toString() ?? '',
                     poster: item.poster,
                     rating: item.rating,
+                    release: item.release,
                     isFavorite: widget.library.isFavorite(item.imdbId),
                     isWatched: widget.library.isWatched(item.imdbId),
                     onTap: item.onTap,

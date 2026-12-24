@@ -923,6 +923,7 @@ mod tests {
             rating: Some(8.0),
             num_seasons: 0,
             added_at: 2_000,
+            release: phoenix_core::Release::default(),
         };
         let movie_b = phoenix_store::StoredMedia {
             imdb_id: "tt0000011".into(),
@@ -934,6 +935,7 @@ mod tests {
             rating: Some(7.5),
             num_seasons: 0,
             added_at: 3_000,
+            release: phoenix_core::Release::default(),
         };
         let show_a = phoenix_store::StoredMedia {
             imdb_id: "tt0000020".into(),
@@ -945,6 +947,7 @@ mod tests {
             rating: Some(8.2),
             num_seasons: 0,
             added_at: 4_000,
+            release: phoenix_core::Release::default(),
         };
         store.toggle_favorite(movie_a).unwrap();
         store.toggle_watched(movie_b).unwrap();

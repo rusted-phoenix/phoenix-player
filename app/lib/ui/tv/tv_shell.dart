@@ -271,6 +271,7 @@ class _TvShellState extends ConsumerState<TvShell> {
   Widget build(BuildContext context) {
     // Background Trakt sync while the app runs (never throws).
     ref.watch(traktAutoSyncProvider);
+    ref.watch(savedReleasesProvider);
     final active = _activeItem;
 
     return PopScope(

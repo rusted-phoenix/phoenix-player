@@ -23,6 +23,11 @@ Future<void> initApp({required String cacheDir, String? dataDir}) => RustLib
     .api
     .crateApiAppInitApp(cacheDir: cacheDir, dataDir: dataDir);
 
+/// Tells how many minutes the device's clock is ahead of UTC (behind: negative),
+/// so a movie counts as released from midnight where the viewer is.
+void setUtcOffset({required int minutes}) =>
+    RustLib.instance.api.crateApiAppSetUtcOffset(minutes: minutes);
+
 /// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).
 void openExternalUrl({required String url}) =>
     RustLib.instance.api.crateApiAppOpenExternalUrl(url: url);

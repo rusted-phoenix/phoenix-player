@@ -136,6 +136,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   Widget build(BuildContext context) {
     // Background Trakt sync while the app runs (never throws).
     ref.watch(traktAutoSyncProvider);
+    ref.watch(savedReleasesProvider);
     final kind = _activeBrowseKind;
     // The field shows the active tab's query: the browse filter on Movies /
     // Series, the results page's query there, empty on the other tabs.

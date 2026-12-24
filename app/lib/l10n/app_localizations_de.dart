@@ -3751,4 +3751,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get recWhyTitle => 'Warum dieser Tipp';
+
+  @override
+  String get upcoming => 'Demnächst';
+
+  @override
+  String upcomingOn(String date) {
+    return 'Demnächst · $date';
+  }
 }

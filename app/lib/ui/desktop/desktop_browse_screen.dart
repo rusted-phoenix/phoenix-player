@@ -299,6 +299,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
           subtitle: m.year?.toString() ?? '',
           poster: m.poster,
           rating: m.rating,
+          release: m.release,
           onTap: () => context.push('/movie', extra: m),
           entryBuilder: () => LibraryEntry.movie(m),
         ),
@@ -331,6 +332,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
     required this.rating,
     required this.onTap,
     required this.entryBuilder,
+    this.release,
   });
 
   final String imdbId;
@@ -338,6 +340,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
   final String subtitle;
   final String? poster;
   final double? rating;
+  final ReleaseItem? release;
   final VoidCallback onTap;
   final LibraryEntry Function() entryBuilder;
 
@@ -351,6 +354,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
       subtitle: subtitle,
       poster: poster,
       rating: rating,
+      release: release,
       isFavorite: isFavorite,
       isWatched: isWatched,
       onTap: onTap,
@@ -523,6 +527,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   subtitle: subtitle,
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.release,
                   onTap: () => openLibraryEntry(context, e),
                   entryBuilder: () => e,
                 );

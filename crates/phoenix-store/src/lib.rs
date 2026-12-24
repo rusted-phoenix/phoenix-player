@@ -11,6 +11,7 @@ pub use recommendations::{
     RECOMMENDATION_SCHEMA, RecommendationPreferences, Shift, Weights,
 };
 
+use phoenix_core::{Day, Release};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -241,6 +242,34 @@ pub struct StoredMedia {
     pub fanart: Option<String>,
     /// Unix timestamp (seconds) when added.
     pub added_at: i64,
+    /// When a movie comes out, as the catalog last said. Titles saved by an
+    /// older version have none.
+    #[serde(default, skip_serializing_if = "is_unknown")]
+    pub release: Release,
+}
+
+fn is_unknown(release: &Release) -> bool {
+    *release == Release::default()
+}
+
+/// How long after its release day a saved movie may still turn out to have
+/// been put off.
+const PUT_OFF_DAYS: i32 = 14;
+
+impl StoredMedia {
+    /// Whether it is worth asking the catalog again when this movie comes out:
+    /// it isn't out yet, only just is, or it is new and has no date.
+    pub fn release_is_unsettled(&self, today: Day) -> bool {
+        if self.kind != MediaKind::Movie {
+            return false;
+        }
+        let this_year = today.ymd().0;
+        let recent = Day::from_number(today.number() - PUT_OFF_DAYS);
+        match self.release.date {
+            Some(date) => date > recent,
+            None => self.year.is_none_or(|y| i64::from(y) >= this_year),
+        }
+    }
 }
 
 /// Saved playback resume position scoped to a specific torrent
@@ -500,6 +529,9 @@ pub trait AppStore: Send + Sync {
     fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError>;
     /// Removes these watched-episode keys; returns how many were there.
     fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError>;
+    /// Updates when saved movies come out (IMDb id, year and release, missing
+    /// ids skipped); returns how many changed.
+    fn set_releases(&self, news: &[(String, Option<u16>, Release)]) -> Result<usize, StoreError>;
     /// Sets when favorites were added (`(imdb_id, unix_secs)`, missing ids
     /// skipped); returns how many changed.
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
@@ -1536,6 +1568,26 @@ impl AppStore for JsonFileStore {
         })
     }
 
+    fn set_releases(&self, news: &[(String, Option<u16>, Release)]) -> Result<usize, StoreError> {
+        if news.is_empty() {
+            return Ok(0);
+        }
+        self.write_and_persist(|g| {
+            let mut changed = 0;
+            for (id, year, release) in news {
+                let saved = [g.favorites.get_mut(id), g.watched.get_mut(id)];
+                for m in saved.into_iter().flatten() {
+                    let year = year.or(m.year);
+                    if (m.year, m.release) != (year, *release) {
+                        (m.year, m.release) = (year, *release);
+                        changed += 1;
+                    }
+                }
+            }
+            (changed, changed > 0)
+        })
+    }
+
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
         if dates.is_empty() {
             return Ok(0);
@@ -1746,6 +1798,7 @@ mod tests {
             poster: None,
             fanart: None,
             added_at: 100,
+            release: Release::default(),
         }
     }
 
@@ -3134,6 +3187,7 @@ mod tests {
                 poster: None,
                 fanart: None,
                 added_at: 0,
+                release: Release::default(),
             },
             season: None,
             episode: None,
@@ -3162,5 +3216,76 @@ mod tests {
         assert!(store.history_revision() > rev_after_bucket2);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_movies_keep_when_they_come_out() {
+        let dir = temp_path("releases");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        // Saved by a version that knew nothing about it.
+        std::fs::write(
+            &path,
+            r#"{"favorites":{"tt0000001":{"imdb_id":"tt0000001","kind":"movie","title":"Sintel",
+            "year":2026,"num_seasons":0,"rating":null,"poster":null,"fanart":null,"added_at":5}}}"#,
+        )
+        .unwrap();
+        let store = JsonFileStore::open(&path).unwrap();
+        let old = store.list_favorites().remove(0);
+        assert_eq!(
+            (old.title.as_str(), old.release),
+            ("Sintel", Release::default())
+        );
+
+        let date = Day::parse("2027-02-05");
+        let release = Release {
+            date,
+            in_the_making: false,
+        };
+        let revision = store.history_revision();
+        let news = [
+            ("tt0000001".to_owned(), Some(2027), release),
+            ("tt0000009".to_owned(), None, release),
+        ];
+        assert_eq!(store.set_releases(&news).unwrap(), 1);
+        assert_eq!(store.set_releases(&news).unwrap(), 0, "nothing new");
+        // No reason to work out the recommendations again.
+        assert_eq!(store.history_revision(), revision);
+        let saved = JsonFileStore::open(&path)
+            .unwrap()
+            .list_favorites()
+            .remove(0);
+        assert_eq!((saved.year, saved.release), (Some(2027), release));
+        assert_eq!(saved.added_at, 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_movies_that_may_still_move_are_checked_again() {
+        let today = Day::parse("2026-12-24").unwrap();
+        let checked = |year: Option<u16>, date: &str| {
+            let release = Release {
+                date: Day::parse(date),
+                in_the_making: false,
+            };
+            let movie = StoredMedia {
+                year,
+                release,
+                ..sample_movie("tt1")
+            };
+            movie.release_is_unsettled(today)
+        };
+        assert!(checked(Some(2027), "2027-05-01"), "it can be put off");
+        assert!(checked(Some(2026), "2026-12-20"), "or just was");
+        assert!(!checked(Some(2026), "2026-11-20"));
+        assert!(checked(Some(2026), ""), "new, saved without a date");
+        assert!(checked(None, ""));
+        assert!(!checked(Some(2025), ""));
+        let show = StoredMedia {
+            kind: MediaKind::Show,
+            year: Some(2027),
+            ..sample_movie("tt2")
+        };
+        assert!(!show.release_is_unsettled(today));
     }
 }

@@ -33,10 +33,10 @@ pub use taste::{
 };
 
 use phoenix_catalog::{
-    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, RetrievalSignals, ThemeWeights,
-    Title, TitleProfile, franchise_stem,
+    CatalogClient, Clock, DiscoverSource, MetadataProvider, ProfiledTitle, RetrievalSignals,
+    ThemeWeights, Title, TitleProfile, franchise_stem,
 };
-use phoenix_core::ContentKind;
+use phoenix_core::{ContentKind, Day};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -423,6 +423,8 @@ pub struct PreviewSnapshot {
     theme_weights: ThemeWeights,
     /// Same for how much people watch about each theme.
     theme_fame: HashMap<String, f32>,
+    /// Tells which candidates are not out yet, also on a later day.
+    clock: Clock,
 }
 
 /// A preview ranking and how much of the history it could use.
@@ -455,6 +457,7 @@ impl PreviewSnapshot {
             candidates: Vec::new(),
             theme_weights: ThemeWeights::default(),
             theme_fame: HashMap::new(),
+            clock: Clock::default(),
         }
     }
 
@@ -499,20 +502,24 @@ impl PreviewSnapshot {
         );
         taste.theme_weights.clone_from(&self.theme_weights);
         taste.theme_fame.clone_from(&self.theme_fame);
+        let today = self.clock.today();
+        let candidates: Vec<(&TitleProfile, &Title)> = self
+            .candidates
+            .iter()
+            .filter(|(_, t)| !t.is_upcoming(today))
+            .map(|(p, t)| (p, t))
+            .collect();
+        let candidates_n = candidates.len();
         let picks = if taste.is_empty() {
             Vec::new()
         } else {
-            rank::rank_borrowed(
-                &taste,
-                self.candidates.iter().map(|(p, t)| (p, t)).collect(),
-                limit,
-            )
-            .into_iter()
-            .map(|(reason, title)| Recommendation {
-                title: title.clone(),
-                reason,
-            })
-            .collect()
+            rank::rank_borrowed(&taste, candidates, limit)
+                .into_iter()
+                .map(|(reason, title)| Recommendation {
+                    title: title.clone(),
+                    reason,
+                })
+                .collect()
         };
         PreviewResult {
             picks,
@@ -525,7 +532,7 @@ impl PreviewSnapshot {
                 unavailable: unavailable_n,
                 pending: pending_n,
             },
-            candidates: self.candidates.len(),
+            candidates: candidates_n,
         }
     }
 }
@@ -537,6 +544,7 @@ fn search_slots(
     unavailable: &mut HashSet<String>,
     people: &[String],
     seen: &HashSet<String>,
+    today: Day,
 ) -> Vec<String> {
     let mut lists: Vec<_> = pages
         .iter()
@@ -548,7 +556,7 @@ fn search_slots(
         for list in &mut lists {
             for p in list.by_ref() {
                 let id = &p.profile.imdb_id;
-                if seen.contains(id) || unavailable.contains(id) {
+                if seen.contains(id) || unavailable.contains(id) || p.title.is_upcoming(today) {
                     continue;
                 }
                 let name = p.profile.title.to_lowercase();
@@ -871,6 +879,7 @@ impl Recommender {
         // sparse pool still needs more data, keep waiting with normal timeouts.
         let deadline = tokio::time::Instant::now() + OPTIONAL_WAIT;
         let mut checked = false;
+        let today = self.catalog.clock().today();
         loop {
             let joined = if checked {
                 set.join_next().await
@@ -885,6 +894,7 @@ impl Recommender {
                             .flat_map(|page| page.iter())
                             .filter(|p| {
                                 p.is_rich()
+                                    && !p.title.is_upcoming(today)
                                     && !seen.contains(&p.profile.imdb_id)
                                     && p.profile.rating.is_none_or(|r| r >= 5.0)
                             })
@@ -1167,6 +1177,7 @@ impl Recommender {
             candidates,
             theme_weights,
             theme_fame,
+            clock: self.catalog.clock().clone(),
         };
         let ranked = snapshot.rank(settings, limit);
         (ranked.picks, snapshot)
@@ -1201,6 +1212,7 @@ impl Recommender {
             candidates: Vec::new(),
             theme_weights: ThemeWeights::default(),
             theme_fame: HashMap::new(),
+            clock: self.catalog.clock().clone(),
         });
         // Profiles of every other history title this device has cached, so a
         // draft that stops ignoring a title can still use it (never fetched).
@@ -1282,6 +1294,7 @@ impl Recommender {
                 candidates: Vec::new(),
                 theme_weights: ThemeWeights::default(),
                 theme_fame: HashMap::new(),
+                clock: self.catalog.clock().clone(),
             });
             return (Vec::new(), snapshot);
         }
@@ -1390,6 +1403,7 @@ impl Recommender {
             }
         );
 
+        let today = self.catalog.clock().today();
         // People/title searches return thin hits: hydrate up to MAX_HYDRATE.
         let mut unavailable = HashSet::new();
         let mut unique: Vec<_> = pages
@@ -1405,7 +1419,8 @@ impl Recommender {
             })
             .collect();
         let people_lower: Vec<_> = people.iter().map(|s| s.to_lowercase()).collect();
-        let mut thin_ids = search_slots(&pages, &mut unavailable, &people_lower, &taste.seen);
+        let mut thin_ids =
+            search_slots(&pages, &mut unavailable, &people_lower, &taste.seen, today);
         // Warmed TMDB `/recommendations` pages for eligible non-ignored anchors
         // (strictly cache-only: zero network requests in cold/Legacy/ignored).
         const MAX_WARM_REC_HYDRATE: usize = 8;
@@ -1435,6 +1450,7 @@ impl Recommender {
             .collect();
         let enough = unique
             .iter()
+            .filter(|p| !p.title.is_upcoming(today))
             .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
             .take(limit.saturating_mul(2))
             .count()
@@ -1510,7 +1526,11 @@ impl Recommender {
             candidates: snapshot_candidates,
             theme_weights: taste.theme_weights.clone(),
             theme_fame: taste.theme_fame.clone(),
+            clock: self.catalog.clock().clone(),
         });
+        // Kept above with the rest: a movie joins in on its release day.
+        let mut candidates = candidates;
+        candidates.retain(|(_, title)| !title.is_upcoming(today));
         let picks: Vec<Recommendation> = rank::rank_borrowed(&taste, candidates, limit)
             .into_iter()
             .map(|(reason, title)| Recommendation {
@@ -1642,10 +1662,12 @@ impl Recommender {
             .filter(|e| e.signals.is_seen())
             .map(|e| e.imdb_id.clone())
             .collect();
-        let candidates = self
+        let mut candidates = self
             .catalog
             .hidden_gem_candidates(&top_genres, &exclude, now_unix, limit)
             .await;
+        let today = self.catalog.clock().today();
+        candidates.retain(|(_, movie)| !movie.is_upcoming(today));
         taste.theme_weights = self.catalog.theme_weights(
             ContentKind::Movie,
             profiled
@@ -1749,6 +1771,7 @@ mod tests {
                 tmdb_id: None,
                 title: id.into(),
                 year: Some(2020),
+                release: phoenix_core::Release::default(),
                 synopsis: String::new(),
                 runtime_minutes: None,
                 rating: Some(7.5),
@@ -1926,6 +1949,7 @@ mod tests {
             &mut reserved,
             &[],
             &seen,
+            Day::from_number(20_811),
         );
         assert_eq!(ids.len(), MAX_HYDRATE);
         assert_eq!(ids[..3], ["a0", "b1", "c0"]);
@@ -2708,6 +2732,7 @@ mod tests {
                 tmdb_id: None,
                 title: title.into(),
                 year: Some(2016),
+                release: phoenix_core::Release::default(),
                 synopsis: String::new(),
                 runtime_minutes: Some(110),
                 rating: Some(8.0),

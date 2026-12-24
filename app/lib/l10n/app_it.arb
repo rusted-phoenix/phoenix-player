@@ -1033,5 +1033,7 @@
   "recNoticeTooManyPinsMovies": "Puoi fissare al massimo {maxPins} film.",
   "recNoticeTooManyPinsShows": "Puoi fissare al massimo {maxPins} serie.",
   "recNoticeTooManyChoices": "Troppi titoli fissati o ignorati.",
-  "recWhyTitle": "Perché questo consiglio"
+  "recWhyTitle": "Perché questo consiglio",
+  "upcoming": "In arrivo",
+  "upcomingOn": "In arrivo · {date}"
 }

@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `facts`, `new`, `to_core`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -335,6 +335,7 @@ class MovieItem {
   final String imdbId;
   final String title;
   final int? year;
+  final ReleaseItem? release;
   final String synopsis;
   final int? runtimeMinutes;
   final List<String> genres;
@@ -351,6 +352,7 @@ class MovieItem {
     required this.imdbId,
     required this.title,
     this.year,
+    this.release,
     required this.synopsis,
     this.runtimeMinutes,
     required this.genres,
@@ -369,6 +371,7 @@ class MovieItem {
       imdbId.hashCode ^
       title.hashCode ^
       year.hashCode ^
+      release.hashCode ^
       synopsis.hashCode ^
       runtimeMinutes.hashCode ^
       genres.hashCode ^
@@ -389,6 +392,7 @@ class MovieItem {
           imdbId == other.imdbId &&
           title == other.title &&
           year == other.year &&
+          release == other.release &&
           synopsis == other.synopsis &&
           runtimeMinutes == other.runtimeMinutes &&
           genres == other.genres &&
@@ -446,6 +450,37 @@ class NetInterfaceItem {
           name == other.name &&
           addresses == other.addresses &&
           isUp == other.isUp;
+}
+
+/// When a movie comes out.
+class ReleaseItem {
+  /// `YYYY-MM-DD`, if the catalog has a day.
+  final String? date;
+
+  /// The catalog says it is still being made.
+  final bool inTheMaking;
+
+  /// The first day it counts as out, in days since 1970-01-01: it is
+  /// upcoming before that. The largest number: some day not known yet.
+  final int outFrom;
+
+  const ReleaseItem({
+    this.date,
+    required this.inTheMaking,
+    required this.outFrom,
+  });
+
+  @override
+  int get hashCode => date.hashCode ^ inTheMaking.hashCode ^ outFrom.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReleaseItem &&
+          runtimeType == other.runtimeType &&
+          date == other.date &&
+          inTheMaking == other.inTheMaking &&
+          outFrom == other.outFrom;
 }
 
 /// A show with episodes.
@@ -747,6 +782,9 @@ class StoredMediaItem {
   final String? fanart;
   final PlatformInt64 addedAt;
 
+  /// When a movie comes out (`None` for shows).
+  final ReleaseItem? release;
+
   const StoredMediaItem({
     required this.imdbId,
     required this.isMovie,
@@ -757,6 +795,7 @@ class StoredMediaItem {
     this.poster,
     this.fanart,
     required this.addedAt,
+    this.release,
   });
 
   @override
@@ -769,7 +808,8 @@ class StoredMediaItem {
       rating.hashCode ^
       poster.hashCode ^
       fanart.hashCode ^
-      addedAt.hashCode;
+      addedAt.hashCode ^
+      release.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -784,7 +824,8 @@ class StoredMediaItem {
           rating == other.rating &&
           poster == other.poster &&
           fanart == other.fanart &&
-          addedAt == other.addedAt;
+          addedAt == other.addedAt &&
+          release == other.release;
 }
 
 /// Persisted user settings.

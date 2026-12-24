@@ -31,7 +31,7 @@ pub(crate) fn years_now() -> Vec<String> {
 use crate::bundle::Bundle;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, PoolCache};
-use crate::{CatalogError, themes};
+use crate::{CatalogError, Clock, themes};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
 use phoenix_tmdb::{self as api, Kind, MovieDetails, TmdbError, TmdbToken, TvDetails, urls};
 use std::collections::{HashMap, HashSet};
@@ -110,6 +110,8 @@ pub(crate) struct TmdbProvider {
     pub(crate) audience_candidates: bool,
     /// Wikidata's facts that come with the app, read when first needed.
     facts: fn() -> Option<&'static Bundle>,
+    /// Tells which movies are not out yet.
+    pub(crate) clock: Clock,
     http: reqwest::Client,
     token: TmdbToken,
     /// API base; [`api::API_BASE`] except in tests.
@@ -162,6 +164,7 @@ impl TmdbProvider {
         Self {
             audience_candidates: false,
             facts: Bundle::get,
+            clock: Clock::default(),
             http,
             token,
             base: base.trim_end_matches('/').to_owned(),
@@ -1230,6 +1233,60 @@ mod tests {
         assert_eq!(more_like_1(&p, &[2, 3, 5]).await.unwrap(), [4]);
     }
 
+    /// Movie 1 and what its genre list has on Christmas Eve 2026: 2 comes out
+    /// today, 3 in two days, as the list says, and 4 a day later, which only
+    /// its details tell.
+    async fn some_not_out_yet() -> (Arc<TmdbProvider>, Arc<Canned>) {
+        let drama = [(10, "stage play")];
+        let on = |id: u64, date: &str| tagged(id, 900, &[18], &drama).replace("2015-01-01", date);
+        let rows = listed(3, &[(2, 900, 18), (3, 900, 18), (4, 900, 18)])
+            .replace(r#""id":3,"#, r#""id":3,"release_date":"2026-12-26","#);
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &on(1, "2015-01-01")),
+            ("/3/movie/2?", 200, &on(2, "2026-12-24")),
+            ("/3/movie/3?", 200, &on(3, "2026-12-26")),
+            ("/3/movie/4?", 200, &on(4, "2026-12-27")),
+            ("/3/discover/movie", 200, &rows),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+        p.clock.set(phoenix_core::Day::parse("2026-12-24").unwrap());
+        (p, canned)
+    }
+
+    #[tokio::test]
+    async fn a_movie_joins_more_like_this_on_its_release_day() {
+        let (p, canned) = some_not_out_yet().await;
+        let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+        // 2 comes out today, so it counts. No lookup went to 3.
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2]);
+        let asked = asked_since(&canned);
+        assert!(
+            !asked.iter().any(|a| a.starts_with("/3/movie/3?")),
+            "{asked:?}"
+        );
+        // The same pool answers while nothing has changed.
+        p.clock.set(day("2026-12-25"));
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2]);
+        assert_eq!(asked_since(&canned), Vec::<String>::new());
+        // It is gathered again once 3 is out, and 4 joins from the same pool.
+        p.clock.set(day("2026-12-26"));
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3]);
+        assert_eq!(asked_since(&canned).len(), 1);
+        p.clock.set(day("2026-12-27"));
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3, 4]);
+        assert_eq!(asked_since(&canned), Vec::<String>::new());
+    }
+
     /// Movie 1 has two subjects, each brings one title (2 and 3).
     async fn two_subjects() -> (Arc<TmdbProvider>, Arc<Canned>) {
         let stage = [(10, "stage play"), (20, "aging actor")];
@@ -1359,6 +1416,12 @@ mod tests {
         // Never more pages than without the facts.
         let pages = asked.iter().filter(|a| a.contains("/3/movie/")).count();
         assert!(pages <= 60, "{pages}");
+        // The facts don't tell when a film comes out, its page does (2015 here).
+        let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+        p.clock.set(day("2014-12-31"));
+        assert_eq!(row(&[]).await, [0; 0]);
+        p.clock.set(day("2015-01-01"));
+        assert_eq!(row(&[]).await, [22584, 3]);
     }
 
     #[tokio::test]

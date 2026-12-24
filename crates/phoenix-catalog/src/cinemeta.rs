@@ -10,7 +10,7 @@ use crate::similar::{
 };
 use crate::{CatalogError, Genre, ListQuery, Page, Section, Sort};
 use crate::{themes, wikidata};
-use phoenix_core::{Episode, Images, Movie, Show, ShowSummary};
+use phoenix_core::{Day, Episode, Images, Movie, Release, Show, ShowSummary};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -227,6 +227,16 @@ pub(crate) fn meta_imdb_id(m: &CinemetaMeta) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The first day a movie of the catalog counts as out, as far as it tells.
+fn meta_out_from(kind: &str, m: &CinemetaMeta) -> Option<Day> {
+    let release = Release {
+        date: m.released.as_deref().and_then(Day::parse),
+        in_the_making: false,
+    };
+    let year = parse_year(m.year.as_ref(), m.release_info.as_deref());
+    release.out_from(year).filter(|_| kind == "movie")
+}
+
 pub(crate) fn meta_to_movie(m: CinemetaMeta) -> Option<Movie> {
     let imdb_id = meta_imdb_id(&m)?;
     let genres = if !m.genres.is_empty() {
@@ -257,6 +267,10 @@ pub(crate) fn meta_to_movie(m: CinemetaMeta) -> Option<Movie> {
     let runtime_minutes = parse_runtime_minutes(m.runtime.as_deref());
     let poster = upgrade_poster(m.poster, &imdb_id);
     let fanart = resolve_background(m.background, &imdb_id);
+    let release = Release {
+        date: m.released.as_deref().and_then(Day::parse),
+        in_the_making: false,
+    };
     let directors = clean_names(m.director);
     let cast = clean_names(m.cast);
 
@@ -265,6 +279,7 @@ pub(crate) fn meta_to_movie(m: CinemetaMeta) -> Option<Movie> {
         tmdb_id: m.moviedb_id,
         title: m.name,
         year,
+        release,
         synopsis: m.description.unwrap_or_default(),
         runtime_minutes,
         genres,
@@ -1065,6 +1080,8 @@ pub(crate) struct PoolEntry<T> {
     pub(crate) facts: Option<Facts>,
     /// How it compares with the seed by what TMDB knows; `None` with Cinemeta.
     pub(crate) fit: Option<similar::Fit>,
+    /// The first day a movie counts as out ([`phoenix_core::Release::out_from`]).
+    pub(crate) out_from: Option<Day>,
     pub(crate) item: T,
 }
 
@@ -1078,8 +1095,23 @@ pub(crate) struct SimilarPool<T> {
     /// Titles that are not in `entries` only because the viewer had already
     /// seen them when it was built (TMDB leaves them out before any lookup).
     pub(crate) left_out: HashSet<String>,
+    /// When the first movie is out that is not in `entries` only because it
+    /// wasn't when they were gathered.
+    pub(crate) opens: Option<Day>,
     /// Some candidates' Wikidata facts were still being fetched.
     pub(crate) pending: bool,
+}
+
+impl<T> SimilarPool<T> {
+    /// Whether every movie it left out as not released still isn't.
+    pub(crate) fn is_current(&self, today: Day) -> bool {
+        self.opens.is_none_or(|day| day > today)
+    }
+}
+
+/// Notes a movie that is left out until `day`.
+pub(crate) fn wait_for(opens: &mut Option<Day>, day: Day) {
+    *opens = Some(opens.map_or(day, |first| first.min(day)));
 }
 
 impl<T: Clone> SimilarPool<T> {
@@ -1115,6 +1147,7 @@ impl<T: Clone> SimilarPool<T> {
             seed_facts: self.seed_facts.clone(),
             entries,
             left_out: self.left_out.clone(),
+            opens: self.opens,
             pending: !missing.is_empty(),
         })
     }
@@ -1214,6 +1247,8 @@ pub(crate) struct SimilarCtx<'a, T> {
     /// Such pools are not cached, so opening the title later gets the full one.
     pub local_only: bool,
     pub preferences: Option<&'a similar::SimilarPreferences>,
+    /// Movies that come out later are left out.
+    pub today: Day,
 }
 
 impl<T> SimilarCtx<'_, T> {
@@ -1243,7 +1278,8 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
     convert: fn(CinemetaMeta) -> Option<T>,
 ) -> Result<Vec<T>, CatalogError> {
     let key = format!("{base}|{kind}|{seed_id}");
-    let pool = match ctx.pools.get(&key) {
+    let kept = ctx.pools.get(&key).filter(|p| p.is_current(ctx.today));
+    let pool = match kept {
         Some(pool) if pool.pending => match pool.refreshed(ctx.facets) {
             Some(fresh) => {
                 let fresh = Arc::new(fresh);
@@ -1273,7 +1309,7 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
             pool
         }
     };
-    Ok(rank_pool(&pool, exclude, limit, ctx.preferences))
+    Ok(rank_pool(&pool, exclude, limit, ctx.preferences, ctx.today))
 }
 
 /// Starts full `/meta` lookups for `ids` (at most `sem` at a time).
@@ -1329,12 +1365,14 @@ async fn join_hydration(
     (full, answered)
 }
 
-/// Ranks a pool without the excluded ids (pure, no network).
+/// Ranks a pool without the excluded ids and what isn't out on `today` (pure,
+/// no network).
 pub(crate) fn rank_pool<T: Clone>(
     pool: &SimilarPool<T>,
     exclude: &HashSet<String>,
     limit: usize,
     preferences: Option<&similar::SimilarPreferences>,
+    today: Day,
 ) -> Vec<T> {
     let facts: Vec<Option<&Facts>> = pool.entries.iter().map(|e| e.facts.as_ref()).collect();
     let candidates: Vec<Candidate<usize>> = pool
@@ -1342,7 +1380,9 @@ pub(crate) fn rank_pool<T: Clone>(
         .iter()
         .zip(facts::compare(pool.seed_facts.as_ref(), &facts))
         .enumerate()
-        .filter(|(_, (e, _))| !exclude.contains(&e.profile.imdb_id))
+        .filter(|(_, (e, _))| {
+            !exclude.contains(&e.profile.imdb_id) && e.out_from.is_none_or(|day| day <= today)
+        })
         .map(|(i, (e, facts))| Candidate {
             profile: e.profile.clone(),
             sources: e.sources,
@@ -1482,6 +1522,7 @@ async fn build_pool<T: Send + 'static>(
     // Merge by IMDb id, OR-ing source flags and keeping the richest meta.
     let mut pool: HashMap<String, (u8, CinemetaMeta)> = HashMap::new();
     let mut thin: Vec<(u8, usize, String)> = Vec::new();
+    let mut opens = None;
     let mut pages = Vec::new();
     let mut partial = false;
     // Once enough distinct, usable titles exist, optional sources and thin
@@ -1523,6 +1564,11 @@ async fn build_pool<T: Send + 'static>(
                 continue;
             };
             if id == seed.imdb_id {
+                continue;
+            }
+            // Not out yet: no lookup and no place of a movie that is.
+            if let Some(day) = meta_out_from(kind, &meta).filter(|day| *day > ctx.today) {
+                wait_for(&mut opens, day);
                 continue;
             }
             match pool.get_mut(&id) {
@@ -1709,6 +1755,7 @@ async fn build_pool<T: Send + 'static>(
                 || base_themes.clone(),
                 |f| with_facets(&base_themes, &f.facets),
             );
+            let out_from = meta_out_from(kind, &meta);
             let item = convert(meta)?;
             Some(PoolEntry {
                 profile,
@@ -1718,6 +1765,7 @@ async fn build_pool<T: Send + 'static>(
                 facts: Facts::new(facts, &listed),
                 listed,
                 fit: None,
+                out_from,
                 item,
             })
         })
@@ -1737,6 +1785,7 @@ async fn build_pool<T: Send + 'static>(
             seed_facts,
             entries,
             left_out: HashSet::new(),
+            opens,
             pending,
         },
         complete,
@@ -1754,6 +1803,7 @@ pub(crate) fn parse_profiles_json(body: &str) -> Result<Vec<TitleProfile>, Catal
 mod tests {
     use super::*;
 
+    const TODAY: Day = Day::from_number(20_811);
     const BASE: &str = "https://catalog.example.test";
 
     fn query(sort: Sort, genre: Option<&str>) -> ListQuery {
@@ -1996,6 +2046,7 @@ mod tests {
                 &[],
             ),
             fit: None,
+            out_from: None,
             item: id.to_owned(),
         }
     }
@@ -2030,14 +2081,15 @@ mod tests {
                 pool_entry("tt3", 6.0),
             ],
             left_out: HashSet::new(),
+            opens: None,
             pending: false,
         };
         assert_eq!(
-            rank_pool(&pool, &HashSet::new(), 10, None),
+            rank_pool(&pool, &HashSet::new(), 10, None, TODAY),
             ["tt1", "tt2", "tt3"]
         );
         let watched: HashSet<String> = ["tt1".to_owned()].into();
-        assert_eq!(rank_pool(&pool, &watched, 10, None), ["tt2", "tt3"]);
+        assert_eq!(rank_pool(&pool, &watched, 10, None, TODAY), ["tt2", "tt3"]);
     }
 
     #[test]
@@ -2050,6 +2102,7 @@ mod tests {
             seed_facts: None,
             entries: Vec::new(),
             left_out: HashSet::new(),
+            opens: None,
             pending: false,
         });
         cache.put("k".into(), Arc::clone(&pool), PARTIAL_TTL);
@@ -2111,6 +2164,7 @@ mod tests {
             seed_facts: None,
             entries: vec![pool_entry("tt1", 8.0), waiting],
             left_out: HashSet::new(),
+            opens: None,
             pending: true,
         };
         assert!(pool.refreshed(&store).is_none(), "nothing new yet");
@@ -2144,13 +2198,14 @@ mod tests {
             seed_facts: None,
             entries,
             left_out: HashSet::new(),
+            opens: None,
             pending: false,
         };
         let setup = start.elapsed();
         let mut timings = Vec::new();
         for _ in 0..31 {
             let start = std::time::Instant::now();
-            let picks = rank_pool(&pool, &HashSet::new(), 20, None);
+            let picks = rank_pool(&pool, &HashSet::new(), 20, None, TODAY);
             timings.push(start.elapsed());
             assert_eq!(picks.len(), 20);
         }

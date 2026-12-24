@@ -1033,5 +1033,7 @@
   "recNoticeTooManyPinsMovies": "Vous pouvez épingler au plus {maxPins} films.",
   "recNoticeTooManyPinsShows": "Vous pouvez épingler au plus {maxPins} séries.",
   "recNoticeTooManyChoices": "Trop de titres épinglés ou ignorés.",
-  "recWhyTitle": "Pourquoi ce choix"
+  "recWhyTitle": "Pourquoi ce choix",
+  "upcoming": "À venir",
+  "upcomingOn": "À venir · {date}"
 }

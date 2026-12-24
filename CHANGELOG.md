@@ -17,6 +17,7 @@ also its release notes on GitHub.
 - With TMDB, **Hidden gems** highlights highly rated, lesser-known films on Home and explains why each fits your taste. Movie pages show other films in the same collection in release order. More Like This leaves those films out.
 - With TMDB, sort movies and series by Popular, Top rated, Newest or Oldest. Filter by genre, studio or network, and year or decade to find picks like top-rated horror from the 1980s.
 - The first time Phoenix looks up a large library, a small progress line next to **Top picks for you** shows how many titles your picks already learn from.
+- Movies that aren't out yet carry an **Upcoming** badge on every poster, on desktop, phone and Android TV. Their page also shows the release date when it's known, and the badge disappears on release day. Dates of saved movies are kept up to date.
 - When a metadata source stops responding, Home names the service and offers a retry, a shortcut to settings and, for Cinemeta, a quick switch to TMDB.
 
 ### Changed
@@ -32,6 +33,7 @@ also its release notes on GitHub.
 - With TMDB and a large library, Top picks now also notices subjects you keep coming back to anywhere in your library, not only among your strongest favorites. It looks for more titles about them and ignores subjects that turn up in every big collection, such as superheroes.
 - With TMDB, series you like now also find movies about the same subjects for Top picks, and movies find series. You choose how much one influences the other in the recommendation settings.
 - TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
+- Top picks and More Like This no longer suggest movies that aren't out yet. They join in on their release day. You still find them in search, lists, collections and your favorites.
 - **Forget seen picks** in **Settings → Recommendations** replaces **Reset recommendations** in Storage & cache. Top picks you see for days without opening move down, and this brings them back. It works at once and keeps everything Phoenix has learned from your library.
 - With Cinemeta, Featured now follows Popular in the Sort menu.
 - On Android TV, **Movies**, **Series**, **Favorites** and **Watched** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sorting and filters are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.

@@ -5,7 +5,7 @@ use super::keywords::relevance;
 use crate::cinemeta::parse_iso_unix;
 use crate::plot::Plot;
 use crate::{ProfiledTitle, Title, TitleProfile, themes};
-use phoenix_core::{Episode, Images, Movie, Show, ShowSummary};
+use phoenix_core::{Day, Episode, Images, Movie, Release, Show, ShowSummary};
 use phoenix_tmdb::{Credits, Kind, ListItem, MovieDetails, TvDetails, genres, images};
 
 /// Top-billed cast kept per title (Cinemeta lists about as many).
@@ -64,6 +64,42 @@ fn genre_keys(kind: Kind, genres: &[phoenix_tmdb::NamedId]) -> Vec<String> {
     genres::phoenix_keys_of(kind, ids)
 }
 
+/// A first showing at a festival or gala, before the public can see a movie.
+const PREMIERE: u8 = 1;
+/// What TMDB calls a movie that is not finished.
+const IN_THE_MAKING: [&str; 4] = ["Rumored", "Planned", "In Production", "Post Production"];
+
+/// When people can first watch a movie: its first release anywhere that is not
+/// just a premiere. TMDB's own date and "Released" can also mean the premiere.
+pub(crate) fn release(d: &MovieDetails) -> Release {
+    let countries = d.release_dates.iter().flat_map(|r| &r.results);
+    let public = countries
+        .flat_map(|c| &c.release_dates)
+        .filter(|r| r.kind != PREMIERE)
+        .filter_map(|r| Day::parse(&r.release_date))
+        .min();
+    Release {
+        date: public.or_else(|| d.release_date.as_deref().and_then(Day::parse)),
+        in_the_making: d
+            .status
+            .as_deref()
+            .is_some_and(|s| IN_THE_MAKING.contains(&s)),
+    }
+}
+
+/// The first day the movie of a list row counts as out, as far as it tells.
+pub(crate) fn row_out_from(kind: Kind, row: &ListItem) -> Option<Day> {
+    let date = row
+        .release_date
+        .as_deref()
+        .filter(|_| kind == Kind::Movie)?;
+    let release = Release {
+        date: Day::parse(date),
+        in_the_making: false,
+    };
+    release.out_from(year(Some(date)))
+}
+
 /// A movie for the details screen and lists.
 pub(crate) fn movie(d: &MovieDetails) -> Option<Movie> {
     let imdb_id = d.imdb()?.to_owned();
@@ -72,6 +108,7 @@ pub(crate) fn movie(d: &MovieDetails) -> Option<Movie> {
         tmdb_id: Some(d.id),
         title: d.title.clone(),
         year: year(d.release_date.as_deref()),
+        release: release(d),
         synopsis: d.overview.clone().unwrap_or_default(),
         runtime_minutes: d.runtime.filter(|r| *r > 0),
         genres: genre_keys(Kind::Movie, &d.genres),
@@ -296,6 +333,57 @@ pub(crate) fn row_ids(rows: &[ListItem], fallback: Kind) -> Vec<(Kind, u64)> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_movie_is_out_once_the_public_can_see_it() {
+        let day = |text: &str| Day::parse(text).unwrap();
+        let today = day("2026-12-24");
+        let movie = |date: &str, status: &str, releases: &[(u8, &str)]| -> Movie {
+            let releases: Vec<String> = releases
+                .iter()
+                .map(|(kind, at)| {
+                    format!(r#"{{"type":{kind},"release_date":"{at}T00:00:00.000Z"}}"#)
+                })
+                .collect();
+            let json = format!(
+                r#"{{"id":1,"imdb_id":"tt0000001","title":"Sintel","release_date":"{date}","status":"{status}",
+                "release_dates":{{"results":[{{"iso_3166_1":"US","release_dates":[{}]}}]}}}}"#,
+                releases.join(",")
+            );
+            super::movie(&serde_json::from_str(&json).unwrap()).unwrap()
+        };
+        // "Released" on TMDB, but only a festival has shown it so far.
+        let festival = movie(
+            "2026-09-10",
+            "Released",
+            &[(1, "2026-09-10"), (3, "2027-01-14")],
+        );
+        assert!(festival.is_upcoming(today));
+        assert_eq!(festival.out_from(), Some(day("2027-01-14")));
+        // Out in one country already, whatever the main date says.
+        let abroad = movie(
+            "2026-12-31",
+            "Released",
+            &[(4, "2026-11-05"), (3, "2026-12-31")],
+        );
+        assert!(!abroad.is_upcoming(today));
+        // Put off: the new date counts. Without any, the status does.
+        assert!(movie("2027-05-01", "Post Production", &[]).is_upcoming(today));
+        assert!(movie("", "In Production", &[]).is_upcoming(today));
+        // The status is behind, or nothing is known at all.
+        assert!(!movie("2026-12-24", "Post Production", &[]).is_upcoming(today));
+        assert!(!movie("", "Canceled", &[]).is_upcoming(today));
+        assert!(!movie("", "", &[]).is_upcoming(today));
+        // An old film back in cinemas is no new one.
+        assert!(
+            !movie(
+                "1942-11-26",
+                "Released",
+                &[(1, "1942-11-26"), (3, "2027-02-14")]
+            )
+            .is_upcoming(today)
+        );
+    }
 
     fn movie_json() -> MovieDetails {
         serde_json::from_str(

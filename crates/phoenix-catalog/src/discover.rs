@@ -12,7 +12,7 @@ use crate::CatalogError;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, CinemetaMeta, encode_segment};
 use crate::similar::TitleProfile;
-use phoenix_core::{ContentKind, Movie, ShowSummary};
+use phoenix_core::{ContentKind, Day, Movie, ShowSummary};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -41,6 +41,21 @@ impl Title {
             Self::Movie(_) => ContentKind::Movie,
             Self::Show(_) => ContentKind::Show,
         }
+    }
+
+    /// The first day a movie counts as out ([`phoenix_core::Release::out_from`]).
+    /// A show never waits: its episodes say for themselves when they air.
+    pub fn out_from(&self) -> Option<Day> {
+        match self {
+            Self::Movie(m) => m.out_from(),
+            Self::Show(_) => None,
+        }
+    }
+
+    /// Whether it is a movie nobody can watch yet on `today`, which is no
+    /// recommendation.
+    pub fn is_upcoming(&self, today: Day) -> bool {
+        self.out_from().is_some_and(|day| day > today)
     }
 }
 
@@ -356,6 +371,7 @@ mod tests {
             tmdb_id: None,
             title: id.into(),
             year: Some(2026),
+            release: Default::default(),
             synopsis: String::new(),
             runtime_minutes: None,
             genres: vec![],

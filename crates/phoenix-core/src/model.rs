@@ -1,6 +1,7 @@
 //! Catalog domain model: movies, shows, episodes and their torrent sources.
 
 use crate::quality::Quality;
+use crate::release::{Day, Release};
 use serde::{Deserialize, Serialize};
 
 /// What kind of catalog entry something is.
@@ -58,6 +59,9 @@ pub struct Movie {
     pub title: String,
     /// Release year.
     pub year: Option<u16>,
+    /// When it comes out, as far as the catalog knows.
+    #[serde(default)]
+    pub release: Release,
     /// Plot summary.
     pub synopsis: String,
     /// Runtime in minutes.
@@ -80,6 +84,20 @@ pub struct Movie {
     pub images: Images,
     /// Torrents, any language/quality.
     pub torrents: Vec<TorrentSource>,
+}
+
+impl Movie {
+    /// The first day it counts as out ([`Release::out_from`]).
+    #[must_use]
+    pub fn out_from(&self) -> Option<Day> {
+        self.release.out_from(self.year)
+    }
+
+    /// Whether it isn't out yet on `today`.
+    #[must_use]
+    pub fn is_upcoming(&self, today: Day) -> bool {
+        self.release.is_upcoming(self.year, today)
+    }
 }
 
 /// A show as listed in the browse grid (no episodes).

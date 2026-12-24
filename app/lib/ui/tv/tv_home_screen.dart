@@ -14,6 +14,7 @@ import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../theme/phoenix_focus.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_shell.dart' show TvShellScope;
 import 'tv_movie_screen.dart' show showTvTitleActions;
@@ -545,6 +546,11 @@ class _Hero extends StatelessWidget {
               letterSpacing: -1,
             ),
           ),
+          UpcomingBadge(
+            release: item.entry.stored.release,
+            dated: true,
+            padding: const EdgeInsets.only(top: 12),
+          ),
           if (meta.isNotEmpty) ...[
             const SizedBox(height: 12),
             Wrap(
@@ -707,7 +713,10 @@ class _TvCardState extends State<_TvCard> {
               TvArt(urls: arts, memCacheWidth: landscape ? 400 : 240),
             // Watched / favorite marks on poster cards, as on desktop and phones
             // (Continue watching shows its progress instead).
-            if (!landscape && item.watch == null) TvPosterMarks(id: item.entry.id),
+            if (!landscape && item.watch == null)
+              TvPosterMarks(id: item.entry.id, release: item.entry.stored.release, hasArt: art != null)
+            else
+              TvTopUpcoming(release: item.entry.stored.release),
             if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(

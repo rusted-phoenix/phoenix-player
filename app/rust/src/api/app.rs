@@ -336,6 +336,13 @@ pub(crate) fn apply_sources_settings(
     }
 }
 
+/// Tells how many minutes the device's clock is ahead of UTC (behind: negative),
+/// so a movie counts as released from midnight where the viewer is.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_utc_offset(minutes: i32) {
+    phoenix_catalog::set_utc_offset(minutes);
+}
+
 /// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).
 #[flutter_rust_bridge::frb(sync)]
 pub fn open_external_url(url: String) -> Result<()> {

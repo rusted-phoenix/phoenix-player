@@ -18,6 +18,7 @@ import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_focus.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
@@ -397,6 +398,7 @@ class _HomeRediscoverSection extends ConsumerWidget {
             subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
             poster: e.poster,
             rating: e.rating,
+            release: e.stored.release,
             isFavorite: library.isFavorite(e.id),
             isWatched: library.isWatched(e.id),
             onTap: () => openLibraryEntry(context, e),
@@ -735,6 +737,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    UpcomingBadge(release: m.release, dated: true, padding: const EdgeInsets.only(bottom: 10)),
                     if (meta.isNotEmpty) ...[
                       // Light text with a soft shadow: thin red text vanished on
                       // bright artwork (snow, sky) above the gradient.
@@ -839,6 +842,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    UpcomingBadge(release: m.release, padding: const EdgeInsets.only(bottom: 7)),
                     Text(
                       m.title,
                       maxLines: 1,
@@ -1059,6 +1063,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                   subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.release,
                   posterOnly: widget.posterOnly,
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
@@ -1228,6 +1233,7 @@ class _TopTenRowState extends State<_TopTenRow> {
                   subtitle: m.year?.toString() ?? '',
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.release,
                   posterOnly: true,
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
@@ -1698,6 +1704,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                 // Same frosted melt as the Spotlight cards: the caption sits on
                 // the picture, no box.
                 _FrostedMeltArt(art: art, sharpWidth: 520, meltFrom: 0.38),
+                Positioned(top: 10, left: 10, child: UpcomingBadge(release: p.media.release)),
 
                 // Mouse only: the remote can't reach these small buttons.
                 if (_hovered && !isTvUi)

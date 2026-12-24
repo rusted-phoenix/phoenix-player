@@ -20,6 +20,7 @@ import '../desktop/details_common.dart'
         sourceProviderLabel,
         sourceSwarmParts;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
@@ -151,6 +152,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                       if (m.rating != null) '★ ${m.rating!.toStringAsFixed(1)}',
                     ],
                     genres: m.genres,
+                    badge: UpcomingMovieBadge(movie: m, padding: const EdgeInsets.only(top: 9, bottom: 2)),
                   ),
                 ),
                 SliverPadding(
@@ -232,6 +234,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
+                            release: s.release,
                             imdbId: s.imdbId,
                             onTap: () => context.push('/movie', extra: s),
                           ),
@@ -248,6 +251,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
+                            release: s.release,
                             imdbId: s.imdbId,
                             onTap: () => context.push('/movie', extra: s),
                           ),
@@ -500,6 +504,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                               title: s.title,
                               poster: s.poster,
                               rating: s.rating,
+                              release: null,
                               imdbId: s.imdbId,
                               onTap: () => context.push('/show', extra: s),
                             ),
@@ -775,6 +780,7 @@ class _MobileHero extends StatelessWidget {
     required this.title,
     required this.meta,
     required this.genres,
+    this.badge,
   });
 
   final String? art;
@@ -782,6 +788,9 @@ class _MobileHero extends StatelessWidget {
   final String title;
   final List<String> meta;
   final List<String> genres;
+
+  /// Under the title (a movie's "Upcoming").
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -824,6 +833,7 @@ class _MobileHero extends StatelessWidget {
                     height: 1.1,
                   ),
                 ),
+                ?badge,
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -1253,6 +1263,7 @@ typedef _RailItem = ({
   String title,
   String? poster,
   double? rating,
+  ReleaseItem? release,
   String imdbId,
   VoidCallback onTap,
 });
@@ -1284,6 +1295,7 @@ class _PosterRail extends StatelessWidget {
                 title: item.title,
                 poster: item.poster,
                 rating: item.rating,
+                release: item.release,
                 imdbId: item.imdbId,
                 onTap: item.onTap,
               );

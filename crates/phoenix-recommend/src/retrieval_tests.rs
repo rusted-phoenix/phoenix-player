@@ -2,7 +2,7 @@
 //! small TMDB-shaped server. Every title is invented.
 #![allow(clippy::unwrap_used)]
 
-use crate::{HistoryEntry, RecommendSettings, Recommender, Signals, library};
+use crate::{HistoryEntry, RecommendSettings, Recommendation, Recommender, Signals, library};
 use phoenix_catalog::CatalogClient;
 use phoenix_core::ContentKind::{self, Movie, Show};
 use serde_json::{Value, json};
@@ -409,6 +409,111 @@ async fn a_signal_switched_off_never_chooses_what_is_looked_up() {
             "{signal:?}"
         );
     }
+}
+
+/// 160 films go for 80 lookups and the best half of them isn't out yet. They
+/// take none of the lookups or places, and join in once they are.
+#[tokio::test]
+async fn upcoming_movies_wait_for_their_release_day() {
+    let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+    let films = two_halves(Signal::Rating, true, 161);
+    let (base, asked) = serve(move |path: &str| {
+        let mut answer = films(path);
+        let later = |film: &mut Value| {
+            // The second half is rated better (see `two_halves`).
+            if film["vote_average"] == json!(8.0) && film["id"] != json!(1) {
+                film["release_date"] = json!("2027-03-05");
+            }
+        };
+        match answer.get_mut("results").and_then(Value::as_array_mut) {
+            Some(rows) => rows.iter_mut().for_each(later),
+            None => later(&mut answer),
+        }
+        answer
+    })
+    .await;
+    let catalog = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+    let clock = catalog.clock().clone();
+    clock.set(day("2027-03-04"));
+    let rec = Recommender::new(catalog);
+    let settings = RecommendSettings::default();
+    let history = [watched(Movie, 1)];
+    let is_new = |t: &phoenix_catalog::Title| t.out_from() == Some(day("2027-03-05"));
+
+    let (picks, preview) = rec
+        .preview_snapshot(Movie, &history, NOW, 20, Vec::new(), &settings)
+        .await;
+    assert_eq!(picks.len(), 20, "the row stays full");
+    assert!(!picks.iter().any(|p| is_new(&p.title)));
+    let films: Vec<String> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.starts_with("/3/movie/"))
+        .cloned()
+        .collect();
+    assert!(films.len() > 60, "{}", films.len());
+    let (home, _) = rec
+        .preview_snapshot_cached(Movie, &history, NOW, 20, Vec::new(), &settings)
+        .await;
+    assert_eq!(home.len(), 20);
+    let drafted = preview.rank(&settings, 100);
+    assert!(!drafted.picks.iter().any(|p| is_new(&p.title)));
+
+    // The day they come out, without clearing anything.
+    clock.set(day("2027-03-05"));
+    let picks = rec
+        .for_you_with_settings(Movie, &history, NOW, 20, Vec::new(), &settings)
+        .await;
+    assert!(picks.iter().all(|p| is_new(&p.title)), "the better half");
+}
+
+/// A film among Home's cached candidates that isn't out shows in no preview,
+/// until it is.
+#[tokio::test]
+async fn a_cached_candidate_joins_the_preview_on_its_release_day() {
+    let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+    let films = two_halves(Signal::Rating, true, 65);
+    // The lists have no dates: only a film's own page tells.
+    let (base, _) = serve(move |path: &str| {
+        let mut answer = films(path);
+        if let Some(rows) = answer.get_mut("results").and_then(Value::as_array_mut) {
+            rows.iter_mut()
+                .for_each(|r| r["release_date"] = Value::Null);
+        } else if answer["id"] == json!(2) {
+            // Popular lists bring it with everything known.
+            answer["release_date"] = json!("2027-03-05");
+        }
+        answer
+    })
+    .await;
+    let catalog = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+    let clock = catalog.clock().clone();
+    clock.set(day("2027-03-04"));
+    let rec = Recommender::new(Arc::clone(&catalog));
+    let settings = RecommendSettings::default();
+    let history = [watched(Movie, 1)];
+    let (_, before) = rec
+        .preview_snapshot(Movie, &history, NOW, 20, Vec::new(), &settings)
+        .await;
+    let film = catalog.profiled_title(Movie, "tt0000002").await.unwrap();
+    if let Ok(mut kept) = rec.last_candidates.lock() {
+        let (generation, at, all) = kept.get(&Movie).unwrap().clone();
+        let mut all = (*all).clone();
+        all.push((film.profile, film.title));
+        kept.insert(Movie, (generation, at, Arc::new(all)));
+    }
+    let has = |picks: &[Recommendation]| picks.iter().any(|p| p.title.imdb_id() == "tt0000002");
+    let (picks, preview) = rec
+        .preview_snapshot_cached(Movie, &history, NOW, 100, Vec::new(), &settings)
+        .await;
+    assert!(!has(&picks) && !has(&preview.rank(&settings, 100).picks));
+    assert_eq!(
+        preview.rank(&settings, 100).candidates,
+        before.rank(&settings, 100).candidates
+    );
+    clock.set(day("2027-03-05"));
+    assert!(has(&preview.rank(&settings, 100).picks));
 }
 
 /// Titles rated below 5 are never shown, whatever the settings, so they must

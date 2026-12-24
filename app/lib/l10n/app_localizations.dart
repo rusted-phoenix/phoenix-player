@@ -6312,6 +6312,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Why this pick'**
   String get recWhyTitle;
+
+  /// No description provided for @upcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get upcoming;
+
+  /// On a movie's page: not released yet, with its release date.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming · {date}'**
+  String upcomingOn(String date);
 }
 
 class _AppLocalizationsDelegate

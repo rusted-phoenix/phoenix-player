@@ -3767,4 +3767,12 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get recWhyTitle => 'Pourquoi ce choix';
+
+  @override
+  String get upcoming => 'À venir';
+
+  @override
+  String upcomingOn(String date) {
+    return 'À venir · $date';
+  }
 }

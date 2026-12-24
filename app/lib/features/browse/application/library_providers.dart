@@ -19,6 +19,7 @@ import '../../diagnostics/application/error_report.dart';
 import '../../player/application/dialogue_boost.dart';
 import 'browse_providers.dart';
 import 'metadata_source.dart';
+import 'release.dart';
 import 'title_details.dart';
 import '../../../l10n/l10n.dart';
 import '../../recommendations/application/recommendation_editor.dart' show recommendationPreferencesRevisionProvider;
@@ -396,6 +397,7 @@ final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
+  ref.watch(todayProvider); // A movie joins on its release day.
   try {
     return await discover.recommendedMovies();
   } catch (_) {
@@ -424,11 +426,26 @@ final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>((ref) as
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
+  ref.watch(todayProvider);
   try {
     return await discover.hiddenGemMovies();
   } catch (_) {
     return const [];
   }
+});
+
+/// Asks at launch, and on every new day, whether saved movies that aren't out
+/// yet have a new release date (Rust asks for few, see `refresh_saved_releases`).
+final savedReleasesProvider = Provider<void>((ref) {
+  ref.watch(todayProvider);
+  if (!RustLib.instance.initialized) return;
+  unawaited(() async {
+    try {
+      if (await store.refreshSavedReleases() && ref.mounted) ref.read(libraryProvider.notifier).reload();
+    } catch (_) {
+      // Offline: the dates it has stay.
+    }
+  }());
 });
 
 /// Watched titles (movies and whole shows). "More Like This" leaves them out
@@ -455,6 +472,7 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
     ref.watch(recommendationPreferencesRevisionProvider);
+    ref.watch(todayProvider);
     final movies = await catalog.similarMovies(imdbId: imdbId);
     if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
     return movies;
@@ -573,6 +591,7 @@ class LibraryEntry {
           poster: m.poster,
           fanart: m.fanart,
           addedAt: 0,
+          release: m.release,
         );
 
   LibraryEntry.show(ShowItem s)
@@ -628,6 +647,7 @@ class LibraryEntry {
           poster: stored.poster,
           fanart: stored.fanart,
           addedAt: unixSecs,
+          release: stored.release,
         ),
       );
 
@@ -732,7 +752,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // Preserve in-memory full MovieItem references when already known, with the
     // date on disk (a Trakt sync dates titles as Trakt does).
     LibraryEntry merged(LibraryEntry fromDisk, LibraryEntry? known) {
-      if (known == null) return fromDisk;
+      // A new release date: what is in memory still has the old one.
+      if (known == null || known.stored.release != fromDisk.stored.release) return fromDisk;
       final at = fromDisk.stored.addedAt;
       return known.stored.addedAt == at ? known : known.addedAt(at);
     }
@@ -761,7 +782,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   static bool _sameEntries(Map<String, LibraryEntry> a, Map<String, LibraryEntry> b) =>
       a.length == b.length &&
-      a.entries.every((e) => b[e.key]?.stored.addedAt == e.value.stored.addedAt);
+      a.entries.every((e) {
+        final other = b[e.key]?.stored;
+        return other?.addedAt == e.value.stored.addedAt && other?.release == e.value.stored.release;
+      });
 
   void toggleFavorite(LibraryEntry entry) {
     final next = Map<String, LibraryEntry>.from(state.favorites);

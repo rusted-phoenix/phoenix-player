@@ -9,6 +9,7 @@ import '../features/browse/application/browse_providers.dart';
 import '../features/diagnostics/application/error_report.dart';
 import '../features/diagnostics/presentation/error_notice_host.dart';
 import '../features/browse/application/library_providers.dart';
+import '../features/browse/application/release.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
 import '../features/update/presentation/update_notice_host.dart';
@@ -386,6 +387,7 @@ class PhoenixApp extends ConsumerWidget {
     ref.listen(libraryWriteFailureProvider, (_, _) {
       showErrorNotice(currentL10n.libraryWriteFailed);
     });
+    ref.watch(todayOnResumeProvider);
     final router = ref.watch(_routerProvider);
     final uiLanguage = ref.watch(settingsProvider.select((s) => s.uiLanguage));
     final locale = resolveUiLocale(

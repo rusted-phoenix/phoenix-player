@@ -2375,6 +2375,7 @@ version = "1.0.0"
 dependencies = [
  "regex",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2447,6 +2448,7 @@ dependencies = [
 name = "phoenix-store"
 version = "1.0.0"
 dependencies = [
+ "phoenix-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

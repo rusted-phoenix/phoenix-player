@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show BrowseEndListener;
 import '../theme/phoenix_focus.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_movie_screen.dart' show TvPosterArt, TvRatingText, TvTitleBlock;
 import 'tv_poster_marks.dart';
@@ -560,6 +561,7 @@ class _TitleInfo {
     this.poster,
     this.fanart,
     this.synopsis = '',
+    this.release,
   });
 
   factory _TitleInfo.of(AppLocalizations l, Object item) => switch (item) {
@@ -575,6 +577,7 @@ class _TitleInfo {
       poster: m.poster,
       fanart: m.fanart,
       synopsis: m.synopsis,
+      release: m.release,
     ),
     ShowItem s => _TitleInfo(
       id: s.imdbId,
@@ -598,6 +601,7 @@ class _TitleInfo {
       rating: e.rating,
       poster: e.poster,
       fanart: e.fanart,
+      release: e.stored.release,
     ),
     _ => throw ArgumentError.value(item),
   };
@@ -611,6 +615,7 @@ class _TitleInfo {
   final String? poster;
   final String? fanart;
   final String synopsis;
+  final ReleaseItem? release;
 
   _TitleInfo named(String title) => _TitleInfo(
     id: id,
@@ -620,6 +625,7 @@ class _TitleInfo {
     poster: poster,
     fanart: fanart,
     synopsis: synopsis,
+    release: release,
   );
 }
 
@@ -663,6 +669,7 @@ class _Details extends StatelessWidget {
         child: TvTitleBlock(
           compact: true,
           title: info.title,
+          badge: UpcomingBadge(release: info.release, dated: true, padding: const EdgeInsets.only(right: 12)),
           meta: [
             for (final m in info.meta) Text(m),
             if (info.rating != null && info.rating! > 0) TvRatingText(info.rating!),
@@ -732,7 +739,11 @@ class _CardState extends State<_Card> {
                     fit: StackFit.expand,
                     children: [
                       TvPosterArt(title: info.title, urls: [?info.poster, ?info.fanart]),
-                      TvPosterMarks(id: info.id),
+                      TvPosterMarks(
+                        id: info.id,
+                        release: info.release,
+                        hasArt: info.poster != null || info.fanart != null,
+                      ),
                     ],
                   ),
           ),

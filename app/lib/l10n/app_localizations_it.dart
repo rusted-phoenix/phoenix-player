@@ -3753,4 +3753,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get recWhyTitle => 'Perché questo consiglio';
+
+  @override
+  String get upcoming => 'In arrivo';
+
+  @override
+  String upcomingOn(String date) {
+    return 'In arrivo · $date';
+  }
 }

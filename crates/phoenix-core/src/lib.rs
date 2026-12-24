@@ -9,6 +9,7 @@ pub mod address;
 pub mod files;
 pub mod model;
 pub mod quality;
+pub mod release;
 pub mod subtitle;
 
 pub use address::assume_https;
@@ -18,3 +19,4 @@ pub use model::{
     best_source,
 };
 pub use quality::Quality;
+pub use release::{Day, Release};

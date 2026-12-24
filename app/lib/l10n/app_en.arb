@@ -2755,5 +2755,15 @@
     }
   },
   "recNoticeTooManyChoices": "Too many pinned or ignored titles.",
-  "recWhyTitle": "Why this pick"
+  "recWhyTitle": "Why this pick",
+  "upcoming": "Upcoming",
+  "upcomingOn": "Upcoming · {date}",
+  "@upcomingOn": {
+    "description": "On a movie's page: not released yet, with its release date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }
