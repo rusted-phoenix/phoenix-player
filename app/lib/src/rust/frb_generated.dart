@@ -5358,8 +5358,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PhoneSetupTextItem dco_decode_phone_setup_text_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 67)
-      throw Exception('unexpected arr length: expect 67 but see ${arr.length}');
+    if (arr.length != 66)
+      throw Exception('unexpected arr length: expect 66 but see ${arr.length}');
     return PhoneSetupTextItem(
       lang: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -5395,39 +5395,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tmdbCinemeta: dco_decode_String(arr[31]),
       tmdbRefused: dco_decode_String(arr[32]),
       traktHeading: dco_decode_String(arr[33]),
-      traktClientIdHelp: dco_decode_String(arr[34]),
-      traktClientIdLabel: dco_decode_String(arr[35]),
-      traktStarting: dco_decode_String(arr[36]),
-      traktWaiting: dco_decode_String(arr[37]),
-      traktOpenSignIn: dco_decode_String(arr[38]),
-      traktCodeHelp: dco_decode_String(arr[39]),
-      traktAfterHelp: dco_decode_String(arr[40]),
-      traktFinished: dco_decode_String(arr[41]),
-      traktConnectedHelp: dco_decode_String(arr[42]),
-      traktChangeClientId: dco_decode_String(arr[43]),
-      traktConnectedAs: dco_decode_String(arr[44]),
-      osHeading: dco_decode_String(arr[45]),
-      osApiKeyHelp: dco_decode_String(arr[46]),
-      osApiKeyLabel: dco_decode_String(arr[47]),
-      osUsernameLabel: dco_decode_String(arr[48]),
-      osPasswordLabel: dco_decode_String(arr[49]),
-      osReady: dco_decode_String(arr[50]),
-      save: dco_decode_String(arr[51]),
-      signIn: dco_decode_String(arr[52]),
-      signedInAs: dco_decode_String(arr[53]),
-      saved: dco_decode_String(arr[54]),
-      fillIn: dco_decode_String(arr[55]),
-      footer: dco_decode_String(arr[56]),
-      tmdbAccepted: dco_decode_String(arr[57]),
-      tmdbUnchecked: dco_decode_String(arr[58]),
-      errorTmdbToken: dco_decode_String(arr[59]),
-      errorTraktClientId: dco_decode_String(arr[60]),
-      errorOsLogin: dco_decode_String(arr[61]),
-      errorOsApiKey: dco_decode_String(arr[62]),
-      errorNoManifest: dco_decode_String(arr[63]),
-      errorAddonAddress: dco_decode_String(arr[64]),
-      errorCatalogAddon: dco_decode_String(arr[65]),
-      errorOffline: dco_decode_String(arr[66]),
+      traktGuide: dco_decode_phone_setup_trakt_guide_item(arr[34]),
+      traktStarting: dco_decode_String(arr[35]),
+      traktWaiting: dco_decode_String(arr[36]),
+      traktOpenSignIn: dco_decode_String(arr[37]),
+      traktCodeHelp: dco_decode_String(arr[38]),
+      traktAfterHelp: dco_decode_String(arr[39]),
+      traktFinished: dco_decode_String(arr[40]),
+      traktConnectedHelp: dco_decode_String(arr[41]),
+      traktChangeClientId: dco_decode_String(arr[42]),
+      traktConnectedAs: dco_decode_String(arr[43]),
+      osHeading: dco_decode_String(arr[44]),
+      osApiKeyHelp: dco_decode_String(arr[45]),
+      osApiKeyLabel: dco_decode_String(arr[46]),
+      osUsernameLabel: dco_decode_String(arr[47]),
+      osPasswordLabel: dco_decode_String(arr[48]),
+      osReady: dco_decode_String(arr[49]),
+      save: dco_decode_String(arr[50]),
+      signIn: dco_decode_String(arr[51]),
+      signedInAs: dco_decode_String(arr[52]),
+      saved: dco_decode_String(arr[53]),
+      fillIn: dco_decode_String(arr[54]),
+      footer: dco_decode_String(arr[55]),
+      tmdbAccepted: dco_decode_String(arr[56]),
+      tmdbUnchecked: dco_decode_String(arr[57]),
+      errorTmdbToken: dco_decode_String(arr[58]),
+      errorTraktClientId: dco_decode_String(arr[59]),
+      errorOsLogin: dco_decode_String(arr[60]),
+      errorOsApiKey: dco_decode_String(arr[61]),
+      errorNoManifest: dco_decode_String(arr[62]),
+      errorAddonAddress: dco_decode_String(arr[63]),
+      errorCatalogAddon: dco_decode_String(arr[64]),
+      errorOffline: dco_decode_String(arr[65]),
     );
   }
 
@@ -5440,6 +5439,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return PhoneSetupTraktCodeItem(
       userCode: dco_decode_String(arr[0]),
       verificationUrl: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  PhoneSetupTraktGuideItem dco_decode_phone_setup_trakt_guide_item(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return PhoneSetupTraktGuideItem(
+      intro: dco_decode_String(arr[0]),
+      account: dco_decode_String(arr[1]),
+      open: dco_decode_String(arr[2]),
+      create: dco_decode_String(arr[3]),
+      redirects: dco_decode_String(arr[4]),
+      copy: dco_decode_String(arr[5]),
+      copied: dco_decode_String(arr[6]),
+      clientId: dco_decode_String(arr[7]),
+      reuse: dco_decode_String(arr[8]),
+      unused: dco_decode_String(arr[9]),
+      redirectUris: dco_decode_list_String(arr[10]),
     );
   }
 
@@ -7346,8 +7368,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tmdbCinemeta = sse_decode_String(deserializer);
     var var_tmdbRefused = sse_decode_String(deserializer);
     var var_traktHeading = sse_decode_String(deserializer);
-    var var_traktClientIdHelp = sse_decode_String(deserializer);
-    var var_traktClientIdLabel = sse_decode_String(deserializer);
+    var var_traktGuide = sse_decode_phone_setup_trakt_guide_item(deserializer);
     var var_traktStarting = sse_decode_String(deserializer);
     var var_traktWaiting = sse_decode_String(deserializer);
     var var_traktOpenSignIn = sse_decode_String(deserializer);
@@ -7414,8 +7435,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tmdbCinemeta: var_tmdbCinemeta,
       tmdbRefused: var_tmdbRefused,
       traktHeading: var_traktHeading,
-      traktClientIdHelp: var_traktClientIdHelp,
-      traktClientIdLabel: var_traktClientIdLabel,
+      traktGuide: var_traktGuide,
       traktStarting: var_traktStarting,
       traktWaiting: var_traktWaiting,
       traktOpenSignIn: var_traktOpenSignIn,
@@ -7464,6 +7484,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  @protected
+  PhoneSetupTraktGuideItem sse_decode_phone_setup_trakt_guide_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_intro = sse_decode_String(deserializer);
+    var var_account = sse_decode_String(deserializer);
+    var var_open = sse_decode_String(deserializer);
+    var var_create = sse_decode_String(deserializer);
+    var var_redirects = sse_decode_String(deserializer);
+    var var_copy = sse_decode_String(deserializer);
+    var var_copied = sse_decode_String(deserializer);
+    var var_clientId = sse_decode_String(deserializer);
+    var var_reuse = sse_decode_String(deserializer);
+    var var_unused = sse_decode_String(deserializer);
+    var var_redirectUris = sse_decode_list_String(deserializer);
+    return PhoneSetupTraktGuideItem(
+      intro: var_intro,
+      account: var_account,
+      open: var_open,
+      create: var_create,
+      redirects: var_redirects,
+      copy: var_copy,
+      copied: var_copied,
+      clientId: var_clientId,
+      reuse: var_reuse,
+      unused: var_unused,
+      redirectUris: var_redirectUris,
+    );
+  }
+
   RecApplyOutcome sse_decode_rec_apply_outcome(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_status = sse_decode_String(deserializer);
@@ -9433,8 +9484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.tmdbCinemeta, serializer);
     sse_encode_String(self.tmdbRefused, serializer);
     sse_encode_String(self.traktHeading, serializer);
-    sse_encode_String(self.traktClientIdHelp, serializer);
-    sse_encode_String(self.traktClientIdLabel, serializer);
+    sse_encode_phone_setup_trakt_guide_item(self.traktGuide, serializer);
     sse_encode_String(self.traktStarting, serializer);
     sse_encode_String(self.traktWaiting, serializer);
     sse_encode_String(self.traktOpenSignIn, serializer);
@@ -9481,6 +9531,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_rec_apply_outcome(
     RecApplyOutcome self,
+  @protected
+  void sse_encode_phone_setup_trakt_guide_item(
+    PhoneSetupTraktGuideItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.intro, serializer);
+    sse_encode_String(self.account, serializer);
+    sse_encode_String(self.open, serializer);
+    sse_encode_String(self.create, serializer);
+    sse_encode_String(self.redirects, serializer);
+    sse_encode_String(self.copy, serializer);
+    sse_encode_String(self.copied, serializer);
+    sse_encode_String(self.clientId, serializer);
+    sse_encode_String(self.reuse, serializer);
+    sse_encode_String(self.unused, serializer);
+    sse_encode_list_String(self.redirectUris, serializer);
+  }
+
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs

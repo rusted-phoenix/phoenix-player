@@ -134,12 +134,22 @@
     ask();
   });
 
-  // Tapping the code copies it (the clipboard API needs https, this does not).
+  // Copies an element's text (the clipboard API needs https, this does not).
+  const copy = (element) => {
+    getSelection().selectAllChildren(element);
+    return document.execCommand('copy');
+  };
+
+  // Tapping the code copies it; the button copies the lines above it.
   document.addEventListener('click', (event) => {
     const code = event.target.closest('.code');
-    if (!code) return;
-    getSelection().selectAllChildren(code);
-    document.execCommand('copy');
+    if (code) copy(code);
+    const button = event.target.closest('.copy');
+    if (!button || button.textContent === button.dataset.copied) return;
+    if (!copy(button.closest('li').querySelector('.lines'))) return;
+    const label = button.textContent;
+    button.textContent = button.dataset.copied;
+    setTimeout(() => (button.textContent = label), 2000);
   });
 
   // The TV's QR code can point at one card.

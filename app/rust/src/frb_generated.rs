@@ -5911,8 +5911,8 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
         let mut var_tmdbCinemeta = <String>::sse_decode(deserializer);
         let mut var_tmdbRefused = <String>::sse_decode(deserializer);
         let mut var_traktHeading = <String>::sse_decode(deserializer);
-        let mut var_traktClientIdHelp = <String>::sse_decode(deserializer);
-        let mut var_traktClientIdLabel = <String>::sse_decode(deserializer);
+        let mut var_traktGuide =
+            <crate::api::phone_setup::PhoneSetupTraktGuideItem>::sse_decode(deserializer);
         let mut var_traktStarting = <String>::sse_decode(deserializer);
         let mut var_traktWaiting = <String>::sse_decode(deserializer);
         let mut var_traktOpenSignIn = <String>::sse_decode(deserializer);
@@ -5979,8 +5979,7 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTextItem {
             tmdb_cinemeta: var_tmdbCinemeta,
             tmdb_refused: var_tmdbRefused,
             trakt_heading: var_traktHeading,
-            trakt_client_id_help: var_traktClientIdHelp,
-            trakt_client_id_label: var_traktClientIdLabel,
+            trakt_guide: var_traktGuide,
             trakt_starting: var_traktStarting,
             trakt_waiting: var_traktWaiting,
             trakt_open_sign_in: var_traktOpenSignIn,
@@ -6024,6 +6023,36 @@ impl SseDecode for crate::api::phone_setup::PhoneSetupTraktCodeItem {
         return crate::api::phone_setup::PhoneSetupTraktCodeItem {
             user_code: var_userCode,
             verification_url: var_verificationUrl,
+        };
+    }
+}
+
+impl SseDecode for crate::api::phone_setup::PhoneSetupTraktGuideItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_intro = <String>::sse_decode(deserializer);
+        let mut var_account = <String>::sse_decode(deserializer);
+        let mut var_open = <String>::sse_decode(deserializer);
+        let mut var_create = <String>::sse_decode(deserializer);
+        let mut var_redirects = <String>::sse_decode(deserializer);
+        let mut var_copy = <String>::sse_decode(deserializer);
+        let mut var_copied = <String>::sse_decode(deserializer);
+        let mut var_clientId = <String>::sse_decode(deserializer);
+        let mut var_reuse = <String>::sse_decode(deserializer);
+        let mut var_unused = <String>::sse_decode(deserializer);
+        let mut var_redirectUris = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::phone_setup::PhoneSetupTraktGuideItem {
+            intro: var_intro,
+            account: var_account,
+            open: var_open,
+            create: var_create,
+            redirects: var_redirects,
+            copy: var_copy,
+            copied: var_copied,
+            client_id: var_clientId,
+            reuse: var_reuse,
+            unused: var_unused,
+            redirect_uris: var_redirectUris,
         };
     }
 }
@@ -7834,8 +7863,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTextIt
             self.tmdb_cinemeta.into_into_dart().into_dart(),
             self.tmdb_refused.into_into_dart().into_dart(),
             self.trakt_heading.into_into_dart().into_dart(),
-            self.trakt_client_id_help.into_into_dart().into_dart(),
-            self.trakt_client_id_label.into_into_dart().into_dart(),
+            self.trakt_guide.into_into_dart().into_dart(),
             self.trakt_starting.into_into_dart().into_dart(),
             self.trakt_waiting.into_into_dart().into_dart(),
             self.trakt_open_sign_in.into_into_dart().into_dart(),
@@ -7906,6 +7934,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupTraktC
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecApplyOutcome {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTraktGuideItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.intro.into_into_dart().into_dart(),
+            self.account.into_into_dart().into_dart(),
+            self.open.into_into_dart().into_dart(),
+            self.create.into_into_dart().into_dart(),
+            self.redirects.into_into_dart().into_dart(),
+            self.copy.into_into_dart().into_dart(),
+            self.copied.into_into_dart().into_dart(),
+            self.client_id.into_into_dart().into_dart(),
+            self.reuse.into_into_dart().into_dart(),
+            self.unused.into_into_dart().into_dart(),
+            self.redirect_uris.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::phone_setup::PhoneSetupTraktGuideItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupTraktGuideItem>
+    for crate::api::phone_setup::PhoneSetupTraktGuideItem
+{
+    fn into_into_dart(self) -> crate::api::phone_setup::PhoneSetupTraktGuideItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
         [
             self.status.into_into_dart().into_dart(),
             self.code.into_into_dart().into_dart(),
@@ -9782,8 +9840,10 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTextItem {
         <String>::sse_encode(self.tmdb_cinemeta, serializer);
         <String>::sse_encode(self.tmdb_refused, serializer);
         <String>::sse_encode(self.trakt_heading, serializer);
-        <String>::sse_encode(self.trakt_client_id_help, serializer);
-        <String>::sse_encode(self.trakt_client_id_label, serializer);
+        <crate::api::phone_setup::PhoneSetupTraktGuideItem>::sse_encode(
+            self.trakt_guide,
+            serializer,
+        );
         <String>::sse_encode(self.trakt_starting, serializer);
         <String>::sse_encode(self.trakt_waiting, serializer);
         <String>::sse_encode(self.trakt_open_sign_in, serializer);
@@ -9829,6 +9889,23 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTraktCodeItem {
 impl SseEncode for crate::api::recommendations::RecApplyOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+impl SseEncode for crate::api::phone_setup::PhoneSetupTraktGuideItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.intro, serializer);
+        <String>::sse_encode(self.account, serializer);
+        <String>::sse_encode(self.open, serializer);
+        <String>::sse_encode(self.create, serializer);
+        <String>::sse_encode(self.redirects, serializer);
+        <String>::sse_encode(self.copy, serializer);
+        <String>::sse_encode(self.copied, serializer);
+        <String>::sse_encode(self.client_id, serializer);
+        <String>::sse_encode(self.reuse, serializer);
+        <String>::sse_encode(self.unused, serializer);
+        <Vec<String>>::sse_encode(self.redirect_uris, serializer);
+    }
+}
+
         <String>::sse_encode(self.status, serializer);
         <Option<String>>::sse_encode(self.code, serializer);
         <crate::api::recommendations::RecPreferences>::sse_encode(self.current, serializer);

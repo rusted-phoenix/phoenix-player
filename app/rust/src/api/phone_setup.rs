@@ -14,7 +14,7 @@ use super::sources::{add_addon_by_url, import_sources_json, remove_source};
 use anyhow::{anyhow, Result};
 use phoenix_phone_setup::{
     OpenSubtitlesSetup, PageText, SetupAction, SetupCard, SetupHandler, SetupServer, SetupState,
-    SourcesSetup, TmdbSetup, TmdbStatus, TraktSetup,
+    SourcesSetup, TmdbSetup, TmdbStatus, TraktGuideText, TraktSetup,
 };
 use phoenix_store::{AppStore, MetadataSource};
 use std::net::IpAddr;
@@ -101,6 +101,41 @@ impl From<SetupCard> for PhoneSetupCard {
     }
 }
 
+/// The steps to an own Trakt app, as in the app's Settings (see
+/// `phoenix_phone_setup::TraktGuideText`).
+#[derive(Debug, Clone)]
+pub struct PhoneSetupTraktGuideItem {
+    pub intro: String,
+    pub account: String,
+    pub open: String,
+    pub create: String,
+    pub redirects: String,
+    pub copy: String,
+    pub copied: String,
+    pub client_id: String,
+    pub reuse: String,
+    pub unused: String,
+    pub redirect_uris: Vec<String>,
+}
+
+impl From<PhoneSetupTraktGuideItem> for TraktGuideText {
+    fn from(t: PhoneSetupTraktGuideItem) -> Self {
+        Self {
+            intro: t.intro,
+            account: t.account,
+            open: t.open,
+            create: t.create,
+            redirects: t.redirects,
+            copy: t.copy,
+            copied: t.copied,
+            client_id: t.client_id,
+            reuse: t.reuse,
+            unused: t.unused,
+            redirect_uris: t.redirect_uris,
+        }
+    }
+}
+
 /// Everything the phone page says, translated by the app (`{name}` in
 /// `signed_in_as` and `trakt_connected_as` is replaced by the account name).
 #[derive(Debug, Clone)]
@@ -139,8 +174,7 @@ pub struct PhoneSetupTextItem {
     pub tmdb_cinemeta: String,
     pub tmdb_refused: String,
     pub trakt_heading: String,
-    pub trakt_client_id_help: String,
-    pub trakt_client_id_label: String,
+    pub trakt_guide: PhoneSetupTraktGuideItem,
     pub trakt_starting: String,
     pub trakt_waiting: String,
     pub trakt_open_sign_in: String,
@@ -340,8 +374,7 @@ fn page_text(t: PhoneSetupTextItem) -> PageText {
         tmdb_cinemeta: t.tmdb_cinemeta,
         tmdb_refused: t.tmdb_refused,
         trakt_heading: t.trakt_heading,
-        trakt_client_id_help: t.trakt_client_id_help,
-        trakt_client_id_label: t.trakt_client_id_label,
+        trakt_guide: t.trakt_guide.into(),
         trakt_starting: t.trakt_starting,
         trakt_waiting: t.trakt_waiting,
         trakt_open_sign_in: t.trakt_open_sign_in,

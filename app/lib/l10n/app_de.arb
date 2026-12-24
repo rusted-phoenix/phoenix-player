@@ -886,7 +886,6 @@
   "phonePageAddonFailed": "Der Fernseher kann diese Adresse nicht öffnen. Füge die vollständige Adresse des Addons ein, beginnend mit https://.",
   "phonePageOffline": "Der Fernseher bekommt keine Verbindung. Prüfe seine Internetverbindung und versuche es erneut.",
   "phonePageIntro": "Hier tippen statt mit der Fernbedienung. Was du speicherst, landet direkt auf dem Fernseher.",
-  "phonePageTraktClientIdHelp": "Trakt braucht eine eigene kostenlose App: Öffne auf developer.trakt.tv My Apps → New app (jede Redirect URI geht), speichere sie und füge dann ihre Client ID hier ein. Kein Client Secret nötig.",
   "phonePageTraktSignInHelp": "Der Code ist schon ausgefüllt. Falls Trakt danach fragt:",
   "phonePageTraktOpen": "Auf Trakt erlauben",
   "phonePageTraktChangeClientId": "Andere Client ID verwenden",

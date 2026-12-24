@@ -886,7 +886,6 @@
   "phonePageAddonFailed": "El televisor no puede abrir esa dirección. Pega la dirección completa del addon, que empieza por https://.",
   "phonePageOffline": "El televisor no puede conectarse. Comprueba su conexión a internet e inténtalo de nuevo.",
   "phonePageIntro": "Escribe aquí en vez de con el mando. Lo que guardes llega directamente al televisor.",
-  "phonePageTraktClientIdHelp": "Trakt necesita una app gratuita propia: en developer.trakt.tv abre My Apps → New app (sirve cualquier Redirect URI), guárdala y pega aquí su Client ID. No hace falta el Client Secret.",
   "phonePageTraktSignInHelp": "El código ya está rellenado. Si Trakt lo pide:",
   "phonePageTraktOpen": "Permitir en Trakt",
   "phonePageTraktChangeClientId": "Usar otro Client ID",

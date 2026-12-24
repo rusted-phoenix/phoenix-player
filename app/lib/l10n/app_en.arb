@@ -2422,7 +2422,6 @@
   "phonePageAddonFailed": "The TV can't open that address. Paste the addon's full address, starting with https://.",
   "phonePageOffline": "The TV can't connect. Check its internet connection and try again.",
   "phonePageIntro": "Type here instead of with the TV remote. What you save goes straight to the TV.",
-  "phonePageTraktClientIdHelp": "Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.",
   "phonePageTraktSignInHelp": "The code is filled in for you. If Trakt asks for it:",
   "phonePageTraktOpen": "Allow on Trakt",
   "phonePageTraktChangeClientId": "Use a different Client ID",

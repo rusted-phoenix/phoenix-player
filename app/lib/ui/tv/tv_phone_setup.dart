@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/accounts/application/accounts_providers.dart';
+import '../../features/accounts/presentation/trakt_app_guide.dart' show traktRedirectUris;
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
 import '../../features/player/application/keep_awake.dart';
@@ -78,8 +79,19 @@ phone.PhoneSetupTextItem phoneSetupPageText(AppLocalizations l) => phone.PhoneSe
   tmdbUnchecked: l.tmdbOwnTokenUnchecked,
   errorTmdbToken: l.tmdbOwnTokenRejected,
   traktHeading: 'Trakt',
-  traktClientIdHelp: l.phonePageTraktClientIdHelp,
-  traktClientIdLabel: 'Trakt Client ID',
+  traktGuide: phone.PhoneSetupTraktGuideItem(
+    intro: l.traktGuideIntro,
+    account: l.traktGuideAccount,
+    open: l.traktGuideOpen,
+    create: l.traktGuideCreate,
+    redirects: l.traktGuideRedirects,
+    copy: l.traktGuideCopy,
+    copied: l.traktGuideCopied,
+    clientId: l.traktGuideClientId,
+    reuse: l.traktGuideReuse,
+    unused: l.traktGuideUnused,
+    redirectUris: traktRedirectUris,
+  ),
   traktStarting: l.phonePageTraktStarting,
   traktWaiting: l.phonePageTraktWaiting,
   traktCodeHelp: l.phonePageTraktSignInHelp,

@@ -10,10 +10,40 @@ use crate::{
 /// TMDB's page with the API Read Access Token.
 const TMDB_TOKEN_PAGE: &str = "https://www.themoviedb.org/settings/api";
 
+/// Trakt's page with the apps of whoever is signed in there.
+const TRAKT_APPS_PAGE: &str = "https://developer.trakt.tv/apps";
+
 /// Keeps the page in step with the TV (served as its own file, see the CSP).
 pub(crate) const SCRIPT: &str = include_str!("page.js");
 
 const STYLE: &str = include_str!("page.css");
+
+/// How to make one's own Trakt app: the same steps as in the app's Settings.
+#[derive(Debug, Clone, Default)]
+pub struct TraktGuideText {
+    /// Why it is needed.
+    pub intro: String,
+    /// Step 1: sign in to Trakt and connect GitHub.
+    pub account: String,
+    /// The link that opens Trakt's page.
+    pub open: String,
+    /// Step 2: create the app.
+    pub create: String,
+    /// Step 3: where [`Self::redirect_uris`] go.
+    pub redirects: String,
+    /// The button that copies them.
+    pub copy: String,
+    /// On that button once they are copied.
+    pub copied: String,
+    /// Step 4: paste the Client ID (field label).
+    pub client_id: String,
+    /// One app does for every device.
+    pub reuse: String,
+    /// Trakt deletes apps nobody uses.
+    pub unused: String,
+    /// The addresses Trakt may send a sign-in back to, one per line.
+    pub redirect_uris: Vec<String>,
+}
 
 /// Every text the page shows, already translated by the app.
 #[derive(Debug, Clone, Default)]
@@ -86,10 +116,8 @@ pub struct PageText {
     pub tmdb_refused: String,
     /// "Trakt" heading.
     pub trakt_heading: String,
-    /// Where to get a Client ID (shown while none is set).
-    pub trakt_client_id_help: String,
-    /// "Trakt Client ID" field label.
-    pub trakt_client_id_label: String,
+    /// Where to get a Client ID, with its field in the last step.
+    pub trakt_guide: TraktGuideText,
     /// Status while Trakt is asked for a code.
     pub trakt_starting: String,
     /// Status while the code waits for the user.
@@ -241,10 +269,12 @@ fn soft(text: &str) -> String {
 }
 
 /// A link to another site's page: opens beside this one, and never says where
-/// it was opened from (the address holds the token).
-fn link_button(url: &str, label: &str) -> String {
+/// it was opened from (the address holds the token). `main`: the card's main
+/// button (white); one per card.
+fn link_button(url: &str, label: &str, main: bool) -> String {
     format!(
-        r#"<a class="button main" href="{}" target="_blank" rel="noreferrer noopener">{}</a>"#,
+        r#"<a class="button{}" href="{}" target="_blank" rel="noreferrer noopener">{}</a>"#,
+        if main { " main" } else { "" },
         escape(url),
         escape(label)
     )
@@ -356,7 +386,7 @@ fn tmdb_card(text: &PageText, tmdb: &TmdbSetup) -> Card {
         TmdbStatus::Cinemeta => &text.tmdb_cinemeta,
     };
     let mut body = soft(&text.tmdb_help);
-    body.push_str(&link_button(TMDB_TOKEN_PAGE, &text.tmdb_open));
+    body.push_str(&link_button(TMDB_TOKEN_PAGE, &text.tmdb_open, true));
     body.push_str(
         &Form {
             action: "tmdb_token",
@@ -377,30 +407,43 @@ fn tmdb_card(text: &PageText, tmdb: &TmdbSetup) -> Card {
     Card::new(SetupCard::Tmdb, &text.tmdb_heading, status, done, body)
 }
 
-fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
-    let client_id = |main| {
-        Form {
-            action: "trakt_client_id",
-            label: &text.trakt_client_id_label,
-            placeholder: "",
-            button: &text.save,
-            main,
-        }
-        .html()
+/// The steps to an own Trakt app; the last one takes its Client ID. `main`:
+/// opening Trakt is what the card asks for now.
+fn trakt_guide(text: &PageText, main: bool) -> String {
+    let guide = &text.trakt_guide;
+    let client_id = Form {
+        action: "trakt_client_id",
+        label: &guide.client_id,
+        placeholder: "",
+        button: &text.save,
+        main: false,
     };
+    format!(
+        r#"{intro}<ol class="steps"><li>{account}{open}</li><li>{create}</li><li>{redirects}<pre class="lines">{lines}</pre><button type="button" class="copy" data-copied="{copied}">{copy}</button></li><li>{client_id}</li></ol><p class="soft small">{reuse}</p><p class="soft small">{unused}</p>"#,
+        intro = soft(&guide.intro),
+        account = escape(&guide.account),
+        open = link_button(TRAKT_APPS_PAGE, &guide.open, main),
+        create = escape(&guide.create),
+        redirects = escape(&guide.redirects),
+        lines = escape(&guide.redirect_uris.join("\n")),
+        copied = escape(&guide.copied),
+        copy = escape(&guide.copy),
+        client_id = client_id.html(),
+        reuse = escape(&guide.reuse),
+        unused = escape(&guide.unused),
+    )
+}
+
+fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
     let change_client_id = || {
         format!(
             r#"<details class="more"><summary>{}</summary>{}</details>"#,
             escape(&text.trakt_change_client_id),
-            client_id(false)
+            trakt_guide(text, false)
         )
     };
     let (status, done, body) = match trakt {
-        TraktSetup::NeedsClientId => (
-            text.not_set_up.clone(),
-            false,
-            soft(&text.trakt_client_id_help) + &client_id(true),
-        ),
+        TraktSetup::NeedsClientId => (text.not_set_up.clone(), false, trakt_guide(text, true)),
         TraktSetup::Starting => (text.trakt_starting.clone(), false, change_client_id()),
         TraktSetup::SignIn {
             verification_url,
@@ -412,7 +455,8 @@ fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
                 r#"{open}<p class="soft">{help}</p><p class="code">{code}</p><p class="addr">{address}</p>{after}{change}"#,
                 open = link_button(
                     &activation_link(verification_url, user_code),
-                    &text.trakt_open_sign_in
+                    &text.trakt_open_sign_in,
+                    true
                 ),
                 help = escape(&text.trakt_code_help),
                 code = escape(user_code),
@@ -423,7 +467,7 @@ fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
                 change = change_client_id(),
             ),
         ),
-        TraktSetup::Failed { message } => (message.clone(), false, client_id(true)),
+        TraktSetup::Failed { message } => (message.clone(), false, trakt_guide(text, true)),
         TraktSetup::Connected { username } => (
             named(&text.trakt_connected_as, username),
             true,
@@ -515,7 +559,7 @@ pub(crate) fn render(
         body.push_str(&card.html(open == Some(card.id), its_note));
     }
     format!(
-        r##"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#1f232b"><title>{title}</title><style>{STYLE}</style></head><body data-busy="{busy}"><main><h1>{title}</h1><p class="soft">{intro}</p><p class="link" id="link" role="status" data-connected="{connected}" data-closed="{closed}" data-unreachable="{unreachable}" hidden></p><noscript><p class="soft small">{reload}</p></noscript>{body}<p class="soft small">{footer}</p></main><script src="{script}"></script></body></html>"##,
+        r##"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#1f232b"><title>{title}</title><style>{STYLE}</style><noscript><style>.copy{{display:none}}</style></noscript></head><body data-busy="{busy}"><main><h1>{title}</h1><p class="soft">{intro}</p><p class="link" id="link" role="status" data-connected="{connected}" data-closed="{closed}" data-unreachable="{unreachable}" hidden></p><noscript><p class="soft small">{reload}</p></noscript>{body}<p class="soft small">{footer}</p></main><script src="{script}"></script></body></html>"##,
         lang = escape(&text.lang),
         title = escape(&text.title),
         busy = escape(&text.busy),
@@ -567,8 +611,22 @@ impl PageText {
             tmdb_cinemeta: "Titles come from Cinemeta".into(),
             tmdb_refused: "TMDB refused the token".into(),
             trakt_heading: "Trakt".into(),
-            trakt_client_id_help: "Create an app on trakt.tv.".into(),
-            trakt_client_id_label: "Trakt Client ID".into(),
+            trakt_guide: TraktGuideText {
+                intro: "Trakt needs a free app of your own.".into(),
+                account: "Sign in and choose \"Connect GitHub\".".into(),
+                open: "Open Trakt".into(),
+                create: "Choose \"Create app\".".into(),
+                redirects: "Paste both lines into \"Redirect URIs\".".into(),
+                copy: "Copy both lines".into(),
+                copied: "Copied".into(),
+                client_id: "Paste the app's Client ID here".into(),
+                reuse: "Use the same Client ID on every device.".into(),
+                unused: "Trakt deletes unused apps.".into(),
+                redirect_uris: vec![
+                    "http://127.0.0.1:43821/trakt/callback".into(),
+                    "phoenix://trakt/callback".into(),
+                ],
+            },
             trakt_starting: "Asking Trakt for a code…".into(),
             trakt_waiting: "Waiting for your approval".into(),
             trakt_open_sign_in: "Allow on Trakt".into(),
@@ -713,6 +771,34 @@ mod tests {
         assert!(trakt.contains("Connected as me") && trakt.contains(r#"data-done="1""#));
         assert!(trakt.contains(r#"data-finished="All set.""#));
         assert!(!trakt.contains("trakt_client_id"));
+    }
+
+    #[test]
+    fn the_trakt_guide_comes_with_every_client_id_field() {
+        let failed = TraktSetup::Failed {
+            message: "Trakt doesn't know it".into(),
+        };
+        // The card's main button: "Open Trakt", or "Allow on Trakt" once there is a code.
+        for (trakt, main) in [
+            (TraktSetup::NeedsClientId, 1),
+            (failed, 1),
+            (TraktSetup::Starting, 0),
+            (sign_in(), 1),
+        ] {
+            let html = page(&state(trakt), None);
+            let t = card(&html, "trakt");
+            assert_eq!(t.matches("<li>").count(), 4);
+            assert_eq!(t.matches(r#"value="trakt_client_id""#).count(), 1);
+            assert_eq!(t.matches(r#"class="button main""#).count(), main);
+            assert!(t.contains(r#"href="https://developer.trakt.tv/apps""#));
+            assert!(t.contains(
+                "<pre class=\"lines\">http://127.0.0.1:43821/trakt/callback\nphoenix://trakt/callback</pre>"
+            ));
+            assert!(t.contains(r#"<button type="button" class="copy" data-copied="Copied">"#));
+        }
+        // Without scripts the copy button would do nothing.
+        let html = page(&state(TraktSetup::NeedsClientId), None);
+        assert!(html.contains("<noscript><style>.copy{display:none}</style></noscript>"));
     }
 
     #[test]

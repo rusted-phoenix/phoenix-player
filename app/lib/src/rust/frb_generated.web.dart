@@ -361,6 +361,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PhoneSetupTraktCodeItem dco_decode_phone_setup_trakt_code_item(dynamic raw);
 
   @protected
+  PhoneSetupTraktGuideItem dco_decode_phone_setup_trakt_guide_item(dynamic raw);
+
+  @protected
   RecApplyOutcome dco_decode_rec_apply_outcome(dynamic raw);
 
   @protected
@@ -927,6 +930,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhoneSetupTraktCodeItem sse_decode_phone_setup_trakt_code_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PhoneSetupTraktGuideItem sse_decode_phone_setup_trakt_guide_item(
     SseDeserializer deserializer,
   );
 
@@ -1656,6 +1664,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_phone_setup_trakt_code_item(
     PhoneSetupTraktCodeItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_phone_setup_trakt_guide_item(
+    PhoneSetupTraktGuideItem self,
     SseSerializer serializer,
   );
 

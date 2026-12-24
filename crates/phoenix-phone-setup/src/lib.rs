@@ -30,7 +30,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tokio::sync::Notify;
 
-pub use page::PageText;
+pub use page::{PageText, TraktGuideText};
 
 /// Largest form body the page accepts (a pasted sources bundle is the biggest).
 const MAX_FORM_BYTES: usize = 256 * 1024;
@@ -896,7 +896,7 @@ mod tests {
         assert_eq!(page.status(), 200);
         assert_eq!(page.headers()["referrer-policy"], "no-referrer");
         let html = page.text().await.unwrap();
-        assert!(html.contains("Trakt Client ID"));
+        assert!(html.contains("Paste the app&#39;s Client ID here"));
 
         // Wrong token, other paths: nothing.
         let wrong = url.replace("/s/", "/s/0");

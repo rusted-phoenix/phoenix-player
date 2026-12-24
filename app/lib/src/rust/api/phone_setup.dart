@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `error`, `note_change`, `other`, `page_text`, `set_last`, `tmdb_status`, `trakt_approved`, `trakt_start`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Messages`, `TvSetup`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `state`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `state`
 
 /// Opens the phone setup page (closing an earlier one) on this device's LAN
 /// address; the QR code opens it at `card`. Fails without a network.
@@ -163,8 +163,7 @@ class PhoneSetupTextItem {
   final String tmdbCinemeta;
   final String tmdbRefused;
   final String traktHeading;
-  final String traktClientIdHelp;
-  final String traktClientIdLabel;
+  final PhoneSetupTraktGuideItem traktGuide;
   final String traktStarting;
   final String traktWaiting;
   final String traktOpenSignIn;
@@ -252,8 +251,7 @@ class PhoneSetupTextItem {
     required this.tmdbCinemeta,
     required this.tmdbRefused,
     required this.traktHeading,
-    required this.traktClientIdHelp,
-    required this.traktClientIdLabel,
+    required this.traktGuide,
     required this.traktStarting,
     required this.traktWaiting,
     required this.traktOpenSignIn,
@@ -323,8 +321,7 @@ class PhoneSetupTextItem {
       tmdbCinemeta.hashCode ^
       tmdbRefused.hashCode ^
       traktHeading.hashCode ^
-      traktClientIdHelp.hashCode ^
-      traktClientIdLabel.hashCode ^
+      traktGuide.hashCode ^
       traktStarting.hashCode ^
       traktWaiting.hashCode ^
       traktOpenSignIn.hashCode ^
@@ -396,8 +393,7 @@ class PhoneSetupTextItem {
           tmdbCinemeta == other.tmdbCinemeta &&
           tmdbRefused == other.tmdbRefused &&
           traktHeading == other.traktHeading &&
-          traktClientIdHelp == other.traktClientIdHelp &&
-          traktClientIdLabel == other.traktClientIdLabel &&
+          traktGuide == other.traktGuide &&
           traktStarting == other.traktStarting &&
           traktWaiting == other.traktWaiting &&
           traktOpenSignIn == other.traktOpenSignIn &&
@@ -454,4 +450,65 @@ class PhoneSetupTraktCodeItem {
           runtimeType == other.runtimeType &&
           userCode == other.userCode &&
           verificationUrl == other.verificationUrl;
+}
+
+/// The steps to an own Trakt app, as in the app's Settings (see
+/// `phoenix_phone_setup::TraktGuideText`).
+class PhoneSetupTraktGuideItem {
+  final String intro;
+  final String account;
+  final String open;
+  final String create;
+  final String redirects;
+  final String copy;
+  final String copied;
+  final String clientId;
+  final String reuse;
+  final String unused;
+  final List<String> redirectUris;
+
+  const PhoneSetupTraktGuideItem({
+    required this.intro,
+    required this.account,
+    required this.open,
+    required this.create,
+    required this.redirects,
+    required this.copy,
+    required this.copied,
+    required this.clientId,
+    required this.reuse,
+    required this.unused,
+    required this.redirectUris,
+  });
+
+  @override
+  int get hashCode =>
+      intro.hashCode ^
+      account.hashCode ^
+      open.hashCode ^
+      create.hashCode ^
+      redirects.hashCode ^
+      copy.hashCode ^
+      copied.hashCode ^
+      clientId.hashCode ^
+      reuse.hashCode ^
+      unused.hashCode ^
+      redirectUris.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PhoneSetupTraktGuideItem &&
+          runtimeType == other.runtimeType &&
+          intro == other.intro &&
+          account == other.account &&
+          open == other.open &&
+          create == other.create &&
+          redirects == other.redirects &&
+          copy == other.copy &&
+          copied == other.copied &&
+          clientId == other.clientId &&
+          reuse == other.reuse &&
+          unused == other.unused &&
+          redirectUris == other.redirectUris;
 }

@@ -5420,12 +5420,6 @@ abstract class AppLocalizations {
   /// **'Type here instead of with the TV remote. What you save goes straight to the TV.'**
   String get phonePageIntro;
 
-  /// No description provided for @phonePageTraktClientIdHelp.
-  ///
-  /// In en, this message translates to:
-  /// **'Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.'**
-  String get phonePageTraktClientIdHelp;
-
   /// No description provided for @phonePageTraktSignInHelp.
   ///
   /// In en, this message translates to:

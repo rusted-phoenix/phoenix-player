@@ -51,4 +51,10 @@ h3{font-size:14px;font-weight:600;color:var(--soft);margin:14px 0 4px}
 .row button{width:auto;min-height:44px;padding:8px 16px;font-size:14px}
 .code{margin:0;font:700 34px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:4px;cursor:pointer;-webkit-user-select:all;user-select:all}
 .addr{font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--soft);-webkit-user-select:all;user-select:all}
+.steps{margin:0 0 14px;padding:0 0 0 24px}
+.steps li{margin:0 0 14px;padding-left:4px}
+.steps li::marker{color:var(--soft);font-weight:600}
+.steps li>.button,.steps li>.copy{margin:10px 0 0}
+.steps label{color:var(--text);font-size:16px}
+.lines{margin:10px 0 0;padding:12px 13px;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--field);border:1px solid #3a3e4c;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 @media (prefers-reduced-motion:reduce){.link::before{animation:none}}

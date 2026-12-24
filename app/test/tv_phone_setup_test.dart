@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
+import 'package:phoenix/features/accounts/presentation/trakt_app_guide.dart' show traktRedirectUris;
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/player/application/keep_awake.dart';
 import 'package:phoenix/l10n/l10n.dart';
@@ -138,7 +139,7 @@ void main() {
     final text = fake.starts.single;
     expect(text.lang, 'en');
     expect(text.signedInAs, 'Signed in as {name}', reason: 'Rust fills in the name');
-    expect(text.traktClientIdHelp, contains('developer.trakt.tv'));
+    expect(text.traktGuide.create, contains('Create app'));
 
     expect(find.byType(PhoneSetupQr), findsOneWidget);
     expect(find.text(_url), findsOneWidget);
@@ -273,7 +274,16 @@ void main() {
         t.remove,
         t.errorNoManifest,
         t.intro,
-        t.traktClientIdHelp,
+        t.traktGuide.intro,
+        t.traktGuide.account,
+        t.traktGuide.open,
+        t.traktGuide.create,
+        t.traktGuide.redirects,
+        t.traktGuide.copy,
+        t.traktGuide.copied,
+        t.traktGuide.clientId,
+        t.traktGuide.reuse,
+        t.traktGuide.unused,
         t.traktCodeHelp,
         t.traktFinished,
         t.tmdbHelp,
@@ -293,6 +303,7 @@ void main() {
         expect(s, isNotEmpty, reason: locale.toString());
       }
       expect(t.signedInAs, contains('{name}'), reason: locale.toString());
+      expect(t.traktGuide.redirectUris, traktRedirectUris);
       expect(t.lang, locale.languageCode);
     }
   });

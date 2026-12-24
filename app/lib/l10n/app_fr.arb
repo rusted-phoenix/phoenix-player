@@ -886,7 +886,6 @@
   "phonePageAddonFailed": "Le téléviseur ne peut pas ouvrir cette adresse. Collez l'adresse complète de l'addon, qui commence par https://.",
   "phonePageOffline": "Le téléviseur n'arrive pas à se connecter. Vérifiez sa connexion internet et réessayez.",
   "phonePageIntro": "Saisissez ici plutôt qu'avec la télécommande. Ce que vous enregistrez va directement sur le téléviseur.",
-  "phonePageTraktClientIdHelp": "Trakt demande une application gratuite à vous : sur developer.trakt.tv, ouvrez My Apps → New app (n'importe quelle Redirect URI convient), enregistrez-la, puis collez son Client ID ici. Aucun Client Secret n'est nécessaire.",
   "phonePageTraktSignInHelp": "Le code est déjà rempli. Si Trakt le demande :",
   "phonePageTraktOpen": "Autoriser sur Trakt",
   "phonePageTraktChangeClientId": "Utiliser un autre Client ID",

@@ -3227,10 +3227,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Saisissez ici plutôt qu\'avec la télécommande. Ce que vous enregistrez va directement sur le téléviseur.';
 
   @override
-  String get phonePageTraktClientIdHelp =>
-      'Trakt demande une application gratuite à vous : sur developer.trakt.tv, ouvrez My Apps → New app (n\'importe quelle Redirect URI convient), enregistrez-la, puis collez son Client ID ici. Aucun Client Secret n\'est nécessaire.';
-
-  @override
   String get phonePageTraktSignInHelp =>
       'Le code est déjà rempli. Si Trakt le demande :';
 
