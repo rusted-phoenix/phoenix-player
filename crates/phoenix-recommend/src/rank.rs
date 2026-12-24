@@ -231,6 +231,17 @@ impl ItemSim {
         self.total = with(alike);
         self.loose = with(0.0);
     }
+
+    /// Whether a pick may name the liked title as its reason. `facts` tells
+    /// whether the themes are Wikidata's.
+    fn names_title(self, facts: bool) -> bool {
+        let enough = match self.pair.theme_fit {
+            Some(_) if facts => NAMED_BY_FACTS,
+            Some(_) => NAMED_EVIDENCE,
+            None => 0.45,
+        };
+        self.has_link && (self.same_franchise || self.total >= enough)
+    }
 }
 
 /// Bounded single-anchor link strength in `[0, 0.74)` from raw anchor fit.
@@ -1023,6 +1034,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         };
         Reason::Genres(labels)
     };
+    let strong_title_match = |sim: ItemSim| sim.names_title(taste.theme_weights.are_facts());
     let person_or_genre_reason = || {
         if w.makers > 0.0
             && let Some((k, _)) = best_in(&norm.makers, &taste.makers).filter(|_| maker_fit >= 0.40)
@@ -1048,7 +1060,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
                 .or_else(|| person(w.cast, &norm.cast, &taste.cast).map(Reason::Starring))
                 .or_else(|| {
                     nearest
-                        .filter(|(_, sim, _)| sim.has_link)
+                        .filter(|(_, sim, _)| strong_title_match(*sim))
                         .map(|(_, _, liked)| title_reason(liked))
                 })
                 .unwrap_or_else(|| Reason::Genres(Vec::new()))
@@ -1063,14 +1075,6 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     // 3. A subject the user keeps coming back to.
     // 4. Favorite director/creator or actor.
     // 5. Top matching genres (honest fallback for broader taste fits).
-    let strong_title_match = |sim: ItemSim| -> bool {
-        let enough = match sim.pair.theme_fit {
-            Some(_) if taste.theme_weights.are_facts() => NAMED_BY_FACTS,
-            Some(_) => NAMED_EVIDENCE,
-            None => 0.45,
-        };
-        sim.has_link && (sim.same_franchise || sim.total >= enough)
-    };
     let is_same_franchise = nearest.is_some_and(|(_, sim, _)| sim.same_franchise);
 
     let captioned: Vec<String> = norm
@@ -2788,6 +2792,73 @@ mod tests {
         let off = rank(&taste, vec![(pick, ())], 10);
         assert_eq!(off[0].reason, Reason::Genres(Vec::new()));
         assert_eq!(off[0].reason.label(), "");
+    }
+
+    #[test]
+    fn genres_off_names_a_title_only_for_enough_evidence() {
+        // Counted subjects without a name of their own. The pick shares some of
+        // them with the watched title, and its story if they are really alike.
+        let title = |id: &str, genre: &str, subjects: usize, plot: &str| {
+            let mut p = prof(id, &[genre], 8.0);
+            p.themes = (0..subjects).map(|i| format!("kw:{i}")).collect();
+            p.plot = phoenix_catalog::plot::Plot::new(plot);
+            p.countries = vec!["Norway".into()];
+            p.popularity = Some(9_000.0);
+            p
+        };
+        let story = "A lighthouse keeper repairs clocks for smuggled violins";
+        let caption = |subjects: usize, plot: &str, genres: f32| {
+            let seed = title("tt1", "Fantasy", 40, story);
+            let mut taste =
+                TasteProfile::learn(&[(watched("tt1", "Seed"), seed)], ContentKind::Movie, NOW);
+            taste.weights.genres = genres;
+            let weights = (0..40).map(|i| (format!("kw:{i}"), 1.0));
+            taste.theme_weights = weights.collect::<HashMap<_, _>>().into();
+            let pick = title("tt2", "Drama", subjects, plot);
+            let mut picks = rank(&taste, vec![(pick, ())], 10);
+            picks.remove(0).reason
+        };
+        let named = Reason::BecauseYouWatched("Seed".into());
+        assert_eq!(caption(40, story, 1.0), named);
+        assert_eq!(caption(40, story, 0.0), named);
+        // A weak link is none with genres on, and says nothing without them.
+        assert_eq!(caption(4, "", 1.0), Reason::Genres(vec!["Drama".into()]));
+        assert_eq!(caption(4, "", 0.0), Reason::Genres(Vec::new()));
+    }
+
+    #[test]
+    fn how_much_evidence_names_a_title_depends_on_what_is_known_about_subjects() {
+        let sim = |total: f32, counted: bool| ItemSim {
+            total,
+            loose: 0.0,
+            genre: 0.0,
+            has_link: true,
+            same_franchise: false,
+            pair: PairMatch {
+                theme_fit: counted.then_some(0.5),
+                ..PairMatch::default()
+            },
+            plot_link: false,
+        };
+        for (counted, facts, enough) in [
+            (true, false, NAMED_EVIDENCE),
+            (true, true, NAMED_BY_FACTS),
+            (false, false, 0.45),
+        ] {
+            assert!(sim(enough, counted).names_title(facts), "{enough}");
+            assert!(!sim(enough - 0.01, counted).names_title(facts), "{enough}");
+            let unlinked = ItemSim {
+                has_link: false,
+                ..sim(1.0, counted)
+            };
+            assert!(!unlinked.names_title(facts));
+            // A sequel is reason enough.
+            let sequel = ItemSim {
+                same_franchise: true,
+                ..sim(0.1, counted)
+            };
+            assert!(sequel.names_title(facts));
+        }
     }
 
     #[test]
