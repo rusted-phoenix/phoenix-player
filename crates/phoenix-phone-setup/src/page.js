@@ -102,16 +102,16 @@
     timer = setTimeout(ask, EVERY);
   };
 
-  // The last step of a long card is far below its heading. Scrolls up when the
-  // answer to a sent form is there: without a note the heading says it, and once
-  // the form is folded away the next step comes first.
+  // On a long card the answer to a sent form can be out of sight. It is the note
+  // below the form, or the heading when there is no note or the form is folded
+  // away (the next step comes first then).
   const showAnswer = (card, action, note) => {
     const form = [...card.querySelectorAll('form')].find(
       (f) => f.elements.namedItem('action').value === action,
     );
     const visible = form && !form.closest('details:not([open])');
-    if (note && visible) return;
-    if (card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
+    if (note && visible) card.querySelector('.note').scrollIntoView({ block: 'nearest' });
+    else if (card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
   };
 
   document.addEventListener('submit', async (event) => {
@@ -140,6 +140,7 @@
       connected(true);
     } catch {
       setNote(document.getElementById(card.id), false, link.dataset.unreachable);
+      showAnswer(document.getElementById(card.id), body.get('action'), true);
     }
     sending -= 1;
     button.disabled = false;

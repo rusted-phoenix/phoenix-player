@@ -108,10 +108,13 @@ pub enum TraktSetup {
         /// The code to enter there.
         user_code: String,
     },
-    /// Trakt refused to start a sign-in (for example a wrong Client ID).
+    /// No sign-in could be started.
     Failed {
         /// Short message for the page.
         message: String,
+        /// Trakt refused the Client ID; otherwise it may be fine (for example
+        /// the TV has no connection).
+        refused: bool,
     },
     /// Signed in.
     Connected {
@@ -734,6 +737,7 @@ mod tests {
                     None => TraktSetup::NeedsClientId,
                     Some("unknown") => TraktSetup::Failed {
                         message: "Trakt doesn't know it".into(),
+                        refused: true,
                     },
                     Some(_) => TraktSetup::SignIn {
                         verification_url: "https://trakt.example.test/activate".into(),

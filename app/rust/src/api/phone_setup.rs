@@ -454,16 +454,18 @@ impl Messages {
         }
     }
 
-    /// Trakt refused to start a sign-in: a wrong Client ID is the usual reason.
-    fn trakt_start(&self, raw: &str) -> String {
-        if ["invalid_client", "HTTP 401", "HTTP 403"]
+    /// No sign-in could be started: Trakt refused the Client ID, or something
+    /// that has nothing to do with it (no connection).
+    fn trakt_start(&self, raw: &str) -> TraktSetup {
+        let refused = ["invalid_client", "HTTP 401", "HTTP 403"]
             .iter()
-            .any(|m| raw.contains(m))
-        {
+            .any(|m| raw.contains(m));
+        let message = if refused {
             self.trakt_client_id.clone()
         } else {
             self.other(raw)
-        }
+        };
+        TraktSetup::Failed { message, refused }
     }
 }
 
@@ -500,12 +502,8 @@ impl SetupHandler for TvSetup {
                     verification_url: auth.verification_url,
                     user_code: auth.user_code,
                 },
-                Ok(PhoneTraktSignIn::Failed(e)) => TraktSetup::Failed {
-                    message: self.messages.trakt_start(&e),
-                },
-                Err(e) => TraktSetup::Failed {
-                    message: self.messages.trakt_start(&format!("{e:#}")),
-                },
+                Ok(PhoneTraktSignIn::Failed(e)) => self.messages.trakt_start(&e),
+                Err(e) => self.messages.trakt_start(&format!("{e:#}")),
             },
         };
         let (has_api_key, signed_in_as) = opensubtitles_account();
@@ -626,12 +624,21 @@ mod tests {
             ),
             "bad id"
         );
-        assert_eq!(e.trakt_start("Trakt returned HTTP 403: nope"), "bad id");
-        assert_eq!(e.trakt_start("network down\nmore"), "network down");
-        assert_eq!(
-            e.trakt_start("Trakt network error: error sending request"),
-            "offline"
-        );
+        // Only a refusal asks for another Client ID.
+        for (raw, expected, is_refusal) in [
+            ("Trakt returned HTTP 403: nope", "bad id", true),
+            ("network down\nmore", "network down", false),
+            (
+                "Trakt network error: error sending request",
+                "offline",
+                false,
+            ),
+        ] {
+            let TraktSetup::Failed { message, refused } = e.trakt_start(raw) else {
+                panic!("{raw}");
+            };
+            assert_eq!((message.as_str(), refused), (expected, is_refusal), "{raw}");
+        }
         for (raw, expected) in [
             ("invalid source query: invalid addon URL: x", "bad address"),
             (

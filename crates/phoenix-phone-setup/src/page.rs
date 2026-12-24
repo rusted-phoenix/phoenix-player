@@ -467,7 +467,12 @@ fn trakt_card(text: &PageText, trakt: &TraktSetup) -> Card {
                 change = change_client_id(),
             ),
         ),
-        TraktSetup::Failed { message } => (message.clone(), false, trakt_guide(text, true)),
+        TraktSetup::Failed {
+            message,
+            refused: true,
+        } => (message.clone(), false, trakt_guide(text, true)),
+        // The Client ID may be fine: no call to make a new app.
+        TraktSetup::Failed { message, .. } => (message.clone(), false, change_client_id()),
         TraktSetup::Connected { username } => (
             named(&text.trakt_connected_as, username),
             true,
@@ -756,6 +761,7 @@ mod tests {
 
         let failed = TraktSetup::Failed {
             message: "Trakt refused the Client ID".into(),
+            refused: true,
         };
         let html = page(&state(failed), None);
         let trakt = card(&html, "trakt");
@@ -777,6 +783,7 @@ mod tests {
     fn the_trakt_guide_comes_with_every_client_id_field() {
         let failed = TraktSetup::Failed {
             message: "Trakt doesn't know it".into(),
+            refused: true,
         };
         // The card's main button: "Open Trakt", or "Allow on Trakt" once there is a code.
         for (trakt, main) in [
@@ -799,6 +806,22 @@ mod tests {
         // Without scripts the copy button would do nothing.
         let html = page(&state(TraktSetup::NeedsClientId), None);
         assert!(html.contains("<noscript><style>.copy{display:none}</style></noscript>"));
+    }
+
+    #[test]
+    fn a_trakt_failure_without_a_refusal_keeps_the_guide_folded() {
+        let offline = TraktSetup::Failed {
+            message: "The TV can't connect".into(),
+            refused: false,
+        };
+        let html = page(&state(offline), None);
+        let t = card(&html, "trakt");
+        assert!(t.contains("The TV can&#39;t connect") && t.contains(r#" data-failed="1""#));
+        // The Client ID may be fine: nothing asks for a new app.
+        assert!(!t.contains(r#"class="button main""#));
+        let (before, folded) = t.split_once(r#"<details class="more">"#).unwrap();
+        assert!(!before.contains(r#"<ol class="steps">"#));
+        assert!(folded.contains(r#"<ol class="steps">"#));
     }
 
     #[test]
