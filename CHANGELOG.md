@@ -33,6 +33,7 @@ also its release notes on GitHub.
 - On Android TV, **Movies**, **Series**, **Favorites** and **Watched** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sorting and filters are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.
 - On Android TV, search results use the same big posters and details, movies first and series below. While you type, the first results show above the keyboard.
 - On Android TV, Home also shows the synopsis of a series.
+- On Android TV, holding Left or Right in the player now keeps speeding up: 10 and 30 seconds a step, then 1, 2, 3 and up to 5 minutes. A two-hour film takes about 12 seconds to cross instead of 26. A single press still moves 10 seconds.
 - On Android TV, **Sources & addons**, **Updates** and **About** in Settings are made for the remote: one row per addon, setting or action, with details in a side panel. Down scrolls on through the credits, and license texts can be read with the remote too.
 
 ### Removed

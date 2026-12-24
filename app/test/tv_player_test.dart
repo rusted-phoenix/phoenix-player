@@ -46,7 +46,25 @@ void main() {
     expect(tvScanStepSecs(Duration.zero), 10);
     expect(tvScanStepSecs(const Duration(seconds: 1)), 10);
     expect(tvScanStepSecs(const Duration(seconds: 2)), 30);
-    expect(tvScanStepSecs(const Duration(seconds: 5)), 60);
+    // Then 1, 2, 3 ... minutes, up to 5.
+    expect(tvScanStepSecs(const Duration(seconds: 3)), 60);
+    expect(tvScanStepSecs(const Duration(seconds: 5)), 120);
+    expect(tvScanStepSecs(const Duration(seconds: 7)), 180);
+    expect(tvScanStepSecs(const Duration(seconds: 9)), 240);
+    expect(tvScanStepSecs(const Duration(seconds: 11)), 300);
+    expect(tvScanStepSecs(const Duration(minutes: 1)), 300);
+  });
+
+  test('holding Right crosses a two-hour film in about 12 seconds', () {
+    // Android repeats a held key every 50 ms after 400 ms; the player takes
+    // one step every 200 ms of those.
+    var secs = tvScanStepSecs(Duration.zero);
+    var held = const Duration(milliseconds: 400);
+    while (secs < 2 * 3600) {
+      secs += tvScanStepSecs(held);
+      held += const Duration(milliseconds: 200);
+    }
+    expect(held.inSeconds, inInclusiveRange(10, 13));
   });
 
   test('subtitle size and timing step like the panel shows them', () {
