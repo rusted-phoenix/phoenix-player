@@ -33,8 +33,8 @@ pub use taste::{
 };
 
 use phoenix_catalog::{
-    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, ThemeWeights, Title,
-    TitleProfile, franchise_stem,
+    CatalogClient, DiscoverSource, MetadataProvider, ProfiledTitle, RetrievalSignals, ThemeWeights,
+    Title, TitleProfile, franchise_stem,
 };
 use phoenix_core::ContentKind;
 use std::collections::{HashMap, HashSet};
@@ -1379,10 +1379,15 @@ impl Recommender {
         } else {
             Vec::new()
         };
+        let signals = RetrievalSignals {
+            genres: settings.weights.genres > 0.0,
+            era: settings.weights.era > 0.0,
+            rating: settings.weights.rating > 0.0,
+        };
         let (pages, subject_hits, local_hits) = tokio::join!(
             self.listings(kind, sources, &taste.seen, limit),
             self.catalog
-                .taste_titles(kind, &favourites, &subjects, &taste.seen),
+                .taste_titles(kind, &favourites, &subjects, &taste.seen, signals),
             async {
                 let liked: Vec<String> = favourites.iter().map(|(_, id)| id.clone()).collect();
                 let catalog = &self.catalog;

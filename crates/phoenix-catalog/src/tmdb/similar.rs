@@ -45,6 +45,8 @@ const TASTE_EACH: usize = 2;
 const TASTE_EXTRA: usize = 48;
 /// Titles added for the subjects that stand out in the viewer's library.
 const LIBRARY_TITLES: usize = 24;
+/// Top picks never show a title rated lower, whatever the viewer's settings.
+const LOWEST_RATING: f32 = 5.0;
 /// Longest Top picks wait for them.
 const TASTE_BUDGET: Duration = Duration::from_millis(3500);
 /// Keyword searches at the same time.
@@ -167,6 +169,29 @@ struct Found {
     plot: f32,
 }
 
+/// Which signals may choose the titles to look up. A viewer can switch them
+/// off for Top picks. What keeps formats apart (cartoons, documentaries) and
+/// the lowest rating shown always apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetrievalSignals {
+    /// Shared genres.
+    pub genres: bool,
+    /// Films of the same time.
+    pub era: bool,
+    /// How well a title is rated.
+    pub rating: bool,
+}
+
+impl Default for RetrievalSignals {
+    fn default() -> Self {
+        Self {
+            genres: true,
+            era: true,
+            rating: true,
+        }
+    }
+}
+
 /// What a list row tells in words, to compare before looking the title up.
 fn row_story(row: &ListItem) -> Plot {
     let name = row.title.as_deref().or(row.name.as_deref());
@@ -175,8 +200,13 @@ fn row_story(row: &ListItem) -> Plot {
 }
 
 /// Score to choose which candidates to look up: the final one, as far as a
-/// list row tells.
-fn prescore(f: &Found, seed: &SeedSearch<'_>, seed_keywords: &SeedKeywords) -> f32 {
+/// list row tells. Signals switched off don't count.
+fn prescore(
+    f: &Found,
+    seed: &SeedSearch<'_>,
+    seed_keywords: &SeedKeywords,
+    signals: RetrievalSignals,
+) -> f32 {
     let mut likeness = 0.6 * seed_keywords.share(f.keywords).sqrt() + 1.8 * f.plot;
     for (flag, more) in [
         (FROM_PERSON, MAKER_LIKENESS),
@@ -194,19 +224,26 @@ fn prescore(f: &Found, seed: &SeedSearch<'_>, seed_keywords: &SeedKeywords) -> f
         ids.iter().any(|g| seed.genres.contains(g)) != ids.iter().any(|g| row.genre_ids.contains(g))
     };
     Evidence {
-        genres: genre_fit(f.kind, &seed.genres, &row.genre_ids),
+        genres: if signals.genres {
+            genre_fit(f.kind, &seed.genres, &row.genre_ids)
+        } else {
+            0.0
+        },
         likeness,
         fame: fame(votes),
-        quality: quality(row.vote_average, votes),
+        quality: if signals.rating {
+            quality(row.vote_average, votes)
+        } else {
+            0.0
+        },
         same_language: row.original_language.as_deref() == seed.language,
-        years: (
-            seed.year,
-            map::year(
-                row.release_date
-                    .as_deref()
-                    .or(row.first_air_date.as_deref()),
-            ),
-        ),
+        years: if signals.era {
+            let released = row.release_date.as_deref();
+            let year = map::year(released.or(row.first_air_date.as_deref()));
+            (seed.year, year)
+        } else {
+            (None, None)
+        },
         animation_mismatch: differs(&[ANIMATION]),
         documentary_mismatch: differs(&[DOCUMENTARY]),
         family_mismatch: differs(&FAMILY),
@@ -293,6 +330,7 @@ impl TmdbProvider {
         anchors: &[(ContentKind, String)],
         subjects: &[(String, f32)],
         seen: &HashSet<String>,
+        signals: RetrievalSignals,
     ) -> Vec<crate::ProfiledTitle> {
         let k = kind_of(kind);
         let deadline = tokio::time::Instant::now() + TASTE_BUDGET;
@@ -368,6 +406,11 @@ impl TmdbProvider {
             lists.iter().map(|(id, p)| (*id, p.total_results)).collect();
 
         let known = self.seen_ids(k, seen);
+        let shown = |row: &ListItem| {
+            row.adult != Some(true)
+                && !known.contains(&row.id)
+                && map::rating(row.vote_average, row.vote_count).is_none_or(|r| r >= LOWEST_RATING)
+        };
         // Rows bring their plot, so it can help choose before any lookup.
         let mut plots: HashMap<u64, Plot> = HashMap::new();
         for row in lists.values().flat_map(|p| &p.results) {
@@ -391,7 +434,7 @@ impl TmdbProvider {
                     continue;
                 }
                 for (rank, row) in page.results.iter().enumerate() {
-                    if row.adult == Some(true) || known.contains(&row.id) {
+                    if !shown(row) {
                         continue;
                     }
                     found
@@ -409,7 +452,7 @@ impl TmdbProvider {
             }
             let mut scored: Vec<(u64, f32)> = found
                 .into_iter()
-                .map(|(id, f)| (id, prescore(&f, search, &weights)))
+                .map(|(id, f)| (id, prescore(&f, search, &weights, signals)))
                 .collect();
             scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             for (id, s) in &scored {
@@ -436,7 +479,7 @@ impl TmdbProvider {
             let pages = ids.iter().filter_map(|id| lists.get(id));
             for page in pages.filter(|p| keywords::finds_candidates(p.total_results)) {
                 for (rank, row) in page.results.iter().enumerate() {
-                    if row.adult != Some(true) && !known.contains(&row.id) && found.insert(row.id) {
+                    if shown(row) && found.insert(row.id) {
                         #[allow(clippy::cast_precision_loss)] // at most 20
                         let place = 1.0 - 0.02 * rank as f64;
                         *about.entry(row.id).or_default() += f64::from(*weight) * place;
@@ -786,7 +829,7 @@ impl TmdbProvider {
         // source interleaving so no single high-vote source starves the others.
         let ranked = select_for_hydration(
             found,
-            |f| prescore(f, &search, &seed_keywords),
+            |f| prescore(f, &search, &seed_keywords, RetrievalSignals::default()),
             MAX_CANDIDATES,
         );
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();

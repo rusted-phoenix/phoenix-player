@@ -16,14 +16,15 @@ const NOW: i64 = 1_790_000_000;
 type Asked = Arc<Mutex<Vec<String>>>;
 
 /// Answers every path with `body`; returns the base URL and what was asked.
-async fn serve(body: fn(&str) -> Value) -> (String, Asked) {
+async fn serve(body: impl Fn(&str) -> Value + Send + Sync + 'static) -> (String, Asked) {
+    let body = Arc::new(body);
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/3", server.local_addr().unwrap());
     let asked = Asked::default();
     let log = Arc::clone(&asked);
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = server.accept().await {
-            let log = Arc::clone(&log);
+            let (log, body) = (Arc::clone(&log), Arc::clone(&body));
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let n = socket.read(&mut buf).await.unwrap_or(0);
@@ -308,4 +309,141 @@ async fn favourites_of_one_kind_find_titles_of_the_other_about_the_same_subject(
             assert!(!searches.is_empty() && searches.iter().all(|p| p.contains(list)));
         }
     }
+}
+
+/// A signal the viewer can switch off.
+#[derive(Clone, Copy, Debug)]
+enum Signal {
+    Genres,
+    Era,
+    Rating,
+}
+
+/// One liked movie (1) with eight subjects, each found in the same number of
+/// the new movies 2 to `last`. They differ only in `signal`, the first half
+/// from the second. `flip` swaps which half the liked movie is closer to (or
+/// which half is rated better).
+fn two_halves(signal: Signal, flip: bool, last: usize) -> impl Fn(&str) -> Value {
+    let each = (last - 1) / 8;
+    let movie = move |id: usize| {
+        let second = id > 1 + (last - 1) / 2;
+        let other = if id == 1 { flip } else { second };
+        let genre = match signal {
+            Signal::Genres if other => json!({"id": 35, "name": "Comedy"}),
+            _ => json!({"id": 18, "name": "Drama"}),
+        };
+        let year = match signal {
+            Signal::Era if other => 2018,
+            Signal::Era => 1950,
+            _ => 2019,
+        };
+        let worse = matches!(signal, Signal::Rating) && id > 1 && second != flip;
+        let subjects: Vec<Value> = (0..8)
+            .filter(|j| id == 1 || (id - 2) / each == *j)
+            .map(|j| json!({"id": 700 + j, "name": format!("invented{j}")}))
+            .collect();
+        json!({
+            // In one word, so they aren't parts of a series.
+            "id": id, "imdb_id": format!("tt{id:07}"), "title": format!("Story{id}"),
+            "genres": [genre], "genre_ids": [genre["id"]], "original_language": "en",
+            "release_date": format!("{year}-08-01"), "vote_count": 1500,
+            "vote_average": if worse { 6.5 } else { 8.0 },
+            "credits": {"cast": [], "crew": []}, "keywords": {"keywords": subjects}
+        })
+    };
+    move |path| {
+        let number = |s: &str| -> usize {
+            let digits = s.split(['?', '&']).next().unwrap_or_default();
+            digits.parse().unwrap()
+        };
+        if path.starts_with("/3/find/tt0000001") {
+            return json!({"movie_results": [{"id": 1}], "tv_results": []});
+        }
+        if let Some(id) = path.strip_prefix("/3/movie/") {
+            return movie(number(id));
+        }
+        if let Some((_, id)) = path.split_once("with_keywords=") {
+            let first = 2 + each * (number(id) - 700);
+            let rows: Vec<Value> = (first..first + each).map(movie).collect();
+            return json!({"page": 1, "total_pages": 5, "total_results": 100, "results": rows});
+        }
+        json!({"page": 1, "total_pages": 0, "total_results": 0, "results": []})
+    }
+}
+
+/// 160 titles go for 80 lookups, so what is switched off must not choose them
+/// either. Switched on, it does.
+#[tokio::test]
+async fn a_signal_switched_off_never_chooses_what_is_looked_up() {
+    let top = async |signal: Signal, flip: bool, last: usize, on: bool| -> Vec<String> {
+        let (base, _) = serve(two_halves(signal, flip, last)).await;
+        let catalog = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+        let mut settings = RecommendSettings::default();
+        if !on {
+            let weights = &mut settings.weights;
+            *match signal {
+                Signal::Genres => &mut weights.genres,
+                Signal::Era => &mut weights.era,
+                Signal::Rating => &mut weights.rating,
+            } = 0.0;
+        }
+        let picks = Recommender::new(catalog)
+            .for_you_with_settings(Movie, &[watched(Movie, 1)], NOW, 20, Vec::new(), &settings)
+            .await;
+        let ids = picks.iter().map(|p| p.title.imdb_id().to_owned());
+        ids.collect()
+    };
+    for signal in [Signal::Genres, Signal::Era, Signal::Rating] {
+        for last in [65, 161] {
+            let off = top(signal, false, last, false).await;
+            assert_eq!(off.len(), 20, "{signal:?}, {last}");
+            assert_eq!(
+                off,
+                top(signal, true, last, false).await,
+                "{signal:?}, {last}"
+            );
+        }
+        assert_ne!(
+            top(signal, false, 161, true).await,
+            top(signal, true, 161, true).await,
+            "{signal:?}"
+        );
+    }
+}
+
+/// Titles rated below 5 are never shown, whatever the settings, so they must
+/// not take the lookups of others either.
+#[tokio::test]
+async fn poorly_rated_titles_take_no_lookups_when_the_rating_is_switched_off() {
+    // The poor ones come first wherever nothing else decides.
+    let titles = two_halves(Signal::Rating, true, 161);
+    let (base, asked) = serve(move |path: &str| {
+        let mut body = titles(path);
+        let worsen = |t: &mut Value| {
+            if t["vote_average"] == json!(6.5) {
+                t["vote_average"] = json!(3.5);
+            }
+        };
+        if let Some(rows) = body.get_mut("results").and_then(Value::as_array_mut) {
+            rows.iter_mut().for_each(worsen);
+        } else {
+            worsen(&mut body);
+        }
+        body
+    })
+    .await;
+    let catalog = Arc::new(CatalogClient::with_tmdb_base("t", &base, None, false).unwrap());
+    let mut settings = RecommendSettings::default();
+    settings.weights.rating = 0.0;
+    let picks = Recommender::new(catalog)
+        .for_you_with_settings(Movie, &[watched(Movie, 1)], NOW, 20, Vec::new(), &settings)
+        .await;
+    assert_eq!(picks.len(), 20);
+    // The liked movie and the 80 good ones.
+    let asked = asked.lock().unwrap();
+    let looked_up: HashSet<_> = asked
+        .iter()
+        .filter(|p| p.starts_with("/3/movie/"))
+        .collect();
+    assert_eq!(looked_up.len(), 81);
 }

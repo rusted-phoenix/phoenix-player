@@ -16,6 +16,7 @@ mod similar;
 mod studios;
 mod subjects;
 
+pub use similar::RetrievalSignals;
 pub use subjects::SubjectFacts;
 
 pub(crate) use lists::genre_list;
@@ -1143,7 +1144,15 @@ mod tests {
         let ids = |v: Vec<crate::ProfiledTitle>| -> Vec<String> {
             v.into_iter().map(|p| p.profile.imdb_id).collect()
         };
-        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &[], &seen).await);
+        let found = ids(p
+            .taste_titles(
+                ContentKind::Movie,
+                &liked,
+                &[],
+                &seen,
+                RetrievalSignals::default(),
+            )
+            .await);
         assert_eq!(
             found.first().map(String::as_str),
             Some("tt0000002"),
@@ -1162,12 +1171,26 @@ mod tests {
         assert!(w["kw:20"] > 1.3 * w["superhero"], "{w:?}");
 
         seen.insert("tt0000002".into());
-        let found = ids(p.taste_titles(ContentKind::Movie, &liked, &[], &seen).await);
+        let found = ids(p
+            .taste_titles(
+                ContentKind::Movie,
+                &liked,
+                &[],
+                &seen,
+                RetrievalSignals::default(),
+            )
+            .await);
         assert!(!found.contains(&"tt0000002".to_owned()), "{found:?}");
         assert!(
-            p.taste_titles(ContentKind::Movie, &[], &[], &seen)
-                .await
-                .is_empty()
+            p.taste_titles(
+                ContentKind::Movie,
+                &[],
+                &[],
+                &seen,
+                RetrievalSignals::default()
+            )
+            .await
+            .is_empty()
         );
     }
 
@@ -1205,7 +1228,13 @@ mod tests {
         let hero = [("superhero".to_owned(), 0.5)];
         for (subjects, expected) in [(&[][..], false), (&hero[..], true)] {
             let found = p
-                .taste_titles(ContentKind::Movie, &liked, subjects, &seen)
+                .taste_titles(
+                    ContentKind::Movie,
+                    &liked,
+                    subjects,
+                    &seen,
+                    RetrievalSignals::default(),
+                )
                 .await;
             let hit = found.iter().any(|t| t.profile.imdb_id == "tt0000004");
             assert_eq!(hit, expected, "{subjects:?}");

@@ -48,7 +48,7 @@ also its release notes on GitHub.
 - On Android TV, the quality filters in the sources panel are only as wide as their names, and the list no longer runs under the key hints.
 - On Android TV, the frame around a selected poster on movie and series pages is no longer cut off at the bottom of the screen.
 - Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first.
-- Turning off themes or genres now also excludes them when grouping the titles you've watched.
+- A signal you turn off, such as genres, era or ratings, no longer influences your picks at all: not when Phoenix groups the titles you've watched, not when it searches for new ones and not in the captions.
 - Captions under picks no longer shorten a title like "Mission: Impossible - Dead Reckoning" to "Mission".
 - Recommendations now learn from your whole library, including titles synced from Trakt, not only the 40 that matter most. Phoenix looks up large libraries once in the background and remembers them after a restart.
 - Posters in the recommendation preview are sharp.

@@ -41,7 +41,7 @@ pub use similar::{
     same_franchise,
 };
 pub use themes::{has_caption, is_strong_subject, subjects_version};
-pub use tmdb::SubjectFacts;
+pub use tmdb::{RetrievalSignals, SubjectFacts};
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
@@ -893,6 +893,7 @@ impl CatalogClient {
     /// likes (`anchors`, each with its own kind, favourites first; a series can
     /// lead to movies and the other way round) or are about the `subjects`
     /// that stand out in the whole library (theme keys, 0 to 1), without `seen`.
+    /// What `signals` has switched off doesn't choose between them.
     /// TMDB only, which is asked for the subjects; [`Self::local_taste_titles`]
     /// does this for Cinemeta.
     pub async fn taste_titles(
@@ -901,9 +902,10 @@ impl CatalogClient {
         anchors: &[(ContentKind, String)],
         subjects: &[(String, f32)],
         seen: &std::collections::HashSet<String>,
+        signals: RetrievalSignals,
     ) -> Vec<ProfiledTitle> {
         match self.active_tmdb() {
-            Some(t) => t.taste_titles(kind, anchors, subjects, seen).await,
+            Some(t) => t.taste_titles(kind, anchors, subjects, seen, signals).await,
             None => Vec::new(),
         }
     }
