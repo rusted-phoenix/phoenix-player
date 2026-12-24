@@ -240,6 +240,24 @@ impl Bundle {
         self.names.get(usize::from(*value)).copied()
     }
 
+    /// The names of the genres of every film (or with `series` series) at least
+    /// `editions` Wikipedias write about.
+    #[cfg(test)]
+    pub(crate) fn genre_names(
+        &self,
+        series: bool,
+        editions: u16,
+    ) -> impl Iterator<Item = Vec<&'static str>> + '_ {
+        let known = move |head: u16| (head >> 15 == 1) == series && head & EDITIONS >= editions;
+        let titles = self.each().filter(move |(head, _)| known(*head));
+        titles.map(|(_, facts)| {
+            let genres = pairs(facts).filter(|(kind, _)| *kind == GENRE);
+            genres
+                .filter_map(|(_, v)| self.names.get(usize::from(v)).copied())
+                .collect()
+        })
+    }
+
     /// The best-known titles (most Wikipedia editions) with any of `qids` as
     /// genre or subject, at most `limit`: films, or with `series` series.
     pub(crate) fn titles_with(&self, qids: &[String], series: bool, limit: usize) -> Vec<String> {
