@@ -87,10 +87,12 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
 - `P8345` (media franchise) ties spin-offs together, `wikibase:sitelinks` (Wikipedia
   editions) says how well known a title is. Cinemeta's `popularity` only says what is
   watched this week.
-- **Bundled facts:** `crates/phoenix-catalog/data/title_facts.bin` (443 KB) holds genres,
-  subjects, franchises and editions of every film and series at least ten Wikipedias write
-  about (33,313 titles; layout in `bundle.rs`). Wikidata is asked only about other titles.
-  Personal picks search this table on the device. Renew it before a release:
+- **Bundled facts:** `crates/phoenix-catalog/data/title_facts.bin` (581 KB) holds genres,
+  subjects, franchises, editions and TMDB's number (`P4947` film, `P4983` series) of every
+  film and series at least ten Wikipedias write about (34,491 titles; layout in
+  `bundle.rs`). Wikidata is asked only about other titles.
+  Personal picks search this table on the device, and with TMDB "More Like This" finds
+  titles in it that TMDB's lists don't have (the number saves looking them up). Renew it before a release:
   `cargo test -p phoenix-catalog renew_the_bundled_facts -- --ignored`. Wikidata data
   is CC0.
 - Best-known titles with a theme: order by `wikibase:sitelinks`, filter films by `P31` in

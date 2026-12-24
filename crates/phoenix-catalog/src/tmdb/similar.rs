@@ -6,16 +6,18 @@
 use super::keywords::{self, SeedKeywords};
 use super::map::{self, FromDetails};
 use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
+use crate::bundle::Alike;
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
 use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
-    Evidence, FROM_COLLECTION, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE, FROM_TMDB_RECS,
-    Fit, MAKER_LIKENESS, SimilarPreferences, fame, franchise_stem, genre_weight, quality,
-    shared_genres,
+    Evidence, FROM_COLLECTION, FROM_FACTS, FROM_GENRE, FROM_PERSON, FROM_THEME, FROM_TITLE,
+    FROM_TMDB_RECS, Fit, MAKER_LIKENESS, SimilarPreferences, fame, franchise_stem, genre_weight,
+    quality, shared_genres,
 };
 use crate::{CatalogError, themes};
 use phoenix_core::ContentKind;
 use phoenix_tmdb::{Collection, Keyword, Kind, ListItem, PersonCredits, genres, urls};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +28,12 @@ const PERSON_TITLES: usize = 15;
 const TITLE_TAKE: usize = 10;
 /// Candidates hydrated per seed (the best by a cheap pre-score).
 const MAX_CANDIDATES: usize = 60;
+/// Titles TMDB's lists don't have that Wikidata's facts add to the choice.
+const FACT_TITLES: usize = 40;
+/// How much a place in the list by facts counts against the same place in
+/// TMDB's own, and how slowly places lose value (the usual 60).
+const FACT_PLACES: f32 = 0.7;
+const PLACE_DOUBT: f32 = 60.0;
 /// How long building a pool may take before ranking what arrived.
 const BUILD_BUDGET: Duration = Duration::from_secs(5);
 /// How much of that the searches may take; the rest is for looking up what
@@ -183,6 +191,23 @@ struct Found {
     plot: f32,
 }
 
+impl Found {
+    /// A title only Wikidata's facts led to: nothing else is known yet.
+    fn by_facts(kind: Kind, title: &Alike) -> Self {
+        Self {
+            kind,
+            flags: FROM_FACTS,
+            rank: 0,
+            row: ListItem {
+                id: title.tmdb_id,
+                ..ListItem::default()
+            },
+            keywords: 0.0,
+            plot: 0.0,
+        }
+    }
+}
+
 /// Which signals may choose the titles to look up. A viewer can switch them
 /// off for Top picks. What keeps formats apart (cartoons, documentaries) and
 /// the lowest rating shown always apply.
@@ -273,9 +298,16 @@ const SOURCE_QUOTA: usize = 8;
 /// Selects up to `limit` candidates for hydration with fair per-source
 /// interleaving, keeping the selected list ordered by descending [`prescore`]
 /// so the strongest multi-source hits hydrate first within `BUILD_BUDGET`.
+///
+/// Two lists compete for the places the quotas leave: the candidates by
+/// [`prescore`], from what TMDB says, and by Wikidata's facts (`by_facts`, a
+/// candidate's place there). Their scores can't be compared, so the places are
+/// (reciprocal rank fusion): high up in one list is enough, and a title both
+/// put forward on their own comes first.
 fn select_for_hydration(
     candidates: Vec<Found>,
     score: impl Fn(&Found) -> f32,
+    by_facts: impl Fn(&Found) -> Option<usize>,
     limit: usize,
 ) -> Vec<Found> {
     let mut scored: Vec<(f32, Found)> = candidates.into_iter().map(|c| (score(&c), c)).collect();
@@ -301,15 +333,21 @@ fn select_for_hydration(
             }
         }
     }
-    for (idx, flag) in picked.iter_mut().enumerate() {
-        if picked_count >= limit {
-            break;
-        }
-        if !*flag {
-            *flag = true;
-            picked_count += 1;
-        }
-        let _ = idx;
+    #[allow(clippy::cast_precision_loss)] // a few thousand places
+    let value = |place: usize| 1.0 / (PLACE_DOUBT + place as f32);
+    let mut fused: Vec<(f32, usize)> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !picked[*i])
+        .map(|(i, c)| {
+            // Only the facts know such a title: it has no place of its own.
+            let own = if c.flags == FROM_FACTS { 0.0 } else { value(i) };
+            (own + by_facts(c).map_or(0.0, |p| FACT_PLACES * value(p)), i)
+        })
+        .collect();
+    fused.sort_by(|(a, i), (b, j)| b.total_cmp(a).then(i.cmp(j)));
+    for (_, i) in fused.into_iter().take(limit.saturating_sub(picked_count)) {
+        picked[i] = true;
     }
     // `candidates` is already in descending prescore order, so filtering by
     // `picked` preserves global hydration priority.
@@ -808,6 +846,29 @@ impl TmdbProvider {
                 entry.keywords += weight;
             }
         }
+        // What Wikidata's facts say is alike, from the data that comes with the
+        // app: also titles none of the lists above had, which costs no request.
+        let bundle = (self.facts)();
+        let alike = bundle.map_or_else(Vec::new, |b| b.alike_on_tmdb(imdb, k == Kind::Tv));
+        let mut by_facts: HashMap<u64, usize> = HashMap::new();
+        let mut added = 0;
+        for (place, title) in alike.iter().enumerate() {
+            by_facts.entry(title.tmdb_id).or_insert(place);
+            if added == FACT_TITLES || title.tmdb_id == seed_id {
+                continue;
+            }
+            let Entry::Vacant(entry) = found.entry((k, title.tmdb_id)) else {
+                continue;
+            };
+            let id = bundle.and_then(|b| b.imdb_id_of(title)).unwrap_or_default();
+            if exclude.contains(&id) {
+                left_out.insert(id);
+                continue;
+            }
+            entry.insert(Found::by_facts(k, title));
+            added += 1;
+        }
+
         // Rows bring their plot, so it can help choose before any lookup.
         let mut found: Vec<Found> = found.into_values().collect();
         let plots: Vec<Plot> = found.iter().map(|f| row_story(&f.row)).collect();
@@ -821,6 +882,7 @@ impl TmdbProvider {
         let ranked = select_for_hydration(
             found,
             |f| prescore(f, &search, &seed_keywords, RetrievalSignals::default()),
+            |f| by_facts.get(&f.row.id).copied(),
             MAX_CANDIDATES,
         );
         let ids: Vec<(Kind, u64)> = ranked.iter().map(|f| (f.kind, f.row.id)).collect();
@@ -915,4 +977,51 @@ async fn collect_until<T: Send + 'static>(
     }
     set.detach_all();
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Titles 0 to `n`, best first by what TMDB says, and `more` only the
+    /// facts know.
+    fn candidates(n: u64, more: std::ops::Range<u64>) -> Vec<Found> {
+        let title = |id, flags| Found {
+            kind: Kind::Movie,
+            flags,
+            rank: 0,
+            row: ListItem {
+                id,
+                ..ListItem::default()
+            },
+            keywords: 0.0,
+            plot: 0.0,
+        };
+        let listed = (0..n).map(|id| title(id, FROM_GENRE));
+        listed.chain(more.map(|id| title(id, FROM_FACTS))).collect()
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn chosen(found: Vec<Found>, by_facts: &[u64]) -> HashSet<u64> {
+        let place = |f: &Found| by_facts.iter().position(|id| *id == f.row.id);
+        select_for_hydration(found, |f| -(f.row.id as f32), place, 10)
+            .iter()
+            .map(|f| f.row.id)
+            .collect()
+    }
+
+    #[test]
+    fn both_lists_choose_what_is_looked_up() {
+        // Without facts the best by TMDB's lists, as before.
+        assert_eq!(chosen(candidates(100, 0..0), &[]), (0..10).collect());
+        // What both put forward comes first, also from further down.
+        let both = chosen(candidates(100, 0..0), &[30, 31]);
+        assert!(both.contains(&30) && both.contains(&31) && !both.contains(&9));
+        // Titles only the facts know get in when there's room for them, but
+        // don't push out the best of the others.
+        let new = chosen(candidates(100, 200..240), &(200..240).collect::<Vec<_>>());
+        assert!((0..5).all(|id| new.contains(&id)), "{new:?}");
+        let few = chosen(candidates(5, 200..240), &(200..240).collect::<Vec<_>>());
+        assert_eq!(few, (0..5).chain(200..205).collect());
+    }
 }

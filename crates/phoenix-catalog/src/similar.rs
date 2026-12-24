@@ -48,6 +48,8 @@ pub(crate) const FROM_THEME: u8 = 1 << 3;
 pub(crate) const FROM_TMDB_RECS: u8 = 1 << 4;
 /// Bit flag: candidate is in the seed's TMDB collection (with [`FROM_TITLE`]).
 pub(crate) const FROM_COLLECTION: u8 = 1 << 5;
+/// Shares facts Wikidata has about both.
+pub(crate) const FROM_FACTS: u8 = 1 << 6;
 
 /// The metadata the ranking looks at, for the seed and every candidate.
 #[derive(Debug, Clone, Default, PartialEq)]

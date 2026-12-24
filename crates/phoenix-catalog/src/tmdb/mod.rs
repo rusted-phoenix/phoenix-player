@@ -27,6 +27,7 @@ pub(crate) fn years_now() -> Vec<String> {
     lists::years(lists::now())
 }
 
+use crate::bundle::Bundle;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, PoolCache};
 use crate::{CatalogError, themes};
@@ -106,6 +107,8 @@ fn failed<T>(answer: &Result<T, CatalogError>) -> bool {
 pub(crate) struct TmdbProvider {
     /// The optional audience source is enabled only for controlled retrieval replays.
     pub(crate) audience_candidates: bool,
+    /// Wikidata's facts that come with the app, read when first needed.
+    facts: fn() -> Option<&'static Bundle>,
     http: reqwest::Client,
     token: TmdbToken,
     /// API base; [`api::API_BASE`] except in tests.
@@ -157,6 +160,7 @@ impl TmdbProvider {
     ) -> Self {
         Self {
             audience_candidates: false,
+            facts: Bundle::get,
             http,
             token,
             base: base.trim_end_matches('/').to_owned(),
@@ -742,6 +746,8 @@ mod tests {
             None,
             &base,
         );
+        // The titles here are made up; their numbers aren't.
+        p.facts = || None;
         if audience {
             p.audience_candidates = true;
         }
@@ -1257,6 +1263,59 @@ mod tests {
         .await
     }
 
+    /// Casablanca (289) and To Have and Have Not (22584) share a war, a romance
+    /// and film noir in the facts that come with the app; no list here has it.
+    #[tokio::test]
+    async fn wikidata_facts_lead_to_a_film_no_list_has() {
+        let empty = r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#;
+        let lists = listed(90, &[(3, 300, 18)]);
+        let (mut p, canned) = provider(vec![
+            (
+                "/3/find/tt0034583",
+                200,
+                r#"{"movie_results":[{"id":289}],"tv_results":[]}"#,
+            ),
+            (
+                "/3/movie/289?",
+                200,
+                &tagged(289, 9000, &[18], &[(10, "nightclub")]),
+            ),
+            (
+                "/3/movie/22584?",
+                200,
+                &tagged(22584, 900, &[18], &[(10, "nightclub")]),
+            ),
+            ("/3/movie/3?", 200, &tagged(3, 300, &[18], &[])),
+            ("/3/discover/movie", 200, &lists),
+            ("/3/search/", 200, empty),
+        ])
+        .await;
+        Arc::get_mut(&mut p).unwrap().facts = Bundle::get;
+        let row = async |watched: &[&str]| -> Vec<u64> {
+            let exclude: HashSet<String> = watched.iter().map(|id| (*id).to_owned()).collect();
+            let kind = ContentKind::Movie;
+            let settings = crate::SimilarPreferences::default();
+            let pools = &p.movie_pools;
+            let picks: Vec<Movie> = p
+                .similar(kind, "tt0034583", &exclude, 10, Some(&settings), pools)
+                .await
+                .unwrap();
+            picks.iter().filter_map(|m| m.tmdb_id).collect()
+        };
+        // Watched: not even looked up.
+        assert_eq!(row(&["tt0037382"]).await, [3]);
+        let asked = asked_since(&canned);
+        assert!(!asked.iter().any(|a| a.contains("/movie/22584")));
+        // It comes back with one request for its page, none to find its number.
+        assert_eq!(row(&[]).await, [22584, 3]);
+        let asked = asked_since(&canned);
+        assert!(asked.iter().any(|a| a.contains("/movie/22584")));
+        assert!(!asked.iter().any(|a| a.contains("/find/")), "{asked:?}");
+        // Never more pages than without the facts.
+        let pages = asked.iter().filter(|a| a.contains("/3/movie/")).count();
+        assert!(pages <= 60, "{pages}");
+    }
+
     #[tokio::test]
     async fn what_failed_is_asked_for_again_soon_and_only_that() {
         for (broken, found, again) in [
@@ -1318,12 +1377,9 @@ mod tests {
                 let open = || {
                     let token = TmdbToken::new("eyJtest-token").unwrap();
                     let http = reqwest::Client::new();
-                    Arc::new(TmdbProvider::with_base(
-                        token,
-                        http,
-                        Some(dir.clone()),
-                        &base,
-                    ))
+                    let mut p = TmdbProvider::with_base(token, http, Some(dir.clone()), &base);
+                    p.facts = || None;
+                    Arc::new(p)
                 };
                 let (running, seen) = (open(), format!("{broken} {garbled}"));
                 *canned.broken.lock().unwrap() = Some(broken.to_owned());
@@ -1359,7 +1415,8 @@ mod tests {
         let gone = Arc::new(gone);
         let base = test_server::start(Arc::clone(&gone)).await;
         let token = TmdbToken::new("eyJtest-token").unwrap();
-        let p2 = TmdbProvider::with_base(token, reqwest::Client::new(), None, &base);
+        let mut p2 = TmdbProvider::with_base(token, reqwest::Client::new(), None, &base);
+        p2.facts = || None;
         let p2 = Arc::new(p2);
         drop(p);
         assert_eq!(more_like_1(&p2, &[]).await.unwrap(), [2]);

@@ -25,7 +25,7 @@ use crate::wikidata::TitleFacts;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-const MAGIC: &[u8; 4] = b"PTF1";
+const MAGIC: &[u8; 4] = b"PTF2";
 /// Titles whose facts are found by adding up counts from the last known place.
 const BLOCK: usize = 64;
 const GENRE: u16 = 0;
@@ -37,6 +37,8 @@ pub(crate) struct Bundle {
     qids: &'static [u8],
     names: Vec<&'static str>,
     titles: &'static [u8],
+    /// The number TMDB gives each title, as Wikidata has it; 0 if it doesn't.
+    tmdb: &'static [u8],
     heads: &'static [u8],
     facts: &'static [u8],
     /// Where the facts of every [`BLOCK`]th title start.
@@ -104,6 +106,7 @@ impl Bundle {
             rest = after;
         }
         let (ids, rest) = rest.split_at_checked(titles.checked_mul(4)?)?;
+        let (tmdb, rest) = rest.split_at_checked(titles.checked_mul(4)?)?;
         let (heads, rest) = rest.split_at_checked(titles.checked_mul(2)?)?;
         if rest.len() != facts.checked_mul(2)? {
             return None;
@@ -123,6 +126,7 @@ impl Bundle {
             qids,
             names,
             titles: ids,
+            tmdb,
             heads,
             facts: rest,
             blocks,
@@ -327,6 +331,25 @@ impl Bundle {
             .iter()
             .filter_map(|id| id.strip_prefix("tt")?.parse().ok())
             .collect();
+        let mut found = self.related(&liked, series, &seen);
+        for found in &mut found {
+            if found.len() > CLOSEST {
+                found.select_nth_unstable_by(CLOSEST, best_first);
+                found.truncate(CLOSEST);
+            }
+            found.sort_unstable_by(best_first);
+        }
+        found
+    }
+
+    /// For each of the `liked` titles every one that shares a fact with it and
+    /// isn't `seen`: (how promising, place).
+    fn related(
+        &self,
+        liked: &[Liked],
+        series: bool,
+        seen: &HashSet<u32>,
+    ) -> Vec<Vec<(f32, usize)>> {
         let mut found: Vec<Vec<(f32, usize)>> = vec![Vec::new(); liked.len()];
         let mut own = Vec::new();
         for (title, (head, facts)) in self.each().enumerate() {
@@ -354,14 +377,33 @@ impl Bundle {
                 }
             }
         }
-        for found in &mut found {
-            if found.len() > CLOSEST {
-                found.select_nth_unstable_by(CLOSEST, best_first);
-                found.truncate(CLOSEST);
-            }
-            found.sort_unstable_by(best_first);
-        }
         found
+    }
+
+    /// The films (or `series`) that share facts with `imdb_id`, most promising
+    /// first, as TMDB numbers them. Empty when nothing is known about it.
+    pub(crate) fn alike_on_tmdb(&self, imdb_id: &str, series: bool) -> Vec<Alike> {
+        let Some((number, facts)) = number(imdb_id).zip(self.facts(imdb_id)) else {
+            return Vec::new();
+        };
+        let liked = [self.liked(&facts, series)];
+        let mut found = self
+            .related(&liked, series, &HashSet::from([number]))
+            .swap_remove(0);
+        found.sort_unstable_by(best_first);
+        let on_tmdb = |(_, title): (f32, usize)| {
+            let tmdb_id = u32_at(self.tmdb, title).filter(|id| *id > 0)?;
+            Some(Alike {
+                tmdb_id: u64::from(tmdb_id),
+                title,
+            })
+        };
+        found.into_iter().filter_map(on_tmdb).collect()
+    }
+
+    /// The IMDb id of a title found here.
+    pub(crate) fn imdb_id_of(&self, title: &Alike) -> Option<String> {
+        self.imdb_id(title.title)
     }
 
     /// The films (or `series`) most like the `liked` titles, strongest liking
@@ -402,6 +444,14 @@ const UNKNOWN_THEME: f32 = 0.6;
 const CLOSEST: usize = 200;
 /// Titles every favourite brings of its own.
 const EACH: usize = 2;
+
+/// A title that shares facts with another.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Alike {
+    pub tmdb_id: u64,
+    /// Its place here.
+    title: usize,
+}
 
 /// What there is to compare of a title the viewer likes.
 struct Liked {
@@ -457,6 +507,8 @@ mod tests {
     struct Entry {
         editions: u32,
         series: bool,
+        /// TMDB's numbers for it as a film and as a series.
+        tmdb: [u32; 2],
         /// (kind, Wikidata number).
         facts: BTreeSet<(u16, u32)>,
     }
@@ -471,7 +523,8 @@ mod tests {
         uses.retain(|_, n| *n > 1);
         let values: HashMap<u32, u16> = uses.keys().copied().zip(0..).collect();
         assert!(values.len() < 1 << 14);
-        let (mut ids, mut heads, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut ids, mut tmdb) = (Vec::new(), Vec::new());
+        let (mut heads, mut facts) = (Vec::new(), Vec::new());
         for (id, t) in titles {
             let own: Vec<u16> = t
                 .facts
@@ -483,6 +536,7 @@ mod tests {
                 | u16::try_from(own.len()).unwrap() << 9
                 | u16::try_from(t.editions.min(MOST_EDITIONS)).unwrap();
             ids.extend(id.to_le_bytes());
+            tmdb.extend(t.tmdb[usize::from(t.series)].to_le_bytes());
             heads.extend(head.to_le_bytes());
             facts.extend(own.iter().flat_map(|f| f.to_le_bytes()));
         }
@@ -501,6 +555,7 @@ mod tests {
             out.extend(&name.as_bytes()[..end]);
         }
         out.extend(ids);
+        out.extend(tmdb);
         out.extend(heads);
         out.extend(facts);
         out
@@ -547,6 +602,15 @@ mod tests {
                     entry.series |= series;
                     continue;
                 }
+                "m" | "v" => {
+                    let known = &mut entry.tmdb[usize::from(kind == "v")];
+                    if let Ok(id) = value.parse::<u32>()
+                        && (*known == 0 || id < *known)
+                    {
+                        *known = id;
+                    }
+                    continue;
+                }
                 "g" => GENRE,
                 "s" => SUBJECT,
                 _ => FRANCHISE,
@@ -562,6 +626,7 @@ mod tests {
         let title = |editions, series, facts: &[(u16, u32)]| Entry {
             editions,
             series,
+            tmdb: [editions * 10, editions * 100],
             facts: facts.iter().copied().collect(),
         };
         let titles = BTreeMap::from([
@@ -602,6 +667,29 @@ mod tests {
     }
 
     #[test]
+    fn titles_alike_come_as_tmdb_numbers_them() {
+        let bundle = sample();
+        let alike = |id: &str, series| -> Vec<(u64, Option<String>)> {
+            let found = bundle.alike_on_tmdb(id, series);
+            found
+                .iter()
+                .map(|a| (a.tmdb_id, bundle.imdb_id_of(a)))
+                .collect()
+        };
+        // Both films about space or cooking, never the title itself.
+        let found = alike("tt0000005", false);
+        assert_eq!(found.len(), 2);
+        assert!(found.contains(&(6_000, Some("tt0000900".into()))));
+        assert!(found.contains(&(200, Some("tt30000001".into()))));
+        // Films and series have numbers of their own.
+        assert_eq!(
+            alike("tt0000900", true),
+            [(4_000, Some("tt0001000".into()))]
+        );
+        assert!(alike("tt0000006", false).is_empty());
+    }
+
+    #[test]
     fn a_damaged_bundle_is_no_bundle() {
         let whole = pack(&BTreeMap::from([(5, Entry::default())]), &HashMap::new());
         assert!(Bundle::read(whole.clone().leak()).is_some());
@@ -620,6 +708,8 @@ mod tests {
             assert!(id > last);
             last = id;
         }
+        let on_tmdb = (0..bundle.len()).filter(|i| u32_at(bundle.tmdb, *i) > Some(0));
+        assert!(on_tmdb.count() > bundle.len() / 10 * 9);
         // Jaws (1975): a horror film about a shark.
         let jaws = bundle.facts("tt0073195").unwrap();
         assert!(jaws.editions.unwrap() > 50 && jaws.facets.len() > 2);
@@ -686,7 +776,8 @@ mod tests {
             let query = format!(
                 "SELECT ?i ?n ?p ?v WHERE {{ VALUES ?n {{ {list}}} ?x wikibase:sitelinks ?n ; \
                  wdt:P345 ?i . FILTER(STRSTARTS(?i, \"tt\")) VALUES (?q ?p) {{ (wdt:P136 \"g\") \
-                 (wdt:P921 \"s\") (wdt:P8345 \"f\") (wdt:P31 \"t\") }} ?x ?q ?v }}"
+                 (wdt:P921 \"s\") (wdt:P8345 \"f\") (wdt:P31 \"t\") \
+                 (wdt:P4947 \"m\") (wdt:P4983 \"v\") }} ?x ?q ?v }}"
             );
             collect(
                 &ask(format!("{}.csv", group[group.len() - 1]), query).await,
@@ -732,6 +823,24 @@ mod tests {
         assert!(titles.len() > 25_000 && names.len() > 3_000);
         let to = concat!(env!("CARGO_MANIFEST_DIR"), "/data/title_facts.bin");
         std::fs::write(to, packed).unwrap();
+    }
+
+    #[test]
+    #[ignore = "offline benchmark, run in release mode"]
+    #[allow(clippy::print_stdout)]
+    fn ranking_by_facts_cost() {
+        let start = std::time::Instant::now();
+        let bundle = Bundle::get().unwrap();
+        println!("reading the bundle: {:?}", start.elapsed());
+        for id in ["tt0034583", "tt1375666", "tt0804503", "tt7366338"] {
+            let start = std::time::Instant::now();
+            let series = bundle.alike_on_tmdb(id, true).len();
+            let films = bundle.alike_on_tmdb(id, false).len();
+            println!(
+                "{id}: {films} films, {series} series, {:?}",
+                start.elapsed()
+            );
+        }
     }
 
     #[test]
