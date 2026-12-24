@@ -13,6 +13,7 @@ import 'package:phoenix/app/app.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/details/presentation/show_details_screen.dart';
 import 'package:phoenix/l10n/l10n.dart';
+import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_movie_details.dart';
@@ -67,12 +68,15 @@ class _NoProgress extends ContinueWatchingNotifier {
 }
 
 /// Opens Home on a tall screen, so every row of a title page is visible.
+/// [rows] fill New releases, Top rated, Hidden gems and Top picks.
 Future<GoRouter> pumpTitleApp(
   WidgetTester tester,
   UiMode mode, {
   bool collection = false,
   HomeFeed? feed,
   List<MovieItem>? collectionMovies,
+  List<MovieItem> rows = const [],
+  ContinueWatchingNotifier Function() watching = _NoProgress.new,
   List<Override> extra = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -96,12 +100,20 @@ Future<GoRouter> pumpTitleApp(
               feed ??
               HomeFeed(spotlight: [titleMovies.first], topTenMovies: const [], trendingShows: const []),
         ),
-        newReleasesProvider.overrideWith((ref) async => const []),
-        topRatedMoviesProvider.overrideWith((ref) async => const []),
-        hiddenGemsProvider.overrideWith((ref) async => const []),
+        newReleasesProvider.overrideWith((ref) async => rows),
+        topRatedMoviesProvider.overrideWith((ref) async => rows),
+        hiddenGemsProvider.overrideWith(
+          (ref) async => [for (final m in rows) HiddenGemItem(movie: m, reason: '', reasonValues: const [])],
+        ),
+        recommendedMoviesProvider.overrideWith(
+          (ref) async => [
+            for (final m in rows) RecommendedMovie(movie: m, reason: '', reasonKind: '', reasonValues: const []),
+          ],
+        ),
+        recommendedShowsProvider.overrideWith((ref) async => const []),
         newEpisodesProvider.overrideWith((ref) async => const []),
-        hasTasteHistoryProvider.overrideWithValue(false),
-        continueWatchingProvider.overrideWith(_NoProgress.new),
+        hasTasteHistoryProvider.overrideWithValue(rows.isNotEmpty),
+        continueWatchingProvider.overrideWith(watching),
         movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
         episodeSourcesProvider.overrideWith((ref, q) async => emptySourceResults),
         cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),

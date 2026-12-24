@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/browse/application/release.dart';
 import 'package:phoenix/features/browse/application/title_details.dart';
@@ -62,6 +63,41 @@ class _Library extends LibraryNotifier {
   LibraryState build() => LibraryState(favorites: _entries(favorites), watched: _entries(watched));
 }
 
+class _Saved extends LibraryNotifier {
+  _Saved(this.entries);
+
+  final Map<String, LibraryEntry> entries;
+
+  @override
+  LibraryState build() => LibraryState(favorites: entries, watched: entries);
+}
+
+class _Watching extends ContinueWatchingNotifier {
+  _Watching(this.movie);
+
+  final MovieItem movie;
+
+  @override
+  List<WatchProgressItem> build() => [
+    WatchProgressItem(
+      key: movie.imdbId,
+      media: LibraryEntry.movie(movie).stored,
+      positionSecs: 600,
+      durationSecs: 6000,
+      updatedAt: 0,
+    ),
+  ];
+}
+
+class _Browse extends BrowseNotifier {
+  _Browse(super.query, this.movie);
+
+  final MovieItem movie;
+
+  @override
+  Future<BrowsePage> build() async => BrowsePage(items: [movie], nextPage: null);
+}
+
 Override _at(DateTime time) => clockProvider.overrideWithValue(() => time);
 
 Finder get _badge => find.descendant(of: find.byType(UpcomingBadge), matching: find.byType(DecoratedBox));
@@ -90,6 +126,54 @@ void main() {
     expect(releaseDate(ReleaseItem(inTheMaking: false, outFrom: newYear)), isNull);
     expect(releaseDate(ReleaseItem(date: '2031-05-01', inTheMaking: false, outFrom: newYear)), isNull);
     expect(releaseDate(ReleaseItem(date: 'soon', inTheMaking: false, outFrom: newYear)), isNull);
+  });
+
+  test('the day in the details decides, and missing details take nothing back', () {
+    final listed = _on(2026, 12, 18);
+    expect(agreedRelease(listed, _on(2027, 3, 5)), _on(2027, 3, 5), reason: 'put off');
+    expect(agreedRelease(listed, _on(2026, 11, 20)), _on(2026, 11, 20), reason: 'brought forward');
+    final justAYear = ReleaseItem(inTheMaking: false, outFrom: calendarDay(DateTime(2026)));
+    for (final vague in [null, _someDay, justAYear]) {
+      expect(agreedRelease(listed, vague), listed);
+      expect(agreedRelease(vague, listed), listed);
+      expect(agreedRelease(null, vague), vague);
+      expect(agreedRelease(vague, null), vague);
+    }
+    expect(agreedRelease(justAYear, _someDay), _someDay);
+  });
+
+  test('details are only asked for while a release may still move', () {
+    final today = calendarDay(_today);
+    bool settled(ReleaseItem? release, int? year) =>
+        releaseIsSettled(_movie('tt1', 'Sintel', release: release, year: year), today);
+    ReleaseItem year(int year) => ReleaseItem(inTheMaking: false, outFrom: calendarDay(DateTime(year)));
+    expect(settled(_on(2027, 1, 14), 2027), isFalse);
+    expect(settled(_on(2026, 12, 1), 2026), isFalse, reason: 'the date may be an old one');
+    expect(settled(_on(2026, 9, 1), 2026), isTrue);
+    expect(settled(year(2026), 2026), isFalse);
+    expect(settled(year(2025), 2025), isTrue);
+    expect(settled(null, 1999), isTrue);
+    expect(settled(null, null), isFalse, reason: 'nothing is known');
+    expect(settled(_someDay, 2024), isFalse, reason: 'announced for years');
+    // A rerun: the film itself is old.
+    final rerun = ReleaseItem(date: '2027-02-01', inTheMaking: false, outFrom: calendarDay(DateTime(1999)));
+    expect(settled(rerun, 1999), isTrue);
+  });
+
+  test('news about one movie reach only its own badges', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final told = <String>[];
+    for (final id in ['tt1', 'tt2']) {
+      container.listen(freshReleasesProvider.select((known) => known[id]), (_, _) => told.add(id));
+    }
+    final fresh = container.read(freshReleasesProvider.notifier);
+    fresh.note(_movie('tt1', 'Sintel', release: _on(2027, 3, 5)));
+    fresh.note(_movie('tt1', 'Sintel', release: _on(2027, 3, 5)));
+    fresh.note(_movie('tt1', 'Sintel'));
+    container.read(freshReleasesProvider);
+    expect(told, ['tt1']);
+    expect(container.read(freshReleasesProvider), {'tt1': _on(2027, 3, 5)});
   });
 
   testWidgets('today moves on at midnight while the app stays open', (tester) async {
@@ -188,7 +272,7 @@ void main() {
                 rating: progress == null ? 7.4 : null,
                 progress: progress,
                 imdbId: 'tt1',
-                release: release,
+                release: (id: 'tt1', listed: release),
                 onTap: () {},
               ),
             ),
@@ -211,7 +295,7 @@ void main() {
                 subtitle: '2027',
                 poster: null,
                 rating: 7.4,
-                release: release,
+                release: (id: 'tt1', listed: release),
                 posterOnly: true,
                 isFavorite: favorites.isNotEmpty,
                 isWatched: watched.isNotEmpty,
@@ -233,7 +317,7 @@ void main() {
           await pump(
             SizedBox.fromSize(
               size: TvMetrics.posterCard,
-              child: TvPosterMarks(id: 'tt1', release: release, hasArt: art),
+              child: TvPosterMarks(id: 'tt1', release: (id: 'tt1', listed: release), hasArt: art),
             ),
             favorites,
             watched,
@@ -316,6 +400,84 @@ void main() {
         unawaited(router.push('/movie', extra: _movie('tt9100003', 'Old Film', year: 1999)));
         await settleTitles(tester);
         expect(asked, 1);
+        await finishTitles(tester);
+      });
+
+      for (final (what, listed, day, badge) in [
+        ('put off', _on(2026, 11, 20), _on(2026, 12, 18), 'Upcoming · Dec 18, 2026'),
+        ('put off again', _on(2026, 12, 10), _on(2026, 12, 18), 'Upcoming · Dec 18, 2026'),
+        ('brought forward', _on(2026, 12, 18), _on(2026, 11, 20), null),
+      ]) {
+        testWidgets('a movie that was $what goes by its details', (tester) async {
+          final film = _movie('tt9100019', 'Moved Film', release: listed, year: 2026);
+          final router = await pump(tester, DateTime(2026, 12), [
+            titleDetailsProvider.overrideWith(
+              (ref, key) async => _movie(key.id, 'Moved Film', release: day, year: 2026),
+            ),
+          ]);
+          unawaited(router.push('/movie', extra: film));
+          await settleTitles(tester);
+          final shown = find.descendant(of: find.byType(page()), matching: find.textContaining('Upcoming · '));
+          expect([for (final e in shown.evaluate()) (e.widget as Text).data], [?badge]);
+          expect(tester.takeException(), isNull);
+          await finishTitles(tester);
+        });
+      }
+
+      testWidgets('every poster of a movie agrees with its page afterwards', (tester) async {
+        // Every list only knows that it is of this year.
+        final film = _movie('tt9100019', 'Next Film', year: 2026);
+        final entries = {film.imdbId: LibraryEntry.movie(film)};
+        final asked = <String>[];
+        final router = await pumpTitleApp(
+          tester,
+          mode,
+          feed: HomeFeed(spotlight: [film], topTenMovies: [film, out], trendingShows: const []),
+          collectionMovies: [film, out],
+          rows: [film],
+          watching: () => _Watching(film),
+          extra: [
+            _at(DateTime(2026, 12)),
+            libraryProvider.overrideWith(() => _Saved(entries)),
+            browseProvider.overrideWith2((q) => _Browse(q, film)),
+            titleDetailsProvider.overrideWith((ref, key) async {
+              asked.add(key.id);
+              return _movie(key.id, 'Next Film', release: _on(2026, 12, 18), year: 2026);
+            }),
+          ],
+        );
+        final badges = find.byWidgetPredicate((w) => w is UpcomingBadge && w.release?.id == film.imdbId);
+        final visible = find.descendant(of: badges, matching: find.byType(DecoratedBox));
+        const places = ['/home', '/movies', '/favorites', '/watched'];
+        final before = <String, int>{};
+        // On TV the details of the title with the focus are shown, and loaded.
+        for (final place in mode == UiMode.tv ? places.take(1) : places) {
+          router.go(place);
+          await settleTitles(tester);
+          before[place] = badges.evaluate().length;
+          expect(before[place], greaterThan(0), reason: place);
+          expect(visible, findsNothing, reason: place);
+        }
+        // Posters never ask for anything.
+        expect(asked, isEmpty);
+
+        router.go('/home');
+        await settleTitles(tester);
+        unawaited(router.push('/movie', extra: film));
+        await settleTitles(tester);
+        final onPage = find.descendant(of: find.byType(page()), matching: badges);
+        expect(find.descendant(of: onPage, matching: find.text('Upcoming · Dec 18, 2026')), findsOneWidget);
+        router.pop();
+        await settleTitles(tester);
+        for (final place in places) {
+          router.go(place);
+          await settleTitles(tester);
+          final posters = badges.evaluate().length;
+          expect(posters, before[place] ?? greaterThan(0), reason: place);
+          expect(visible.evaluate().length, posters, reason: place);
+          expect(tester.takeException(), isNull, reason: place);
+        }
+        expect(asked.length, lessThanOrEqualTo(2));
         await finishTitles(tester);
       });
     });

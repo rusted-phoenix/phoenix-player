@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
@@ -268,7 +269,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            release: item.release,
+                            release: item.comesOut,
                             onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
@@ -297,7 +298,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            release: item.release,
+                            release: item.comesOut,
                             onTap: () => context.push('/movie', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)

@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/browse/application/release.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import '../tv/tv_widgets.dart' show TvAction, showTvActions;
 import '../../l10n/l10n.dart';
-import '../../src/rust/api/types.dart' show ReleaseItem;
 
 /// Decode width (physical px) of grid posters; [warmUpPosters] uses the same
 /// value so warmed images are cache hits for the cards.
@@ -44,7 +44,7 @@ class DesktopMediaCard extends StatefulWidget {
   final double? rating;
 
   /// When a movie comes out: until then the poster says "Upcoming".
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onTap;

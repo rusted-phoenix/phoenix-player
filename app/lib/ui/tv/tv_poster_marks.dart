@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
-import '../../src/rust/api/types.dart' show ReleaseItem;
+import '../../features/browse/application/release.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 
@@ -11,7 +11,7 @@ class TvPosterMarks extends ConsumerWidget {
   const TvPosterMarks({super.key, required this.id, this.release, this.hasArt = true});
 
   final String id;
-  final ReleaseItem? release;
+  final MovieRelease? release;
 
   /// Without art the title stands at the bottom, so "Upcoming" goes to the top.
   final bool hasArt;
@@ -46,7 +46,7 @@ class TvPosterMarks extends ConsumerWidget {
 class TvTopUpcoming extends StatelessWidget {
   const TvTopUpcoming({super.key, required this.release, this.top = 8});
 
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final double top;
 
   @override

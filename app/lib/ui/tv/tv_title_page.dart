@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/browse/application/title_details.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
@@ -577,7 +578,7 @@ class _TitleInfo {
       poster: m.poster,
       fanart: m.fanart,
       synopsis: m.synopsis,
-      release: m.release,
+      release: m.comesOut,
     ),
     ShowItem s => _TitleInfo(
       id: s.imdbId,
@@ -601,7 +602,7 @@ class _TitleInfo {
       rating: e.rating,
       poster: e.poster,
       fanart: e.fanart,
-      release: e.stored.release,
+      release: e.stored.comesOut,
     ),
     _ => throw ArgumentError.value(item),
   };
@@ -615,7 +616,7 @@ class _TitleInfo {
   final String? poster;
   final String? fanart;
   final String synopsis;
-  final ReleaseItem? release;
+  final MovieRelease? release;
 
   _TitleInfo named(String title) => _TitleInfo(
     id: id,
@@ -649,7 +650,11 @@ class _Details extends StatelessWidget {
       valueListenable: rested,
       builder: (_, at, _) => Consumer(
         builder: (context, ref, _) {
-          final full = at == place ? ref.watch(titleDetailsProvider(missing)).value : null;
+          final full = at != place
+              ? null
+              : missing.isMovie
+              ? watchMovieDetails(ref, missing.id, listed: info.release?.listed)
+              : ref.watch(titleDetailsProvider(missing)).value;
           // Under its own name: a title may be called differently by now, and
           // the list is sorted by the name it was saved with.
           return _block(full == null ? info : _TitleInfo.of(context.l10n, full).named(info.title));

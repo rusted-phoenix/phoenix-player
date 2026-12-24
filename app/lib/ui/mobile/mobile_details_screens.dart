@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/player_screen.dart';
@@ -234,7 +235,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
-                            release: s.release,
+                            release: s.comesOut,
                             imdbId: s.imdbId,
                             onTap: () => context.push('/movie', extra: s),
                           ),
@@ -251,7 +252,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
-                            release: s.release,
+                            release: s.comesOut,
                             imdbId: s.imdbId,
                             onTap: () => context.push('/movie', extra: s),
                           ),
@@ -1263,7 +1264,7 @@ typedef _RailItem = ({
   String title,
   String? poster,
   double? rating,
-  ReleaseItem? release,
+  MovieRelease? release,
   String imdbId,
   VoidCallback onTap,
 });

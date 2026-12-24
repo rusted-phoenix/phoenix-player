@@ -59,7 +59,7 @@ class PosterWatchedBadge extends StatelessWidget {
 class UpcomingBadge extends ConsumerWidget {
   const UpcomingBadge({super.key, required this.release, this.dated = false, this.padding = EdgeInsets.zero});
 
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final bool dated;
 
   /// Space around the badge, only there when the badge is.
@@ -67,7 +67,8 @@ class UpcomingBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final release = this.release;
+    final movie = this.release;
+    final release = movie == null ? null : watchRelease(ref, movie);
     if (release == null || !isUpcoming(release, ref.watch(todayProvider))) return const SizedBox.shrink();
     final l = context.l10n;
     final day = dated ? releaseDate(release) : null;
@@ -119,7 +120,8 @@ class UpcomingBadge extends ConsumerWidget {
   }
 }
 
-/// [UpcomingBadge] with the date for a movie's own page.
+/// [UpcomingBadge] with the date for a movie's own page. A movie that is or was
+/// new lately may have come with an old date or none: its details tell.
 class UpcomingMovieBadge extends ConsumerWidget {
   const UpcomingMovieBadge({super.key, required this.movie, this.padding = EdgeInsets.zero});
 
@@ -127,8 +129,12 @@ class UpcomingMovieBadge extends ConsumerWidget {
   final EdgeInsets padding;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      UpcomingBadge(release: watchRelease(ref, movie), dated: true, padding: padding);
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!releaseIsSettled(movie, ref.watch(todayProvider))) {
+      watchMovieDetails(ref, movie.imdbId, listed: movie.release);
+    }
+    return UpcomingBadge(release: movie.comesOut, dated: true, padding: padding);
+  }
 }
 
 /// The marks along a poster's bottom edge: "Upcoming" on the left, [marks]
@@ -140,7 +146,7 @@ class PosterBottomMarks extends StatelessWidget {
 
   /// Distance from the poster's edges.
   final double inset;
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final Widget? marks;
 
   @override

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/episode_file_picker.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
@@ -1494,7 +1495,7 @@ class SimilarRailTitle {
   final int? year;
   final String? poster;
   final double? rating;
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
   final VoidCallback onToggleWatched;

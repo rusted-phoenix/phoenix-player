@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/pick_activity.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/details/application/show_route.dart';
 import '../../features/recommendations/presentation/library_progress.dart';
@@ -575,7 +576,7 @@ class _Hero extends StatelessWidget {
             ),
           ),
           UpcomingBadge(
-            release: item.entry.stored.release,
+            release: item.entry.stored.comesOut,
             dated: true,
             padding: const EdgeInsets.only(top: 12),
           ),
@@ -742,9 +743,9 @@ class _TvCardState extends State<_TvCard> {
             // Watched / favorite marks on poster cards, as on desktop and phones
             // (Continue watching shows its progress instead).
             if (!landscape && item.watch == null)
-              TvPosterMarks(id: item.entry.id, release: item.entry.stored.release, hasArt: art != null)
+              TvPosterMarks(id: item.entry.id, release: item.entry.stored.comesOut, hasArt: art != null)
             else
-              TvTopUpcoming(release: item.entry.stored.release),
+              TvTopUpcoming(release: item.entry.stored.comesOut),
             if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(

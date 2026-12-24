@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
+import '../../features/browse/application/release.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
@@ -311,7 +312,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       title: m.title,
                       poster: m.poster,
                       rating: m.rating,
-                      release: m.release,
+                      release: m.comesOut,
                       imdbId: m.imdbId,
                       onTap: () => context.push('/movie', extra: m),
                     ),
@@ -441,7 +442,7 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                   title: e.title,
                   poster: e.poster,
                   rating: e.rating,
-                  release: e.stored.release,
+                  release: e.stored.comesOut,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );

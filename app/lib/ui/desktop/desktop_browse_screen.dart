@@ -8,6 +8,7 @@ import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/library_view.dart';
 import '../../features/browse/application/metadata_source.dart';
+import '../../features/browse/application/release.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
@@ -37,6 +38,8 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
     try {
       final full = await catalog.movieDetail(imdbId: entry.id);
       if (context.mounted) {
+        final container = ProviderScope.containerOf(context, listen: false);
+        container.read(freshReleasesProvider.notifier).note(full, listed: entry.stored.release);
         await context.push('/movie', extra: full);
       }
     } catch (e) {
@@ -299,7 +302,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
           subtitle: m.year?.toString() ?? '',
           poster: m.poster,
           rating: m.rating,
-          release: m.release,
+          release: m.comesOut,
           onTap: () => context.push('/movie', extra: m),
           entryBuilder: () => LibraryEntry.movie(m),
         ),
@@ -340,7 +343,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
   final String subtitle;
   final String? poster;
   final double? rating;
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final VoidCallback onTap;
   final LibraryEntry Function() entryBuilder;
 
@@ -527,7 +530,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   subtitle: subtitle,
                   poster: e.poster,
                   rating: e.rating,
-                  release: e.stored.release,
+                  release: e.stored.comesOut,
                   onTap: () => openLibraryEntry(context, e),
                   entryBuilder: () => e,
                 );

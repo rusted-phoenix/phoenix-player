@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
@@ -425,7 +426,7 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
                   poster: e.poster,
                   rating: e.rating,
-                  release: e.stored.release,
+                  release: e.stored.comesOut,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );
@@ -585,7 +586,7 @@ class _MobileHeroBanner extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UpcomingBadge(release: movie.release, dated: true, padding: const EdgeInsets.only(bottom: 12)),
+                UpcomingBadge(release: movie.comesOut, dated: true, padding: const EdgeInsets.only(bottom: 12)),
                 // A caption, not a control: spaced capitals, no glass capsule.
                 Text(
                   [
@@ -747,7 +748,7 @@ class _MobilePosterRail extends StatelessWidget {
                   subtitle: sub,
                   poster: m.poster,
                   rating: m.rating,
-                  release: m.release,
+                  release: m.comesOut,
                   imdbId: m.imdbId,
                   onTap: () {
                     if (trackActivity) pickActivity.note(m.imdbId, opened: true);
@@ -865,7 +866,7 @@ class _ContinueWatchingRail extends StatelessWidget {
                   title: code == null ? p.media.title : '${p.media.title} · $code',
                   poster: p.media.poster,
                   rating: null,
-                  release: p.media.release,
+                  release: p.media.comesOut,
                   progress: fraction,
                   onTap: () => onTap(p),
                   onLongPress: () => onLongPress(p),
@@ -904,7 +905,7 @@ class MobilePosterTile extends ConsumerWidget {
   final double? rating;
 
   /// When a movie comes out: until then the poster says "Upcoming".
-  final ReleaseItem? release;
+  final MovieRelease? release;
   final VoidCallback onTap;
 
   /// Optional long-press action (e.g. the Continue Watching actions sheet).

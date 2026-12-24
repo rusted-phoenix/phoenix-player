@@ -227,6 +227,7 @@ void invalidateCatalogQueries(Ref ref) {
   ref.invalidate(similarShowsProvider);
   ref.invalidate(showDetailProvider);
   ref.invalidate(titleDetailsProvider);
+  ref.invalidate(freshReleasesProvider);
 }
 
 /// Home "Top rated": well-voted classics by their rating (IMDb's with the

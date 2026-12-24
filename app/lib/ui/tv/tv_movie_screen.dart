@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/presentation/player_screen.dart' show PlayRequest;
 import '../../l10n/l10n.dart';
@@ -255,7 +256,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                           semanticLabel: (i) => collectionMovies[i].title,
                           cardBuilder: (context, i, _) => TvPosterArt(
                             title: collectionMovies[i].title,
-                            release: collectionMovies[i].release,
+                            release: collectionMovies[i].comesOut,
                             urls: [?collectionMovies[i].poster, ?collectionMovies[i].fanart],
                           ),
                           onActivate: (i) => context.push('/movie', extra: collectionMovies[i]),
@@ -275,7 +276,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
                           semanticLabel: (i) => similar[i].title,
                           cardBuilder: (context, i, _) => TvPosterArt(
                             title: similar[i].title,
-                            release: similar[i].release,
+                            release: similar[i].comesOut,
                             urls: [?similar[i].poster, ?similar[i].fanart],
                           ),
                           onActivate: (i) => context.push('/movie', extra: similar[i]),
@@ -471,7 +472,7 @@ class TvPosterArt extends StatelessWidget {
   final List<String> urls;
 
   /// When a movie comes out, for cards without [TvPosterMarks].
-  final ReleaseItem? release;
+  final MovieRelease? release;
 
   @override
   Widget build(BuildContext context) {
