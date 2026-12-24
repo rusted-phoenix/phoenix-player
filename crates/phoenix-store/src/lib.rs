@@ -248,6 +248,27 @@ pub struct StoredMedia {
     pub release: Release,
 }
 
+/// The saved movies to ask the catalog about next, at most `limit`: the ones
+/// whose release [is unsettled](StoredMedia::release_is_unsettled), in the
+/// order of their ids from the one after `after`, then from the start. So each
+/// gets its turn however many there are and stay unsettled.
+pub fn next_unsettled_releases(
+    saved: impl IntoIterator<Item = StoredMedia>,
+    after: Option<&str>,
+    limit: usize,
+    today: Day,
+) -> Vec<String> {
+    let open: BTreeSet<String> = saved
+        .into_iter()
+        .filter(|m| m.release_is_unsettled(today))
+        .map(|m| m.imdb_id)
+        .collect();
+    let (before, next): (Vec<String>, Vec<String>) = open
+        .into_iter()
+        .partition(|id| after.is_some_and(|after| id.as_str() <= after));
+    next.into_iter().chain(before).take(limit).collect()
+}
+
 fn is_unknown(release: &Release) -> bool {
     *release == Release::default()
 }
@@ -532,6 +553,11 @@ pub trait AppStore: Send + Sync {
     /// Updates when saved movies come out (IMDb id, year and release, missing
     /// ids skipped); returns how many changed.
     fn set_releases(&self, news: &[(String, Option<u16>, Release)]) -> Result<usize, StoreError>;
+    /// The saved movie whose release was asked for last
+    /// ([`next_unsettled_releases`]).
+    fn last_release_check(&self) -> Option<String>;
+    /// Notes the saved movie whose release was asked for last.
+    fn set_last_release_check(&self, imdb_id: &str) -> Result<(), StoreError>;
     /// Sets when favorites were added (`(imdb_id, unix_secs)`, missing ids
     /// skipped); returns how many changed.
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
@@ -623,6 +649,8 @@ struct StoreData {
     play_counts: BTreeMap<String, u16>,
     progress: BTreeMap<String, WatchProgress>,
     synced_sets: Option<SyncedSets>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_release_check: Option<String>,
     #[serde(skip_serializing_if = "recommendations::Block::is_default")]
     recommendations: recommendations::Block,
 }
@@ -1576,7 +1604,13 @@ impl AppStore for JsonFileStore {
             let mut changed = 0;
             for (id, year, release) in news {
                 let saved = [g.favorites.get_mut(id), g.watched.get_mut(id)];
-                for m in saved.into_iter().flatten() {
+                let playing = g.progress.values_mut().map(|p| &mut p.media);
+                let playing = playing.filter(|m| m.imdb_id == *id);
+                for m in saved.into_iter().flatten().chain(playing) {
+                    // An answer without anything takes nothing back.
+                    if *release == Release::default() && m.release.date.is_some() {
+                        continue;
+                    }
                     let year = year.or(m.year);
                     if (m.year, m.release) != (year, *release) {
                         (m.year, m.release) = (year, *release);
@@ -1585,6 +1619,18 @@ impl AppStore for JsonFileStore {
                 }
             }
             (changed, changed > 0)
+        })
+    }
+
+    fn last_release_check(&self) -> Option<String> {
+        self.state.read().ok()?.last_release_check.clone()
+    }
+
+    fn set_last_release_check(&self, imdb_id: &str) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let new = g.last_release_check.as_deref() != Some(imdb_id);
+            g.last_release_check = Some(imdb_id.to_owned());
+            ((), new)
         })
     }
 
@@ -3249,6 +3295,8 @@ mod tests {
         ];
         assert_eq!(store.set_releases(&news).unwrap(), 1);
         assert_eq!(store.set_releases(&news).unwrap(), 0, "nothing new");
+        let nothing = [("tt0000001".to_owned(), Some(2026), Release::default())];
+        assert_eq!(store.set_releases(&nothing).unwrap(), 0, "it stays known");
         // No reason to work out the recommendations again.
         assert_eq!(store.history_revision(), revision);
         let saved = JsonFileStore::open(&path)
@@ -3257,6 +3305,42 @@ mod tests {
             .remove(0);
         assert_eq!((saved.year, saved.release), (Some(2027), release));
         assert_eq!(saved.added_at, 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_unsettled_movie_gets_its_turn() {
+        let dir = temp_path("release-turns");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let today = Day::parse("2026-12-24").unwrap();
+        // None of a hundred is settled by asking, and one is long out.
+        let mut saved: Vec<StoredMedia> = (0..100)
+            .map(|i| StoredMedia {
+                year: Some(2027),
+                ..sample_movie(&format!("tt{:07}", 500 - i))
+            })
+            .collect();
+        saved.push(StoredMedia {
+            year: Some(1999),
+            ..sample_movie("tt0000001")
+        });
+        let mut asked: Vec<String> = Vec::new();
+        for start in 0..3 {
+            // Each time the app starts again.
+            let store = JsonFileStore::open(&path).unwrap();
+            let after = store.last_release_check();
+            let next = next_unsettled_releases(saved.clone(), after.as_deref(), 40, today);
+            assert_eq!(next.len(), 40, "start {start}");
+            store.set_last_release_check(next.last().unwrap()).unwrap();
+            asked.extend(next);
+        }
+        let all: BTreeSet<&String> = asked.iter().collect();
+        assert_eq!(all.len(), 100, "all within three starts");
+        assert!(!asked.contains(&"tt0000001".to_owned()));
+        // A few are all asked every time, whatever came last.
+        let few = next_unsettled_releases(saved[..3].to_vec(), Some("tt0000499"), 40, today);
+        assert_eq!(few, ["tt0000500", "tt0000498", "tt0000499"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

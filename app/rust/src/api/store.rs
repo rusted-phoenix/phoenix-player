@@ -7,8 +7,8 @@ use super::discover::now_unix;
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
 use phoenix_store::{
-    dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, MediaKind,
-    SeriesTrack, StoredMedia, StoredSettings,
+    dir_size_bytes, episode_watched_key, next_unsettled_releases, remove_dir_contents_except,
+    AppStore, MediaKind, SeriesTrack, StoredMedia, StoredSettings,
 };
 use phoenix_torrent::TorrentEngine;
 
@@ -246,34 +246,39 @@ const RELEASE_LOOKUPS: usize = 40;
 /// Asks the catalog again when saved movies come out that aren't out yet, or
 /// that were saved without a date and could be new. Everything else is settled,
 /// so this is a few lookups at most, and usually none leave the device (details
-/// are kept for days). Returns `true` when something changed (reload the
-/// library then).
+/// are kept for days). With more of them than one run asks for, the next
+/// one goes on from there. Returns `true` when something changed
+/// (reload the library then).
 pub async fn refresh_saved_releases() -> Result<bool> {
     let st = state()?;
     let (catalog, store) = (st.catalog.clone(), st.store.clone());
     run(async move {
         let today = catalog.clock().today();
-        let mut seen = std::collections::HashSet::new();
-        let mut lookups = tokio::task::JoinSet::new();
-        for m in store
+        let playing = store.list_continue_watching().into_iter();
+        let saved = store
             .list_favorites()
             .into_iter()
             .chain(store.list_watched())
-        {
-            if lookups.len() == RELEASE_LOOKUPS {
-                break;
-            }
-            if m.release_is_unsettled(today) && seen.insert(m.imdb_id.clone()) {
-                let catalog = catalog.clone();
-                lookups.spawn(async move {
-                    let movie = catalog.movie(&m.imdb_id).await.ok()?;
-                    Some((m.imdb_id, movie.year, movie.release))
-                });
-            }
+            .chain(playing.map(|p| p.media));
+        let after = store.last_release_check();
+        let ids = next_unsettled_releases(saved, after.as_deref(), RELEASE_LOOKUPS, today);
+        let last = ids.last().cloned();
+        let mut lookups = tokio::task::JoinSet::new();
+        for id in ids {
+            let catalog = catalog.clone();
+            lookups.spawn(async move {
+                let movie = catalog.movie(&id).await.ok()?;
+                Some((id, movie.year, movie.release))
+            });
         }
         let mut news = Vec::new();
         while let Some(found) = lookups.join_next().await {
             news.extend(found.ok().flatten());
+        }
+        // Also without an answer: titles the catalog doesn't know must not keep
+        // the others waiting.
+        if let Some(last) = last {
+            store.set_last_release_check(&last)?;
         }
         Ok(store.set_releases(&news)? > 0)
     })

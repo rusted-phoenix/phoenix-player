@@ -102,8 +102,9 @@ Future<bool> syncShowWatched({required String showImdbId}) =>
 /// Asks the catalog again when saved movies come out that aren't out yet, or
 /// that were saved without a date and could be new. Everything else is settled,
 /// so this is a few lookups at most, and usually none leave the device (details
-/// are kept for days). Returns `true` when something changed (reload the
-/// library then).
+/// are kept for days). With more of them than one run asks for, the next
+/// one goes on from there. Returns `true` when something changed
+/// (reload the library then).
 Future<bool> refreshSavedReleases() =>
     RustLib.instance.api.crateApiStoreRefreshSavedReleases();
 
