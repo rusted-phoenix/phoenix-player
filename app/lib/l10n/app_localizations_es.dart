@@ -1367,6 +1367,18 @@ class AppLocalizationsEs extends AppLocalizations {
       'Aún no hay addons de stream. Añade la URL de un addon o importa una configuración JSON abajo.';
 
   @override
+  String get tvAddAddon => 'Añadir un addon';
+
+  @override
+  String get tvNoAddons => 'Aún no hay addons de stream.';
+
+  @override
+  String get tvRemoveAddonTitle => '¿Quitar este addon?';
+
+  @override
+  String get tvOwnTokenTitle => 'Tu token de TMDB';
+
+  @override
   String get streamAddons => 'Addons de stream';
 
   @override

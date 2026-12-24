@@ -2444,6 +2444,30 @@ abstract class AppLocalizations {
   /// **'No stream addons yet. Add an addon URL or import a JSON config below.'**
   String get noStreamAddons;
 
+  /// No description provided for @tvAddAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Add an addon'**
+  String get tvAddAddon;
+
+  /// No description provided for @tvNoAddons.
+  ///
+  /// In en, this message translates to:
+  /// **'No stream addons yet.'**
+  String get tvNoAddons;
+
+  /// No description provided for @tvRemoveAddonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this addon?'**
+  String get tvRemoveAddonTitle;
+
+  /// No description provided for @tvOwnTokenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TMDB token'**
+  String get tvOwnTokenTitle;
+
   /// No description provided for @streamAddons.
   ///
   /// In en, this message translates to:

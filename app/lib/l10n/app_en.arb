@@ -977,6 +977,10 @@
     }
   },
   "noStreamAddons": "No stream addons yet. Add an addon URL or import a JSON config below.",
+  "tvAddAddon": "Add an addon",
+  "tvNoAddons": "No stream addons yet.",
+  "tvRemoveAddonTitle": "Remove this addon?",
+  "tvOwnTokenTitle": "Your TMDB token",
   "streamAddons": "Stream addons",
   "noBuiltInSourcesNotice": "Phoenix Player comes with no stream sources. Add Stremio addons you trust; requests go straight from your device. Only stream content you have the rights to.",
   "add": "Add",

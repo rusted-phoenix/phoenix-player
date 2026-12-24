@@ -12,8 +12,6 @@ import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
 import '../../features/recommendations/application/recommendation_editor.dart'
     show recEditorApplyingProvider, recEditorDirtyProvider, recommendationEditorProvider;
-import '../../features/sources/presentation/sources_section.dart';
-import '../../features/update/presentation/update_status_row.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/accounts.dart' as accounts_api;
 import '../../src/rust/api/discover.dart' as discover_api;
@@ -21,12 +19,16 @@ import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../desktop/desktop_settings_screen.dart'
-    show SettingsAboutPane, settingsSectionIcons, subtitleBgOptions, subtitleColorOptions, subtitleLanguageOptions;
+    show settingsSectionIcons, subtitleBgOptions, subtitleColorOptions, subtitleLanguageOptions;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_about_settings.dart';
 import 'tv_phone_setup.dart';
 import 'tv_recommendations_section.dart';
+import 'tv_settings_rows.dart';
+import 'tv_sources_settings.dart';
 import 'tv_theme.dart';
+import 'tv_update_row.dart';
 import 'tv_widgets.dart';
 import '../../features/diagnostics/application/error_report.dart';
 
@@ -36,8 +38,6 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Moving through the list shows each section at once; OK or Right goes into
 /// its rows. OK on a row flips a switch, or opens the choices in a side panel.
 /// Back from the rows returns to the list; Back on the list leaves Settings.
-/// Sources & addons, Accounts, the update status and About reuse the desktop
-/// widgets inside the right pane.
 class TvSettingsScreen extends ConsumerStatefulWidget {
   const TvSettingsScreen({
     super.key,
@@ -61,6 +61,9 @@ class TvSettingsScreen extends ConsumerStatefulWidget {
 
 class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   static const _sectionCount = 10;
+
+  /// How far one press of Up or Down scrolls where there is no control.
+  static const _readStep = 160.0;
 
   int _active = 0;
 
@@ -158,7 +161,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   /// pane's own controls (the app-wide mover could pick a section in the list
   /// that is nearer, which would switch the section). Left with nothing left
   /// of the control goes back to the current section; Up at the top and Down
-  /// at the bottom stay put.
+  /// at the bottom scroll on, over text that has no control (the credits).
   KeyEventResult _onPaneKey(FocusNode _, KeyEvent event) {
     final direction = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowLeft => TraversalDirection.left,
@@ -173,6 +176,11 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
     final left = direction == TraversalDirection.left;
     // A text field (adding an addon) moves its cursor with Left.
     if (left && context.findAncestorStateOfType<EditableTextState>() != null) return KeyEventResult.ignored;
+    // Up after reading on past the last control: back the same way first.
+    if (direction == TraversalDirection.up && primary.rect.bottom < _pane.rect.top) {
+      tvScrollBy(_scroll, -_readStep);
+      return KeyEventResult.handled;
+    }
     final others = tvFocusCandidates(_pane, except: primary);
     final i = pickTvFocusTarget(
       primary.rect,
@@ -184,6 +192,8 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       others[i].requestFocus();
     } else if (left) {
       _backToSections();
+    } else {
+      tvScrollBy(_scroll, direction == TraversalDirection.down ? _readStep : -_readStep);
     }
     return KeyEventResult.handled;
   }
@@ -191,7 +201,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   Future<void> _clearCache() async {
     final l = context.l10n;
     final size = ref.read(cacheStatsProvider).value?.sizeBytes;
-    final ok = await _confirmTv(
+    final ok = await confirmTv(
       context,
       title: l.clearCacheConfirmTitle,
       body: size != null && size > 0
@@ -220,7 +230,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
 
   Future<void> _resetRecommendations() async {
     final l = context.l10n;
-    final ok = await _confirmTv(
+    final ok = await confirmTv(
       context,
       title: l.resetRecommendationsConfirmTitle,
       body: l.resetRecommendationsConfirmBody,
@@ -386,8 +396,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             icon: Icons.qr_code_2_rounded,
             onPressed: () => unawaited(showTvPhoneSetup(context, ref)),
           ),
-          const SizedBox(height: 12),
-          const SourcesSettingsSection(),
+          const TvSourcesSettings(),
         ],
       ),
       (
@@ -462,12 +471,14 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
                   ].join('  ·  '),
                 ),
             icon: Icons.delete_outline_rounded,
+            destructive: true,
             onPressed: _clearing ? null : _clearCache,
           ),
           TvActionRow(
             title: l.resetRecommendations,
             subtitle: _resetNotice ?? l.personalRecommendationsSubtitle,
             icon: Icons.restart_alt_rounded,
+            destructive: true,
             onPressed: _resetting ? null : _resetRecommendations,
           ),
         ],
@@ -482,10 +493,10 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
             value: settings.checkForUpdates,
             onChanged: notifier.setCheckForUpdates,
           ),
-          const UpdateStatusRow(),
+          const TvUpdateRow(),
         ],
       ),
-      (title: l.settingsAbout, description: l.settingsDescAbout, children: const [SettingsAboutPane()]),
+      (title: l.settingsAbout, description: l.settingsDescAbout, children: const [TvAboutSettings()]),
     ];
     assert(sections.length == _sectionCount && settingsSectionIcons.length == _sectionCount);
     if (_firstFocus == null) {
@@ -608,8 +619,6 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
   }
 }
 
-/// Asks in a side panel before something that cannot be undone; Cancel has
-/// the focus.
 /// What OK on the connected Trakt row leads to.
 enum _TraktChoice { sync, disconnect }
 
@@ -653,7 +662,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     final choice = await showTvSidePanel<_TraktChoice>(
       context,
       width: 400,
-      builder: (panelContext) => _TvPanelBody(
+      builder: (panelContext) => TvPanelBody(
         title: 'Trakt',
         body: l.connectedAs(username),
         rows: [
@@ -696,7 +705,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     required String confirm,
     required Future<void> Function() action,
   }) async {
-    if (!await _confirmTv(context, title: title, body: body, confirm: confirm)) return;
+    if (!await confirmTv(context, title: title, body: body, confirm: confirm)) return;
     try {
       await action();
     } catch (_) {
@@ -720,7 +729,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
       children: [
         TvPanelRow(
           title: 'Trakt',
-          height: _rowHeight,
+          height: tvSettingsRowHeight,
           icon: traktConnected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
           subtitle: Text(
             switch (trakt) {
@@ -739,7 +748,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
         const SizedBox(height: 8),
         TvPanelRow(
           title: 'OpenSubtitles.com',
-          height: _rowHeight,
+          height: tvSettingsRowHeight,
           icon: osSignedIn ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
           subtitle: Text(
             switch (os) {
@@ -765,83 +774,6 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
       ],
     );
   }
-}
-
-/// A side panel's title, text and rows (10 px apart).
-class _TvPanelBody extends StatelessWidget {
-  const _TvPanelBody({required this.title, required this.body, required this.rows});
-
-  final String title;
-  final String body;
-  final List<Widget> rows;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        title,
-        style: const TextStyle(
-          color: PhoenixColors.textPrimary,
-          fontSize: PhoenixType.heading,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      const SizedBox(height: 10),
-      Text(
-        body,
-        style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
-      ),
-      const SizedBox(height: 22),
-      for (final (i, row) in rows.indexed) ...[if (i > 0) const SizedBox(height: 10), row],
-    ],
-  );
-}
-
-Future<bool> _confirmTv(
-  BuildContext context, {
-  required String title,
-  required String body,
-  required String confirm,
-}) async {
-  final l = context.l10n;
-  final ok = await showTvSidePanel<bool>(
-    context,
-    width: 400,
-    builder: (panelContext) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: PhoenixColors.textPrimary,
-            fontSize: PhoenixType.heading,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          body,
-          style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
-        ),
-        const SizedBox(height: 22),
-        TvPanelRow(
-          title: l.cancel,
-          icon: Icons.close_rounded,
-          autofocus: true,
-          onPressed: () => Navigator.of(panelContext).pop(false),
-        ),
-        const SizedBox(height: 10),
-        TvPanelRow(
-          title: confirm,
-          icon: Icons.delete_outline_rounded,
-          iconColor: PhoenixColors.badRed,
-          onPressed: () => Navigator.of(panelContext).pop(true),
-        ),
-      ],
-    ),
-  );
-  return ok ?? false;
 }
 
 /// One section in the TV Settings list. Focusing it shows the section.
@@ -945,197 +877,6 @@ class _NavItemState extends State<_NavItem> {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Height of a TV Settings row.
-const double _rowHeight = 62;
-
-/// A TV Settings switch: OK flips it.
-class TvToggleRow extends StatelessWidget {
-  const TvToggleRow({super.key, required this.title, required this.value, required this.onChanged, this.subtitle});
-
-  final String title;
-  final String? subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    toggled: value,
-    child: TvPanelRow(
-      height: _rowHeight,
-      title: title,
-      subtitle: subtitle == null ? null : Text(subtitle!),
-      trailing: (focused) => _TvSwitch(value: value, focused: focused),
-      onPressed: () => onChanged(!value),
-    ),
-  );
-}
-
-/// A TV Settings choice: shows the current value; OK lists the choices in a
-/// side panel with the current one focused and ticked.
-class TvChoiceRow<T> extends StatelessWidget {
-  const TvChoiceRow({
-    super.key,
-    required this.title,
-    required this.value,
-    required this.options,
-    required this.label,
-    required this.onChanged,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final T value;
-  final List<T> options;
-  final String Function(T) label;
-  final ValueChanged<T> onChanged;
-
-  Future<void> _pick(BuildContext context) async {
-    final picked = await showTvSidePanel<T>(
-      context,
-      width: 380,
-      builder: (panelContext) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: PhoenixColors.textPrimary,
-              fontSize: PhoenixType.heading,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 18),
-          Expanded(
-            child: SingleChildScrollView(
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, o) in options.indexed) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    TvPanelRow(
-                      title: label(o),
-                      autofocus: o == value,
-                      trailing: o == value
-                          ? (focused) => Icon(
-                              Icons.check_rounded,
-                              size: 20,
-                              color: focused ? PhoenixColors.ctaPrimaryOn : PhoenixColors.accent,
-                            )
-                          : null,
-                      onPressed: () => Navigator.of(panelContext).pop(o),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (picked != null && picked != value) onChanged(picked as T);
-  }
-
-  @override
-  Widget build(BuildContext context) => TvPanelRow(
-    height: _rowHeight,
-    title: title,
-    subtitle: subtitle == null ? null : Text(subtitle!),
-    trailing: (focused) => _Value(text: label(value), focused: focused),
-    onPressed: () => unawaited(_pick(context)),
-  );
-}
-
-/// A TV Settings action (clear the cache): OK runs it.
-class TvActionRow extends StatelessWidget {
-  const TvActionRow({super.key, required this.title, required this.onPressed, this.subtitle, this.icon});
-
-  final String title;
-  final String? subtitle;
-  final IconData? icon;
-
-  /// Null while the action runs.
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => TvPanelRow(
-    height: _rowHeight,
-    title: title,
-    icon: icon,
-    iconColor: PhoenixColors.badRed,
-    subtitle: subtitle == null ? null : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
-    onPressed: onPressed,
-  );
-}
-
-class _Value extends StatelessWidget {
-  const _Value({required this.text, required this.focused});
-
-  final String text;
-  final bool focused;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = focused ? TvColors.textOnLight : PhoenixColors.textSecondary;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 200),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: PhoenixType.body, fontWeight: FontWeight.w500),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Icon(Icons.chevron_right_rounded, size: 20, color: color),
-        ],
-      ),
-    );
-  }
-}
-
-/// The on/off pill of a [TvToggleRow].
-class _TvSwitch extends StatelessWidget {
-  const _TvSwitch({required this.value, required this.focused});
-
-  final bool value;
-  final bool focused;
-
-  @override
-  Widget build(BuildContext context) {
-    final track = value
-        ? PhoenixColors.accent
-        : focused
-        ? TvColors.switchOffOnLight
-        : TvColors.switchOff;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      width: 36,
-      height: 20,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(PhoenixRadius.pill)),
-      child: AnimatedAlign(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          width: 16,
-          height: 16,
-          decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
         ),
       ),
     );

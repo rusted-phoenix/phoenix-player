@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
@@ -240,17 +243,44 @@ class _TvChipState extends State<TvChip> {
             duration: const Duration(milliseconds: 120),
             height: 28,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
             decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(PhoenixRadius.pill)),
-            child: Text(
-              widget.label,
-              style: TextStyle(color: fg, fontSize: PhoenixType.body, fontWeight: FontWeight.w600),
+            // As wide as its label: the container's own alignment would fill
+            // the whole line of a Wrap.
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                widget.label,
+                style: TextStyle(color: fg, fontSize: PhoenixType.body, fontWeight: FontWeight.w600),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Cuts a scrolling list off at its top and bottom edge only, so rows never
+/// run into the title above or the key hints below, while a focused row may
+/// still grow and cast its shadow past the sides. The list itself must not
+/// clip ([Clip.none]).
+class TvListClip extends StatelessWidget {
+  const TvListClip({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(clipper: const _TopBottomClipper(), child: child);
+}
+
+class _TopBottomClipper extends CustomClipper<Rect> {
+  const _TopBottomClipper();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(-TvMetrics.safeRight, 0, size.width + TvMetrics.safeRight, size.height);
+
+  @override
+  bool shouldReclip(_TopBottomClipper old) => false;
 }
 
 /// One "key → what it does" hint, e.g. `[OK] Play`.
@@ -303,7 +333,7 @@ class TvKeyHints extends StatelessWidget {
 
 /// Scrolls the page so this section is in view whenever the remote's focus
 /// enters it: [top] sections go to the very top, others are brought up until
-/// their bottom edge is on screen.
+/// their bottom edge is above the screen's safe margin.
 class TvSection extends StatelessWidget {
   const TvSection({super.key, required this.child, this.top = false});
 
@@ -322,13 +352,12 @@ class TvSection extends StatelessWidget {
         if (top) {
           position.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
         } else {
-          Scrollable.ensureVisible(
-            context,
-            alignment: 1,
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-          );
+          final box = context.findRenderObject();
+          if (box == null) return;
+          final end = RenderAbstractViewport.of(box).getOffsetToReveal(box, 1).offset + TvMetrics.safeBottom;
+          final target = end.clamp(position.minScrollExtent, position.maxScrollExtent);
+          if (target <= position.pixels) return;
+          position.animateTo(target, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
         }
       },
       child: child,
@@ -549,6 +578,16 @@ class TvCardFrame extends StatelessWidget {
   }
 }
 
+/// Scrolls [controller] by [by] pixels, as far as it goes: how the remote
+/// reads on where there is no further control to move to.
+void tvScrollBy(ScrollController controller, double by) {
+  if (!controller.hasClients) return;
+  final position = controller.position;
+  final to = (position.pixels + by).clamp(position.minScrollExtent, position.maxScrollExtent);
+  if (to == position.pixels) return;
+  unawaited(controller.animateTo(to, duration: const Duration(milliseconds: 200), curve: Curves.easeOutCubic));
+}
+
 /// Opens [builder] in a panel that slides in from the right edge over the
 /// dimmed page. Back closes it.
 Future<T?> showTvSidePanel<T>(BuildContext context, {required WidgetBuilder builder, double width = 430}) {
@@ -639,6 +678,7 @@ class TvPanelRow extends StatefulWidget {
     this.trailing,
     this.onLongPress,
     this.autofocus = false,
+    this.focusNode,
     this.height = 46,
   });
 
@@ -653,6 +693,7 @@ class TvPanelRow extends StatefulWidget {
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final bool autofocus;
+  final FocusNode? focusNode;
   final double height;
 
   @override
@@ -674,6 +715,7 @@ class _TvPanelRowState extends State<TvPanelRow> {
         child: TvFocusable(
           ring: false,
           autofocus: widget.autofocus,
+          focusNode: widget.focusNode,
           onActivate: widget.onPressed,
           onLongActivate: widget.onLongPress,
           onFocusChange: (f) => setState(() => _focused = f),

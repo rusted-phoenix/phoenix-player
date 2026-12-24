@@ -7,7 +7,7 @@ import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/features/diagnostics/presentation/error_log_panel.dart';
 import 'package:phoenix/features/diagnostics/presentation/error_notice_host.dart';
 import 'package:phoenix/features/diagnostics/presentation/phoenix_error_text.dart';
-import 'package:phoenix/features/sources/presentation/sources_section.dart' show addonErrorText;
+import 'package:phoenix/features/sources/application/addons.dart' show addonErrorText;
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/frb_generated.dart';

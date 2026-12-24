@@ -12,27 +12,8 @@ import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
+import '../application/addons.dart';
 import 'metadata_source_panel.dart';
-
-/// An addon error as shown in Sources: a 404 means the address has no
-/// Stremio manifest (only here; elsewhere a 404 is just a 404).
-String addonErrorText(String reason) =>
-    reason.contains('404 Not Found') ? currentL10n.errorNoManifest : reason;
-
-enum _SourceKind {
-  stremio,
-  subtitle;
-
-  String label(AppLocalizations l) => switch (this) {
-        stremio => l.sourceKindStremio,
-        subtitle => l.sourceKindSubtitles,
-      };
-
-  String hint(AppLocalizations l) => switch (this) {
-        stremio => l.sourceKindStremioHint('https://addon.example/manifest.json', 'stremio://…'),
-        subtitle => 'https://subtitles-addon.example/manifest.json',
-      };
-}
 
 /// Settings → Sources & Addons: user-configured Stremio stream/subtitle
 /// addons, JSON config import/export and the metadata source. Applies live with zero restart.
@@ -45,7 +26,7 @@ class SourcesSettingsSection extends ConsumerStatefulWidget {
 
 class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection> {
   final _urlCtrl = TextEditingController();
-  _SourceKind _kind = _SourceKind.stremio;
+  AddonKind _kind = AddonKind.stremio;
   bool _busy = false;
   String? _notice;
   bool _noticeIsError = false;
@@ -65,54 +46,20 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _addSource() async {
-    final l = context.l10n;
-    final raw = _urlCtrl.text.trim();
-    if (raw.isEmpty) {
-      _setNotice(l.enterProviderUrl, error: true);
-      return;
-    }
-    final notifier = ref.read(settingsProvider.notifier);
     setState(() {
       _busy = true;
       _notice = null;
-      _noticeIsError = false;
     });
-    try {
-      switch (_kind) {
-        case _SourceKind.stremio:
-          final info = await sources_api.inspectStremioAddon(url: raw);
-          final roles = <String>[];
-          if (info.hasStream) {
-            notifier.addStreamAddon(info.baseUrl);
-            roles.add(l.addonRoleStream);
-          }
-          if (info.hasSubtitles) {
-            notifier.addSubtitleAddon(info.baseUrl);
-            roles.add(l.addonRoleSubtitles);
-          }
-          if (info.hasCatalog && !info.hasStream && !info.hasSubtitles) {
-            // The catalog is chosen under Metadata source now.
-            _setNotice(l.catalogAddonNotUsed, error: true);
-            return;
-          }
-          if (roles.isEmpty) {
-            // Fallback: manifest didn't declare standard resources; still add as stream addon.
-            notifier.addStreamAddon(info.baseUrl);
-            roles.add(l.addonRoleStream);
-          }
-          _urlCtrl.clear();
-          _setNotice(l.addedAddon(info.name, roles.join(', ')));
-        case _SourceKind.subtitle:
-          final norm = sources_api.normalizeCustomSourceUrl(kind: 'subtitle', url: raw);
-          notifier.addSubtitleAddon(norm);
-          _urlCtrl.clear();
-          _setNotice(l.addedSubtitleAddon);
-      }
-    } catch (e) {
-      _setNotice(reportError(_kind == _SourceKind.stremio ? 'sources.manifest' : 'sources.validate', e, describe: addonErrorText, notify: false), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final result = await addAddon(
+      ref.read(settingsProvider.notifier),
+      context.l10n,
+      kind: _kind,
+      address: _urlCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result.added) _urlCtrl.clear();
+    _setNotice(result.message, error: !result.added);
   }
 
   Future<void> _exportJson() async {
@@ -233,10 +180,10 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 520;
-                  final kindPicker = PhoenixMenuButton<_SourceKind>(
+                  final kindPicker = PhoenixMenuButton<AddonKind>(
                     selected: _kind,
                     onSelected: (v) => setState(() => _kind = v),
-                    items: [for (final k in _SourceKind.values) PhoenixMenuItem(value: k, label: k.label(context.l10n))],
+                    items: [for (final k in AddonKind.values) PhoenixMenuItem(value: k, label: k.label(context.l10n))],
                     child: Container(
                       height: PhoenixMetrics.controlHeight,
                       padding: const EdgeInsets.only(left: 12, right: 8),

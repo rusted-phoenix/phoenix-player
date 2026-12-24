@@ -11,7 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../src/rust/api/recommendations.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
-import 'tv_settings_screen.dart' show TvActionRow, TvChoiceRow;
+import 'tv_settings_rows.dart';
 import 'tv_theme.dart';
 import 'tv_widgets.dart';
 
@@ -230,6 +230,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
         TvActionRow(
           title: l.recRestoreDefaults,
           icon: Icons.restart_alt_rounded,
+          destructive: true,
           onPressed: enabled ? () => unawaited(_confirmRestore(draft, info.defaults, editor)) : null,
         ),
         const SizedBox(height: 16),

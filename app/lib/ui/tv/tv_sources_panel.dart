@@ -48,6 +48,8 @@ Future<void> showTvSourcesPanel(
 }) {
   return showTvSidePanel<void>(
     context,
+    // Room for every quality in one line.
+    width: 480,
     builder: (panelContext) => _TvSourcesPanel(
       data: data,
       onPlay: (s) {
@@ -124,19 +126,21 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
             Expanded(
               child: visible.isEmpty
                   ? _Empty(loading: d.loading, status: d.status)
-                  : ListView.separated(
-                      clipBehavior: Clip.none,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      itemCount: visible.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) => _SourceRow(
-                        source: visible[i],
-                        autofocus: i == (focusIndex < 0 ? 0 : focusIndex),
-                        progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
-                        cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
-                        tooBig: !fits(visible[i]),
-                        cantDecode: !decodes(visible[i]),
-                        onPlay: () => widget.onPlay(visible[i]),
+                  : TvListClip(
+                      child: ListView.separated(
+                        clipBehavior: Clip.none,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, i) => _SourceRow(
+                          source: visible[i],
+                          autofocus: i == (focusIndex < 0 ? 0 : focusIndex),
+                          progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
+                          cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
+                          tooBig: !fits(visible[i]),
+                          cantDecode: !decodes(visible[i]),
+                          onPlay: () => widget.onPlay(visible[i]),
+                        ),
                       ),
                     ),
             ),

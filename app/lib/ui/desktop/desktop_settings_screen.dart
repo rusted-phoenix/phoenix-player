@@ -1080,11 +1080,11 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
 }
 
 /// Public home of the project (releases, source, issues).
-const _projectUrl = 'https://github.com/rusted-phoenix/phoenix-player';
+const projectUrl = 'https://github.com/rusted-phoenix/phoenix-player';
 
 /// The open-source projects and services the app is built on, with what each
 /// one does for it. Names stay untranslated.
-List<(String, String)> _credits(AppLocalizations l) => [
+List<(String, String)> aboutCredits(AppLocalizations l) => [
       ('mpv & FFmpeg', l.aboutCreditPlayback),
       ('librqbit', l.aboutCreditStreaming),
       ('Flutter', l.aboutCreditInterface),
@@ -1160,7 +1160,7 @@ class SettingsAboutPane extends ConsumerWidget {
                 runSpacing: 10,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => unawaited(openExternalLink(_projectUrl)),
+                    onPressed: () => unawaited(openExternalLink(projectUrl)),
                     icon: const Icon(Icons.open_in_new_rounded, size: 15),
                     label: Text(l.aboutProjectPage),
                     style: phoenixOutlinedButtonStyle(),
@@ -1191,7 +1191,7 @@ class SettingsAboutPane extends ConsumerWidget {
         _GroupHeader(title: l.aboutCreditsTitle),
         _SettingsContainer(
           children: [
-            for (final (i, (name, role)) in _credits(l).indexed) ...[
+            for (final (i, (name, role)) in aboutCredits(l).indexed) ...[
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
@@ -1218,7 +1218,7 @@ class SettingsAboutPane extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
-        const _TmdbAttribution(),
+        const TmdbAttribution(),
         const SizedBox(height: 14),
         Text(
           '${l.aboutLicense}\n${l.aboutCopyright('2026')}',
@@ -1230,8 +1230,8 @@ class SettingsAboutPane extends ConsumerWidget {
 }
 
 /// TMDB's required attribution: their logo and notice (Settings → About).
-class _TmdbAttribution extends StatelessWidget {
-  const _TmdbAttribution();
+class TmdbAttribution extends StatelessWidget {
+  const TmdbAttribution({super.key});
 
   @override
   Widget build(BuildContext context) {

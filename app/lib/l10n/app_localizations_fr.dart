@@ -1370,6 +1370,18 @@ class AppLocalizationsFr extends AppLocalizations {
       'Aucun addon de flux pour l’instant. Ajoutez l’URL d’un addon ou importez une configuration JSON ci-dessous.';
 
   @override
+  String get tvAddAddon => 'Ajouter un addon';
+
+  @override
+  String get tvNoAddons => 'Aucun addon de flux pour l’instant.';
+
+  @override
+  String get tvRemoveAddonTitle => 'Retirer cet addon ?';
+
+  @override
+  String get tvOwnTokenTitle => 'Votre jeton TMDB';
+
+  @override
   String get streamAddons => 'Addons de flux';
 
   @override

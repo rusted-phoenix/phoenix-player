@@ -21,6 +21,35 @@ String metadataSourceLabel(AppLocalizations l, MetadataSourceChoice c) => switch
       MetadataSourceChoice.cinemeta => l.metadataSourceCinemeta,
     };
 
+/// Why the chosen metadata source isn't the one in use; null when it is.
+String? metadataSourceProblem(WidgetRef ref, AppLocalizations l) {
+  final choice = ref.watch(settingsProvider.select((s) => s.metadataSource));
+  final builtIn = ref.watch(tmdbBuiltInProvider);
+  final hasOwnToken = ref.watch(ownTmdbTokenProvider);
+  final rejected = ref.watch(metadataSourceProvider)?.tmdbRejected ?? false;
+  return switch (choice) {
+    MetadataSourceChoice.tmdb when !builtIn => l.metadataSourceTmdbMissing,
+    MetadataSourceChoice.tmdbOwnToken when !hasOwnToken => l.tmdbOwnTokenMissing,
+    MetadataSourceChoice.tmdb || MetadataSourceChoice.tmdbOwnToken when rejected => l.metadataSourceRejected,
+    _ => null,
+  };
+}
+
+/// Checks the user's own TMDB token and saves it unless TMDB refuses it.
+Future<({String message, bool saved})> saveOwnTmdbToken(WidgetRef ref, AppLocalizations l, String token) async {
+  final raw = token.trim();
+  if (raw.isEmpty) return (message: l.tmdbOwnTokenEmpty, saved: false);
+  try {
+    return switch (await ref.read(ownTmdbTokenProvider.notifier).save(raw)) {
+      catalog.TmdbTokenCheck.accepted => (message: l.tmdbOwnTokenAccepted, saved: true),
+      catalog.TmdbTokenCheck.unchecked => (message: l.tmdbOwnTokenUnchecked, saved: true),
+      catalog.TmdbTokenCheck.rejected => (message: l.tmdbOwnTokenRejected, saved: false),
+    };
+  } catch (e) {
+    return (message: reportError('catalog.tmdb', e, notify: false), saved: false);
+  }
+}
+
 /// Settings → Sources & addons: where titles, posters and ratings come from
 /// (TMDB with the built-in token, TMDB with the user's own token, or
 /// Cinemeta), and the user's own token.
@@ -52,33 +81,15 @@ class _MetadataSourcePanelState extends ConsumerState<MetadataSourcePanel> {
   }
 
   Future<void> _saveToken() async {
-    final l = context.l10n;
-    final raw = _tokenCtrl.text.trim();
-    if (raw.isEmpty) {
-      _setNotice(l.tmdbOwnTokenEmpty, error: true);
-      return;
-    }
     setState(() {
       _busy = true;
       _notice = null;
     });
-    try {
-      final result = await ref.read(ownTmdbTokenProvider.notifier).save(raw);
-      switch (result) {
-        case catalog.TmdbTokenCheck.accepted:
-          _tokenCtrl.clear();
-          _setNotice(l.tmdbOwnTokenAccepted);
-        case catalog.TmdbTokenCheck.unchecked:
-          _tokenCtrl.clear();
-          _setNotice(l.tmdbOwnTokenUnchecked);
-        case catalog.TmdbTokenCheck.rejected:
-          _setNotice(l.tmdbOwnTokenRejected, error: true);
-      }
-    } catch (e) {
-      _setNotice(reportError('catalog.tmdb', e, notify: false), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final result = await saveOwnTmdbToken(ref, context.l10n, _tokenCtrl.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result.saved) _tokenCtrl.clear();
+    _setNotice(result.message, error: !result.saved);
   }
 
   Future<void> _removeToken() async {
@@ -94,18 +105,8 @@ class _MetadataSourcePanelState extends ConsumerState<MetadataSourcePanel> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final choice = ref.watch(settingsProvider.select((s) => s.metadataSource));
-    final builtIn = ref.watch(tmdbBuiltInProvider);
     final hasOwnToken = ref.watch(ownTmdbTokenProvider);
-    final rejected = ref.watch(metadataSourceProvider)?.tmdbRejected ?? false;
-
-    // Why the chosen source isn't the one in use, if it isn't.
-    final String? status = switch (choice) {
-      MetadataSourceChoice.tmdb when !builtIn => l.metadataSourceTmdbMissing,
-      MetadataSourceChoice.tmdbOwnToken when !hasOwnToken => l.tmdbOwnTokenMissing,
-      MetadataSourceChoice.tmdb || MetadataSourceChoice.tmdbOwnToken when rejected =>
-        l.metadataSourceRejected,
-      _ => null,
-    };
+    final status = metadataSourceProblem(ref, l);
 
     final picker = PhoenixMenuButton<MetadataSourceChoice>(
       selected: choice,
