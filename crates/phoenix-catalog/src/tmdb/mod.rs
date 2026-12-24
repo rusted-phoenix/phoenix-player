@@ -95,6 +95,12 @@ fn catalog_error(e: TmdbError) -> CatalogError {
     }
 }
 
+/// Whether a request failed so that asking again can help. What TMDB doesn't
+/// have is an answer too.
+fn failed<T>(answer: &Result<T, CatalogError>) -> bool {
+    answer.as_ref().is_err_and(|e| !e.is_missing_title())
+}
+
 /// The TMDB metadata provider.
 pub(crate) struct TmdbProvider {
     /// The optional audience source is enabled only for controlled retrieval replays.
@@ -300,13 +306,21 @@ impl TmdbProvider {
 
     /// The TMDB ids of the `seen` titles, as far as known without a lookup.
     fn seen_ids(&self, kind: Kind, seen: &HashSet<String>) -> HashSet<u64> {
+        self.seen_titles(kind, seen).into_keys().collect()
+    }
+
+    /// The same with the IMDb id of each.
+    fn seen_titles(&self, kind: Kind, seen: &HashSet<String>) -> HashMap<u64, String> {
         let (Ok(ids), Ok(library)) = (self.ids.lock(), self.library_ids.lock()) else {
-            return HashSet::new();
+            return HashMap::new();
         };
         seen.iter()
-            .filter_map(|imdb| match ids.get(imdb) {
-                Some((k, id)) => (*k == kind).then_some(*id),
-                None => library.get(&(kind, imdb.clone())).copied(),
+            .filter_map(|imdb| {
+                let id = match ids.get(imdb) {
+                    Some((k, id)) => (*k == kind).then_some(*id),
+                    None => library.get(&(kind, imdb.clone())).copied(),
+                };
+                Some((id?, imdb.clone()))
             })
             .collect()
     }
@@ -429,7 +443,8 @@ impl TmdbProvider {
 
     /// Details for many `(kind, id)` (at most [`CONCURRENCY`] in flight), in
     /// order; failures are dropped. With a `deadline`, returns what finished
-    /// by then and whether everything did.
+    /// by then. Also tells whether every title answered: one TMDB doesn't have
+    /// did, a failed or unfinished request may bring it the next time.
     pub(crate) async fn hydrate(
         self: &Arc<Self>,
         items: &[(Kind, u64)],
@@ -459,8 +474,11 @@ impl TmdbProvider {
                 },
                 None => set.join_next().await,
             };
-            if let Some(Ok((idx, Ok(d)))) = joined {
-                done.push((idx, d));
+            match joined {
+                Some(Ok((idx, Ok(d)))) => done.push((idx, d)),
+                Some(Ok((_, answer))) => complete &= !failed(&answer),
+                Some(Err(_)) => complete = false,
+                None => {}
             }
         }
         done.sort_unstable_by_key(|(i, _)| *i);
@@ -612,6 +630,8 @@ pub(crate) mod test_server {
         pub auth: Mutex<Vec<String>>,
         /// Answers paths with this prefix only after the wait.
         pub slow: Option<(String, std::time::Duration)>,
+        /// Paths that match answer with an error for now.
+        pub broken: Mutex<Option<String>>,
     }
 
     /// Starts the server; returns its base URL (`http://127.0.0.1:port/3`).
@@ -644,6 +664,7 @@ pub(crate) mod test_server {
                         Some(pieces) => pieces.split(' ').all(|piece| path.contains(piece)),
                         None => path.starts_with(p),
                     };
+                    let broken = canned.broken.lock().unwrap().clone();
                     let (status, body) = canned
                         .routes
                         .iter()
@@ -653,6 +674,10 @@ pub(crate) mod test_server {
                             (404, r#"{"status_code":34,"success":false}"#.to_owned()),
                             |(_, s, b)| (*s, b.clone()),
                         );
+                    let (status, body) = match broken {
+                        Some(p) if matches(&p) => (500, String::new()),
+                        _ => (status, body),
+                    };
                     if let Some((_, wait)) = canned.slow.as_ref().filter(|(p, _)| matches(p)) {
                         tokio::time::sleep(*wait).await;
                     }
@@ -1134,6 +1159,181 @@ mod tests {
             .unwrap();
         let ids: Vec<&str> = picks.iter().map(|m| m.imdb_id.as_str()).collect();
         assert_eq!(ids.first(), Some(&"tt0000002"), "{ids:?}");
+    }
+
+    /// More like this for movie 1, without the `watched` ones, by number.
+    async fn more_like_1(p: &Arc<TmdbProvider>, watched: &[u64]) -> Result<Vec<u64>, CatalogError> {
+        let exclude: HashSet<String> = watched.iter().map(|id| format!("tt{id:07}")).collect();
+        let preferences = crate::SimilarPreferences::default();
+        let picks: Vec<Movie> = p
+            .similar(
+                ContentKind::Movie,
+                "tt0000001",
+                &exclude,
+                10,
+                Some(&preferences),
+                &p.movie_pools,
+            )
+            .await?;
+        let mut ids: Vec<u64> = picks.iter().filter_map(|m| m.tmdb_id).collect();
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
+    /// Paths asked for since the last call.
+    fn asked_since(canned: &Canned) -> Vec<String> {
+        std::mem::take(&mut *canned.asked.lock().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_title_no_longer_watched_comes_back_to_more_like_this() {
+        let (p, canned) = stage_actor().await;
+        // Known from the library before the page is opened.
+        p.details(Kind::Movie, 2).await.unwrap();
+        assert_eq!(more_like_1(&p, &[2]).await.unwrap(), [3, 4, 5]);
+        asked_since(&canned);
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3, 4, 5]);
+        // Marking more as watched only ranks again, and so does taking back
+        // what was known when the pool was built.
+        let key = "tmdb|Movie|tt0000001";
+        let pool = p.movie_pools.get(key).unwrap();
+        for watched in [&[3, 4][..], &[2], &[3], &[]] {
+            let left: Vec<u64> = (2..6).filter(|id| !watched.contains(id)).collect();
+            assert_eq!(more_like_1(&p, watched).await.unwrap(), left);
+        }
+        assert!(Arc::ptr_eq(&pool, &p.movie_pools.get(key).unwrap()));
+        // Everything needed was there already.
+        assert_eq!(asked_since(&canned), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn with_everything_watched_more_like_this_is_empty_not_a_failure() {
+        let (p, _) = stage_actor().await;
+        for id in 2..6 {
+            p.details(Kind::Movie, id).await.unwrap();
+        }
+        assert_eq!(more_like_1(&p, &[2, 3, 4, 5]).await.unwrap(), [0; 0]);
+        assert_eq!(more_like_1(&p, &[2, 3, 5]).await.unwrap(), [4]);
+    }
+
+    /// Movie 1 has two subjects, each brings one title (2 and 3).
+    async fn two_subjects() -> (Arc<TmdbProvider>, Arc<Canned>) {
+        let stage = [(10, "stage play"), (20, "aging actor")];
+        let movies = [
+            tagged(1, 9000, &[18], &stage),
+            tagged(2, 300, &[18], &stage[..1]),
+            tagged(3, 300, &[18], &stage[1..]),
+        ];
+        let empty = r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#;
+        provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &movies[0]),
+            ("/3/movie/2?", 200, &movies[1]),
+            ("/3/movie/3?", 200, &movies[2]),
+            (
+                "~/3/discover/movie with_keywords=10",
+                200,
+                &listed(90, &[(2, 300, 18)]),
+            ),
+            (
+                "~/3/discover/movie with_keywords=20",
+                200,
+                &listed(90, &[(3, 300, 18)]),
+            ),
+            ("/3/discover/movie", 200, empty),
+            ("/3/search/", 200, empty),
+        ])
+        .await
+    }
+
+    #[tokio::test]
+    async fn what_failed_is_asked_for_again_soon_and_only_that() {
+        for (broken, found, again) in [
+            // One keyword's list, or one title's details.
+            (
+                "~with_keywords=20",
+                &[2][..],
+                &["with_keywords=20", "/movie/3?"][..],
+            ),
+            ("/3/movie/3?", &[2], &["/movie/3?"]),
+            // A list that would have been empty anyway may have had titles.
+            ("/3/search/", &[2, 3], &["/3/search/"]),
+        ] {
+            let (p, canned) = two_subjects().await;
+            *canned.broken.lock().unwrap() = Some(broken.to_owned());
+            // What did arrive is shown, and kept for a moment.
+            assert_eq!(more_like_1(&p, &[]).await.unwrap(), found, "{broken}");
+            *canned.broken.lock().unwrap() = None;
+            asked_since(&canned);
+            assert_eq!(more_like_1(&p, &[]).await.unwrap(), found, "{broken}");
+            assert_eq!(asked_since(&canned), Vec::<String>::new(), "{broken}");
+
+            p.movie_pools.age(crate::cinemeta::PARTIAL_TTL);
+            assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3], "{broken}");
+            let asked = asked_since(&canned);
+            assert_eq!(asked.len(), again.len(), "{broken}: {asked:?}");
+            for path in again {
+                assert!(asked.iter().any(|a| a.contains(path)), "{asked:?}");
+            }
+            // Now it is complete and stays.
+            p.movie_pools.age(crate::cinemeta::PARTIAL_TTL);
+            assert_eq!(more_like_1(&p, &[]).await.unwrap(), [2, 3], "{broken}");
+            assert_eq!(asked_since(&canned), Vec::<String>::new(), "{broken}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_title_tmdb_no_longer_has_is_no_failure() {
+        let (p, canned) = two_subjects().await;
+        // Listed, but its page is gone (404).
+        let gone = Canned {
+            routes: canned
+                .routes
+                .iter()
+                .filter(|(path, _, _)| path != "/3/movie/3?")
+                .cloned()
+                .collect(),
+            ..Canned::default()
+        };
+        let gone = Arc::new(gone);
+        let base = test_server::start(Arc::clone(&gone)).await;
+        let token = TmdbToken::new("eyJtest-token").unwrap();
+        let p2 = TmdbProvider::with_base(token, reqwest::Client::new(), None, &base);
+        let p2 = Arc::new(p2);
+        drop(p);
+        assert_eq!(more_like_1(&p2, &[]).await.unwrap(), [2]);
+        asked_since(&gone);
+        p2.movie_pools.age(crate::cinemeta::PARTIAL_TTL);
+        assert_eq!(more_like_1(&p2, &[]).await.unwrap(), [2]);
+        assert_eq!(asked_since(&gone), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_title_like_no_other_has_an_empty_row_but_a_failed_search_an_error() {
+        let empty = r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#;
+        let seed = tagged(1, 9000, &[18], &[(10, "stage play")]);
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt0000001",
+                200,
+                r#"{"movie_results":[{"id":1}],"tv_results":[]}"#,
+            ),
+            ("/3/movie/1?", 200, &seed),
+            ("/3/", 200, empty),
+        ])
+        .await;
+        *canned.broken.lock().unwrap() = Some("~with_keywords=".into());
+        assert!(more_like_1(&p, &[]).await.is_err());
+        *canned.broken.lock().unwrap() = None;
+        // An error isn't kept.
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [0; 0]);
+        asked_since(&canned);
+        assert_eq!(more_like_1(&p, &[]).await.unwrap(), [0; 0]);
+        assert_eq!(asked_since(&canned), Vec::<String>::new());
     }
 
     #[tokio::test]

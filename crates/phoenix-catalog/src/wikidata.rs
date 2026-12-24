@@ -637,6 +637,12 @@ impl FacetStore {
         self.save();
     }
 
+    /// Test helper: Wikidata has nothing about `imdb_id`.
+    #[cfg(test)]
+    pub(crate) fn remember_nothing_for_test(self: &Arc<Self>, imdb_id: &str) {
+        self.remember(&[imdb_id.to_owned()], &HashMap::new());
+    }
+
     /// Test helper: `imdb_id` has the genre `qid`.
     #[cfg(test)]
     pub(crate) fn remember_for_test(self: &Arc<Self>, imdb_id: &str, qid: &str) {

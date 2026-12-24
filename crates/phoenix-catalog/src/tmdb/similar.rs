@@ -5,7 +5,7 @@
 
 use super::keywords::{self, SeedKeywords};
 use super::map::{self, FromDetails};
-use super::{Details, LIST_TTL, TmdbProvider, kind_of};
+use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
 use crate::cinemeta::{PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_pool};
 use crate::plot::{Plot, PlotIndex};
 use crate::similar::{
@@ -154,6 +154,20 @@ struct Hits {
     /// The keyword searched for and how many known titles have it.
     keyword: Option<(u64, u32)>,
     rows: Vec<ListItem>,
+    /// The request failed, so there may have been more.
+    failed: bool,
+}
+
+impl Hits {
+    /// The rows of a search, none if it failed.
+    fn of(flag: u8, rows: Result<Vec<ListItem>, CatalogError>) -> Self {
+        Self {
+            flag,
+            failed: failed(&rows),
+            rows: rows.unwrap_or_default(),
+            keyword: None,
+        }
+    }
 }
 
 /// A candidate row with the sources that found it.
@@ -511,10 +525,10 @@ impl TmdbProvider {
         while titles.len() < wanted && !next.is_empty() {
             let (ids, rest) = next.split_at(next.len().min(wanted - titles.len()));
             next = rest;
-            let (details, complete) = self.hydrate(ids, Some(deadline)).await;
+            let (details, _) = self.hydrate(ids, Some(deadline)).await;
             let found = details.iter().filter_map(map::profiled);
             titles.extend(found.filter(|p| !seen.contains(&p.profile.imdb_id)));
-            if !complete {
+            if tokio::time::Instant::now() >= deadline {
                 break;
             }
         }
@@ -589,33 +603,40 @@ impl TmdbProvider {
     ) -> Result<Vec<T>, CatalogError> {
         let local_only = preferences.is_none();
         let key = format!("tmdb|{kind:?}|{}", imdb.trim());
-        let pool = match pools.get(&key) {
-            Some(p) => p,
-            None => {
-                let (pool, complete) = self
-                    .build_pool::<T>(kind, imdb.trim(), exclude, local_only)
-                    .await?;
-                let pool = Arc::new(pool);
-                // Every film shares its genre with some other, so nothing at
-                // all means TMDB didn't answer.
-                if !local_only && pool.entries.is_empty() {
+        let cached = pools.get(&key);
+        // Titles that were left out as watched and no longer are would be
+        // missing. Most of what a new pool needs is still there.
+        let usable = cached.as_ref().filter(|p| p.left_out.is_subset(exclude));
+        let pool = if let Some(pool) = usable {
+            Arc::clone(pool)
+        } else {
+            let built = self
+                .build_pool::<T>(kind, imdb.trim(), exclude, local_only)
+                .await;
+            match (built, cached) {
+                // Nothing at all after a failure is no empty row.
+                (Ok((pool, false)), None) if !local_only && pool.entries.is_empty() => {
                     return Err(CatalogError::Upstream("no similar title arrived".into()));
                 }
-                if !local_only {
-                    pools.put(
-                        key,
-                        Arc::clone(&pool),
-                        if complete { POOL_TTL } else { PARTIAL_TTL },
-                    );
+                (Ok((pool, false)), Some(old)) if pool.entries.is_empty() => old,
+                (Ok((pool, complete)), _) => {
+                    let pool = Arc::new(pool);
+                    if !local_only {
+                        let ttl = if complete { POOL_TTL } else { PARTIAL_TTL };
+                        pools.put(key, Arc::clone(&pool), ttl);
+                    }
+                    pool
                 }
-                pool
+                (Err(_), Some(old)) => old,
+                (Err(e), None) => return Err(e),
             }
         };
         Ok(rank_pool(&pool, exclude, limit, preferences))
     }
 
     /// Gathers, hydrates and describes the candidates for one seed. Titles of
-    /// `exclude` that are known not to be shown aren't looked up.
+    /// `exclude` that are known not to be shown aren't looked up. Also tells
+    /// whether every request was answered in time.
     #[allow(clippy::too_many_lines)]
     async fn build_pool<T: FromDetails + Send + 'static>(
         self: &Arc<Self>,
@@ -667,78 +688,48 @@ impl TmdbProvider {
         for url in genre_urls {
             let this = Arc::clone(self);
             set.spawn(async move {
-                let rows = this
-                    .get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
-                    .await
-                    .map(|p| p.results)
-                    .unwrap_or_default();
-                Hits {
-                    flag: FROM_GENRE,
-                    rows,
-                    ..Hits::default()
-                }
+                let page = this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
+                Hits::of(FROM_GENRE, page.await.map(|p| p.results))
             });
         }
         for person in search.makers.iter().copied().collect::<HashSet<u64>>() {
             let this = Arc::clone(self);
             set.spawn(async move {
-                let rows = match this
+                let credits = this
                     .get_json::<PersonCredits>(&urls::person_credits(person), STABLE)
-                    .await
-                {
-                    Ok(c) => {
-                        let mut rows: Vec<ListItem> = c
-                            .cast
-                            .into_iter()
-                            .chain(c.crew)
-                            .filter(|r| r.kind_or(k) == Some(k))
-                            .collect();
-                        rows.sort_by(|a, b| {
-                            b.vote_count.unwrap_or(0).cmp(&a.vote_count.unwrap_or(0))
-                        });
-                        rows.dedup_by_key(|r| r.id);
-                        rows.truncate(PERSON_TITLES);
-                        rows
-                    }
-                    Err(_) => Vec::new(),
-                };
-                Hits {
-                    flag: FROM_PERSON,
-                    rows,
-                    ..Hits::default()
-                }
+                    .await;
+                let rows = credits.map(|c| {
+                    let mut rows: Vec<ListItem> = c
+                        .cast
+                        .into_iter()
+                        .chain(c.crew)
+                        .filter(|r| r.kind_or(k) == Some(k))
+                        .collect();
+                    rows.sort_by(|a, b| b.vote_count.unwrap_or(0).cmp(&a.vote_count.unwrap_or(0)));
+                    rows.dedup_by_key(|r| r.id);
+                    rows.truncate(PERSON_TITLES);
+                    rows
+                });
+                Hits::of(FROM_PERSON, rows)
             });
         }
         if let Some(cid) = search.collection {
             let this = Arc::clone(self);
             set.spawn(async move {
-                let rows = this
-                    .get_json::<Collection>(&urls::collection(cid), STABLE)
-                    .await
-                    .map(|c| c.parts)
-                    .unwrap_or_default();
-                Hits {
-                    flag: FROM_TITLE | FROM_COLLECTION,
-                    rows,
-                    ..Hits::default()
-                }
+                let url = urls::collection(cid);
+                let films = this.get_json::<Collection>(&url, STABLE);
+                Hits::of(FROM_TITLE | FROM_COLLECTION, films.await.map(|c| c.parts))
             });
         }
         let stem = franchise_stem(&seed.title);
         if stem.len() >= 4 {
             let this = Arc::clone(self);
             set.spawn(async move {
-                let mut rows = this
-                    .get_json::<phoenix_tmdb::Page<ListItem>>(&urls::search(k, &stem, 1), LIST_TTL)
-                    .await
-                    .map(|p| p.results)
-                    .unwrap_or_default();
-                rows.truncate(TITLE_TAKE);
-                Hits {
-                    flag: FROM_TITLE,
-                    rows,
-                    ..Hits::default()
-                }
+                let url = urls::search(k, &stem, 1);
+                let page = this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
+                let mut hits = Hits::of(FROM_TITLE, page.await.map(|p| p.results));
+                hits.rows.truncate(TITLE_TAKE);
+                hits
             });
         }
         let searches = Arc::new(tokio::sync::Semaphore::new(SEARCHES));
@@ -747,11 +738,10 @@ impl TmdbProvider {
             let searches = Arc::clone(&searches);
             set.spawn(async move {
                 let _permit = searches.acquire_owned().await.ok();
-                let page = this.keyword_page(k, id).await.ok();
+                let page = this.keyword_page(k, id).await;
                 Hits {
-                    flag: FROM_THEME,
-                    keyword: page.as_ref().map(|p| (id, p.total_results)),
-                    rows: page.map(|p| p.results).unwrap_or_default(),
+                    keyword: page.as_ref().ok().map(|p| (id, p.total_results)),
+                    ..Hits::of(FROM_THEME, page.map(|p| p.results))
                 }
             });
         }
@@ -762,34 +752,30 @@ impl TmdbProvider {
             let this = Arc::clone(self);
             set.spawn(async move {
                 let page = if local_only {
-                    this.peek_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
-                        .await
+                    let saved = this.peek_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL);
+                    saved.await.ok_or(CatalogError::NotFound)
                 } else {
-                    this.get_json::<phoenix_tmdb::Page<ListItem>>(&url, LIST_TTL)
-                        .await
-                        .ok()
+                    this.get_json(&url, LIST_TTL).await
                 };
-                Hits {
-                    flag: FROM_TMDB_RECS,
-                    rows: page.map(|p| p.results).unwrap_or_default(),
-                    ..Hits::default()
-                }
+                Hits::of(FROM_TMDB_RECS, page.map(|p| p.results))
             });
         }
 
         let searched = set.len();
         let lists: Vec<Hits> = collect_until(set, started + SEARCH_BUDGET).await;
-        let all_answered = lists.len() == searched;
+        let all_answered = lists.len() == searched && lists.iter().all(|l| !l.failed);
         let titles: HashMap<u64, u32> = lists.iter().filter_map(|l| l.keyword).collect();
         let seed_keywords = SeedKeywords::new(k, search.keywords, &titles, keywords::ONE_TITLE);
 
         // Merge by TMDB id.
-        let hidden = self.seen_ids(k, exclude);
+        let hidden = self.seen_titles(k, exclude);
+        let mut left_out = HashSet::new();
         let mut found: HashMap<(Kind, u64), Found> = HashMap::new();
         for Hits {
             flag,
             keyword,
             rows,
+            ..
         } in lists
         {
             if keyword.is_some_and(|(_, n)| !keywords::finds_candidates(n)) {
@@ -801,7 +787,11 @@ impl TmdbProvider {
                     continue;
                 }
                 let Some(rk) = row.kind_or(k) else { continue };
-                if rk != k || row.id == seed_id || hidden.contains(&row.id) {
+                if rk != k || row.id == seed_id {
+                    continue;
+                }
+                if let Some(imdb) = hidden.get(&row.id) {
+                    left_out.insert(imdb.clone());
                     continue;
                 }
                 let entry = found.entry((rk, row.id)).or_insert_with(|| Found {
@@ -886,6 +876,7 @@ impl TmdbProvider {
                 seed_themes,
                 seed_facts: None,
                 entries,
+                left_out,
                 pending: false,
             },
             complete,

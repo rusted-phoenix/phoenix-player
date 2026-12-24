@@ -166,7 +166,7 @@ pub(crate) async fn discover(
     kind: ContentKind,
     source: &DiscoverSource,
 ) -> Vec<ProfiledTitle> {
-    let metas = cinemeta::get_metas(
+    let (metas, _) = cinemeta::get_metas(
         http.clone(),
         Arc::clone(cache),
         Arc::clone(cooldown),

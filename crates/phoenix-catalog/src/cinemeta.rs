@@ -903,14 +903,15 @@ const SIMILAR_HYDRATE_CONCURRENCY: usize = 10;
 const SOURCE_TTL: Duration = Duration::from_secs(24 * 3600);
 
 /// A catalog body's metas, at most `ttl` old; any failure is logged and yields
-/// an empty list so one dead candidate source never breaks the whole rail.
+/// an empty list so one dead candidate source never breaks the whole rail. Also
+/// tells whether the source answered; one that doesn't exist did.
 pub(crate) async fn get_metas(
     http: reqwest::Client,
     cache: Arc<ResponseCache>,
     cooldown: Arc<HostCooldown>,
     url: String,
     ttl: Duration,
-) -> Vec<CinemetaMeta> {
+) -> (Vec<CinemetaMeta>, bool) {
     let res = async {
         let body =
             fetch_cached_list(&http, &cache, &cooldown, &url, ttl, Some(SIMILAR_TIMEOUT)).await?;
@@ -918,10 +919,13 @@ pub(crate) async fn get_metas(
         Ok::<_, CatalogError>(parsed.metas)
     }
     .await;
-    res.unwrap_or_else(|e| {
-        tracing::debug!(%url, error = %e, "similar: candidate source failed");
-        Vec::new()
-    })
+    match res {
+        Ok(metas) => (metas, true),
+        Err(e) => {
+            tracing::debug!(%url, error = %e, "similar: candidate source failed");
+            (Vec::new(), e.is_missing_title())
+        }
+    }
 }
 
 pub(crate) async fn get_meta(
@@ -1078,6 +1082,9 @@ pub(crate) struct SimilarPool<T> {
     /// What Wikidata says about the seed; `None` when not known (or with TMDB).
     pub(crate) seed_facts: Option<Facts>,
     pub(crate) entries: Vec<PoolEntry<T>>,
+    /// Titles that are not in `entries` only because the viewer had already
+    /// seen them when it was built (TMDB leaves them out before any lookup).
+    pub(crate) left_out: HashSet<String>,
     /// Some candidates' Wikidata facts were still being fetched.
     pub(crate) pending: bool,
 }
@@ -1114,6 +1121,7 @@ impl<T: Clone> SimilarPool<T> {
             seed_themes: self.seed_themes.clone(),
             seed_facts: self.seed_facts.clone(),
             entries,
+            left_out: self.left_out.clone(),
             pending: !missing.is_empty(),
         })
     }
@@ -1167,7 +1175,10 @@ impl<T> PoolCache<T> {
         let now = std::time::Instant::now();
         let expires = now + ttl;
         g.retain(|_, (until, _)| *until > now);
-        if g.get(&key).is_some_and(|(until, _)| *until > expires) {
+        // A complete pool stays, unless titles it left out are wanted again.
+        if g.get(&key)
+            .is_some_and(|(until, old)| *until > expires && old.left_out.is_subset(&pool.left_out))
+        {
             return;
         }
         if g.len() >= POOL_MAX
@@ -1180,6 +1191,14 @@ impl<T> PoolCache<T> {
             g.remove(&oldest);
         }
         g.insert(key, (expires, pool));
+    }
+
+    /// Makes every pool `by` older.
+    #[cfg(test)]
+    pub(crate) fn age(&self, by: Duration) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.values_mut().for_each(|(until, _)| *until -= by);
+        }
     }
 
     /// Drops every pool (catalog switched).
@@ -1247,9 +1266,8 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
             // themes can be reconsidered together. Never promote one to 30 min.
             pool.pending &= complete;
             let pool = Arc::new(pool);
-            // Every film shares its genre with some other, so nothing at all
-            // means the catalog didn't answer.
-            if !ctx.local_only && pool.entries.is_empty() {
+            // Nothing at all after a failure is no empty row.
+            if !ctx.local_only && !complete && pool.entries.is_empty() {
                 return Err(CatalogError::Upstream("no similar title arrived".into()));
             }
             if !ctx.local_only {
@@ -1291,12 +1309,14 @@ fn spawn_hydration<T>(
     tasks
 }
 
-/// Collects finished `/meta` lookups (failures dropped).
+/// Collects finished `/meta` lookups (failures dropped) and tells whether all
+/// were answered; one for a title the catalog doesn't have was.
 async fn join_hydration(
     mut tasks: tokio::task::JoinSet<(Result<CinemetaMeta, CatalogError>, String)>,
     deadline: Option<tokio::time::Instant>,
 ) -> (Vec<(String, CinemetaMeta)>, bool) {
     let mut full = Vec::new();
+    let mut answered = true;
     while !tasks.is_empty() {
         let joined = if let Some(end) = deadline {
             match tokio::time::timeout_at(end, tasks.join_next()).await {
@@ -1306,11 +1326,14 @@ async fn join_hydration(
         } else {
             tasks.join_next().await
         };
-        if let Some(Ok((Ok(meta), id))) = joined {
-            full.push((id, meta));
+        match joined {
+            Some(Ok((Ok(meta), id))) => full.push((id, meta)),
+            Some(Ok((Err(e), _))) => answered &= e.is_missing_title(),
+            Some(Err(_)) => answered = false,
+            None => {}
         }
     }
-    (full, true)
+    (full, answered)
 }
 
 /// Ranks a pool without the excluded ids (pure, no network).
@@ -1420,8 +1443,7 @@ fn most_alike(
 /// themes, the theme lists and the candidates' facts together get
 /// `wikidata::BUDGET` from the start (thin hits are hydrated meanwhile). Facts
 /// that come later are picked up by a later visit ([`SimilarPool::refreshed`]).
-/// Returns the pool and whether the seed's themes and theme lists answered in
-/// time.
+/// Returns the pool and whether everything asked for answered in time.
 #[allow(clippy::too_many_lines)]
 async fn build_pool<T: Send + 'static>(
     ctx: &SimilarCtx<'_, T>,
@@ -1456,11 +1478,11 @@ async fn build_pool<T: Send + 'static>(
         let cache = Arc::clone(cache);
         let cooldown = Arc::clone(cooldown);
         set.spawn(async move {
-            let mut metas = get_metas(http, cache, cooldown, src.url, SOURCE_TTL).await;
+            let (mut metas, answered) = get_metas(http, cache, cooldown, src.url, SOURCE_TTL).await;
             if src.search {
                 metas.truncate(SEARCH_TAKE);
             }
-            (source_idx, src.flag, metas)
+            (source_idx, src.flag, metas, answered)
         });
     }
 
@@ -1487,6 +1509,7 @@ async fn build_pool<T: Send + 'static>(
             set.join_next().await
         };
         if let Some(Ok(page)) = joined {
+            partial |= !page.3;
             for m in &page.2 {
                 if rich.len() >= 60 {
                     break;
@@ -1500,8 +1523,8 @@ async fn build_pool<T: Send + 'static>(
             pages.push(page);
         }
     }
-    pages.sort_unstable_by_key(|(idx, _, _)| *idx);
-    for (_, flag, metas) in pages {
+    pages.sort_unstable_by_key(|(idx, ..)| *idx);
+    for (_, flag, metas, _) in pages {
         for (rank, meta) in metas.into_iter().enumerate() {
             let Some(id) = meta_imdb_id(&meta) else {
                 continue;
@@ -1720,6 +1743,7 @@ async fn build_pool<T: Send + 'static>(
             seed_themes,
             seed_facts,
             entries,
+            left_out: HashSet::new(),
             pending,
         },
         complete,
@@ -2012,6 +2036,7 @@ mod tests {
                 pool_entry("tt2", 7.0),
                 pool_entry("tt3", 6.0),
             ],
+            left_out: HashSet::new(),
             pending: false,
         };
         assert_eq!(
@@ -2031,6 +2056,7 @@ mod tests {
             seed_themes: Vec::new(),
             seed_facts: None,
             entries: Vec::new(),
+            left_out: HashSet::new(),
             pending: false,
         });
         cache.put("k".into(), Arc::clone(&pool), PARTIAL_TTL);
@@ -2091,6 +2117,7 @@ mod tests {
             seed_themes: Vec::new(),
             seed_facts: None,
             entries: vec![pool_entry("tt1", 8.0), waiting],
+            left_out: HashSet::new(),
             pending: true,
         };
         assert!(pool.refreshed(&store).is_none(), "nothing new yet");
@@ -2123,6 +2150,7 @@ mod tests {
             seed_themes: themes::seed_themes(&[], "Ghost", None),
             seed_facts: None,
             entries,
+            left_out: HashSet::new(),
             pending: false,
         };
         let setup = start.elapsed();

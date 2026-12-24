@@ -1554,6 +1554,60 @@ mod provider_tests {
     }
 
     #[tokio::test]
+    async fn legacy_more_like_this_asks_again_soon_for_what_failed() {
+        let meta = |id: u8, more: &str| {
+            format!(r#""imdb_id":"tt000000{id}","name":"Film {id}","type":"movie"{more}"#)
+        };
+        let drama = r#","genres":["Drama"],"imdbRating":"7.5","director":["Ann Maker"]"#;
+        let one = |id: u8| format!(r#"{{"meta":{{{}}}}}"#, meta(id, drama));
+        let list = |row: String| format!(r#"{{"metas":[{{{row}}}]}}"#);
+        for broken in ["/catalog/movie/top/genre=", "/meta/movie/tt0000003"] {
+            let canned = Arc::new(Canned {
+                routes: [
+                    ("/meta/movie/tt0000001.json", one(1)),
+                    ("/meta/movie/tt0000003.json", one(3)),
+                    ("/catalog/movie/top/genre=Drama.json", list(meta(2, drama))),
+                    // Searches bring only names, so this one is looked up.
+                    ("/catalog/movie/top/search=Ann", list(meta(3, ""))),
+                ]
+                .into_iter()
+                .map(|(path, body)| (path.to_owned(), 200, body))
+                .collect(),
+                ..Canned::default()
+            });
+            let base = start(Arc::clone(&canned)).await;
+            let c = CatalogClient::build(None, None, None, None).unwrap();
+            if let Ok(mut b) = c.stremio_base.write() {
+                *b = base.trim_end_matches("/3").to_owned();
+            }
+            // Wikidata has nothing about any of them.
+            for id in 1..4 {
+                c.facets.remember_nothing_for_test(&format!("tt000000{id}"));
+            }
+            let row = async || -> Vec<String> {
+                let picks = c.similar_movies("tt0000001", &HashSet::new(), 10).await;
+                let mut ids: Vec<_> = picks.unwrap().into_iter().map(|m| m.imdb_id).collect();
+                ids.sort();
+                ids
+            };
+            let asked = || std::mem::take(&mut *canned.asked.lock().unwrap()).len();
+            *canned.broken.lock().unwrap() = Some(broken.to_owned());
+            assert_eq!(row().await.len(), 1, "{broken}");
+            *canned.broken.lock().unwrap() = None;
+            asked();
+            assert_eq!(row().await.len(), 1, "{broken}");
+            assert_eq!(asked(), 0, "{broken}");
+            c.movie_pools.age(cinemeta::PARTIAL_TTL);
+            assert_eq!(row().await, ["tt0000002", "tt0000003"], "{broken}");
+            assert!(asked() > 0, "{broken}");
+            // Complete now. Lists the catalog doesn't have (404) are no failure.
+            c.movie_pools.age(cinemeta::PARTIAL_TTL);
+            assert_eq!(row().await.len(), 2, "{broken}");
+            assert_eq!(asked(), 0, "{broken}");
+        }
+    }
+
+    #[tokio::test]
     async fn switching_tokens_changes_provider_and_reloads() {
         let ok = r#"{"success":true,"status_code":1}"#.to_owned();
         let c = tmdb_and_catalog(vec![("/3/authentication", 200, ok)]).await;
