@@ -1216,7 +1216,7 @@
   "traktUser": "Trakt user",
   "readyToConnect": "Ready to connect",
   "notSetUp": "Not set up",
-  "traktDescription": "Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. It only adds, never deletes.",
+  "traktDescription": "Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere.",
   "syncNow": "Sync now",
   "disconnect": "Disconnect",
   "connectTrakt": "Connect Trakt",

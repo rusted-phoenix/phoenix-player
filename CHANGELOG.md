@@ -16,6 +16,7 @@ also its release notes on GitHub.
 
 - Playback could stop for a long time when a single slow connection was in charge of the next part of the video, or when someone sent damaged data. Whoever sends damaged data is now dropped.
 - The result of a Trakt sync is no longer cut off. Desktop, phone and Android TV now show all of it below the buttons, including which titles Trakt doesn't have and why.
+- The Trakt section in **Settings → Accounts** said that a sync never deletes anything. It now says what really happens: a title you remove on one device or on Trakt is removed everywhere.
 - When you skipped through most of a movie or episode, watching it once could count as watching it twice, which gave it too much weight in your picks.
 
 ## [2.0.0] - 2026-12-25

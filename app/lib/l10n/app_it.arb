@@ -462,7 +462,7 @@
   "traktUser": "utente Trakt",
   "readyToConnect": "Pronto per la connessione",
   "notSetUp": "Non configurato",
-  "traktDescription": "Comunica a Trakt cosa guardi e sincronizza i Preferiti con la tua watchlist Trakt e i Visti con la tua cronologia Trakt. Aggiunge soltanto, non elimina mai.",
+  "traktDescription": "Comunica a Trakt cosa guardi e sincronizza i Preferiti con la tua watchlist Trakt e i Visti con la tua cronologia Trakt. I titoli che rimuovi su un dispositivo o su Trakt vengono rimossi ovunque.",
   "syncNow": "Sincronizza ora",
   "disconnect": "Disconnetti",
   "connectTrakt": "Connetti Trakt",

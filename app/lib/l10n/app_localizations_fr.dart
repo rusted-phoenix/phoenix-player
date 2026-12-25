@@ -1733,7 +1733,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Indique à Trakt ce que vous regardez et synchronise les Favoris avec votre liste Trakt et Vus avec votre historique Trakt. Ajoute uniquement, ne supprime jamais rien.';
+      'Indique à Trakt ce que vous regardez et synchronise les Favoris avec votre liste Trakt et Vus avec votre historique Trakt. Les titres que vous supprimez sur un appareil ou sur Trakt sont supprimés partout.';
 
   @override
   String get syncNow => 'Synchroniser';

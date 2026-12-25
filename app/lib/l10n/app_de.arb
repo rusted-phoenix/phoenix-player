@@ -462,7 +462,7 @@
   "traktUser": "Trakt-Nutzer",
   "readyToConnect": "Bereit zum Verbinden",
   "notSetUp": "Nicht eingerichtet",
-  "traktDescription": "Meldet Trakt, was du schaust, und hält Favoriten mit deiner Trakt-Watchlist und Gesehen mit deinem Trakt-Verlauf synchron. Es wird nur hinzugefügt, nie gelöscht.",
+  "traktDescription": "Meldet Trakt, was du schaust, und hält Favoriten mit deiner Trakt-Watchlist und Gesehen mit deinem Trakt-Verlauf synchron. Titel, die du auf einem Gerät oder auf Trakt entfernst, werden überall entfernt.",
   "syncNow": "Jetzt synchronisieren",
   "disconnect": "Trennen",
   "connectTrakt": "Trakt verbinden",
