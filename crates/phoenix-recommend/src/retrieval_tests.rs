@@ -1040,7 +1040,7 @@ async fn a_day_only_the_library_has_counts_in_every_row() {
         for known in [false, true] {
             if known {
                 let releases = rows.catalog.releases();
-                releases.note_saved(SECOND, release, Some(2026), today);
+                releases.note_saved(SECOND, (release, Some(2026)), false, today);
             }
             for (i, row) in rows.kept().await.into_iter().enumerate() {
                 assert_eq!(row.len(), 10);

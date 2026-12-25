@@ -2,12 +2,13 @@
 //! picks learned on-device from this user's own activity (`phoenix-recommend`).
 
 use super::app::{run, state};
+use super::catalog::movie_items;
 use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
 use phoenix_catalog::new_episodes::{new_episode, NewEpisode, ShowProgress, FOLLOW_WINDOW_SECS};
 #[cfg(test)]
 use phoenix_catalog::TasteTitle;
-use phoenix_catalog::Title;
+use phoenix_catalog::{KnownReleases, Title};
 use phoenix_core::{ContentKind, ShowSummary};
 use phoenix_recommend::{HistoryEntry, Reason, Signals};
 use phoenix_store::{parse_episode_watched_key, AppStore, MediaKind, StoredMedia, WatchProgress};
@@ -114,7 +115,7 @@ pub struct HiddenGemItem {
 /// reasons when evidence exists, and softly deprioritizes titles in Top Picks.
 pub async fn hidden_gem_movies() -> Result<Vec<HiddenGemItem>> {
     let st = state()?;
-    let rec = st.recommender.clone();
+    let (catalog, rec) = (st.catalog.clone(), st.recommender.clone());
     let history = history()?;
     let now = now_unix();
     let settings = super::recommendations::engine_settings(
@@ -126,17 +127,18 @@ pub async fn hidden_gem_movies() -> Result<Vec<HiddenGemItem>> {
         let gems = rec
             .hidden_gems(&history, now, RAIL_LIMIT, &settings, &soft_avoid)
             .await;
+        let releases = catalog.releases();
         Ok(gems
             .into_iter()
             .map(|g| match g.reason {
                 Some(r) => HiddenGemItem {
-                    movie: MovieItem::from(g.movie),
+                    movie: MovieItem::new(g.movie, &releases),
                     reason: r.label(),
                     reason_kind: Some(reason_kind(&r).to_owned()),
                     reason_values: reason_values(r),
                 },
                 None => HiddenGemItem {
-                    movie: MovieItem::from(g.movie),
+                    movie: MovieItem::new(g.movie, &releases),
                     reason: String::new(),
                     reason_kind: None,
                     reason_values: Vec::new(),
@@ -408,11 +410,11 @@ pub async fn wait_library_progress(
     .await
 }
 
-fn movies_only(titles: Vec<Title>) -> Vec<MovieItem> {
+fn movies_only(titles: Vec<Title>, releases: &KnownReleases) -> Vec<MovieItem> {
     titles
         .into_iter()
         .filter_map(|t| match t {
-            Title::Movie(m) => Some(m.into()),
+            Title::Movie(m) => Some(MovieItem::new(m, releases)),
             Title::Show(_) => None,
         })
         .collect()
@@ -425,7 +427,7 @@ pub async fn new_release_movies() -> Result<Vec<MovieItem>> {
         let titles = catalog
             .new_releases(ContentKind::Movie, now_unix(), RAIL_LIMIT)
             .await;
-        Ok(movies_only(titles))
+        Ok(movies_only(titles, &catalog.releases()))
     })
     .await
 }
@@ -435,7 +437,7 @@ pub async fn top_rated_movies() -> Result<Vec<MovieItem>> {
     let catalog = state()?.catalog.clone();
     run(async move {
         let movies = catalog.top_rated_movies(now_unix(), 30).await;
-        Ok(movies.into_iter().map(MovieItem::from).collect())
+        Ok(movie_items(movies, &catalog.releases()))
     })
     .await
 }
@@ -444,7 +446,7 @@ pub async fn top_rated_movies() -> Result<Vec<MovieItem>> {
 /// and playback progress. Empty until there is positive history.
 pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
     let st = state()?;
-    let rec = st.recommender.clone();
+    let (catalog, rec) = (st.catalog.clone(), st.recommender.clone());
     let history = history()?;
     let now = now_unix();
     let activity = st.store.pick_activity(now.div_euclid(86400));
@@ -463,11 +465,12 @@ pub async fn recommended_movies() -> Result<Vec<RecommendedMovie>> {
                 &settings,
             )
             .await;
+        let releases = catalog.releases();
         Ok(picks
             .into_iter()
             .filter_map(|p| match p.title {
                 Title::Movie(m) => Some(RecommendedMovie {
-                    movie: m.into(),
+                    movie: MovieItem::new(m, &releases),
                     reason: p.reason.label(),
                     reason_kind: reason_kind(&p.reason).into(),
                     reason_values: reason_values(p.reason),
@@ -520,7 +523,7 @@ pub async fn recommended_shows() -> Result<Vec<RecommendedShow>> {
 /// "Because you watched X": titles like the user's most engaging recent title.
 pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
     let st = state()?;
-    let rec = st.recommender.clone();
+    let (catalog, rec) = (st.catalog.clone(), st.recommender.clone());
     let history = history()?;
     run(async move {
         let Some(rail) = rec
@@ -529,11 +532,12 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
         else {
             return Ok(None);
         };
+        let releases = catalog.releases();
         let mut movies = Vec::new();
         let mut shows = Vec::new();
         for t in rail.titles {
             match t {
-                Title::Movie(m) => movies.push(m.into()),
+                Title::Movie(m) => movies.push(MovieItem::new(m, &releases)),
                 Title::Show(s) => shows.push(s.into()),
             }
         }
@@ -766,6 +770,7 @@ mod tests {
             fanart: None,
             added_at: 0,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         }
     }
 
@@ -990,6 +995,7 @@ mod tests {
             fanart: None,
             added_at: at,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         }
     }
 

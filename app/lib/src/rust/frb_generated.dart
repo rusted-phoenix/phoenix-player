@@ -82,7 +82,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -495510933;
+  int get rustContentHash => 864031402;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -545,6 +545,8 @@ abstract class RustLibApi extends BaseApi {
   Future<MetadataProviderInfo> crateApiCatalogWaitMetadataProviderChange({
     required BigInt knownGeneration,
   });
+
+  Future<ReleaseNewsItem> crateApiCatalogWaitReleaseNews({required int seen});
 
   Future<bool> crateApiStreamWarmStream({
     required String id,
@@ -4500,6 +4502,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ReleaseNewsItem> crateApiCatalogWaitReleaseNews({required int seen}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(seen, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 134,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_release_news_item,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiCatalogWaitReleaseNewsConstMeta,
+        argValues: [seen],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCatalogWaitReleaseNewsConstMeta =>
+      const TaskConstMeta(debugName: "wait_release_news", argNames: ["seen"]);
+
+  @override
   Future<bool> crateApiStreamWarmStream({
     required String id,
     required double positionFraction,
@@ -4515,7 +4545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 134,
+            funcId: 135,
             port: port_,
           );
         },
@@ -4935,6 +4965,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<MovieReleaseNews> dco_decode_list_movie_release_news(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_movie_release_news).toList();
+  }
+
+  @protected
   List<NetInterfaceItem> dco_decode_list_net_interface_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_net_interface_item).toList();
@@ -5123,6 +5159,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return MoviePage(
       items: dco_decode_list_movie_item(arr[0]),
       nextPage: dco_decode_opt_box_autoadd_u_32(arr[1]),
+    );
+  }
+
+  @protected
+  MovieReleaseNews dco_decode_movie_release_news(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MovieReleaseNews(
+      imdbId: dco_decode_String(arr[0]),
+      release: dco_decode_release_item(arr[1]),
     );
   }
 
@@ -5665,12 +5713,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ReleaseItem dco_decode_release_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return ReleaseItem(
       date: dco_decode_opt_String(arr[0]),
       inTheMaking: dco_decode_bool(arr[1]),
       outFrom: dco_decode_i_32(arr[2]),
+      revision: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  ReleaseNewsItem dco_decode_release_news_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ReleaseNewsItem(
+      seen: dco_decode_u_32(arr[0]),
+      movies: dco_decode_list_movie_release_news(arr[1]),
     );
   }
 
@@ -6640,6 +6701,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<MovieReleaseNews> sse_decode_list_movie_release_news(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MovieReleaseNews>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_movie_release_news(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<NetInterfaceItem> sse_decode_list_net_interface_item(
     SseDeserializer deserializer,
   ) {
@@ -6953,6 +7028,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_items = sse_decode_list_movie_item(deserializer);
     var var_nextPage = sse_decode_opt_box_autoadd_u_32(deserializer);
     return MoviePage(items: var_items, nextPage: var_nextPage);
+  }
+
+  @protected
+  MovieReleaseNews sse_decode_movie_release_news(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_imdbId = sse_decode_String(deserializer);
+    var var_release = sse_decode_release_item(deserializer);
+    return MovieReleaseNews(imdbId: var_imdbId, release: var_release);
   }
 
   @protected
@@ -7751,11 +7834,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_date = sse_decode_opt_String(deserializer);
     var var_inTheMaking = sse_decode_bool(deserializer);
     var var_outFrom = sse_decode_i_32(deserializer);
+    var var_revision = sse_decode_u_32(deserializer);
     return ReleaseItem(
       date: var_date,
       inTheMaking: var_inTheMaking,
       outFrom: var_outFrom,
+      revision: var_revision,
     );
+  }
+
+  @protected
+  ReleaseNewsItem sse_decode_release_news_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_seen = sse_decode_u_32(deserializer);
+    var var_movies = sse_decode_list_movie_release_news(deserializer);
+    return ReleaseNewsItem(seen: var_seen, movies: var_movies);
   }
 
   @protected
@@ -8825,6 +8918,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_movie_release_news(
+    List<MovieReleaseNews> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_movie_release_news(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_net_interface_item(
     List<NetInterfaceItem> self,
     SseSerializer serializer,
@@ -9096,6 +9201,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_movie_item(self.items, serializer);
     sse_encode_opt_box_autoadd_u_32(self.nextPage, serializer);
+  }
+
+  @protected
+  void sse_encode_movie_release_news(
+    MovieReleaseNews self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.imdbId, serializer);
+    sse_encode_release_item(self.release, serializer);
   }
 
   @protected
@@ -9719,6 +9834,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.date, serializer);
     sse_encode_bool(self.inTheMaking, serializer);
     sse_encode_i_32(self.outFrom, serializer);
+    sse_encode_u_32(self.revision, serializer);
+  }
+
+  @protected
+  void sse_encode_release_news_item(
+    ReleaseNewsItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.seen, serializer);
+    sse_encode_list_movie_release_news(self.movies, serializer);
   }
 
   @protected

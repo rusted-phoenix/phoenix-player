@@ -195,6 +195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MovieItem> dco_decode_list_movie_item(dynamic raw);
 
   @protected
+  List<MovieReleaseNews> dco_decode_list_movie_release_news(dynamic raw);
+
+  @protected
   List<NetInterfaceItem> dco_decode_list_net_interface_item(dynamic raw);
 
   @protected
@@ -262,6 +265,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MoviePage dco_decode_movie_page(dynamic raw);
+
+  @protected
+  MovieReleaseNews dco_decode_movie_release_news(dynamic raw);
 
   @protected
   NetInterfaceItem dco_decode_net_interface_item(dynamic raw);
@@ -402,6 +408,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReleaseItem dco_decode_release_item(dynamic raw);
+
+  @protected
+  ReleaseNewsItem dco_decode_release_news_item(dynamic raw);
 
   @protected
   SeriesTrackItem dco_decode_series_track_item(dynamic raw);
@@ -710,6 +719,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MovieItem> sse_decode_list_movie_item(SseDeserializer deserializer);
 
   @protected
+  List<MovieReleaseNews> sse_decode_list_movie_release_news(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<NetInterfaceItem> sse_decode_list_net_interface_item(
     SseDeserializer deserializer,
   );
@@ -805,6 +819,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MoviePage sse_decode_movie_page(SseDeserializer deserializer);
+
+  @protected
+  MovieReleaseNews sse_decode_movie_release_news(SseDeserializer deserializer);
 
   @protected
   NetInterfaceItem sse_decode_net_interface_item(SseDeserializer deserializer);
@@ -979,6 +996,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReleaseItem sse_decode_release_item(SseDeserializer deserializer);
+
+  @protected
+  ReleaseNewsItem sse_decode_release_news_item(SseDeserializer deserializer);
 
   @protected
   SeriesTrackItem sse_decode_series_track_item(SseDeserializer deserializer);
@@ -1378,6 +1398,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_movie_release_news(
+    List<MovieReleaseNews> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_net_interface_item(
     List<NetInterfaceItem> self,
     SseSerializer serializer,
@@ -1505,6 +1531,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_movie_page(MoviePage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_movie_release_news(
+    MovieReleaseNews self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_net_interface_item(
@@ -1740,6 +1772,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_release_item(ReleaseItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_release_news_item(
+    ReleaseNewsItem self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_series_track_item(

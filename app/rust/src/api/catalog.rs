@@ -2,12 +2,12 @@
 
 use super::app::{run, state};
 use super::types::{
-    GenreItem, MovieCollectionItem, MovieItem, MoviePage, ShowDetail, ShowItem, ShowPage, SortBy,
-    SourceItem, SourceResultsItem, StudioItem,
+    GenreItem, MovieCollectionItem, MovieItem, MoviePage, MovieReleaseNews, ReleaseNewsItem,
+    ShowDetail, ShowItem, ShowPage, SortBy, SourceItem, SourceResultsItem, StudioItem,
 };
 use anyhow::Result;
-use phoenix_catalog::{CatalogError, ListQuery, Section};
-use phoenix_core::ContentKind;
+use phoenix_catalog::{CatalogError, KnownReleases, ListQuery, Section};
+use phoenix_core::{ContentKind, Movie};
 use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
 use std::collections::HashSet;
 
@@ -62,6 +62,35 @@ pub async fn wait_metadata_provider_change(known_generation: u64) -> Result<Meta
         Ok(provider_info(&catalog))
     })
     .await
+}
+
+/// How long the news of several answers is collected: a list brings many.
+const NEWS_TOGETHER: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Resolves once a movie the app was told about comes out at another time by
+/// what was learned since, maybe while something else was worked out. `seen` is
+/// what the last answer said (0 at start). Asks nobody for anything.
+pub async fn wait_release_news(seen: u32) -> Result<ReleaseNewsItem> {
+    let catalog = state()?.catalog.clone();
+    run(async move { next_release_news(&catalog, seen).await }).await
+}
+
+async fn next_release_news(
+    catalog: &phoenix_catalog::CatalogClient,
+    mut seen: u32,
+) -> Result<ReleaseNewsItem> {
+    let mut news = phoenix_catalog::release_news();
+    loop {
+        news.wait_for(|now| *now != seen).await?;
+        tokio::time::sleep(NEWS_TOGETHER).await;
+        // Before looking, so what comes meanwhile is looked at next time.
+        seen = *news.borrow_and_update();
+        let movies = catalog.releases().retold();
+        if !movies.is_empty() {
+            let movies = movies.into_iter().map(MovieReleaseNews::new).collect();
+            return Ok(ReleaseNewsItem { seen, movies });
+        }
+    }
 }
 
 /// What TMDB said about a token the user entered.
@@ -178,6 +207,11 @@ fn query(
     }
 }
 
+pub(crate) fn movie_items(movies: Vec<Movie>, releases: &KnownReleases) -> Vec<MovieItem> {
+    let movies = movies.into_iter();
+    movies.map(|m| MovieItem::new(m, releases)).collect()
+}
+
 /// One page of movies. Pass 1 first, then the returned `next_page`.
 pub async fn list_movies(
     page: u32,
@@ -192,7 +226,7 @@ pub async fn list_movies(
     run(async move {
         let movies = catalog.movies(&q).await?;
         Ok(MoviePage {
-            items: movies.items.into_iter().map(MovieItem::from).collect(),
+            items: movie_items(movies.items, &catalog.releases()),
             next_page: movies.next_page,
         })
     })
@@ -223,7 +257,11 @@ pub async fn list_shows(
 /// A single movie with full metadata and torrents by IMDb id.
 pub async fn movie_detail(imdb_id: String) -> Result<MovieItem> {
     let catalog = state()?.catalog.clone();
-    run(async move { Ok(catalog.movie(&imdb_id).await?.into()) }).await
+    run(async move {
+        let movie = catalog.movie(&imdb_id).await?;
+        Ok(MovieItem::new(movie, &catalog.releases()))
+    })
+    .await
 }
 
 /// A show with all its episodes.
@@ -278,7 +316,7 @@ pub async fn similar_movies(imdb_id: String) -> Result<Vec<MovieItem>> {
         let movies = catalog
             .similar_movies_for(&imdb_id, &exclude, SIMILAR_LIMIT, &prefs)
             .await;
-        Ok(known(movies)?.into_iter().map(MovieItem::from).collect())
+        Ok(movie_items(known(movies)?, &catalog.releases()))
     })
     .await
 }
@@ -353,11 +391,14 @@ pub async fn list_years(movies: bool) -> Result<Vec<String>> {
 /// mode, for a movie without one, or when TMDB fails.
 pub async fn movie_collection(imdb_id: String) -> Result<Option<MovieCollectionItem>> {
     let catalog = state()?.catalog.clone();
-    let found = run(async move { Ok(catalog.movie_collection(&imdb_id).await?) }).await?;
-    Ok(found.map(|c| MovieCollectionItem {
-        name: c.name,
-        movies: c.movies.into_iter().map(MovieItem::from).collect(),
-    }))
+    run(async move {
+        let found = catalog.movie_collection(&imdb_id).await?;
+        Ok(found.map(|c| MovieCollectionItem {
+            name: c.name,
+            movies: movie_items(c.movies, &catalog.releases()),
+        }))
+    })
+    .await
 }
 
 /// The Studio menu for movies (`movies == true`) or shows, in menu order; pass
@@ -427,6 +468,125 @@ pub fn pick_best_source(sources: Vec<SourceItem>, max_height: u32) -> Option<Sou
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phoenix_catalog::CatalogClient;
+    use std::io::{Read, Write};
+
+    /// A catalog with one film, given a day by lists only: the one `listed`
+    /// holds at the moment. Its page has none.
+    fn undated_film(listed: std::sync::Arc<std::sync::Mutex<&'static str>>) -> CatalogClient {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/3", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut socket in server.incoming().flatten() {
+                let mut buf = [0; 8192];
+                let n = socket.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                let film = |day: &str| {
+                    serde_json::json!({
+                        "id": 2, "imdb_id": "tt0000002", "title": "Story", "release_date": day,
+                        "genre_ids": [18], "genres": [{"id": 18, "name": "Drama"}],
+                    })
+                };
+                let body = if path.starts_with("/3/movie/2") {
+                    film("")
+                } else if path.starts_with("/3/search/movie") {
+                    let rows = [film(*listed.lock().unwrap())];
+                    serde_json::json!({
+                        "page": 1, "total_pages": 1, "total_results": 1, "results": rows,
+                    })
+                } else {
+                    serde_json::json!({"movie_results": [{"id": 2}], "tv_results": [], "genres": []})
+                };
+                let body = body.to_string();
+                let length = body.len();
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        CatalogClient::with_tmdb_base("t", &base, None, false).unwrap()
+    }
+
+    /// What the app is given all the way from the catalog's answers: the page
+    /// takes the day of the list, and the next list still counts as newer.
+    #[tokio::test]
+    async fn a_page_with_a_day_from_a_list_is_older_news_than_the_next_list() {
+        let listed = std::sync::Arc::new(std::sync::Mutex::new("2026-12-01"));
+        let catalog = undated_film(std::sync::Arc::clone(&listed));
+        let today = phoenix_core::Day::parse("2026-12-24").unwrap();
+        catalog.clock().set(today);
+        let search = async |words: &str| {
+            let q = ListQuery {
+                keywords: Some(words.into()),
+                ..ListQuery::default()
+            };
+            let movies = catalog.movies(&q).await.unwrap().items;
+            let mut items = movie_items(movies, &catalog.releases());
+            items.remove(0).release.unwrap()
+        };
+        let first = search("story").await;
+        assert_eq!(first.date.as_deref(), Some("2026-12-01"));
+        let movie = catalog.movie("tt0000002").await.unwrap();
+        let page = MovieItem::new(movie.clone(), &catalog.releases());
+        let page = page.release.unwrap();
+        assert_eq!(page.date, first.date, "borrowed");
+
+        *listed.lock().unwrap() = "2027-03-05";
+        let next = search("the story").await;
+        assert_eq!(next.date.as_deref(), Some("2027-03-05"));
+        assert!(next.revision > page.revision && page.revision >= first.revision);
+        // The page as it was loaded, given to the app only now.
+        let late = MovieItem::new(movie, &catalog.releases()).release.unwrap();
+        assert_eq!(late, next);
+        // A saved copy, too, and it is saved like that from now on.
+        let mut saved = StoredMedia {
+            year: Some(2026),
+            release: phoenix_core::Release {
+                date: phoenix_core::Day::parse("2026-12-01"),
+                in_the_making: false,
+            },
+            ..media("tt0000002", MediaKind::Movie)
+        };
+        let item = super::super::types::StoredMediaItem::new(saved.clone(), &catalog.releases());
+        assert_eq!(item.release, Some(next));
+        super::super::store::settle(&mut saved, &catalog.releases());
+        assert_eq!(saved.release.date, phoenix_core::Day::parse("2027-03-05"));
+        assert!(!saved.release_confirmed, "no page said so");
+    }
+
+    /// A poster on screen hears what a search nobody sees has found out.
+    #[tokio::test]
+    async fn the_app_is_told_what_was_learned_behind_its_back() {
+        let listed = std::sync::Arc::new(std::sync::Mutex::new("2026-12-01"));
+        let catalog = undated_film(std::sync::Arc::clone(&listed));
+        let today = phoenix_core::Day::parse("2026-12-24").unwrap();
+        catalog.clock().set(today);
+        let found = async |words: &str| {
+            let q = ListQuery {
+                keywords: Some(words.into()),
+                ..ListQuery::default()
+            };
+            catalog.movies(&q).await.unwrap().items
+        };
+        let shown = movie_items(found("story").await, &catalog.releases()).remove(0);
+        *listed.lock().unwrap() = "2027-03-05";
+        found("the story").await;
+
+        let news = next_release_news(&catalog, 0).await.unwrap();
+        let [told] = &news.movies[..] else {
+            panic!("{news:?}")
+        };
+        assert_eq!(told.imdb_id, shown.imdb_id);
+        assert_eq!(told.release.date.as_deref(), Some("2027-03-05"));
+        assert!(told.release.revision > shown.release.unwrap().revision);
+        // The same again is no news.
+        found("a story").await;
+        let more = next_release_news(&catalog, news.seen);
+        let wait = std::time::Duration::from_millis(600);
+        assert!(tokio::time::timeout(wait, more).await.is_err());
+    }
 
     fn media(id: &str, kind: MediaKind) -> StoredMedia {
         StoredMedia {
@@ -440,6 +600,7 @@ mod tests {
             fanart: None,
             added_at: 0,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         }
     }
 

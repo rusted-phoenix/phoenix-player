@@ -38,7 +38,7 @@ pub use discover::{DiscoverSource, LocalFacts, ProfiledTitle, Title};
 pub use matching::{
     NormalizedTitle, PairMatch, ThemeWeights, match_titles, normalize_key, shared_keys,
 };
-pub use releases::KnownReleases;
+pub use releases::{KnownReleases, Verdict, release_news};
 pub use similar::{
     Evidence, MAKER_LIKENESS, SERIES_LIKENESS, SimilarPreferences, TitleProfile, fame,
     franchise_stem, genre_similarity, genre_similarity_sets, genre_weight, likeness,
@@ -500,6 +500,9 @@ impl CatalogClient {
                 &self.clock,
             )
         });
+        if let Some(next) = &next {
+            next.releases.take_saved(&self.releases);
+        }
         if let Ok(mut slot) = self.tmdb.write() {
             *slot = next;
         }
@@ -613,6 +616,21 @@ impl CatalogClient {
     pub fn releases(&self) -> KnownReleases {
         self.active_tmdb()
             .map_or_else(|| self.releases.clone(), |t| t.releases.clone())
+    }
+
+    /// Takes note of when a movie in the user's library was last said to come
+    /// out ([`KnownReleases::note_saved`]), for whatever catalog is used.
+    pub fn note_saved(
+        &self,
+        imdb_id: &str,
+        release: (phoenix_core::Release, Option<u16>),
+        confirmed: bool,
+    ) {
+        let today = self.clock.today();
+        let tmdb = self.current_tmdb();
+        for record in tmdb.iter().map(|t| &t.releases).chain([&self.releases]) {
+            record.note_saved(imdb_id, release, confirmed, today);
+        }
     }
 
     /// Takes note of the releases in a list of the Stremio catalog, then gives

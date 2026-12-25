@@ -1,6 +1,7 @@
 //! Bridge-friendly copies of the core types (plain fields, `i64` sizes so
 //! Dart gets `int`, not `BigInt`).
 
+use phoenix_catalog::{KnownReleases, Verdict};
 use phoenix_core as core;
 
 /// Which list a browse page shows.
@@ -143,7 +144,8 @@ impl SourceItem {
     }
 }
 
-/// When a movie comes out.
+/// When a movie comes out, by everything known when this was asked.
+#[flutter_rust_bridge::frb]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseItem {
     /// `YYYY-MM-DD`, if the catalog has a day.
@@ -153,15 +155,49 @@ pub struct ReleaseItem {
     /// The first day it counts as out, in days since 1970-01-01: it is
     /// upcoming before that. The largest number: some day not known yet.
     pub out_from: i32,
+    /// Of two answers about a movie, the one with the higher number knows more:
+    /// it counts, whatever the other says. 0: not known which came first.
+    #[frb(default = 0)]
+    pub revision: u32,
+}
+
+/// A movie that comes out at another time than the app was told before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovieReleaseNews {
+    pub imdb_id: String,
+    pub release: ReleaseItem,
+}
+
+/// What [`super::catalog::wait_release_news`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseNewsItem {
+    /// Pass it on to wait for what comes after this.
+    pub seen: u32,
+    pub movies: Vec<MovieReleaseNews>,
+}
+
+impl MovieReleaseNews {
+    pub(crate) fn new((imdb_id, verdict): (String, Verdict)) -> Self {
+        let release = ReleaseItem::new(verdict).unwrap_or(ReleaseItem {
+            date: None,
+            in_the_making: false,
+            // Nothing says it isn't out any more.
+            out_from: 0,
+            revision: verdict.revision,
+        });
+        Self { imdb_id, release }
+    }
 }
 
 impl ReleaseItem {
-    fn new(release: core::Release, year: Option<u16>) -> Option<Self> {
-        let out_from = release.out_from(year)?;
+    fn new(verdict: Verdict) -> Option<Self> {
+        let release = verdict.release;
+        let out_from = release.out_from(verdict.year)?;
         Some(Self {
             date: release.date.map(|d| d.to_string()),
             in_the_making: release.in_the_making,
             out_from: out_from.number(),
+            revision: verdict.revision,
         })
     }
 
@@ -194,14 +230,17 @@ pub struct MovieItem {
     pub sources: Vec<SourceItem>,
 }
 
-impl From<core::Movie> for MovieItem {
-    fn from(m: core::Movie) -> Self {
+impl MovieItem {
+    /// `m` as the app gets it, with everything `releases` knows by now about
+    /// when it comes out.
+    pub(crate) fn new(m: core::Movie, releases: &KnownReleases) -> Self {
+        let verdict = releases.tell(&m.imdb_id, m.release, m.year);
         Self {
             sources: m.torrents.iter().map(SourceItem::from).collect(),
-            release: ReleaseItem::new(m.release, m.year),
+            release: ReleaseItem::new(verdict),
             imdb_id: m.imdb_id,
             title: m.title,
-            year: m.year,
+            year: verdict.year,
             synopsis: m.synopsis,
             runtime_minutes: m.runtime_minutes,
             genres: m.genres,
@@ -575,15 +614,17 @@ pub struct StoredMediaItem {
     pub release: Option<ReleaseItem>,
 }
 
-impl From<phoenix_store::StoredMedia> for StoredMediaItem {
-    fn from(m: phoenix_store::StoredMedia) -> Self {
+impl StoredMediaItem {
+    /// `m` as the app gets it, see [`MovieItem::new`].
+    pub(crate) fn new(m: phoenix_store::StoredMedia, releases: &KnownReleases) -> Self {
         let is_movie = m.kind == phoenix_store::MediaKind::Movie;
+        let verdict = is_movie.then(|| releases.tell(&m.imdb_id, m.release, m.year));
         Self {
-            release: ReleaseItem::new(m.release, m.year).filter(|_| is_movie),
+            release: verdict.and_then(ReleaseItem::new),
             imdb_id: m.imdb_id,
             is_movie,
             title: m.title,
-            year: m.year,
+            year: verdict.map_or(m.year, |v| v.year),
             num_seasons: m.num_seasons,
             rating: m.rating,
             poster: m.poster,
@@ -597,6 +638,8 @@ impl From<StoredMediaItem> for phoenix_store::StoredMedia {
     fn from(m: StoredMediaItem) -> Self {
         Self {
             release: m.release.map(ReleaseItem::facts).unwrap_or_default(),
+            // Only the record of all answers knows: see `store::settle`.
+            release_confirmed: false,
             imdb_id: m.imdb_id,
             kind: if m.is_movie {
                 phoenix_store::MediaKind::Movie
@@ -630,11 +673,12 @@ pub struct WatchProgressItem {
     pub updated_at: i64,
 }
 
-impl From<phoenix_store::WatchProgress> for WatchProgressItem {
-    fn from(p: phoenix_store::WatchProgress) -> Self {
+impl WatchProgressItem {
+    /// `p` as the app gets it, see [`MovieItem::new`].
+    pub(crate) fn new(p: phoenix_store::WatchProgress, releases: &KnownReleases) -> Self {
         Self {
             key: p.key,
-            media: p.media.into(),
+            media: StoredMediaItem::new(p.media, releases),
             season: p.season,
             episode: p.episode,
             info_hash: p.info_hash,

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `into_choice`
+// These functions are ignored because they are not marked as `pub`: `into_choice`, `note_saved_releases`, `settle`, `stored_items`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `from`
 
 /// Returns audio and subtitle overrides in that order for one series.

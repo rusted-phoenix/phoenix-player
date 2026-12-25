@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `choose_metadata_source`, `current_watched_ids`, `drop_tmdb_own_token`, `known`, `provider_info`, `query`, `use_tmdb_own_token`, `watched_ids`
+// These functions are ignored because they are not marked as `pub`: `choose_metadata_source`, `current_watched_ids`, `drop_tmdb_own_token`, `known`, `movie_items`, `next_release_news`, `provider_info`, `query`, `use_tmdb_own_token`, `watched_ids`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// The active metadata source.
@@ -23,6 +23,12 @@ Future<MetadataProviderInfo> waitMetadataProviderChange({
 }) => RustLib.instance.api.crateApiCatalogWaitMetadataProviderChange(
   knownGeneration: knownGeneration,
 );
+
+/// Resolves once a movie the app was told about comes out at another time by
+/// what was learned since, maybe while something else was worked out. `seen` is
+/// what the last answer said (0 at start). Asks nobody for anything.
+Future<ReleaseNewsItem> waitReleaseNews({required int seen}) =>
+    RustLib.instance.api.crateApiCatalogWaitReleaseNews(seen: seen);
 
 /// Whether this build has a TMDB token built in (the default source).
 bool tmdbBuiltIn() => RustLib.instance.api.crateApiCatalogTmdbBuiltIn();

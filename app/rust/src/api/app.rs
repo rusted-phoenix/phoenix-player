@@ -174,6 +174,7 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         Some(catalog_cache_dir),
         tmdb_token.as_deref(),
     )?);
+    super::store::note_saved_releases(&store, &catalog);
     let sources_cfg = SourcesConfig {
         stremio_addons: settings.stream_addons.clone(),
     };

@@ -18,7 +18,7 @@ also its release notes on GitHub.
 - With TMDB, **Hidden gems** highlights highly rated, lesser-known films on Home and explains why each fits your taste. Movie pages show other films in the same collection in release order. More Like This leaves those films out.
 - With TMDB, sort movies and series by Popular, Top rated, Newest or Oldest. Filter by genre, studio or network, and year or decade to find picks like top-rated horror from the 1980s.
 - The first time Phoenix looks up a large library, a small progress line next to **Top picks for you** shows how many titles your picks already learn from.
-- Movies that aren't out yet carry an **Upcoming** badge on every poster, on desktop, phone and Android TV. Their page also shows the release date when it's known, and the badge disappears on release day. When a movie is postponed or brought forward, its page and every poster of it follow. Dates of saved movies are kept up to date.
+- Movies that aren't out yet carry an **Upcoming** badge on every poster, on desktop, phone and Android TV. Their page also shows the release date when it's known, and the badge disappears on release day. When a movie is postponed or brought forward, its page and every poster of it follow, including the ones already on screen. Dates of saved movies are kept up to date.
 - When a metadata source stops responding, Home names the service and offers a retry, a shortcut to settings and, for Cinemeta, a quick switch to TMDB.
 
 ### Changed

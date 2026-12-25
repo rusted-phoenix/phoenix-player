@@ -761,7 +761,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     // date on disk (a Trakt sync dates titles as Trakt does).
     LibraryEntry merged(LibraryEntry fromDisk, LibraryEntry? known) {
       // A new release date: what is in memory still has the old one.
-      if (known == null || known.stored.release != fromDisk.stored.release) return fromDisk;
+      if (known == null || !sameRelease(known.stored.release, fromDisk.stored.release)) return fromDisk;
       final at = fromDisk.stored.addedAt;
       return known.stored.addedAt == at ? known : known.addedAt(at);
     }
@@ -792,7 +792,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
       a.length == b.length &&
       a.entries.every((e) {
         final other = b[e.key]?.stored;
-        return other?.addedAt == e.value.stored.addedAt && other?.release == e.value.stored.release;
+        final own = e.value.stored;
+        return other?.addedAt == own.addedAt && sameRelease(other?.release, own.release);
       });
 
   void toggleFavorite(LibraryEntry entry) {

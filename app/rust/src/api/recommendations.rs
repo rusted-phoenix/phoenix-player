@@ -5,7 +5,7 @@
 use super::app::state;
 use super::types::{MovieItem, ShowItem};
 use anyhow::Result;
-use phoenix_catalog::Title;
+use phoenix_catalog::{KnownReleases, Title};
 use phoenix_core::ContentKind;
 use phoenix_recommend::{PreviewSnapshot, RecommendSettings, SignalWeights};
 use phoenix_store::{
@@ -365,6 +365,7 @@ fn preview_out(
     request: i64,
     snapshot: &PreviewSnapshot,
     settings: &RecommendSettings,
+    releases: &KnownReleases,
 ) -> RecPreview {
     let r = snapshot.rank(settings, PREVIEW_LIMIT);
     let picks = r
@@ -374,7 +375,7 @@ fn preview_out(
             let reason_kind = super::discover::reason_kind(&p.reason).to_owned();
             let reason_values = super::discover::reason_values(p.reason);
             let (movie, show) = match p.title {
-                Title::Movie(m) => (Some(m.into()), None),
+                Title::Movie(m) => (Some(MovieItem::new(m, releases)), None),
                 Title::Show(s) => (None, Some(s.into())),
             };
             RecPreviewPick {
@@ -482,7 +483,7 @@ pub async fn begin_recommendation_preview(
     let (snapshot, saved) = snapshot;
     let snapshot = Arc::new(snapshot);
     let handle = crate::previews::open(version_after, Arc::clone(&snapshot));
-    let result = preview_out(handle, 0, &snapshot, &saved);
+    let result = preview_out(handle, 0, &snapshot, &saved, &st.catalog.releases());
     Ok(checked_preview(current_preview_version(st), result))
 }
 
@@ -514,7 +515,7 @@ pub async fn preview_recommendations(
     let Some(prefs) = prefs_in(&draft) else {
         return Ok(status_only(handle, request, "invalid", Some("bad_step")));
     };
-    let store = st.store.clone();
+    let (store, releases) = (st.store.clone(), st.catalog.releases());
     let result = st
         .runtime
         .spawn_blocking(move || {
@@ -523,7 +524,7 @@ pub async fn preview_recommendations(
                 return status_only(handle, request, "invalid", Some(invalid_code(&e)));
             }
             let settings = engine_settings(&prefs, snapshot.kind());
-            preview_out(handle, request, &snapshot, &settings)
+            preview_out(handle, request, &snapshot, &settings, &releases)
         })
         .await?;
     Ok(checked_preview(current_preview_version(st), result))
@@ -924,6 +925,7 @@ mod tests {
             num_seasons: 0,
             added_at: 2_000,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         };
         let movie_b = phoenix_store::StoredMedia {
             imdb_id: "tt0000011".into(),
@@ -936,6 +938,7 @@ mod tests {
             num_seasons: 0,
             added_at: 3_000,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         };
         let show_a = phoenix_store::StoredMedia {
             imdb_id: "tt0000020".into(),
@@ -948,6 +951,7 @@ mod tests {
             num_seasons: 0,
             added_at: 4_000,
             release: phoenix_core::Release::default(),
+            release_confirmed: false,
         };
         store.toggle_favorite(movie_a).unwrap();
         store.toggle_watched(movie_b).unwrap();

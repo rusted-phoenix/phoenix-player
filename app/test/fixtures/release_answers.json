@@ -1,0 +1,452 @@
+{
+  "cases": [
+    {
+      "answers": [
+        {
+          "date": "2026-12-01",
+          "in_the_making": false,
+          "out_from": 20788,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-01",
+          "in_the_making": false,
+          "out_from": 20788,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        }
+      ],
+      "case": "a page without a day takes the list's, and the next list's after that"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 2
+        }
+      ],
+      "case": "brought forward: a day later the lists are believed"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        }
+      ],
+      "case": "two lists of one day: the later counts"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 1
+        },
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 2
+        }
+      ],
+      "case": "a day this year puts right that it was next year"
+    },
+    {
+      "answers": [
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 3
+        }
+      ],
+      "case": "a year takes back no day"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 1
+        },
+        {
+          "date": "2027-01-01",
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 2
+        }
+      ],
+      "case": "January 1 can be a real day"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20454,
+          "revision": 1
+        },
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 2
+        }
+      ],
+      "case": "or just a year"
+    },
+    {
+      "answers": [
+        {
+          "date": "2026-12-01",
+          "in_the_making": false,
+          "out_from": 20788,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-20",
+          "in_the_making": false,
+          "out_from": 20807,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-20",
+          "in_the_making": false,
+          "out_from": 20807,
+          "revision": 3
+        }
+      ],
+      "case": "no list changes the day of the details"
+    },
+    {
+      "answers": [
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 3
+        }
+      ],
+      "case": "details put it off"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 3
+        }
+      ],
+      "case": "details bring it forward"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": true,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        }
+      ],
+      "case": "a status takes back no day"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": true,
+          "out_from": 2147483647,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-11",
+          "in_the_making": false,
+          "out_from": 20798,
+          "revision": 3
+        }
+      ],
+      "case": "a day ends the waiting for some day"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": true,
+          "out_from": 2147483647,
+          "revision": 1
+        },
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20454,
+          "revision": 2
+        }
+      ],
+      "case": "no longer in the making"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        }
+      ],
+      "case": "the library's day holds until someone knows better"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 2
+        }
+      ],
+      "case": "and gives way to an earlier one"
+    },
+    {
+      "answers": [
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 3
+        }
+      ],
+      "case": "or a later one"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        }
+      ],
+      "case": "unless it was the page's: no old list brings that forward"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 3
+        }
+      ],
+      "case": "but the page itself does"
+    },
+    {
+      "answers": [
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        }
+      ],
+      "case": "and a list still puts it off"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 1
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 2
+        }
+      ],
+      "case": "a year in the library says less than any day"
+    },
+    {
+      "answers": [
+        {
+          "date": null,
+          "in_the_making": false,
+          "out_from": 20819,
+          "revision": 1
+        },
+        {
+          "date": "2026-02-06",
+          "in_the_making": false,
+          "out_from": 20490,
+          "revision": 2
+        },
+        {
+          "date": "2026-02-06",
+          "in_the_making": false,
+          "out_from": 20490,
+          "revision": 2
+        }
+      ],
+      "case": "long out after all"
+    }
+  ],
+  "today": "2026-12-24"
+}

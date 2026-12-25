@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `facts`, `new`, `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `facts`, `new`, `new`, `new`, `new`, `new`, `to_core`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -427,6 +427,25 @@ class MoviePage {
           nextPage == other.nextPage;
 }
 
+/// A movie that comes out at another time than the app was told before.
+class MovieReleaseNews {
+  final String imdbId;
+  final ReleaseItem release;
+
+  const MovieReleaseNews({required this.imdbId, required this.release});
+
+  @override
+  int get hashCode => imdbId.hashCode ^ release.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MovieReleaseNews &&
+          runtimeType == other.runtimeType &&
+          imdbId == other.imdbId &&
+          release == other.release;
+}
+
 /// A network interface the VPN kill switch can watch.
 class NetInterfaceItem {
   final String name;
@@ -452,7 +471,7 @@ class NetInterfaceItem {
           isUp == other.isUp;
 }
 
-/// When a movie comes out.
+/// When a movie comes out, by everything known when this was asked.
 class ReleaseItem {
   /// `YYYY-MM-DD`, if the catalog has a day.
   final String? date;
@@ -464,14 +483,23 @@ class ReleaseItem {
   /// upcoming before that. The largest number: some day not known yet.
   final int outFrom;
 
+  /// Of two answers about a movie, the one with the higher number knows more:
+  /// it counts, whatever the other says. 0: not known which came first.
+  final int revision;
+
   const ReleaseItem({
     this.date,
     required this.inTheMaking,
     required this.outFrom,
+    this.revision = 0,
   });
 
   @override
-  int get hashCode => date.hashCode ^ inTheMaking.hashCode ^ outFrom.hashCode;
+  int get hashCode =>
+      date.hashCode ^
+      inTheMaking.hashCode ^
+      outFrom.hashCode ^
+      revision.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -480,7 +508,28 @@ class ReleaseItem {
           runtimeType == other.runtimeType &&
           date == other.date &&
           inTheMaking == other.inTheMaking &&
-          outFrom == other.outFrom;
+          outFrom == other.outFrom &&
+          revision == other.revision;
+}
+
+/// What [`super::catalog::wait_release_news`] found.
+class ReleaseNewsItem {
+  /// Pass it on to wait for what comes after this.
+  final int seen;
+  final List<MovieReleaseNews> movies;
+
+  const ReleaseNewsItem({required this.seen, required this.movies});
+
+  @override
+  int get hashCode => seen.hashCode ^ movies.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReleaseNewsItem &&
+          runtimeType == other.runtimeType &&
+          seen == other.seen &&
+          movies == other.movies;
 }
 
 /// A show with episodes.

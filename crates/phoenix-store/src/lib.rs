@@ -246,6 +246,22 @@ pub struct StoredMedia {
     /// older version have none.
     #[serde(default, skip_serializing_if = "is_unknown")]
     pub release: Release,
+    /// The day in `release` is the one of the movie's details, not of a list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release_confirmed: bool,
+}
+
+/// When a saved movie comes out, by what is known now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReleaseNews {
+    /// IMDb identifier (`tt...`).
+    pub imdb_id: String,
+    /// Release year if known.
+    pub year: Option<u16>,
+    /// Its day and status.
+    pub release: Release,
+    /// See [`StoredMedia::release_confirmed`].
+    pub confirmed: bool,
 }
 
 /// The saved movies to ask the catalog about next, at most `limit`: the ones
@@ -549,9 +565,9 @@ pub trait AppStore: Send + Sync {
     fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError>;
     /// Removes these watched-episode keys; returns how many were there.
     fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError>;
-    /// Updates when saved movies come out (IMDb id, year and release, missing
-    /// ids skipped); returns how many changed.
-    fn set_releases(&self, news: &[(String, Option<u16>, Release)]) -> Result<usize, StoreError>;
+    /// Updates when saved movies come out (missing ids skipped); returns how
+    /// many changed.
+    fn set_releases(&self, news: &[ReleaseNews]) -> Result<usize, StoreError>;
     /// The saved movie whose release was asked for last
     /// ([`next_unsettled_releases`]).
     fn last_release_check(&self) -> Option<String>;
@@ -1595,20 +1611,27 @@ impl AppStore for JsonFileStore {
         })
     }
 
-    fn set_releases(&self, news: &[(String, Option<u16>, Release)]) -> Result<usize, StoreError> {
+    fn set_releases(&self, news: &[ReleaseNews]) -> Result<usize, StoreError> {
         if news.is_empty() {
             return Ok(0);
         }
         self.write_and_persist(|g| {
             let mut changed = 0;
-            for (id, year, release) in news {
+            for new in news {
+                let id = &new.imdb_id;
                 let saved = [g.favorites.get_mut(id), g.watched.get_mut(id)];
                 let playing = g.progress.values_mut().map(|p| &mut p.media);
                 let playing = playing.filter(|m| m.imdb_id == *id);
                 for m in saved.into_iter().flatten().chain(playing) {
-                    let news = Release::updated((m.release, m.year), (*release, *year));
-                    if (m.release, m.year) != news {
-                        (m.release, m.year) = news;
+                    let (release, year) =
+                        Release::updated((m.release, m.year), (new.release, new.year));
+                    // Without a day in the news, the one it had stays what it was.
+                    let confirmed = match new.release.day(new.year) {
+                        Some(_) => new.confirmed,
+                        None => m.release_confirmed && release == m.release,
+                    };
+                    if (m.release, m.year, m.release_confirmed) != (release, year, confirmed) {
+                        (m.release, m.year, m.release_confirmed) = (release, year, confirmed);
                         changed += 1;
                     }
                 }
@@ -1840,6 +1863,7 @@ mod tests {
             fanart: None,
             added_at: 100,
             release: Release::default(),
+            release_confirmed: false,
         }
     }
 
@@ -3229,6 +3253,7 @@ mod tests {
                 fanart: None,
                 added_at: 0,
                 release: Release::default(),
+                release_confirmed: false,
             },
             season: None,
             episode: None,
@@ -3284,14 +3309,25 @@ mod tests {
             in_the_making: false,
         };
         let revision = store.history_revision();
-        let news = [
-            ("tt0000001".to_owned(), Some(2027), release),
-            ("tt0000009".to_owned(), None, release),
+        let news = |id: &str, year, release, confirmed| ReleaseNews {
+            imdb_id: id.to_owned(),
+            year,
+            release,
+            confirmed,
+        };
+        let lists = [
+            news("tt0000001", Some(2027), release, false),
+            news("tt0000009", None, release, false),
         ];
-        assert_eq!(store.set_releases(&news).unwrap(), 1);
-        assert_eq!(store.set_releases(&news).unwrap(), 0, "nothing new");
-        let nothing = [("tt0000001".to_owned(), Some(2026), Release::default())];
+        assert_eq!(store.set_releases(&lists).unwrap(), 1);
+        assert_eq!(store.set_releases(&lists).unwrap(), 0, "nothing new");
+        let confirmed = || store.list_favorites().remove(0).release_confirmed;
+        assert!(!confirmed(), "that was only a list");
+        let page = [news("tt0000001", Some(2027), release, true)];
+        assert_eq!(store.set_releases(&page).unwrap(), 1, "now the page agrees");
+        let nothing = [news("tt0000001", Some(2026), Release::default(), false)];
         assert_eq!(store.set_releases(&nothing).unwrap(), 0, "it stays known");
+        assert!(confirmed(), "and where from");
         // No reason to work out the recommendations again.
         assert_eq!(store.history_revision(), revision);
         let saved = JsonFileStore::open(&path)
@@ -3299,6 +3335,7 @@ mod tests {
             .list_favorites()
             .remove(0);
         assert_eq!((saved.year, saved.release), (Some(2027), release));
+        assert!(saved.release_confirmed);
         assert_eq!(saved.added_at, 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3358,7 +3395,12 @@ mod tests {
                 }])
                 .unwrap();
             store
-                .set_releases(&[(id.to_owned(), answer.1, answer.0)])
+                .set_releases(&[ReleaseNews {
+                    imdb_id: id.to_owned(),
+                    year: answer.1,
+                    release: answer.0,
+                    confirmed: true,
+                }])
                 .unwrap();
             let m = JsonFileStore::open(&path)
                 .unwrap()

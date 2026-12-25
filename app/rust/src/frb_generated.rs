@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -495510933;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 864031402;
 
 // Section: executor
 
@@ -4804,6 +4804,42 @@ fn wire__crate__api__catalog__wait_metadata_provider_change_impl(
         },
     )
 }
+fn wire__crate__api__catalog__wait_release_news_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wait_release_news",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seen = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::catalog::wait_release_news(api_seen).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__stream__warm_stream_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5168,6 +5204,20 @@ impl SseDecode for Vec<crate::api::types::MovieItem> {
     }
 }
 
+impl SseDecode for Vec<crate::api::types::MovieReleaseNews> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::types::MovieReleaseNews>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::types::NetInterfaceItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5496,6 +5546,18 @@ impl SseDecode for crate::api::types::MoviePage {
         return crate::api::types::MoviePage {
             items: var_items,
             next_page: var_nextPage,
+        };
+    }
+}
+
+impl SseDecode for crate::api::types::MovieReleaseNews {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_imdbId = <String>::sse_decode(deserializer);
+        let mut var_release = <crate::api::types::ReleaseItem>::sse_decode(deserializer);
+        return crate::api::types::MovieReleaseNews {
+            imdb_id: var_imdbId,
+            release: var_release,
         };
     }
 }
@@ -6311,10 +6373,24 @@ impl SseDecode for crate::api::types::ReleaseItem {
         let mut var_date = <Option<String>>::sse_decode(deserializer);
         let mut var_inTheMaking = <bool>::sse_decode(deserializer);
         let mut var_outFrom = <i32>::sse_decode(deserializer);
+        let mut var_revision = <u32>::sse_decode(deserializer);
         return crate::api::types::ReleaseItem {
             date: var_date,
             in_the_making: var_inTheMaking,
             out_from: var_outFrom,
+            revision: var_revision,
+        };
+    }
+}
+
+impl SseDecode for crate::api::types::ReleaseNewsItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_seen = <u32>::sse_decode(deserializer);
+        let mut var_movies = <Vec<crate::api::types::MovieReleaseNews>>::sse_decode(deserializer);
+        return crate::api::types::ReleaseNewsItem {
+            seen: var_seen,
+            movies: var_movies,
         };
     }
 }
@@ -7205,7 +7281,8 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        134 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__catalog__wait_release_news_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__stream__warm_stream_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7677,6 +7754,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::MoviePage>
     for crate::api::types::MoviePage
 {
     fn into_into_dart(self) -> crate::api::types::MoviePage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::MovieReleaseNews {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.imdb_id.into_into_dart().into_dart(),
+            self.release.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::MovieReleaseNews
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::MovieReleaseNews>
+    for crate::api::types::MovieReleaseNews
+{
+    fn into_into_dart(self) -> crate::api::types::MovieReleaseNews {
         self
     }
 }
@@ -8249,6 +8347,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::ReleaseItem {
             self.date.into_into_dart().into_dart(),
             self.in_the_making.into_into_dart().into_dart(),
             self.out_from.into_into_dart().into_dart(),
+            self.revision.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8261,6 +8360,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::ReleaseItem>
     for crate::api::types::ReleaseItem
 {
     fn into_into_dart(self) -> crate::api::types::ReleaseItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::ReleaseNewsItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.seen.into_into_dart().into_dart(),
+            self.movies.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::ReleaseNewsItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::ReleaseNewsItem>
+    for crate::api::types::ReleaseNewsItem
+{
+    fn into_into_dart(self) -> crate::api::types::ReleaseNewsItem {
         self
     }
 }
@@ -9258,6 +9378,16 @@ impl SseEncode for Vec<crate::api::types::MovieItem> {
     }
 }
 
+impl SseEncode for Vec<crate::api::types::MovieReleaseNews> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::types::MovieReleaseNews>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::types::NetInterfaceItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9503,6 +9633,14 @@ impl SseEncode for crate::api::types::MoviePage {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::types::MovieItem>>::sse_encode(self.items, serializer);
         <Option<u32>>::sse_encode(self.next_page, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::MovieReleaseNews {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.imdb_id, serializer);
+        <crate::api::types::ReleaseItem>::sse_encode(self.release, serializer);
     }
 }
 
@@ -10061,6 +10199,15 @@ impl SseEncode for crate::api::types::ReleaseItem {
         <Option<String>>::sse_encode(self.date, serializer);
         <bool>::sse_encode(self.in_the_making, serializer);
         <i32>::sse_encode(self.out_from, serializer);
+        <u32>::sse_encode(self.revision, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::ReleaseNewsItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.seen, serializer);
+        <Vec<crate::api::types::MovieReleaseNews>>::sse_encode(self.movies, serializer);
     }
 }
 
