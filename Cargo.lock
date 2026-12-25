@@ -2340,7 +2340,10 @@ dependencies = [
 name = "phoenix-catalog"
 version = "1.0.0"
 dependencies = [
+ "h2",
+ "http",
  "phoenix-core",
+ "phoenix-tmdb",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -2372,6 +2375,7 @@ version = "1.0.0"
 dependencies = [
  "regex",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2396,6 +2400,7 @@ dependencies = [
  "qrcode",
  "rand 0.9.5",
  "reqwest 0.12.28",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2408,6 +2413,8 @@ version = "1.0.0"
 dependencies = [
  "phoenix-catalog",
  "phoenix-core",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]
@@ -2441,6 +2448,7 @@ dependencies = [
 name = "phoenix-store"
 version = "1.0.0"
 dependencies = [
+ "phoenix-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2459,6 +2467,16 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
+]
+
+[[package]]
+name = "phoenix-tmdb"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "url",
 ]
 
@@ -2544,6 +2562,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "flutter_rust_bridge",
  "phoenix-cast",
  "phoenix-catalog",

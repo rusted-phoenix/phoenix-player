@@ -676,15 +676,18 @@ class TvTracksPanel extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: SingleChildScrollView(
-                  // Short sections first, the subtitle lists (often long) last,
-                  // so Audio and the subtitle look are never far away. Every row is
-                  // built (no lazy list): the selected subtitle takes the focus with
-                  // autofocus, and a row that was never built would leave the remote
-                  // with nothing to focus.
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                child: TvListClip(
+                  child: SingleChildScrollView(
+                    // The focused row grows past the sides; TvListClip cuts only top and bottom.
+                    clipBehavior: Clip.none,
+                    // Short sections first, the subtitle lists (often long) last,
+                    // so Audio and the subtitle look are never far away. Every row is
+                    // built (no lazy list): the selected subtitle takes the focus with
+                    // autofocus, and a row that was never built would leave the remote
+                    // with nothing to focus.
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         _PanelLabel(l.audio),
                         if (onChangeAudioDelay case final change?)
                           TvStepRow(
@@ -770,7 +773,8 @@ class TvTracksPanel extends StatelessWidget {
                               ),
                           ],
                         ],
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

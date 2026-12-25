@@ -79,6 +79,11 @@ where
     state()?.runtime.spawn(fut).await.context("task panicked")?
 }
 
+/// TMDB API Read Access Token built in at compile time (`build.rs`: the
+/// `PHOENIX_TMDB_TOKEN` env var or `secrets.json`); empty means Cinemeta.
+/// Only ever sent as an `Authorization` header.
+pub(crate) const TMDB_TOKEN: &str = env!("PHOENIX_TMDB_TOKEN");
+
 /// Starts the catalog client and torrent engine. Call once at startup.
 ///
 /// `cache_dir` is where torrent data and subtitles go (the platform cache
@@ -153,19 +158,23 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
             (default_torrent_dir, eng)
         }
     };
-    let catalog_cache_dir = root.join("catalog_cache");
-    let catalog = Arc::new(
-        match CatalogClient::with_options(
-            settings.custom_catalog_addon.as_deref(),
-            Some(catalog_cache_dir.clone()),
-        ) {
-            Ok(c) => c,
-            Err(_) => {
-                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "using default catalog");
-                CatalogClient::with_options(None, Some(catalog_cache_dir))?
-            }
-        },
+    // Account API keys come from the OS keychain (set in Settings → Accounts)
+    // with optional build-time defaults from secrets.json / CI env vars.
+    let secrets = playback_secret_store(
+        &data_root,
+        std::env::var_os("PHOENIX_DATA_DIR"),
+        open_secret_store,
     );
+    let catalog_cache_dir = root.join("catalog_cache");
+    // The metadata source chosen in Settings (a 1.x custom catalog addon is
+    // no longer used).
+    let tmdb_token = tmdb_token_for(settings.metadata_source, secrets.as_ref());
+    let catalog = Arc::new(CatalogClient::with_tmdb(
+        None,
+        Some(catalog_cache_dir),
+        tmdb_token.as_deref(),
+    )?);
+    super::store::note_saved_releases(&store, &catalog);
     let sources_cfg = SourcesConfig {
         stremio_addons: settings.stream_addons.clone(),
     };
@@ -195,16 +204,12 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     }
     cast.set_converter(transcoder.clone());
     let ffmpeg = transcoder.as_ref().map(|t| t.tools().clone());
-    // Account API keys come from the OS keychain (set in Settings → Accounts)
-    // with optional build-time defaults from secrets.json / CI env vars.
-    let secrets = playback_secret_store(
-        &data_root,
-        std::env::var_os("PHOENIX_DATA_DIR"),
-        open_secret_store,
-    );
     let trakt = super::accounts::build_initial_trakt(secrets.clone());
     let oscom = super::accounts::build_initial_oscom(secrets.as_ref());
-    let recommender = Arc::new(phoenix_recommend::Recommender::new(catalog.clone()));
+    let recommender = Arc::new(phoenix_recommend::Recommender::with_library_dir(
+        catalog.clone(),
+        data_root.join("recommendations"),
+    ));
     let _ = STATE.set(AppState {
         runtime,
         catalog,
@@ -224,6 +229,12 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         ffmpeg,
     });
     let _ = state().map(|s| {
+        // Check the TMDB token early; a rejected one switches to the Stremio
+        // catalog and the UI reloads its lists (`wait_metadata_provider_change`).
+        let catalog = Arc::clone(&s.catalog);
+        s.runtime.spawn(async move {
+            catalog.verify_tmdb().await;
+        });
         s.engine.set_kill_switch(kill_switch_interface);
         s.engine.set_rate_limits(down_bps, up_bps);
         // Pick the encoder and open the conversion server now, not on the first cast.
@@ -271,23 +282,46 @@ fn same_addons(before: &[String], after: &[String]) -> bool {
         .eq(after.iter().map(|url| normalized(url)))
 }
 
+/// The TMDB token for `source`: the one built into the app, the user's own
+/// from the keychain, or none (the Stremio catalog). An empty result also
+/// means the Stremio catalog.
+pub(crate) fn tmdb_token_for(
+    source: phoenix_store::MetadataSource,
+    secrets: &dyn SecretStore,
+) -> Option<String> {
+    use phoenix_store::MetadataSource;
+    let token = match source {
+        MetadataSource::Tmdb => Some(TMDB_TOKEN.to_owned()),
+        MetadataSource::TmdbOwnToken => secrets.get(TMDB_OWN_TOKEN_KEY).ok().flatten(),
+        MetadataSource::Cinemeta => None,
+    };
+    token.filter(|t| !t.trim().is_empty())
+}
+
+/// Keychain entry of the user's own TMDB API Read Access Token.
+pub(crate) const TMDB_OWN_TOKEN_KEY: &str = "tmdb.own_token";
+
+/// Switches the catalog to `source` now and checks the new token in the
+/// background (a rejected one falls back to the Stremio catalog).
+pub(crate) fn apply_metadata_source(st: &AppState, source: phoenix_store::MetadataSource) {
+    let token = tmdb_token_for(source, st.secrets.as_ref());
+    st.catalog.set_tmdb_token(token.as_deref());
+    st.recommender.clear_cache();
+    crate::previews::clear();
+    let catalog = Arc::clone(&st.catalog);
+    st.runtime.spawn(async move {
+        catalog.verify_tmdb().await;
+    });
+}
+
 /// Reconfigure only affected providers. Keep unrelated cached results and cooldowns.
 pub(crate) fn apply_sources_settings(
     st: &AppState,
     previous: &StoredSettings,
     settings: &StoredSettings,
 ) {
-    if previous.custom_catalog_addon != settings.custom_catalog_addon {
-        match st
-            .catalog
-            .configure(settings.custom_catalog_addon.as_deref())
-        {
-            Ok(true) => st.recommender.clear_cache(),
-            Ok(false) => {}
-            Err(_) => {
-                tracing::warn!(target: "phoenix_diag::settings.catalog::failed", "catalog configuration failed")
-            }
-        }
+    if previous.metadata_source != settings.metadata_source {
+        apply_metadata_source(st, settings.metadata_source);
     }
     if !same_addons(&previous.stream_addons, &settings.stream_addons) {
         st.sources.configure(SourcesConfig {
@@ -301,6 +335,13 @@ pub(crate) fn apply_sources_settings(
         }
         st.subtitles.clear_cache();
     }
+}
+
+/// Tells how many minutes the device's clock is ahead of UTC (behind: negative),
+/// so a movie counts as released from midnight where the viewer is.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_utc_offset(minutes: i32) {
+    phoenix_catalog::set_utc_offset(minutes);
 }
 
 /// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).

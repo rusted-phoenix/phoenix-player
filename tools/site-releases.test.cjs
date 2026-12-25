@@ -27,9 +27,9 @@ async function render(releases) {
   return elements;
 }
 
-test('primary installer and portable zip can come from different releases', async () => {
+test('the primary installer and other files can come from different releases', async () => {
   const page = await render([
-    release('2.0', 'windows.zip', 'SHA256SUMS.txt'),
+    release('2.0', 'android-armeabi-v7a.apk', 'SHA256SUMS.txt'),
     release('1.9', 'windows-setup.exe', 'SHA256SUMS.txt'),
     release('1.8', 'windows-setup.exe', 'SHA256SUMS.txt'),
   ]);
@@ -40,6 +40,15 @@ test('primary installer and portable zip can come from different releases', asyn
   assert.match(page.checksums.innerHTML, /1\.9\/SHA256SUMS/);
   assert.match(page.checksums.innerHTML, /2\.0\/SHA256SUMS/);
   assert.doesNotMatch(page.checksums.innerHTML, /1\.8/);
+});
+
+test('an old release\'s portable zip is not offered', async () => {
+  const page = await render([
+    release('2.0', 'Phoenix-windows-x64-setup.exe', 'SHA256SUMS.txt'),
+    release('1.7', 'Phoenix-windows-x64-setup.exe', 'Phoenix-windows-x64.zip', 'SHA256SUMS.txt'),
+  ]);
+  assert.doesNotMatch(page.platforms.innerHTML, /\.zip/);
+  assert.doesNotMatch(page.checksums.innerHTML, /1\.7/);
 });
 
 test('never substitutes new checksums for an old installer', async () => {

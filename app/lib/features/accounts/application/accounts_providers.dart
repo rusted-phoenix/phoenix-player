@@ -78,7 +78,8 @@ final traktAutoSyncProvider = Provider<void>((ref) {
   });
 });
 
-/// Human summary of a sync report.
+/// Human summary of a sync report: one line with what it did and, if there is
+/// something Trakt doesn't have, a second one naming it.
 String describeTraktSync(accounts.TraktSyncReportItem r) {
   final l = currentL10n;
   final parts = <String>[
@@ -92,10 +93,23 @@ String describeTraktSync(accounts.TraktSyncReportItem r) {
     if (r.pushedShows > 0) l.syncShowsSent(r.pushedShows),
     if (r.removedHere > 0) l.syncRemovedHere(r.removedHere),
     if (r.removedOnTrakt > 0) l.syncRemovedOnTrakt(r.removedOnTrakt),
-    if (r.notFound > 0) l.syncNotFound(r.notFound),
   ];
-  return parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
+  final done = parts.isEmpty ? l.syncAlreadyInSync : l.syncSummary(parts.join(', '));
+  if (r.notFound.isEmpty) return done;
+  var titles = r.notFound
+      .take(_maxTitlesNotFound)
+      .map((t) => t.episodes == 0 ? t.title : l.syncNotFoundEpisodes(t.title, t.episodes))
+      .join(', ');
+  final more = r.notFound.length - _maxTitlesNotFound;
+  if (more > 0) titles = l.syncNotFoundMore(titles, more);
+  return [
+    '$done\n${l.syncNotFound(titles)}',
+    if (r.notFound.any((t) => t.episodes > 0)) l.syncNotFoundNumbering,
+  ].join(' ');
 }
+
+/// Titles Trakt doesn't have that a sync result names; the rest is a number.
+const _maxTitlesNotFound = 5;
 
 /// Short, user-facing text for an account error (no Rust backtrace). A failure
 /// category goes to the on-device error log (a cancelled sign-in is no error).

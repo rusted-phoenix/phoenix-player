@@ -120,6 +120,10 @@ abstract final class PhoenixMetrics {
   /// that phones open too; 40 px would take a fifth of a phone's width.
   static const double phoneGutter = 16.0;
 
+  /// How far above the bottom safe area a notice floats on phones and tablets, so it
+  /// clears the tab bar.
+  static const double mobileNoticeInset = 92.0;
+
   /// Height of the top-bar islands.
   static const double islandHeight = 52.0;
 

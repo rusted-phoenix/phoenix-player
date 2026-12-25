@@ -9,7 +9,44 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current_watched_ids`, `query`, `watched_ids`
+// These functions are ignored because they are not marked as `pub`: `choose_metadata_source`, `current_watched_ids`, `drop_tmdb_own_token`, `known`, `movie_items`, `next_release_news`, `provider_info`, `query`, `use_tmdb_own_token`, `watched_ids`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+
+/// The active metadata source.
+MetadataProviderInfo metadataProvider() =>
+    RustLib.instance.api.crateApiCatalogMetadataProvider();
+
+/// Resolves once the metadata source differs from `known_generation`
+/// (at once if it already does).
+Future<MetadataProviderInfo> waitMetadataProviderChange({
+  required BigInt knownGeneration,
+}) => RustLib.instance.api.crateApiCatalogWaitMetadataProviderChange(
+  knownGeneration: knownGeneration,
+);
+
+/// Resolves once a movie the app was told about comes out at another time by
+/// what was learned since, maybe while something else was worked out. `seen` is
+/// what the last answer said (0 at start). Asks nobody for anything.
+Future<ReleaseNewsItem> waitReleaseNews({required int seen}) =>
+    RustLib.instance.api.crateApiCatalogWaitReleaseNews(seen: seen);
+
+/// Whether this build has a TMDB token built in (the default source).
+bool tmdbBuiltIn() => RustLib.instance.api.crateApiCatalogTmdbBuiltIn();
+
+/// Whether the user saved their own TMDB token.
+bool hasTmdbOwnToken() => RustLib.instance.api.crateApiCatalogHasTmdbOwnToken();
+
+/// Checks the user's own TMDB API Read Access Token with TMDB and saves it in
+/// the OS keychain unless TMDB rejects it. Used at once when "TMDB with your
+/// token" is the chosen source. The token never leaves the keychain except as
+/// the `Authorization` header of TMDB requests.
+Future<TmdbTokenCheck> saveTmdbOwnToken({required String token}) =>
+    RustLib.instance.api.crateApiCatalogSaveTmdbOwnToken(token: token);
+
+/// Deletes the user's own TMDB token. While "TMDB with your token" stays
+/// chosen, metadata then comes from the Stremio catalog.
+Future<void> clearTmdbOwnToken() =>
+    RustLib.instance.api.crateApiCatalogClearTmdbOwnToken();
 
 /// One page of movies. Pass 1 first, then the returned `next_page`.
 Future<MoviePage> listMovies({
@@ -17,11 +54,15 @@ Future<MoviePage> listMovies({
   required SortBy sort,
   String? keywords,
   String? genre,
+  String? year,
+  String? studio,
 }) => RustLib.instance.api.crateApiCatalogListMovies(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
+  year: year,
+  studio: studio,
 );
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
@@ -30,11 +71,15 @@ Future<ShowPage> listShows({
   required SortBy sort,
   String? keywords,
   String? genre,
+  String? year,
+  String? studio,
 }) => RustLib.instance.api.crateApiCatalogListShows(
   page: page,
   sort: sort,
   keywords: keywords,
   genre: genre,
+  year: year,
+  studio: studio,
 );
 
 /// A single movie with full metadata and torrents by IMDb id.
@@ -68,11 +113,22 @@ Future<void> prefetchThemes({
   movies: movies,
 );
 
-/// The years the Newest list offers for movies (`movies == true`) or shows,
-/// newest first, from the catalog's manifest. Newest shows one year at a time
-/// (pass it as `genre`); empty when the catalog has no Newest list.
+/// The year menu for movies (`movies == true`) or shows, newest first; pass
+/// one as `year`. Cinemeta: the years of its Newest list (one at a time; empty
+/// when the catalog has none). TMDB: the last ten years, then decades ("2010s").
 Future<List<String>> listYears({required bool movies}) =>
     RustLib.instance.api.crateApiCatalogListYears(movies: movies);
+
+/// The collection a movie belongs to ("Dune": its films in release order,
+/// the movie itself included), for its page. TMDB mode only: `None` in Legacy
+/// mode, for a movie without one, or when TMDB fails.
+Future<MovieCollectionItem?> movieCollection({required String imdbId}) =>
+    RustLib.instance.api.crateApiCatalogMovieCollection(imdbId: imdbId);
+
+/// The Studio menu for movies (`movies == true`) or shows, in menu order; pass
+/// a `key` as `studio`. Empty with Cinemeta (TMDB only).
+Future<List<StudioItem>> listStudios({required bool movies}) =>
+    RustLib.instance.api.crateApiCatalogListStudios(movies: movies);
 
 /// Genres for movies (`movies == true`) or shows (`movies == false`), largest first.
 Future<List<GenreItem>> listGenres({required bool movies}) =>
@@ -103,3 +159,58 @@ SourceItem? pickBestSource({
   sources: sources,
   maxHeight: maxHeight,
 );
+
+/// The active metadata source and when it last changed.
+class MetadataProviderInfo {
+  /// Active source.
+  final MetadataSource source;
+
+  /// Changes whenever the source changes (reload catalog lists then).
+  final BigInt generation;
+
+  /// TMDB rejected the built-in token in this run.
+  final bool tmdbRejected;
+
+  const MetadataProviderInfo({
+    required this.source,
+    required this.generation,
+    required this.tmdbRejected,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^ generation.hashCode ^ tmdbRejected.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MetadataProviderInfo &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          generation == other.generation &&
+          tmdbRejected == other.tmdbRejected;
+}
+
+/// Where titles, posters and ratings come from.
+enum MetadataSource {
+  /// TMDB.
+  tmdb,
+
+  /// The default Stremio catalog (Cinemeta).
+  cinemeta,
+
+  /// A catalog addon chosen in Sources & Addons.
+  customCatalog,
+}
+
+/// What TMDB said about a token the user entered.
+enum TmdbTokenCheck {
+  /// Accepted and saved.
+  accepted,
+
+  /// Rejected; nothing saved.
+  rejected,
+
+  /// TMDB could not be reached; saved anyway, checked again when used.
+  unchecked,
+}

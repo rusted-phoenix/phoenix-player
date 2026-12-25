@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `into_choice`
+// These functions are ignored because they are not marked as `pub`: `into_choice`, `note_saved_releases`, `settle`, `stored_items`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `from`
 
 /// Returns audio and subtitle overrides in that order for one series.
@@ -99,6 +99,15 @@ Future<bool> fillWatchedShowEpisodes({required String showImdbId}) => RustLib
 Future<bool> syncShowWatched({required String showImdbId}) =>
     RustLib.instance.api.crateApiStoreSyncShowWatched(showImdbId: showImdbId);
 
+/// Asks the catalog again when saved movies come out that aren't out yet, or
+/// that were saved without a date and could be new. Everything else is settled,
+/// so this is a few lookups at most, and usually none leave the device (details
+/// are kept for days). With more of them than one run asks for, the next
+/// one goes on from there. Returns `true` when something changed
+/// (reload the library then).
+Future<bool> refreshSavedReleases() =>
+    RustLib.instance.api.crateApiStoreRefreshSavedReleases();
+
 /// Returns in-progress movies & episodes for "Continue Watching".
 List<WatchProgressItem> listContinueWatching() =>
     RustLib.instance.api.crateApiStoreListContinueWatching();
@@ -110,6 +119,26 @@ Future<void> saveWatchProgress({required WatchProgressItem progress}) =>
 /// Clears a saved resume entry.
 Future<void> clearWatchProgress({required String key}) =>
     RustLib.instance.api.crateApiStoreClearWatchProgress(key: key);
+
+/// Records one credible playback completion for `scope_key` (movie IMDb id or
+/// `tt...:S01E02` episode key) under an idempotent `session_key`.
+/// Returns `true` when the completion counter advanced.
+Future<bool> recordPlaybackCompletion({
+  required String scopeKey,
+  required String sessionKey,
+  required BigInt watchedSecs,
+  required BigInt durationSecs,
+}) => RustLib.instance.api.crateApiStoreRecordPlaybackCompletion(
+  scopeKey: scopeKey,
+  sessionKey: sessionKey,
+  watchedSecs: watchedSecs,
+  durationSecs: durationSecs,
+);
+
+/// Monotonic revision bumped whenever watch history, dates, play counts, or
+/// recommendation exclusions change (not bumped on ordinary progress ticks).
+PlatformInt64 historyRevision() =>
+    RustLib.instance.api.crateApiStoreHistoryRevision();
 
 /// Returns the torrent cache directory path and current disk usage in bytes.
 Future<CacheStatsItem> getCacheStats() =>

@@ -12,6 +12,8 @@ import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/tv/tv_player_chrome.dart';
 import 'package:phoenix/ui/tv/tv_widgets.dart';
 
+import 'support/focused_row.dart';
+
 Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pump();
@@ -44,7 +46,25 @@ void main() {
     expect(tvScanStepSecs(Duration.zero), 10);
     expect(tvScanStepSecs(const Duration(seconds: 1)), 10);
     expect(tvScanStepSecs(const Duration(seconds: 2)), 30);
-    expect(tvScanStepSecs(const Duration(seconds: 5)), 60);
+    // Then 1, 2, 3 ... minutes, up to 5.
+    expect(tvScanStepSecs(const Duration(seconds: 3)), 60);
+    expect(tvScanStepSecs(const Duration(seconds: 5)), 120);
+    expect(tvScanStepSecs(const Duration(seconds: 7)), 180);
+    expect(tvScanStepSecs(const Duration(seconds: 9)), 240);
+    expect(tvScanStepSecs(const Duration(seconds: 11)), 300);
+    expect(tvScanStepSecs(const Duration(minutes: 1)), 300);
+  });
+
+  test('holding Right crosses a two-hour film in about 12 seconds', () {
+    // Android repeats a held key every 50 ms after 400 ms; the player takes
+    // one step every 200 ms of those.
+    var secs = tvScanStepSecs(Duration.zero);
+    var held = const Duration(milliseconds: 400);
+    while (secs < 2 * 3600) {
+      secs += tvScanStepSecs(held);
+      held += const Duration(milliseconds: 200);
+    }
+    expect(held.inSeconds, inInclusiveRange(10, 13));
   });
 
   test('subtitle size and timing step like the panel shows them', () {
@@ -469,6 +489,39 @@ void main() {
         expect(rects[i].top - rects[i - 1].bottom, greaterThanOrEqualTo(6),
             reason: 'row $i touches the row above');
       }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the focused row is never cut off at its sides', (tester) async {
+      // Real TV: Off lost its left and right edge while highlighted.
+      TvTrackOption track(String id, {bool selected = false}) =>
+          TvTrackOption(title: id, selected: selected, onSelect: () {});
+      await _pumpTv(
+        tester,
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: 400,
+            child: TvTracksPanel(
+              subtitles: [track('Off', selected: true), track('Track 1'), track('Track 2'), track('Track 3')],
+              audio: [track('Audio 1'), track('Audio 2'), track('Audio 3')],
+              dialogueBoost: DialogueBoost.off,
+              onChangeDialogueBoost: (_) {},
+              onChangeAudioDelay: (_) {},
+              subScale: 1.0,
+              subDelaySecs: 0,
+              onChangeSubScale: (_) {},
+              onChangeSubDelay: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expectFocusedRowNotCut(tester);
+      // Rows still end below the panel's title and above its key hints.
+      final visible = focusedRowOnScreen(tester).visible;
+      expect(visible.top, greaterThanOrEqualTo(tester.getRect(find.text('Audio & subtitles')).bottom));
+      expect(visible.bottom, lessThanOrEqualTo(tester.getRect(find.byType(TvKeyHints)).top));
       await tester.pumpWidget(const SizedBox());
     });
 

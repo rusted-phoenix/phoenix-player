@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_sources_settings`, `browser_command`, `build_custom_subtitle_providers`, `checked_external_url`, `compute_rate_limits`, `migrate_state_file`, `open_secret_store`, `playback_secret_store`, `reveal_dir`, `run`, `same_addons`, `sharing_on`, `state`
+// These functions are ignored because they are not marked as `pub`: `apply_metadata_source`, `apply_sources_settings`, `browser_command`, `build_custom_subtitle_providers`, `checked_external_url`, `compute_rate_limits`, `migrate_state_file`, `open_secret_store`, `playback_secret_store`, `reveal_dir`, `run`, `same_addons`, `sharing_on`, `state`, `tmdb_token_for`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppState`
 
 /// Starts the catalog client and torrent engine. Call once at startup.
@@ -22,6 +22,11 @@ Future<void> initApp({required String cacheDir, String? dataDir}) => RustLib
     .instance
     .api
     .crateApiAppInitApp(cacheDir: cacheDir, dataDir: dataDir);
+
+/// Tells how many minutes the device's clock is ahead of UTC (behind: negative),
+/// so a movie counts as released from midnight where the viewer is.
+void setUtcOffset({required int minutes}) =>
+    RustLib.instance.api.crateApiAppSetUtcOffset(minutes: minutes);
 
 /// Opens an `http://` or `https://` URL in the OS default browser (e.g. movie trailers).
 void openExternalUrl({required String url}) =>

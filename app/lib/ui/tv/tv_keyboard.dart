@@ -103,6 +103,9 @@ class TvKeyboard extends StatefulWidget {
   /// The row the remote starts on: the first letter row (Q), not the digits.
   static const startRow = 1;
 
+  /// How much of the screen it covers without the preview of the text.
+  static const double height = _topPadding + 5 * _keyHeight + 4 * _gap + TvMetrics.safeBottom;
+
   @override
   State<TvKeyboard> createState() => _TvKeyboardState();
 }
@@ -180,7 +183,7 @@ class _TvKeyboardState extends State<TvKeyboard> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             TvMetrics.detailsInset,
-            16,
+            _topPadding,
             TvMetrics.safeRight,
             TvMetrics.safeBottom,
           ),
@@ -339,6 +342,12 @@ class _TvKeyboardState extends State<TvKeyboard> {
 
 const double _gap = 8;
 
+/// Height of a key.
+const double _keyHeight = 38;
+
+/// Room above the keys.
+const double _topPadding = 16;
+
 /// One key of [TvKeyboard]: white while the remote is on it, red while it is
 /// switched on (Shift).
 class _TvKey extends StatefulWidget {
@@ -400,7 +409,7 @@ class _TvKeyState extends State<_TvKey> {
           onFocusChange: (f) => setState(() => _focused = f),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            height: 38,
+            height: _keyHeight,
             alignment: Alignment.center,
             decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(PhoenixRadius.sm)),
             child: Row(

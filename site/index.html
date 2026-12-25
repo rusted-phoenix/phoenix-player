@@ -10,12 +10,13 @@
   <meta property="og:title" content="Phoenix Player">
   <meta property="og:description" content="Press play. The download can catch up. A video player for BitTorrent, built with Rust, Flutter and mpv.">
   <meta property="og:url" content="https://rusted-phoenix.github.io/phoenix-player/">
-  <meta property="og:image" content="https://rusted-phoenix.github.io/phoenix-player/img/home.jpg">
+  <meta property="og:image" content="https://rusted-phoenix.github.io/phoenix-player/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="img/icon.png">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="mock.css">
-  <script>document.documentElement.classList.add('js');</script>
+  <link rel="stylesheet" href="player.css">
 </head>
 <body>
   <header class="nav">
@@ -25,9 +26,9 @@
         <span>Phoenix Player</span>
       </a>
       <nav aria-label="Main">
-        <a class="nav-link" href="#try">Preview</a>
         <a class="nav-link" href="#how">Playback</a>
-        <a class="nav-link" href="#discover">Discovery</a>
+        <a class="nav-link" href="#new">New in 2.0</a>
+        <a class="nav-link" href="#devices">TV and phone</a>
         <a class="nav-link" href="#private">Privacy</a>
         <a class="nav-link" href="#changelog">Changelog</a>
         <a class="nav-icon" href="https://github.com/rusted-phoenix/phoenix-player" aria-label="Source on GitHub" title="Source on GitHub">
@@ -44,41 +45,32 @@
       <p class="lede">Stream torrents as they download. Jump to any scene, adjust the sound and discover films picked for you on your device.</p>
       <div class="hero-actions">
         <a id="primary-download" class="btn btn-primary" href="https://github.com/rusted-phoenix/phoenix-player/releases/latest"><span id="primary-label">Download</span></a>
-        <a class="btn btn-secondary" href="#try" data-try>Try the player <span aria-hidden="true">↗</span></a>
+        <a class="btn btn-secondary" href="#how">Try the player</a>
       </div>
       <p class="hero-meta" id="hero-meta">Free and open source · No account required</p>
     </section>
 
-    <section class="wrap preview" id="try" aria-label="Interactive Phoenix preview">
-      <div class="preview-bar">
-        <div class="switch" role="group" aria-label="Preview layout">
-          <button data-layout="desktop">Desktop</button><button data-layout="phone">Phone</button><button data-layout="tv">TV</button>
-        </div>
-        <span class="cue" data-cue aria-live="polite">Open a title</span>
-        <button data-replay hidden>↺ &nbsp;Restart</button>
-        <button class="expand" data-expand>Expand preview</button>
+    <section class="wrap" aria-label="Phoenix Player on the desktop">
+      <div class="lead">
+        <a class="zoomable shot" href="img/shots/home.webp" data-caption="Home on Windows and macOS"><img src="img/shots/home-half.webp" srcset="img/shots/home-half.webp 1440w, img/shots/home.webp 2880w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) calc(100vw - 64px), 1256px" width="2880" height="1800" alt="Home on the desktop: a spotlight of five films led by Sintel, with four titles to continue watching below" fetchpriority="high"></a>
       </div>
-      <div class="mock-scaler">
-        <img class="mock-fallback" src="img/home.jpg" alt="Phoenix Player Home" width="1600" height="770">
-        <div class="m-app" data-mock></div>
-      </div>
-      <p class="caption">Play Sintel for a 24-second clip. Other titles use stills. Sources and peer counts are simulated.</p>
+      <p class="caption">The screenshots on this page show Phoenix Player 2.0 with a sample library of open and public-domain films.</p>
     </section>
 
     <section class="wrap block" id="how">
       <div class="intro">
-        <div><p class="eyebrow">Streaming</p><h2>Skip ahead.</h2></div>
+        <h2>Skip ahead.</h2>
         <p>Drag the playhead into a missing section. Phoenix requests those pieces first, then reads ahead as you watch.</p>
       </div>
-      <div class="preview guided" id="player" aria-label="Streaming and player demonstration">
+      <div class="preview" id="player" aria-label="Streaming and player demonstration">
         <div class="preview-bar">
           <div class="connection"><label for="connection">Simulated connection</label>
-            <select id="connection"><option value="2">2 Mbps</option><option value="8" selected>8 Mbps</option><option value="24">24 Mbps</option></select>
+            <select id="connection"><option value="2" selected>2 Mbps</option><option value="8">8 Mbps</option><option value="24">24 Mbps</option></select>
           </div>
           <button data-restart>↺ &nbsp;Restart</button>
           <button class="expand" data-expand>Expand preview</button>
         </div>
-        <div class="mock-scaler"><div class="m-app" data-mock></div></div>
+        <div class="mock-scaler"><img class="mock-fallback" src="img/clip/still.jpg" alt="Sintel playing in Phoenix Player"><div class="m-app" data-mock></div></div>
         <div class="engine">
           <div class="meter-title"><b>Inside the torrent</b><span data-status></span></div>
           <div class="pieces" data-pieces role="slider" tabindex="0" aria-label="Seek in the simulated download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="window"></i><i class="needle"></i></div>
@@ -87,60 +79,99 @@
         <div class="features" role="group" aria-label="Explore player controls">
           <button data-feature="boost">Dialogue boost</button><button data-feature="subs">Subtitles</button><button data-feature="sync">Audio sync</button><button data-feature="speed">Speed</button><button data-feature="mini">Mini player</button><button data-feature="keys">Shortcuts</button>
         </div>
-        <p class="explain" aria-live="polite">Try a control above. The player uses a local clip and simulated peers. Actual startup time depends on the file and connection.</p>
+        <p class="explain" aria-live="polite"></p>
       </div>
-      <p class="caption">Audio delay, finish time and per-series track memory are available from <a href="#changelog">version 1.5.0</a>. The mini player is available on Windows and macOS.</p>
+      <p class="caption">The player uses a local 24-second clip and simulated peers. Real speeds depend on the file and the available peers. The mini player is available on Windows and macOS.</p>
       <p class="formats">HEVC &nbsp; / &nbsp; 10-bit HDR &nbsp; / &nbsp; MKV &nbsp; / &nbsp; ASS &amp; PGS subtitles &nbsp; / &nbsp; AC3, DTS &amp; TrueHD passthrough</p>
     </section>
 
-    <section id="discover" class="block wrap">
+    <section class="wrap block" id="new">
       <div class="intro">
-        <div><p class="eyebrow">Discovery</p><h2>Your next film.</h2></div>
-        <p>Like a film or choose “Not interested” to change the suggestions. This small example matches genres in this tab. Phoenix also learns from your watch history and shared storylines.</p>
+        <h2>New in 2.0.</h2>
+        <p>Phoenix learns your taste on your device, tells you why it suggests a film and lets you correct it.</p>
       </div>
-      <div class="taste m-kit">
-        <div class="choices" data-choices></div>
-        <div class="meter-title"><h3>Top picks for you</h3><button data-reset>Reset picks</button></div>
-        <div class="picks" data-picks aria-live="polite"></div>
+
+      <article class="feature wide">
+        <div class="feature-text">
+          <h3>Picks that give a reason</h3>
+          <p>Under each poster you see what led there: a director, an actor, a subject you keep coming back to. Another film is named only when the two really have something in common.</p>
+        </div>
+        <a class="zoomable shot" href="img/shots/picks.webp" data-caption="Top picks for you, with the reason under each poster"><picture><source media="(max-width: 730px)" srcset="img/shots/picks-narrow.webp" width="1286" height="748"><img src="img/shots/picks-half.webp" srcset="img/shots/picks-half.webp 1120w, img/shots/picks.webp 2240w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) calc(100vw - 64px), 1256px" width="2240" height="1040" alt="Top picks for you, with captions such as Like Nosferatu, From F. W. Murnau and With Lon Chaney" loading="lazy"></picture></a>
+      </article>
+
+      <article class="feature split">
+        <div class="feature-text">
+          <h3>Tune them yourself</h3>
+          <p>Decide how much themes, genres, directors, cast, era and ratings count. Lean towards lesser-known films or popular ones.</p>
+          <p>Pin up to eight movies and eight series you want more of, ignore what you watched for someone else, and see the new picks before you apply them.</p>
+        </div>
+        <a class="zoomable shot" href="img/shots/tune.webp" data-caption="Settings → Recommendations, with a live preview"><img src="img/shots/tune-half.webp" srcset="img/shots/tune-half.webp 955w, img/shots/tune.webp 1910w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 980px) calc(100vw - 64px), (max-width: 1320px) 62vw, 800px" width="1910" height="1512" alt="Recommendation settings: a menu for each signal on the left and a preview of the resulting picks on the right" loading="lazy"></a>
+      </article>
+
+      <article class="feature split flip">
+        <div class="feature-text">
+          <h3>Find the best of a decade</h3>
+          <p>Sort movies and series by Popular, Top rated, Newest or Oldest, then narrow them down by genre, studio or network, and year or decade.</p>
+          <p>Top-rated horror from the 1980s is a few clicks away.</p>
+        </div>
+        <a class="zoomable shot" href="img/shots/movies.webp" data-caption="Movies, top rated of the 1920s"><img src="img/shots/movies-half.webp" srcset="img/shots/movies-half.webp 1120w, img/shots/movies.webp 2240w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 980px) calc(100vw - 64px), (max-width: 1320px) 62vw, 800px" width="2240" height="1680" alt="The Movies page sorted by Top rated and filtered to the 1920s" loading="lazy"></a>
+      </article>
+
+      <article class="feature wide">
+        <div class="feature-text">
+          <h3>Hidden gems</h3>
+          <p>A row on Home for highly rated films that few people know, chosen to fit your taste.</p>
+        </div>
+        <a class="zoomable shot" href="img/shots/gems.webp" data-caption="Hidden gems on Home"><picture><source media="(max-width: 730px)" srcset="img/shots/gems-narrow.webp" width="1286" height="748"><img src="img/shots/gems-half.webp" srcset="img/shots/gems-half.webp 1120w, img/shots/gems.webp 2240w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) calc(100vw - 64px), 1256px" width="2240" height="1040" alt="The Hidden gems row on Home with six lesser-known films" loading="lazy"></picture></a>
+      </article>
+
+      <dl class="more">
+        <div><dt>New episodes</dt><dd>Home shows what to watch next when an episode airs, for your favorite series and the shows you watched in the past three months.</dd></div>
+        <div><dt>More like this</dt><dd>Related titles share the rare, telling subjects of the one you opened, not just a genre or a famous actor.</dd></div>
+        <div><dt>Collections</dt><dd>A movie’s page lists the other films of its collection in release order.</dd></div>
+        <div><dt>Upcoming</dt><dd>Movies that aren’t out yet carry a badge on every poster, and their page shows the release date when it’s known.</dd></div>
+        <div><dt>Updates in one press</dt><dd>Update now shows what’s new and the progress, then restarts into the new version. It never restarts while something is playing.</dd></div>
+        <div><dt>Your metadata source</dt><dd>TMDB by default, with your own token if you like. Cinemeta stays available; the studio and year filters, Hidden gems and collections need TMDB.</dd></div>
+      </dl>
+    </section>
+
+    <section class="wrap block" id="devices">
+      <div class="intro">
+        <h2>Made for the big screen.</h2>
+        <p>On Android TV the selected title fills the top of the screen, with its rating and synopsis. Movies, Series, Favorites and Watched show six posters a row, and one button holds every filter.</p>
+      </div>
+      <div class="tv">
+        <a class="zoomable shot" href="img/shots/tv-home.webp" data-caption="Home on Android TV"><img src="img/shots/tv-home-half.webp" srcset="img/shots/tv-home-half.webp 1440w, img/shots/tv-home.webp 2880w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) calc(100vw - 64px), 1256px" width="2880" height="1620" alt="Home on Android TV with Sintel selected and its picture filling the top of the screen" loading="lazy"></a>
+        <div class="tv-pair">
+          <a class="zoomable shot" href="img/shots/tv-movies.webp" data-caption="Movies on Android TV"><img src="img/shots/tv-movies-half.webp" srcset="img/shots/tv-movies-half.webp 1440w, img/shots/tv-movies.webp 2880w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) 47vw, 618px" width="2880" height="1620" alt="Movies on Android TV: rows of six posters below the selected title" loading="lazy"></a>
+          <a class="zoomable shot" href="img/shots/tv-film.webp" data-caption="A movie page on Android TV"><img src="img/shots/tv-film-half.webp" srcset="img/shots/tv-film-half.webp 1440w, img/shots/tv-film.webp 2880w" sizes="(max-width: 730px) calc(100vw - 32px), (max-width: 1320px) 47vw, 618px" width="2880" height="1620" alt="The page of Nosferatu on Android TV with Play, Sources and More like this" loading="lazy"></a>
+        </div>
+      </div>
+
+      <div class="intro phones-intro">
+        <h2>And in your hand.</h2>
+        <p>The same picks, filters and settings by touch on Android and iOS. Cast to a Chromecast or a DLNA TV straight from the app.</p>
+      </div>
+      <div class="phones">
+        <a class="zoomable shot" href="img/shots/phone-home.webp" data-caption="Home on a phone"><img src="img/shots/phone-home-half.webp" srcset="img/shots/phone-home-half.webp 589w, img/shots/phone-home.webp 1179w" sizes="(max-width: 730px) 300px, (max-width: 1320px) 23vw, 284px" width="1179" height="2556" alt="Home on a phone with The Lost World as the featured film" loading="lazy"></a>
+        <a class="zoomable shot" href="img/shots/phone-movies.webp" data-caption="Movies on a phone"><img src="img/shots/phone-movies-half.webp" srcset="img/shots/phone-movies-half.webp 589w, img/shots/phone-movies.webp 1179w" sizes="(max-width: 730px) 300px, (max-width: 1320px) 23vw, 284px" width="1179" height="2556" alt="Movies on a phone, top rated of the 1920s" loading="lazy"></a>
+        <a class="zoomable shot" href="img/shots/phone-film.webp" data-caption="A movie page on a phone"><img src="img/shots/phone-film-half.webp" srcset="img/shots/phone-film-half.webp 589w, img/shots/phone-film.webp 1179w" sizes="(max-width: 730px) 300px, (max-width: 1320px) 23vw, 284px" width="1179" height="2556" alt="The page of Nosferatu on a phone with its sources" loading="lazy"></a>
+        <a class="zoomable shot" href="img/shots/phone-tune.webp" data-caption="Recommendation settings on a phone"><img src="img/shots/phone-tune-half.webp" srcset="img/shots/phone-tune-half.webp 589w, img/shots/phone-tune.webp 1179w" sizes="(max-width: 730px) 300px, (max-width: 1320px) 23vw, 284px" width="1179" height="2556" alt="Recommendation settings on a phone" loading="lazy"></a>
       </div>
     </section>
 
     <section class="block wrap privacy" id="private">
-      <div><p class="eyebrow">Privacy</p><h2>On your device.</h2><p>Free software under GPL-3.0. No Phoenix account or telemetry.</p></div>
+      <div><h2>On your device.</h2><p>Free software under GPL-3.0. No Phoenix account or telemetry.</p></div>
       <dl>
         <dt>Library and recommendations</dt><dd>Phoenix stores your history and favorites locally and ranks suggestions on your device. Optional Trakt sync shares activity with Trakt when you enable it.</dd>
-        <dt>Online services</dt><dd>Your device contacts catalogs, addons and subtitle providers directly. Related titles can use Wikidata lookups by title ID. Update checks go to GitHub.</dd>
+        <dt>Online services</dt><dd>Your device contacts TMDB or Cinemeta, your addons and subtitle providers directly. To learn your taste, Phoenix looks up the titles in your library with that metadata source. Related titles can use Wikidata lookups by title ID. Update checks go to GitHub.</dd>
         <dt>BitTorrent</dt><dd>Other peers can see your IP address when you stream or download a torrent.</dd>
       </dl>
-    </section>
-
-    <section class="block wrap" id="devices">
-      <div class="intro">
-        <div><p class="eyebrow">Platforms</p><h2>Choose your screen.</h2></div>
-        <p>Use keyboard shortcuts on Windows and macOS, browse by touch on Android and iOS, or navigate with the arrow keys on Android TV. Cast to Chromecast or DLNA receivers from the app.</p>
-      </div>
-      <div class="preview devices">
-        <div class="preview-bar">
-          <div class="switch" role="group" aria-label="Device layout">
-            <button data-layout="desktop">Desktop</button><button data-layout="phone">Phone</button><button data-layout="tv">TV</button>
-          </div>
-          <span class="cue" data-cue aria-live="polite"></span>
-          <button class="expand" data-expand>Expand preview</button>
-        </div>
-        <div class="mock-scaler"><div class="m-app" data-mock></div></div>
-      </div>
-      <details class="screens"><summary>Original desktop screenshots</summary><div>
-        <a class="zoomable" href="img/home.jpg" data-caption="Home"><img src="img/home.jpg" alt="Home" loading="lazy">Home</a>
-        <a class="zoomable" href="img/player.jpg" data-caption="Player"><img src="img/player.jpg" alt="Player" loading="lazy">Player</a>
-        <a class="zoomable" href="img/show.jpg" data-caption="Episodes"><img src="img/show.jpg" alt="Episodes" loading="lazy">Episodes</a>
-        <a class="zoomable" href="img/for-you.jpg" data-caption="Recommendations"><img src="img/for-you.jpg" alt="Recommendations" loading="lazy">Recommendations</a>
-      </div></details>
     </section>
 
     <!-- DOWNLOAD -->
     <section id="download" class="download wrap">
       <div class="dl-head">
-        <p class="eyebrow">Free and open source</p>
         <h2>Download</h2>
         <p id="download-version" class="muted"></p>
       </div>
@@ -179,10 +210,11 @@
           <span>Phoenix Player</span>
         </a>
         <p>Free software under the GPL-3.0 licence. It ships with no content and no content sources. Only stream what you have the right to watch.</p>
-        <p><a href="https://durian.blender.org/download/">Sintel</a> trailer excerpt, trimmed and re-encoded for the preview. © copyright Blender Foundation | durian.blender.org · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Artwork includes Blender open films, Pioneer One (CC BY-NC-SA) and US public-domain titles. <a href="material-icons-license.txt">Material Icons</a> by Google, subset for the preview (CC BY 4.0).</p>
+        <p><a href="https://durian.blender.org/download/">Sintel</a> trailer excerpt, trimmed and re-encoded for the player. © copyright Blender Foundation | durian.blender.org · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. The screenshots show Blender open films, Pioneer One (CC BY-NC-SA) and films in the US public domain. <a href="material-icons-license.txt">Material Icons</a> by Google, subset for the player (CC BY 4.0).</p>
       </div>
       <nav class="footer-links" aria-label="Footer">
         <a href="#how">How it works</a>
+        <a href="#new">New in 2.0</a>
         <a href="#download">Download</a>
         <a href="#changelog">Changelog</a>
         <a href="https://github.com/rusted-phoenix/phoenix-player">Source on GitHub</a>
@@ -193,7 +225,7 @@
 
   <script src="viewer.js" defer></script>
   <script src="fx.js" defer></script>
-  <script src="mock.js" defer></script>
+  <script src="player.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

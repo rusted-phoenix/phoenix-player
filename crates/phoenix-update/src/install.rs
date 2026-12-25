@@ -406,6 +406,7 @@ mod tests {
             tag: format!("v{version}"),
             url: format!("https://github.com/example/app/releases/tag/v{version}"),
             published_at: None,
+            notes: None,
             assets: names
                 .iter()
                 .map(|name| ReleaseAsset {

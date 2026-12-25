@@ -32,6 +32,7 @@ enum SortArg {
     Popular,
     Newest,
     Featured,
+    Oldest,
 }
 
 impl From<SortArg> for Sort {
@@ -40,6 +41,7 @@ impl From<SortArg> for Sort {
             SortArg::Popular => Sort::Popular,
             SortArg::Newest => Sort::Newest,
             SortArg::Featured => Sort::Featured,
+            SortArg::Oldest => Sort::Oldest,
         }
     }
 }
@@ -63,6 +65,12 @@ enum Command {
         /// Genre filter (e.g. "Action").
         #[arg(long)]
         genre: Option<String>,
+        /// Year ("2024") or, with TMDB, decade ("2010s").
+        #[arg(long)]
+        year: Option<String>,
+        /// Studio key with TMDB ("hbo", "marvel", "pixar").
+        #[arg(long)]
+        studio: Option<String>,
     },
     /// List or search shows.
     Shows {
@@ -314,7 +322,12 @@ async fn run(cli: Cli) -> Result<()> {
         } => return subsync::bench(&video, &truth, &wrong, audio, quick).await,
         _ => {}
     }
-    let catalog = CatalogClient::new()?;
+    // TMDB when PHOENIX_TMDB_TOKEN holds a TMDB API Read Access Token.
+    let tmdb_token = std::env::var("PHOENIX_TMDB_TOKEN").ok();
+    let catalog = CatalogClient::with_tmdb(None, None, tmdb_token.as_deref())?;
+    if tmdb_token.is_some() {
+        eprintln!("metadata: {:?}", catalog.verify_tmdb().await);
+    }
 
     match cli.command {
         Command::Movies {
@@ -323,6 +336,8 @@ async fn run(cli: Cli) -> Result<()> {
             limit,
             sort,
             genre,
+            year,
+            studio,
         } => {
             let q = ListQuery {
                 page,
@@ -330,6 +345,8 @@ async fn run(cli: Cli) -> Result<()> {
                 keywords: search,
                 sort: sort.into(),
                 genre,
+                year,
+                studio,
                 ..ListQuery::default()
             };
             let movies = catalog.movies(&q).await?;

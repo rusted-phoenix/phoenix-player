@@ -17,3 +17,6 @@ Test: `phoenix_windows_udp_tests` at the end of `src/socket.rs` (a SYN to a clos
 then a real connection must still work; fails without the patch on Windows). It is not
 part of the workspace tests; run it with
 `cargo test --manifest-path patches/librqbit-utp/Cargo.toml --lib phoenix_windows_udp_tests`.
+
+Also: `src/congestion/cubic.rs` no longer imports the `std::f64` module, so `f64::INFINITY`
+is the associated constant; the deprecated module constant warned on every build.

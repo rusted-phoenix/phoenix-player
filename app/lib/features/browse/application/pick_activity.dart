@@ -18,7 +18,12 @@ class PickActivity {
   final _sentOpens = <String>{};
   Timer? _timer;
   int? _day;
+  int _gen = 0;
   Future<void> _pending = Future.value();
+
+  /// Monotonic generation bumped on [discard] so mounted visibility trackers
+  /// know when to reset their per-mount impression gate.
+  int get generation => _gen;
 
   void note(String id, {bool opened = false}) {
     final day =
@@ -41,18 +46,24 @@ class PickActivity {
     final opened = _opened.toList();
     _shown.clear();
     _opened.clear();
+    if (shown.isEmpty && opened.isEmpty) return;
+    final gen = _gen;
     _pending = _pending.then((_) async {
+      if (gen != _gen) return;
       try {
         await record(shown: shown, opened: opened);
       } catch (_) {
         // Optional feedback must never block opening a title.
-        _sent.removeAll(shown);
-        _sentOpens.removeAll(opened);
+        if (gen == _gen) {
+          _sent.removeAll(shown);
+          _sentOpens.removeAll(opened);
+        }
       }
     });
   }
 
   Future<void> discard() async {
+    _gen++;
     _timer?.cancel();
     _timer = null;
     _shown.clear();

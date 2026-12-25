@@ -6,9 +6,10 @@ use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, s
 use super::discover::now_unix;
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
 use anyhow::Result;
+use phoenix_catalog::{CatalogClient, KnownReleases};
 use phoenix_store::{
-    dir_size_bytes, episode_watched_key, remove_dir_contents_except, AppStore, MediaKind,
-    SeriesTrack, StoredMedia, StoredSettings,
+    dir_size_bytes, episode_watched_key, next_unsettled_releases, remove_dir_contents_except,
+    AppStore, MediaKind, ReleaseNews, SeriesTrack, StoredMedia, StoredSettings, WatchProgress,
 };
 use phoenix_torrent::TorrentEngine;
 
@@ -106,22 +107,36 @@ pub fn save_settings(settings: StoredSettingsItem) -> Result<()> {
     Ok(())
 }
 
+fn stored_items(media: Vec<StoredMedia>, releases: &KnownReleases) -> Vec<StoredMediaItem> {
+    let media = media.into_iter();
+    media.map(|m| StoredMediaItem::new(m, releases)).collect()
+}
+
+/// A movie is saved with all that is known by now about when it comes out, not
+/// only with what the list said it was added from.
+pub(crate) fn settle(media: &mut StoredMedia, releases: &KnownReleases) {
+    if media.kind == MediaKind::Movie {
+        let verdict = releases.verdict(&media.imdb_id, media.release, media.year);
+        (media.release, media.year) = (verdict.release, verdict.year);
+        media.release_from = verdict.from;
+    }
+}
+
 /// Returns all favorited movies & shows, newest first.
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_favorites() -> Result<Vec<StoredMediaItem>> {
-    Ok(state()?
-        .store
-        .list_favorites()
-        .into_iter()
-        .map(Into::into)
-        .collect())
+    let st = state()?;
+    let favorites = st.store.list_favorites();
+    Ok(stored_items(favorites, &st.catalog.releases()))
 }
 
 /// Toggles a favorite entry; returns `true` if now favorited.
 #[flutter_rust_bridge::frb(sync)]
 pub fn toggle_favorite(item: StoredMediaItem) -> Result<bool> {
-    let media: phoenix_store::StoredMedia = item.into();
-    let added = state()?.store.toggle_favorite(media.clone())?;
+    let st = state()?;
+    let mut media: StoredMedia = item.into();
+    settle(&mut media, &st.catalog.releases());
+    let added = st.store.toggle_favorite(media.clone())?;
     push_toggle_in_background(media, TraktList::Watchlist, added);
     Ok(added)
 }
@@ -129,19 +144,18 @@ pub fn toggle_favorite(item: StoredMediaItem) -> Result<bool> {
 /// Returns all watched movies & shows, newest first.
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_watched() -> Result<Vec<StoredMediaItem>> {
-    Ok(state()?
-        .store
-        .list_watched()
-        .into_iter()
-        .map(Into::into)
-        .collect())
+    let st = state()?;
+    let watched = st.store.list_watched();
+    Ok(stored_items(watched, &st.catalog.releases()))
 }
 
 /// Toggles a watched entry; returns `true` if now watched.
 #[flutter_rust_bridge::frb(sync)]
 pub fn toggle_watched(item: StoredMediaItem) -> Result<bool> {
-    let media: phoenix_store::StoredMedia = item.into();
-    let added = state()?.store.toggle_watched(media.clone())?;
+    let st = state()?;
+    let mut media: StoredMedia = item.into();
+    settle(&mut media, &st.catalog.releases());
+    let added = st.store.toggle_watched(media.clone())?;
     push_toggle_in_background(media, TraktList::History, added);
     Ok(added)
 }
@@ -233,8 +247,74 @@ pub async fn sync_show_watched(show_imdb_id: String) -> Result<bool> {
             poster: s.images.poster,
             fanart: s.images.fanart,
             added_at: 0,
+            release: phoenix_core::Release::default(),
+            release_from: phoenix_core::ReleaseSource::default(),
         };
         Ok(store.sync_show_watched(media, &aired)?.is_some())
+    })
+    .await
+}
+
+/// Most saved movies [`refresh_saved_releases`] looks up in one run.
+const RELEASE_LOOKUPS: usize = 40;
+
+/// Tells `catalog` when the movies in the library come out as far as is known
+/// from earlier runs, so everything goes by the same days as the saved posters
+/// from the start. Returns the library.
+pub(crate) fn note_saved_releases(
+    store: &impl AppStore,
+    catalog: &CatalogClient,
+) -> Vec<StoredMedia> {
+    let playing = store.list_continue_watching().into_iter();
+    let mut saved = store.list_favorites();
+    saved.extend(store.list_watched());
+    saved.extend(playing.map(|p| p.media));
+    for m in saved.iter().filter(|m| m.kind == MediaKind::Movie) {
+        catalog.note_saved(&m.imdb_id, (m.release, m.year), m.release_from);
+    }
+    saved
+}
+
+/// Asks the catalog again when saved movies come out that aren't out yet, or
+/// that were saved without a date and could be new. Everything else is settled,
+/// so this is a few lookups at most, and usually none leave the device (details
+/// are kept for days). With more of them than one run asks for, the next
+/// one goes on from there. Returns `true` when something changed
+/// (reload the library then).
+pub async fn refresh_saved_releases() -> Result<bool> {
+    let st = state()?;
+    let (catalog, store) = (st.catalog.clone(), st.store.clone());
+    run(async move {
+        let today = catalog.clock().today();
+        let saved = note_saved_releases(store.as_ref(), &catalog);
+        let after = store.last_release_check();
+        let ids = next_unsettled_releases(saved, after.as_deref(), RELEASE_LOOKUPS, today);
+        let last = ids.last().cloned();
+        let mut lookups = tokio::task::JoinSet::new();
+        for id in ids {
+            let catalog = catalog.clone();
+            lookups.spawn(async move {
+                let movie = catalog.movie(&id).await.ok()?;
+                let releases = catalog.releases();
+                let verdict = releases.verdict(&id, movie.release, movie.year);
+                Some(ReleaseNews {
+                    imdb_id: id,
+                    year: verdict.year,
+                    release: verdict.release,
+                    from: verdict.from,
+                })
+            });
+        }
+        let mut news = Vec::new();
+        while let Some(found) = lookups.join_next().await {
+            news.extend(found.ok().flatten());
+        }
+        // Also without an answer: titles the catalog doesn't know must not keep
+        // the others waiting.
+        if let Some(last) = last {
+            store.set_last_release_check(&last)?;
+        }
+        Ok(store.set_releases(&news)? > 0)
     })
     .await
 }
@@ -242,22 +322,49 @@ pub async fn sync_show_watched(show_imdb_id: String) -> Result<bool> {
 /// Returns in-progress movies & episodes for "Continue Watching".
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_continue_watching() -> Result<Vec<WatchProgressItem>> {
-    Ok(state()?
-        .store
-        .list_continue_watching()
-        .into_iter()
-        .map(Into::into)
+    let st = state()?;
+    let releases = st.catalog.releases();
+    let playing = st.store.list_continue_watching().into_iter();
+    Ok(playing
+        .map(|p| WatchProgressItem::new(p, &releases))
         .collect())
 }
 
 /// Saves playback progress (auto-marks watched and clears at >= 90%).
 pub fn save_watch_progress(progress: WatchProgressItem) -> Result<()> {
-    Ok(state()?.store.save_progress(progress.into())?)
+    let st = state()?;
+    let mut progress: WatchProgress = progress.into();
+    settle(&mut progress.media, &st.catalog.releases());
+    Ok(st.store.save_progress(progress)?)
 }
 
 /// Clears a saved resume entry.
 pub fn clear_watch_progress(key: String) -> Result<()> {
     Ok(state()?.store.clear_progress(&key)?)
+}
+
+/// Records one credible playback completion for `scope_key` (movie IMDb id or
+/// `tt...:S01E02` episode key) under an idempotent `session_key`.
+/// Returns `true` when the completion counter advanced.
+pub fn record_playback_completion(
+    scope_key: String,
+    session_key: String,
+    watched_secs: u64,
+    duration_secs: u64,
+) -> Result<bool> {
+    Ok(state()?.store.record_playback_completion(
+        &scope_key,
+        &session_key,
+        watched_secs,
+        duration_secs,
+    )?)
+}
+
+/// Monotonic revision bumped whenever watch history, dates, play counts, or
+/// recommendation exclusions change (not bumped on ordinary progress ticks).
+#[flutter_rust_bridge::frb(sync)]
+pub fn history_revision() -> Result<i64> {
+    Ok(i64::try_from(state()?.store.history_revision()).unwrap_or(i64::MAX))
 }
 
 /// Returns the torrent cache directory path and current disk usage in bytes.

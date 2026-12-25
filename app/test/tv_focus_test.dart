@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -369,7 +370,7 @@ void main() {
           localizationsDelegates: phoenixLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           actions: tvAppActions,
-          home: const Material(child: TvSearchScreen(query: '')),
+          home: const Material(child: ProviderScope(child: TvSearchScreen(query: ''))),
         ),
       );
       await tester.pump();
@@ -394,7 +395,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: phoenixLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const Material(child: TvSearchScreen(query: '')),
+        home: const Material(child: ProviderScope(child: TvSearchScreen(query: ''))),
       ),
     );
     await tester.pump();

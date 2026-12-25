@@ -93,8 +93,12 @@ void main() {
   test('launch request needs both episode coordinates', () {
     const args = ['--play', 'fixture.torrent', '--imdb', 'tt42', '--season', '1'];
     expect(parseLaunchPlayRequest(args)!.season, isNull);
+    expect(parseLaunchPlayRequest(args)!.mediaSnapshot!.isMovie, isTrue);
+    expect(parseLaunchPlayRequest(args.take(2).toList())!.mediaSnapshot, isNull);
     final request = parseLaunchPlayRequest([...args, '--episode', '2'])!;
     expect((request.imdbId, request.season, request.episode), ('tt42', 1, 2));
+    expect(request.mediaSnapshot!.imdbId, 'tt42');
+    expect(request.mediaSnapshot!.isMovie, isFalse);
   });
 
   testWidgets('narrow audio slider and reset in every locale', (tester) async {

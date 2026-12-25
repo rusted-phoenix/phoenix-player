@@ -17,6 +17,7 @@ rust-version = "1.85"
 [workspace.dependencies]
 phoenix-core = { path = "crates/phoenix-core" }
 phoenix-catalog = { path = "crates/phoenix-catalog" }
+phoenix-tmdb = { path = "crates/phoenix-tmdb" }
 phoenix-cast = { path = "crates/phoenix-cast" }
 phoenix-sources = { path = "crates/phoenix-sources" }
 phoenix-store = { path = "crates/phoenix-store" }

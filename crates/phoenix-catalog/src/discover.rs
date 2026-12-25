@@ -12,7 +12,7 @@ use crate::CatalogError;
 use crate::cache::{HostCooldown, ResponseCache};
 use crate::cinemeta::{self, CinemetaMeta, encode_segment};
 use crate::similar::TitleProfile;
-use phoenix_core::{ContentKind, Movie, ShowSummary};
+use phoenix_core::{ContentKind, Day, Movie, ShowSummary};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -42,6 +42,31 @@ impl Title {
             Self::Show(_) => ContentKind::Show,
         }
     }
+
+    /// The first day a movie counts as out ([`phoenix_core::Release::out_from`]).
+    /// A show never waits: its episodes say for themselves when they air.
+    pub fn out_from(&self) -> Option<Day> {
+        match self {
+            Self::Movie(m) => m.out_from(),
+            Self::Show(_) => None,
+        }
+    }
+
+    /// Whether it is a movie nobody can watch yet on `today`, which is no
+    /// recommendation.
+    pub fn is_upcoming(&self, today: Day) -> bool {
+        self.out_from().is_some_and(|day| day > today)
+    }
+}
+
+/// What this device knows about a title beyond its details, without asking.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalFacts {
+    /// Keys for `TitleProfile::themes`.
+    pub themes: HashSet<String>,
+    /// How well known the title is, in the votes a title like it has on TMDB:
+    /// Cinemeta's popularity only says what is watched this week.
+    pub popularity: f64,
 }
 
 /// A listed title together with the metadata rankers look at.
@@ -156,11 +181,12 @@ pub(crate) async fn discover(
     kind: ContentKind,
     source: &DiscoverSource,
 ) -> Vec<ProfiledTitle> {
-    let metas = cinemeta::get_metas(
+    let (metas, _) = cinemeta::get_metas(
         http.clone(),
         Arc::clone(cache),
         Arc::clone(cooldown),
         source_url(base, kind, source),
+        cinemeta::CATALOG_LIST_TTL,
     )
     .await;
     metas
@@ -180,6 +206,17 @@ pub(crate) async fn profiled_title(
 ) -> Result<ProfiledTitle, CatalogError> {
     let meta = cinemeta::get_meta(http, cache, cooldown, base, kind_path(kind), imdb_id).await?;
     to_profiled(kind, meta).ok_or(CatalogError::NotFound)
+}
+
+/// Cache-only read of a title's full metadata (zero network I/O).
+pub(crate) async fn cached_profiled_title(
+    cache: &ResponseCache,
+    base: &str,
+    kind: ContentKind,
+    imdb_id: &str,
+) -> Option<ProfiledTitle> {
+    let meta = cinemeta::peek_meta(cache, base, kind_path(kind), imdb_id).await?;
+    to_profiled(kind, meta)
 }
 
 /// Full metadata for many titles, at most `HYDRATE_CONCURRENCY` requests in flight via
@@ -334,6 +371,7 @@ mod tests {
             tmdb_id: None,
             title: id.into(),
             year: Some(2026),
+            release: Default::default(),
             synopsis: String::new(),
             runtime_minutes: None,
             genres: vec![],

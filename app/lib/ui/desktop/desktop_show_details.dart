@@ -32,6 +32,19 @@ String? formatAirDate(int? unixSecs) {
   return DateFormat.yMMMd(currentL10n.localeName).format(d);
 }
 
+/// Air date (unix secs) of the earliest regular episode not out yet, or `null`
+/// when none is listed. Like Home "New episodes", an episode is out a day after
+/// its air date (dates have no time zone), so one airing today still counts.
+int? nextEpisodeAirDate(List<EpisodeItem> episodes, int nowSecs) {
+  const outDelay = 86400;
+  int? next;
+  for (final e in episodes) {
+    final t = e.firstAired;
+    if (e.season > 0 && t != null && t + outDelay > nowSecs && (next == null || t < next)) next = t;
+  }
+  return next;
+}
+
 /// Picks the initial season & episode when opening a show:
 /// 1. Active in-progress resume episode (`>= kMinResumeSecs`), if it still exists.
 /// 2. If any episode of this show is marked watched, the next unwatched aired
@@ -40,14 +53,24 @@ String? formatAirDate(int? unixSecs) {
 ///    have no sources, so they are never picked here.
 /// 3. Otherwise, the first regular episode (S01E01; specials are skipped).
 /// 4. With only specials, the last special season.
+///
+/// A [requested] episode (opened from Home "New episodes") comes before all of
+/// these when the show lists it and it isn't watched yet (back from playing it
+/// to the end, the page moves on as usual).
 ({int season, int? episode}) pickInitialEpisode({
   required List<EpisodeItem> allEpisodes,
   required WatchProgressItem? lastProgress,
   required Set<String> watchedEpisodes,
   required String showImdbId,
   int? nowUnixSecs,
+  ({int season, int episode})? requested,
 }) {
   if (allEpisodes.isEmpty) return (season: 1, episode: null);
+  if (requested != null &&
+      !watchedEpisodes.contains(episodeWatchedKey(showImdbId, requested.season, requested.episode)) &&
+      allEpisodes.any((e) => e.season == requested.season && e.episode == requested.episode)) {
+    return (season: requested.season, episode: requested.episode);
+  }
   final now = nowUnixSecs ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
   bool aired(EpisodeItem e) => e.firstAired == null || e.firstAired! <= now;
   final seasons = {for (final e in allEpisodes) e.season}.toList()..sort();
@@ -101,9 +124,12 @@ String? formatAirDate(int? unixSecs) {
 /// - Episodes: season chips, episode list and episode synopsis
 /// - The same Available Sources section (quality chips + torrent list)
 class DesktopShowDetailsScreen extends ConsumerStatefulWidget {
-  const DesktopShowDetailsScreen({super.key, required this.show});
+  const DesktopShowDetailsScreen({super.key, required this.show, this.requested});
 
   final ShowItem show;
+
+  /// Episode to open first (Home "New episodes"), when the show lists it.
+  final ({int season, int episode})? requested;
 
   @override
   ConsumerState<DesktopShowDetailsScreen> createState() => _DesktopShowDetailsScreenState();
@@ -144,6 +170,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final isFav = library.isFavorite(show.imdbId);
     final isWatched = library.isWatched(show.imdbId);
     final hidden = ref.watch(recommendationFeedbackProvider).contains(show.imdbId);
+    final newEpisodesHidden = ref.watch(newEpisodesHiddenProvider).contains(show.imdbId);
     final progress = ref.watch(continueWatchingProvider);
     final cwNotifier = ref.read(continueWatchingProvider.notifier);
     final d = detail.value;
@@ -155,6 +182,8 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
       (episodesBySeason[e.season] ??= []).add(e);
     }
     final seasons = episodesBySeason.keys.toList()..sort();
+    final nextAirSecs = nextEpisodeAirDate(allEpisodes, DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final nextAir = nextAirSecs == null ? null : formatAirDate(nextAirSecs);
     WatchProgressItem? lastProgress;
     final progressByEp = <(int, int), WatchProgressItem>{};
     for (final p in progress) {
@@ -170,6 +199,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
       lastProgress: lastProgress,
       watchedEpisodes: library.watchedEpisodes,
       showImdbId: show.imdbId,
+      requested: widget.requested,
     );
     final season = _season ?? initial.season;
     final episodes = List<EpisodeItem>.of(episodesBySeason[season] ?? const <EpisodeItem>[])
@@ -298,6 +328,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       if (d?.status != null && d!.status!.isNotEmpty)
                         DetailsMetaLine.badge(showStatusLabel(l, d.status!)),
                       if (d?.network != null && d!.network!.isNotEmpty) DetailsMetaLine.text(d.network!),
+                      if (nextAir != null) DetailsMetaLine.text(l.showNextEpisode(nextAir)),
                       if (show.rating != null) DetailsMetaLine.rating(show.rating!),
                       if (show.imdbId.startsWith('tt')) DetailsMetaLine.imdbLink(show.imdbId),
                     ],
@@ -368,6 +399,15 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
                       onTap: () => unawaited(
                         ref.read(recommendationFeedbackProvider.notifier).toggle(show.imdbId),
+                      ),
+                    ),
+                    PhoenixGlassButton(
+                      icon: newEpisodesHidden
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_off_outlined,
+                      label: newEpisodesHidden ? l.showNewEpisodes : l.hideNewEpisodes,
+                      onTap: () => unawaited(
+                        ref.read(newEpisodesHiddenProvider.notifier).toggle(show.imdbId),
                       ),
                     ),
                   ],
@@ -512,7 +552,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             year: item.year,
                             poster: item.poster,
                             rating: item.rating,
-                            onTap: () => context.pushReplacement('/show', extra: item),
+                            onTap: () => context.push('/show', extra: item),
                             onToggleFavorite: () => ref
                                 .read(libraryProvider.notifier)
                                 .toggleFavorite(LibraryEntry.show(item)),

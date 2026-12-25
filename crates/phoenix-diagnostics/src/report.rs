@@ -52,6 +52,10 @@ pub(super) const AREAS: Codes = &[
         "Check catalog configuration validation and fallback to defaults.",
     ),
     (
+        "catalog.tmdb",
+        "Check the built-in TMDB token, the /authentication check and the fallback to the Stremio catalog.",
+    ),
+    (
         "cast.convert",
         "Check bundled media tools and conversion warm-up.",
     ),
@@ -199,8 +203,8 @@ pub(super) const AREAS: Codes = &[
         "Check active file handles and cache cleanup.",
     ),
     (
-        "settings.reset",
-        "Check recommendation state reset and persistence.",
+        "settings.seen_picks",
+        "Check that the store can save after clearing pick activity.",
     ),
     (
         "settings.log_copy",

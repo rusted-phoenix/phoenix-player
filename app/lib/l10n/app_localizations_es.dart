@@ -53,7 +53,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeAlienInvasion => 'Invasiones alienígenas';
 
   @override
-  String get pickThemePoliticalConspiracy => 'Conspiraciones políticas';
+  String get pickThemePoliticalConspiracy => 'Corrupción y conspiraciones';
 
   @override
   String get pickThemeMedievalWarfare => 'Guerras medievales';
@@ -92,7 +92,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeGhost => 'Fantasmas';
 
   @override
-  String get pickThemePossession => 'Posesiones';
+  String get pickThemePossession => 'Demonios';
 
   @override
   String get pickThemeWitch => 'Brujería';
@@ -107,7 +107,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeTimeTravel => 'Viajes en el tiempo';
 
   @override
-  String get pickThemeHeist => 'Atracos';
+  String get pickThemeHeist => 'Robos y ladrones';
 
   @override
   String get pickThemeSpace => 'Espacio exterior';
@@ -119,7 +119,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeRobotsAi => 'Robots e IA';
 
   @override
-  String get pickThemeCyberpunk => 'Ciberpunk';
+  String get pickThemeCyberpunk => 'Hackers y ciberpunk';
 
   @override
   String get pickThemeDystopia => 'Distopías';
@@ -161,7 +161,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeDisaster => 'Catástrofes';
 
   @override
-  String get pickThemeBoxing => 'Boxeo';
+  String get pickThemeBoxing => 'Boxeo y lucha';
 
   @override
   String get pickThemeFoundFootage => 'Metraje encontrado';
@@ -176,13 +176,136 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pickThemeDreams => 'Sueños';
 
   @override
-  String get pickThemeComingOfAge => 'Historias de madurez';
+  String get pickThemeComingOfAge => 'Hacerse mayor';
 
   @override
   String get pickThemeSurvival => 'Supervivencia';
 
   @override
   String get pickThemePsychic => 'Poderes psíquicos';
+
+  @override
+  String get pickThemeMagic => 'Magia';
+
+  @override
+  String get pickThemeFrontier => 'El Salvaje Oeste';
+
+  @override
+  String get pickThemeEpicFantasy => 'Fantasía épica';
+
+  @override
+  String get pickThemeAristocracy => 'Historias de época';
+
+  @override
+  String get pickThemeNoir => 'Cine negro';
+
+  @override
+  String get pickThemeWw1 => 'Primera Guerra Mundial';
+
+  @override
+  String get pickThemeWw2 => 'Segunda Guerra Mundial';
+
+  @override
+  String get pickThemeVietnamWar => 'Guerra de Vietnam';
+
+  @override
+  String get pickThemeCivilWar => 'Guerra civil';
+
+  @override
+  String get pickThemeColdWar => 'Guerra Fría';
+
+  @override
+  String get pickThemeMusic => 'Música';
+
+  @override
+  String get pickThemeHitman => 'Sicarios';
+
+  @override
+  String get pickThemeFairyTale => 'Cuentos de hadas';
+
+  @override
+  String get pickThemePoliceCorruption => 'Corrupción policial';
+
+  @override
+  String get pickThemeExpedition => 'Expediciones';
+
+  @override
+  String get pickThemeSports => 'Deporte y competición';
+
+  @override
+  String get pickThemeOccult => 'Ocultismo';
+
+  @override
+  String get pickThemeJournalism => 'Periodismo';
+
+  @override
+  String get pickThemeForensics => 'Ciencia forense';
+
+  @override
+  String get pickThemeChristmas => 'Navidad';
+
+  @override
+  String get pickThemeFilmmaking => 'El mundo del cine';
+
+  @override
+  String get pickThemeAncientWorld => 'La Antigüedad';
+
+  @override
+  String get pickThemeDeadlyGame => 'Juegos mortales';
+
+  @override
+  String get pickThemeTimeLoop => 'Bucles temporales';
+
+  @override
+  String get pickThemeCircus => 'Payasos y circo';
+
+  @override
+  String get pickThemeConArtist => 'Estafas y fraudes';
+
+  @override
+  String get pickThemeOutbreak => 'Epidemias';
+
+  @override
+  String get pickThemeCooking => 'Comida y cocina';
+
+  @override
+  String get pickThemeColdCase => 'Casos sin resolver';
+
+  @override
+  String get pickThemeSamurai => 'Samuráis';
+
+  @override
+  String get pickThemeViking => 'Vikingos';
+
+  @override
+  String get pickThemeVigilante => 'Justicieros';
+
+  @override
+  String get pickThemeBodySwap => 'Vidas intercambiadas';
+
+  @override
+  String get pickThemeMagician => 'Ilusionistas';
+
+  @override
+  String get pickThemeVideoGame => 'Videojuegos';
+
+  @override
+  String get pickThemeRacing => 'Carreras';
+
+  @override
+  String get pickThemeRoadTrip => 'Viajes por carretera';
+
+  @override
+  String get pickThemeDance => 'Baile';
+
+  @override
+  String get pickThemeTheatre => 'Teatro';
+
+  @override
+  String get pickThemeFashion => 'Moda';
+
+  @override
+  String get pickThemeCollege => 'Vida universitaria';
 
   @override
   String get commandLineStream => 'Stream desde la línea de comandos';
@@ -223,6 +346,9 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String get filters => 'Filtros';
+
+  @override
   String get filterAll => 'Todo';
 
   @override
@@ -248,6 +374,26 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get sortFeatured => 'Destacados';
+
+  @override
+  String get sortTopRated => 'Mejor valoradas';
+
+  @override
+  String get sortOldest => 'Más antiguos';
+
+  @override
+  String get filterAllYears => 'Todos los años';
+
+  @override
+  String get sortStudio => 'Estudio';
+
+  @override
+  String get filterAllStudios => 'Todos los estudios';
+
+  @override
+  String browseDecade(String decade) {
+    return 'Años $decade';
+  }
 
   @override
   String get sortYear => 'Año';
@@ -308,6 +454,30 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get genreWestern => 'Western';
+
+  @override
+  String get genreMusic => 'Música';
+
+  @override
+  String get genreTvMovie => 'Película de TV';
+
+  @override
+  String get genreKids => 'Infantil';
+
+  @override
+  String get genreNews => 'Noticias';
+
+  @override
+  String get genrePolitics => 'Política';
+
+  @override
+  String get genreReality => 'Telerrealidad';
+
+  @override
+  String get genreSoap => 'Telenovela';
+
+  @override
+  String get genreTalk => 'Programa de entrevistas';
 
   @override
   String couldNotLoadTitle(String title, String error) {
@@ -376,6 +546,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get sortLibrary => 'Ordenar biblioteca';
+
+  @override
+  String get libraryType => 'Tipo';
 
   @override
   String sortValue(String value) {
@@ -490,6 +663,23 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get loadErrorMessage =>
       'Comprueba tu conexión a internet y vuelve a intentarlo.';
+
+  @override
+  String get metadataSourceDownTitle => 'La fuente de metadatos no responde';
+
+  @override
+  String get metadataSourceDownCinemeta =>
+      'Cinemeta no responde, así que no hay títulos que mostrar. Comprueba tu conexión a internet y vuelve a intentarlo, o elige otra fuente de metadatos.';
+
+  @override
+  String get metadataSourceDownTmdb =>
+      'Ni TMDB ni Cinemeta responden, así que no hay títulos que mostrar. Comprueba tu conexión a internet y vuelve a intentarlo.';
+
+  @override
+  String get metadataSourceDownUseTmdb => 'Usar TMDB';
+
+  @override
+  String get metadataSourceDownSettings => 'Ajustes de la fuente de metadatos';
 
   @override
   String get castKindDlna => 'DLNA / Smart TV';
@@ -608,6 +798,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String get moreLikeThis => 'Más como este';
 
   @override
+  String get movieCollection => 'Colección';
+
+  @override
+  String movieCollectionTitle(String name) {
+    return 'Colección: $name';
+  }
+
+  @override
   String resumeEpisodeAt(String code, String time) {
     return 'Reanudar $code ($time)';
   }
@@ -700,6 +898,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get homeTopPicks => 'Lo mejor para ti';
 
   @override
+  String homeLearningLibrary(int known, int total) {
+    return 'Conociendo tu biblioteca: $known de $total';
+  }
+
+  @override
   String get homeKickerJustReleased => 'Recién estrenado';
 
   @override
@@ -730,10 +933,46 @@ class AppLocalizationsEs extends AppLocalizations {
   String get homeTopRated => 'Mejor valoradas en IMDb';
 
   @override
+  String get homeTopRatedTmdb => 'Mejor valoradas';
+
+  @override
   String get homeKickerRediscover => 'De tus favoritos';
 
   @override
   String get homeRediscover => 'Redescubre';
+
+  @override
+  String get homeKickerNewEpisodes => 'De las series que sigues';
+
+  @override
+  String get homeNewEpisodes => 'Episodios nuevos';
+
+  @override
+  String homeNewEpisodesMore(int count) {
+    return '+$count más';
+  }
+
+  @override
+  String homeNewEpisodesSeasonOut(int season) {
+    return 'Ya está la temporada $season';
+  }
+
+  @override
+  String showNextEpisode(String date) {
+    return 'Próximo episodio: $date';
+  }
+
+  @override
+  String get hideNewEpisodes => 'Ocultar episodios nuevos';
+
+  @override
+  String get showNewEpisodes => 'Mostrar episodios nuevos';
+
+  @override
+  String get homeHiddenGems => 'Joyas ocultas';
+
+  @override
+  String get homeKickerHiddenGems => 'Bien valoradas, poco conocidas';
 
   @override
   String homeRediscoverSaved(String date) {
@@ -1116,24 +1355,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get import => 'Importar';
 
   @override
-  String get catalogReset =>
-      'Restablecido el catálogo predeterminado de Cinemeta.';
-
-  @override
-  String get notACatalogAddon =>
-      'No es un addon de catálogo de Stremio (no hay recurso de catálogo en /manifest.json).';
-
-  @override
-  String catalogSwitched(String name) {
-    return 'Catálogo cambiado a «$name».';
-  }
-
-  @override
-  String catalogVerifyFailed(String error) {
-    return 'No se pudo verificar el manifiesto del catálogo de Stremio ($error).';
-  }
-
-  @override
   String get badgeStremioStream => 'Stream de Stremio';
 
   @override
@@ -1152,6 +1373,18 @@ class AppLocalizationsEs extends AppLocalizations {
       'Aún no hay addons de stream. Añade la URL de un addon o importa una configuración JSON abajo.';
 
   @override
+  String get tvAddAddon => 'Añadir un addon';
+
+  @override
+  String get tvNoAddons => 'Aún no hay addons de stream.';
+
+  @override
+  String get tvRemoveAddonTitle => '¿Quitar este addon?';
+
+  @override
+  String get tvOwnTokenTitle => 'Tu token de TMDB';
+
+  @override
   String get streamAddons => 'Addons de stream';
 
   @override
@@ -1168,16 +1401,64 @@ class AppLocalizationsEs extends AppLocalizations {
   String get exportConfig => 'Exportar configuración';
 
   @override
-  String get catalogAddonTitle => 'Addon de catálogo de metadatos (opcional)';
+  String get metadataSourceTitle => 'Fuente de metadatos';
 
   @override
-  String get catalogAddonHint =>
-      'De dónde salen los títulos, pósteres y descripciones. Déjalo vacío para usar el predeterminado (Cinemeta) o introduce la URL de otro addon de catálogo de Stremio.';
+  String get metadataSourceHint =>
+      'De dónde vienen los títulos, pósteres, valoraciones y recomendaciones. Si TMDB rechaza un token, se usa Cinemeta.';
 
   @override
-  String catalogAddonPlaceholder(String url) {
-    return 'Predeterminado: $url';
-  }
+  String get metadataSourceTmdb => 'TMDB';
+
+  @override
+  String get metadataSourceTmdbOwn => 'TMDB con tu token';
+
+  @override
+  String get metadataSourceCinemeta => 'Cinemeta';
+
+  @override
+  String get metadataSourceTmdbMissing =>
+      'Esta versión no tiene token de TMDB, así que se usa Cinemeta.';
+
+  @override
+  String get metadataSourceRejected =>
+      'TMDB rechazó el token, así que de momento se usa Cinemeta.';
+
+  @override
+  String get tmdbOwnTokenHint =>
+      'Tu token de acceso de lectura de la API de TMDB (themoviedb.org → Ajustes → API). Se guarda en el almacenamiento seguro del sistema.';
+
+  @override
+  String get tmdbOwnTokenPlaceholder => 'Token de acceso de lectura de la API';
+
+  @override
+  String get tmdbOwnTokenSaved => 'Hay un token guardado.';
+
+  @override
+  String get tmdbOwnTokenMissing =>
+      'Aún no hay ningún token guardado, así que se usa Cinemeta.';
+
+  @override
+  String get tmdbOwnTokenAccepted => 'TMDB aceptó el token.';
+
+  @override
+  String get tmdbOwnTokenRejected =>
+      'TMDB rechazó este token. Copia el token de acceso de lectura de la API, no la clave de API más corta.';
+
+  @override
+  String get tmdbOwnTokenUnchecked =>
+      'Guardado. No se pudo contactar con TMDB para comprobarlo.';
+
+  @override
+  String get tmdbOwnTokenEmpty =>
+      'Pega primero tu token de acceso de lectura de la API.';
+
+  @override
+  String get tmdbOwnTokenRemove => 'Quitar token';
+
+  @override
+  String get catalogAddonNotUsed =>
+      'Es un addon de catálogo. El catálogo se elige ahora en Fuente de metadatos, así que no se añadió.';
 
   @override
   String get save => 'Guardar';
@@ -1333,15 +1614,29 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String syncNotFound(int count) {
+  String syncNotFound(String titles) {
+    return 'No está en Trakt, pero sigue en tu biblioteca: $titles.';
+  }
+
+  @override
+  String syncNotFoundEpisodes(String title, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count no encontrados en Trakt',
-      one: '1 no encontrado en Trakt',
+      other: '$count episodios',
+      one: '1 episodio',
     );
-    return '$_temp0';
+    return '$title ($_temp0)';
   }
+
+  @override
+  String syncNotFoundMore(String titles, int count) {
+    return '$titles y $count más';
+  }
+
+  @override
+  String get syncNotFoundNumbering =>
+      'Es posible que Trakt numere estos episodios de otra forma.';
 
   @override
   String get syncAlreadyInSync => 'Ya está sincronizado';
@@ -1407,11 +1702,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String copiedRedirectUri(String uri) {
-    return 'URI de redirección copiada: $uri';
-  }
-
-  @override
   String get statusChecking => 'Comprobando…';
 
   @override
@@ -1448,15 +1738,44 @@ class AppLocalizationsEs extends AppLocalizations {
   String get editClientId => 'Editar Client ID';
 
   @override
-  String traktSetupHint(String uri, String store) {
-    return 'Trakt necesita una app gratuita propia: créala en Trakt, pon $uri como URI de redirección y pega abajo su Client ID. No hace falta Client Secret. Se guarda de forma segura en $store.';
+  String get traktGuideIntro =>
+      'Trakt necesita una app gratuita propia. La creas una vez y la usas en todos tus dispositivos.';
+
+  @override
+  String get traktGuideAccount =>
+      'Abre Trakt, inicia sesión arriba a la derecha y elige «Connect GitHub». ¿No tienes cuenta de GitHub? Crea antes una gratuita.';
+
+  @override
+  String get traktGuideOpen => 'Abrir Trakt';
+
+  @override
+  String get traktGuideCreate => 'Elige «Create app». Sirve cualquier nombre.';
+
+  @override
+  String get traktGuideRedirects =>
+      'Pega las dos líneas en «Redirect URIs» y crea la app.';
+
+  @override
+  String get traktGuideCopy => 'Copiar las dos líneas';
+
+  @override
+  String get traktGuideCopied => 'Copiado';
+
+  @override
+  String get traktGuideClientId => 'Copia el Client ID de la app y pégalo aquí';
+
+  @override
+  String get traktGuideReuse =>
+      '¿Ya tienes una de otro dispositivo? Usa el mismo Client ID y comprueba que las dos líneas estén en sus Redirect URIs.';
+
+  @override
+  String get traktGuideUnused =>
+      'Trakt elimina las apps que nadie usa durante 30 días. Si pasa, crea otra aquí.';
+
+  @override
+  String traktConnectHelp(String edit) {
+    return '¿Trakt muestra un error? Cancela, elige «$edit» y repite los pasos.';
   }
-
-  @override
-  String get createTraktApp => 'Crear app de Trakt';
-
-  @override
-  String get copyRedirectUri => 'Copiar URI de redirección';
 
   @override
   String get clientId => 'Client ID';
@@ -2453,6 +2772,16 @@ class AppLocalizationsEs extends AppLocalizations {
   String get installUpdate => 'Instalar';
 
   @override
+  String tvUpdateTo(String version) {
+    return 'Actualizar a $version';
+  }
+
+  @override
+  String tvUpdateDownloading(int percent) {
+    return 'Descargando… $percent %';
+  }
+
+  @override
   String get updateFailedNetwork =>
       'No se pudo descargar la actualización. Comprueba la conexión e inténtalo de nuevo.';
 
@@ -2470,6 +2799,26 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get updateInstallFailed => 'La actualización no se instaló.';
+
+  @override
+  String get whatsNew => 'Novedades';
+
+  @override
+  String updateWindowTitle(String version) {
+    return 'Phoenix Player $version';
+  }
+
+  @override
+  String updateYouHave(String version) {
+    return 'Tienes la versión $version.';
+  }
+
+  @override
+  String get updateRestartsWhenDone => 'Phoenix se reinicia solo al terminar.';
+
+  @override
+  String get updateFailedMoveApp =>
+      'Phoenix no puede actualizarse desde donde está. Muévelo a la carpeta Aplicaciones, ábrelo allí e inténtalo de nuevo.';
 
   @override
   String updateAvailableSnack(String version) {
@@ -2508,33 +2857,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Borra todo el vídeo descargado. Se conservan las posiciones de reanudación, los favoritos y el historial.';
 
   @override
-  String get personalRecommendations => 'Recomendaciones personales';
-
-  @override
-  String get personalRecommendationsSubtitle =>
-      'Las recomendaciones se basan en tu biblioteca. Este dispositivo recuerda qué sugerencias ves o abres durante un máximo de 14 días.';
-
-  @override
-  String get resetRecommendations => 'Restablecer recomendaciones';
-
-  @override
-  String get resetRecommendationsConfirmTitle =>
-      '¿Restablecer las recomendaciones?';
-
-  @override
-  String get resetRecommendationsConfirmBody =>
-      '¿Olvidar las sugerencias mostradas y abiertas y volver a calcular las recomendaciones a partir de tu biblioteca? Los títulos ocultos seguirán ocultos.';
-
-  @override
-  String get recommendationsResetDone =>
-      'Las recomendaciones se están calculando de nuevo.';
-
-  @override
-  String resetRecommendationsFailed(String error) {
-    return 'Error al restablecer las recomendaciones: $error';
-  }
-
-  @override
   String get settingsDescPlayback =>
       'Calidad de imagen, pantalla completa y cómo se reproducen vídeo y sonido.';
 
@@ -2560,7 +2882,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsDescStorage =>
-      'Dónde se guardan los vídeos, la caché de torrents y tu historial de recomendaciones.';
+      'Dónde se guardan los vídeos y la caché de torrents.';
 
   @override
   String get settingsDescUpdates => 'Buscar nuevas versiones de la aplicación.';
@@ -2603,6 +2925,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get aboutCreditSync => 'Sincronización del historial';
+
+  @override
+  String get aboutCreditMetadata => 'Títulos, pósteres y valoraciones';
+
+  @override
+  String get aboutTmdbNotice =>
+      'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
   @override
   String get aboutLicense =>
@@ -2800,7 +3129,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phoneSetupSubtitle =>
-      'Añade fuentes y configura Trakt y OpenSubtitles con el teclado del móvil';
+      'Añade fuentes y configura TMDB, Trakt y OpenSubtitles con el teclado del móvil';
 
   @override
   String get phoneSetupScan =>
@@ -2820,7 +3149,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phoneSetupExpired =>
-      'La página de configuración se cerró tras 30 minutos.';
+      'La página de configuración se cerró tras 30 minutos sin uso.';
 
   @override
   String get phoneSetupRestart => 'Mostrar un código nuevo';
@@ -2836,19 +3165,97 @@ class AppLocalizationsEs extends AppLocalizations {
   String get phoneSetupApiKeyReady => 'Listo, sin iniciar sesión';
 
   @override
+  String get phonePageConnected => 'Conectado al televisor';
+
+  @override
+  String get phonePageClosed =>
+      'La pantalla de configuración del televisor está cerrada. Ábrela de nuevo y escanea el código nuevo.';
+
+  @override
+  String get phonePageUnreachable =>
+      'El televisor no respondió. ¿Sigue abierta su pantalla de configuración?';
+
+  @override
+  String get phonePageReload => 'Recarga esta página para ver los cambios.';
+
+  @override
+  String get phonePageOptional => 'Opcional';
+
+  @override
+  String get phonePageTmdbBuiltIn => 'Se usa el token integrado';
+
+  @override
+  String get phonePageTmdbOwn => 'Se usa tu token';
+
+  @override
+  String get phonePageTmdbCinemeta =>
+      'Sin usar: los títulos vienen de Cinemeta';
+
+  @override
+  String get phonePageTmdbHelp =>
+      '1. Inicia sesión en TMDB y copia tu token de acceso de lectura de la API (el largo).';
+
+  @override
+  String get phonePageTmdbPaste => '2. Pégalo aquí';
+
+  @override
+  String get phonePageTmdbOpen => 'Abrir la página de la API de TMDB';
+
+  @override
+  String get phonePageTmdbSave => 'Comprobar y usar';
+
+  @override
+  String get phonePageTraktStarting => 'Pidiendo un código a Trakt…';
+
+  @override
+  String get phonePageTraktWaiting => 'Esperando tu aprobación';
+
+  @override
+  String get phonePageTraktDone =>
+      'Todo listo. El televisor está añadiendo tu historial.';
+
+  @override
+  String get phonePageTraktConnectedHelp =>
+      'El televisor mantiene tu historial y tus favoritos al día con Trakt. Para desconectar, abre Ajustes → Cuentas en el televisor.';
+
+  @override
+  String get phoneSetupConnected => 'Móvil conectado';
+
+  @override
+  String get phoneSetupContinue =>
+      'Sigue en el móvil. Los cambios aparecen aquí al momento.';
+
+  @override
+  String get phoneSetupShowCode => 'Mostrar el código QR';
+
+  @override
+  String get phoneSetupCodeFilled => 'Ya está rellenado en el móvil';
+
+  @override
+  String get tvOwnTokenType => 'Escribir o quitar el token aquí';
+
+  @override
+  String get phonePageTraktRefused =>
+      'Trakt no reconoce este Client ID. Cópialo de nuevo desde tu app en Trakt.';
+
+  @override
+  String get phonePageAddonFailed =>
+      'El televisor no puede abrir esa dirección. Pega la dirección completa del addon, que empieza por https://.';
+
+  @override
+  String get phonePageOffline =>
+      'El televisor no puede conectarse. Comprueba su conexión a internet e inténtalo de nuevo.';
+
+  @override
   String get phonePageIntro =>
       'Escribe aquí en vez de con el mando. Lo que guardes llega directamente al televisor.';
 
   @override
-  String get phonePageTraktClientIdHelp =>
-      'Trakt necesita una app gratuita propia: en developer.trakt.tv abre My Apps → New app (sirve cualquier Redirect URI), guárdala y pega aquí su Client ID. No hace falta el Client Secret.';
-
-  @override
   String get phonePageTraktSignInHelp =>
-      'Abre la página de activación de Trakt, inicia sesión, introduce este código y permite Phoenix Player.';
+      'El código ya está rellenado. Si Trakt lo pide:';
 
   @override
-  String get phonePageTraktOpen => 'Abrir Trakt';
+  String get phonePageTraktOpen => 'Permitir en Trakt';
 
   @override
   String get phonePageTraktChangeClientId => 'Usar otro Client ID';
@@ -2871,11 +3278,7 @@ class AppLocalizationsEs extends AppLocalizations {
       'Esta página solo funciona mientras la pantalla de configuración esté abierta en el televisor.';
 
   @override
-  String get phonePageTraktYourCode => 'Tu código';
-
-  @override
-  String get phonePageTraktAfter =>
-      'El televisor inicia sesión solo; recarga esta página para verlo. El código vale unos minutos; después, al recargar aparece uno nuevo.';
+  String get phonePageTraktAfter => 'El televisor se conecta entonces solo.';
 
   @override
   String phoneSetupTraktCode(String code, String url) {
@@ -2901,7 +3304,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phonePageAddAddonHelp =>
-      'Pega la dirección de un addon (la URL de su manifest). Se añade donde indica su manifest: streams, subtítulos o catálogo.';
+      'Pega la dirección de un addon (la URL de su manifest). Se añade donde indica su manifest: streams o subtítulos.';
 
   @override
   String get phonePageAddonAddress => 'Dirección del addon';
@@ -2911,9 +3314,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phonePageInstalled => 'Instalados';
-
-  @override
-  String get phonePageCatalogDefault => 'Catálogo integrado';
 
   @override
   String get phonePageNoStream =>
@@ -3089,4 +3489,342 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get osdSubtitleSyncUndone => 'Sincronización de subtítulos restaurada';
+
+  @override
+  String get settingsRecommendations => 'Recomendaciones';
+
+  @override
+  String get settingsDescRecommendations =>
+      'Lo que da forma a tus recomendaciones personales en Inicio.';
+
+  @override
+  String get recScopeShared => 'Todas';
+
+  @override
+  String get recScopeMovies => 'Películas';
+
+  @override
+  String get recScopeShows => 'Series';
+
+  @override
+  String get recScopeFollowsShared =>
+      'Usa los ajustes de todas las recomendaciones.';
+
+  @override
+  String get recScopeOwn => 'Ajustes propios para este tipo.';
+
+  @override
+  String get recFollowShared => 'Usar los ajustes generales';
+
+  @override
+  String get recSignalThemes => 'Temas';
+
+  @override
+  String get recSignalThemesDesc =>
+      'Temas como atracos, vampiros o el espacio.';
+
+  @override
+  String get recSignalGenres => 'Géneros';
+
+  @override
+  String get recSignalGenresDesc => 'Los géneros que más ves.';
+
+  @override
+  String get recSignalMakers => 'Directores y creadores';
+
+  @override
+  String get recSignalMakersDesc => 'Las personas detrás de lo que has visto.';
+
+  @override
+  String get recSignalCast => 'Reparto';
+
+  @override
+  String get recSignalCastDesc => 'Actores que sigues viendo.';
+
+  @override
+  String get recSignalEra => 'Época';
+
+  @override
+  String get recSignalEraDesc => 'Años de estreno como los que ves.';
+
+  @override
+  String get recSignalRating => 'Valoración';
+
+  @override
+  String get recSignalRatingDesc =>
+      'Valoraciones frente a lo que sueles elegir.';
+
+  @override
+  String get recFamiliarity => 'Popularidad';
+
+  @override
+  String get recFamiliarityDesc => 'Títulos menos conocidos o populares.';
+
+  @override
+  String get recLevelOff => 'Desactivado';
+
+  @override
+  String get recLevelLess => 'Menos';
+
+  @override
+  String get recLevelStandard => 'Estándar';
+
+  @override
+  String get recLevelMore => 'Más';
+
+  @override
+  String get recLevelMost => 'Al máximo';
+
+  @override
+  String get recFamiliarityLesser2 => 'Sobre todo poco conocidos';
+
+  @override
+  String get recFamiliarityLesser1 => 'Más poco conocidos';
+
+  @override
+  String get recFamiliarityPopular1 => 'Más populares';
+
+  @override
+  String get recFamiliarityPopular2 => 'Sobre todo populares';
+
+  @override
+  String get recPreview => 'Vista previa';
+
+  @override
+  String get recPreviewHint =>
+      'Reordena los títulos que Inicio ya encontró. Después de aplicar, Inicio puede encontrar otros.';
+
+  @override
+  String get recPreviewEmpty =>
+      'Aún no hay recomendaciones. Primero mira o marca algo como favorito.';
+
+  @override
+  String get recPreviewCold =>
+      'Aún no hay una vista previa en caché. Actualiza para cargar candidatos del catálogo.';
+
+  @override
+  String get recPreviewRefresh => 'Actualizar vista previa';
+
+  @override
+  String get recApply => 'Aplicar';
+
+  @override
+  String get recRestoreDefaults => 'Restablecer valores';
+
+  @override
+  String get recNoticeSaved => 'Guardado. Inicio usa ahora estos ajustes.';
+
+  @override
+  String get recNoticeRestored =>
+      'Valores predeterminados listos. Aplica para guardarlos.';
+
+  @override
+  String get recNoticeConflict =>
+      'Estos ajustes cambiaron en otro lugar. Revísalos y aplica de nuevo.';
+
+  @override
+  String get recNoticeNewer =>
+      'Una versión más reciente de la app guardó estos ajustes. No se pueden cambiar aquí.';
+
+  @override
+  String get recNoticeNoContent =>
+      'Deja activado al menos temas, géneros, directores o reparto.';
+
+  @override
+  String get recNoticeInvalid => 'Estos ajustes no se pueden guardar.';
+
+  @override
+  String get recNoticeError => 'No se pudo guardar. Inténtalo de nuevo.';
+
+  @override
+  String get recRecency => 'Recencia del historial';
+
+  @override
+  String get recRecencyDesc =>
+      'Priorizar favoritos de siempre o lo visto recientemente.';
+
+  @override
+  String get recRecencyLongTerm2 => 'Más a largo plazo';
+
+  @override
+  String get recRecencyLongTerm1 => 'Algo a largo plazo';
+
+  @override
+  String get recRecencyRecent1 => 'Más reciente';
+
+  @override
+  String get recRecencyRecent2 => 'Muy reciente';
+
+  @override
+  String get recIntoMovies => 'Series en recomendaciones de películas';
+
+  @override
+  String get recIntoMoviesDesc =>
+      'Cuánto influyen las series vistas en las películas recomendadas.';
+
+  @override
+  String get recIntoShows => 'Películas en recomendaciones de series';
+
+  @override
+  String get recIntoShowsDesc =>
+      'Cuánto influyen las películas vistas en las series recomendadas.';
+
+  @override
+  String get recHistoryTitle => 'Opciones del historial';
+
+  @override
+  String get recHistorySubtitle =>
+      'Fija favoritos para destacarlos o ignora títulos vistos por otra persona.';
+
+  @override
+  String get recHistoryManage => 'Gestionar historial';
+
+  @override
+  String get recHistorySearchHint => 'Buscar en tu biblioteca…';
+
+  @override
+  String get recHistoryFilterAll => 'Todos';
+
+  @override
+  String get recHistoryFilterPinned => 'Fijados';
+
+  @override
+  String get recHistoryFilterIgnored => 'Ignorados';
+
+  @override
+  String get recHistoryActionNormal => 'Normal';
+
+  @override
+  String get recHistoryActionPin => 'Fijar';
+
+  @override
+  String get recHistoryActionIgnore => 'Ignorar';
+
+  @override
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  ) {
+    return '$moviePins/$maxPins películas fijadas · $showPins/$maxPins series fijadas · $ignored ignorados';
+  }
+
+  @override
+  String get recHistoryEmpty => 'Aún no hay nada en tu biblioteca.';
+
+  @override
+  String get recHistoryNoMatches => 'Ningún título coincide con estos filtros.';
+
+  @override
+  String get recHistoryOriginFavorite => 'Favorito';
+
+  @override
+  String get recHistoryOriginWatched => 'Visto';
+
+  @override
+  String get recHistoryOriginEpisodes => 'Episodios vistos';
+
+  @override
+  String get recHistoryOriginProgress => 'En curso';
+
+  @override
+  String get recHistoryOriginStale => 'No está en la biblioteca';
+
+  @override
+  String get recHistoryHiddenBadge => 'Oculto';
+
+  @override
+  String get recHistoryHiddenNote =>
+      'Los títulos ocultos con «No me interesa» no aparecen aunque estén fijados.';
+
+  @override
+  String get recHistoryLoadMore => 'Mostrar más';
+
+  @override
+  String get recSeenPicks => 'Sugerencias vistas';
+
+  @override
+  String get recSeenPicksDesc =>
+      'Las sugerencias que ves durante días sin abrirlas bajan. Las que abres a menudo suben. Este dispositivo recuerda ambas cosas durante un máximo de 14 días.';
+
+  @override
+  String get recSeenPicksForget => 'Olvidar sugerencias vistas';
+
+  @override
+  String get recSeenPicksForgotten =>
+      'Olvidadas. Inicio ordena ahora tus sugerencias sin tenerlas en cuenta.';
+
+  @override
+  String get recSeenPicksFailed =>
+      'No se pudieron olvidar. Inténtalo de nuevo.';
+
+  @override
+  String get recRestoreConfirmTitle => '¿Restaurar valores predeterminados?';
+
+  @override
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores) {
+    return 'Prepara los valores predeterminados y limpia $weightOverrides ajustes modificados, $pins fijados y $ignores ignorados. Aplica para guardar.';
+  }
+
+  @override
+  String get recDiscardTitle => '¿Descartar cambios sin guardar?';
+
+  @override
+  String get recDiscardBody =>
+      'Tienes ajustes de recomendaciones sin guardar. ¿Salir sin aplicar?';
+
+  @override
+  String get recDiscardAction => 'Descartar';
+
+  @override
+  String get recKeepEditing => 'Seguir editando';
+
+  @override
+  String recPreviewMovedUp(int places) {
+    return 'Sube $places';
+  }
+
+  @override
+  String recPreviewMovedDown(int places) {
+    return 'Baja $places';
+  }
+
+  @override
+  String get recPreviewNew => 'Nuevo';
+
+  @override
+  String recPreviewCoverage(int profiled, int eligible) {
+    return 'Usando $profiled de $eligible títulos de tu biblioteca.';
+  }
+
+  @override
+  String recPreviewCoveragePending(int profiled, int eligible, int pending) {
+    return 'Usando por ahora $profiled de $eligible títulos de tu biblioteca. Phoenix está buscando el resto.';
+  }
+
+  @override
+  String recNoticeTooManyPinsMovies(int maxPins) {
+    return 'Puedes fijar como máximo $maxPins películas.';
+  }
+
+  @override
+  String recNoticeTooManyPinsShows(int maxPins) {
+    return 'Puedes fijar como máximo $maxPins series.';
+  }
+
+  @override
+  String get recNoticeTooManyChoices =>
+      'Demasiados títulos fijados o ignorados.';
+
+  @override
+  String get recWhyTitle => 'Por qué esta sugerencia';
+
+  @override
+  String get upcoming => 'Próximamente';
+
+  @override
+  String upcomingOn(String date) {
+    return 'Próximamente · $date';
+  }
 }

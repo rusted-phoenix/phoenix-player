@@ -15,3 +15,12 @@ String topRoutePath(GoRouter router) {
     return config.uri.path;
   }
 }
+
+/// Whether the player is the page on top.
+bool playerOnTop(GoRouter router) {
+  try {
+    return topRoutePath(router).startsWith('/player');
+  } catch (_) {
+    return false;
+  }
+}

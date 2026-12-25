@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/episode_file_picker.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
@@ -488,9 +489,12 @@ class DetailsHeroStage extends StatelessWidget {
 
 /// Dot-separated meta line (`2026 · 173 min · [R] · ★ 8.4`).
 class DetailsMetaLine extends StatelessWidget {
-  const DetailsMetaLine({super.key, required this.items});
+  const DetailsMetaLine({super.key, required this.items, this.lead});
 
   final List<Widget> items;
+
+  /// Stands before the items, without a dot (a movie's "Upcoming").
+  final Widget? lead;
 
   /// Plain meta text (year, runtime, status, network…).
   static Widget text(String s) => Text(
@@ -554,7 +558,7 @@ class DetailsMetaLine extends StatelessWidget {
       }
       parts.add(item);
     }
-    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: parts);
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: [?lead, ...parts]);
   }
 }
 
@@ -1483,6 +1487,7 @@ class SimilarRailTitle {
     required this.onTap,
     required this.onToggleFavorite,
     required this.onToggleWatched,
+    this.release,
   });
 
   final String imdbId;
@@ -1490,6 +1495,7 @@ class SimilarRailTitle {
   final int? year;
   final String? poster;
   final double? rating;
+  final MovieRelease? release;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
   final VoidCallback onToggleWatched;
@@ -1504,11 +1510,17 @@ class SimilarTitlesRail extends StatefulWidget {
     required this.titles,
     required this.loading,
     required this.library,
+    this.eyebrow,
+    this.title,
   });
 
   final List<SimilarRailTitle> titles;
   final bool loading;
   final LibraryState library;
+
+  /// Header; More Like This's when `null` (the collection row sets its own).
+  final String? eyebrow;
+  final String? title;
 
   @override
   State<SimilarTitlesRail> createState() => _SimilarTitlesRailState();
@@ -1535,8 +1547,8 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DetailsSectionHeader(
-          eyebrow: context.l10n.similarTitles.toUpperCase(),
-          title: context.l10n.moreLikeThis,
+          eyebrow: (widget.eyebrow ?? context.l10n.similarTitles).toUpperCase(),
+          title: widget.title ?? context.l10n.moreLikeThis,
           trailing: widget.titles.isEmpty
               ? null
               : Row(
@@ -1582,6 +1594,7 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
                     subtitle: item.year?.toString() ?? '',
                     poster: item.poster,
                     rating: item.rating,
+                    release: item.release,
                     isFavorite: widget.library.isFavorite(item.imdbId),
                     isWatched: widget.library.isWatched(item.imdbId),
                     onTap: item.onTap,

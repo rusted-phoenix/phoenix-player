@@ -113,6 +113,18 @@ pub enum TraktError {
     SessionExpired,
 }
 
+impl TraktError {
+    /// Whether asking again a little later can work: the connection failed, or
+    /// Trakt's servers had a problem.
+    fn is_temporary(&self) -> bool {
+        match self {
+            Self::Http(_) => true,
+            Self::Status { status, .. } => matches!(status, 408 | 500..=599),
+            _ => false,
+        }
+    }
+}
+
 /// Movie or show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TraktKind {
@@ -136,6 +148,9 @@ pub struct TraktMedia {
     /// When Trakt last saw it watched (`last_watched_at`) or put it on the
     /// watchlist (`listed_at`), Unix seconds; `None` for titles from here.
     pub at: Option<i64>,
+    /// Verified play count from `/sync/watched/movies`; `None` for watchlist
+    /// entries, shows (where Trakt's show total sums episodes) or local items.
+    pub plays: Option<u32>,
 }
 
 /// One watched episode of a TV series (identified by show IMDb id + S/E).
@@ -667,6 +682,10 @@ impl TraktClient {
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(20))
             .pool_idle_timeout(Duration::from_secs(60))
+            // Notices a connection that died while the device slept.
+            .http2_keep_alive_interval(Duration::from_secs(5))
+            .http2_keep_alive_timeout(Duration::from_secs(5))
+            .http2_keep_alive_while_idle(true)
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;
@@ -1182,7 +1201,7 @@ impl TraktClient {
 
 /// What Trakt says an add to the watchlist or history did (its `added` and
 /// `not_found` response fields).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TraktAdded {
     /// Movies Trakt added.
     pub movies: u32,
@@ -1190,19 +1209,31 @@ pub struct TraktAdded {
     pub shows: u32,
     /// Episodes Trakt added.
     pub episodes: u32,
-    /// Items Trakt could not match to a title (by any id), across all kinds.
-    pub not_found: u32,
+    /// What Trakt could not match, across all kinds.
+    pub missing: Vec<TraktMissing>,
+}
+
+/// Something sent to Trakt that it doesn't have.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TraktMissing {
+    /// IMDb id of the movie or show, as it was sent.
+    pub imdb_id: String,
+    /// The season Trakt doesn't have; `None` for the whole title.
+    pub season: Option<u32>,
+    /// The episode Trakt doesn't have; `None` for the whole season or title.
+    pub episode: Option<u32>,
 }
 
 impl TraktAdded {
     /// Both counts added together (results of several requests).
     #[must_use]
-    pub fn plus(self, other: Self) -> Self {
+    pub fn plus(mut self, other: Self) -> Self {
+        self.missing.extend(other.missing);
         Self {
             movies: self.movies.saturating_add(other.movies),
             shows: self.shows.saturating_add(other.shows),
             episodes: self.episodes.saturating_add(other.episodes),
-            not_found: self.not_found.saturating_add(other.not_found),
+            missing: self.missing,
         }
     }
 }
@@ -1216,18 +1247,51 @@ pub fn parse_added(v: &Value) -> TraktAdded {
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0)
     };
-    let not_found = v["not_found"].as_object().map_or(0, |o| {
-        o.values()
-            .filter_map(Value::as_array)
-            .map(Vec::len)
-            .sum::<usize>()
-    });
     TraktAdded {
         movies: n("movies"),
         shows: n("shows"),
         episodes: n("episodes"),
-        not_found: u32::try_from(not_found).unwrap_or(u32::MAX),
+        missing: parse_missing(&v["not_found"]),
     }
+}
+
+/// Parses `not_found`. A season or episode missing under a show comes back as
+/// that show once per miss, holding only that season or episode.
+fn parse_missing(not_found: &Value) -> Vec<TraktMissing> {
+    let number = |v: &Value| v["number"].as_u64().and_then(|n| u32::try_from(n).ok());
+    let filled = |v: &Value| v.as_array().filter(|a| !a.is_empty()).cloned();
+    let mut out = Vec::new();
+    for (list, entries) in not_found.as_object().into_iter().flatten() {
+        for entry in entries.as_array().into_iter().flatten() {
+            let Some(imdb_id) = entry["ids"]["imdb"].as_str() else {
+                continue;
+            };
+            let mut miss = |season, episode| {
+                out.push(TraktMissing {
+                    imdb_id: imdb_id.to_owned(),
+                    season,
+                    episode,
+                });
+            };
+            let Some(seasons) = filled(&entry["seasons"]) else {
+                if matches!(list.as_str(), "movies" | "shows") {
+                    miss(None, None);
+                }
+                continue;
+            };
+            for s in &seasons {
+                let Some(season) = number(s) else { continue };
+                match filled(&s["episodes"]) {
+                    Some(eps) => eps
+                        .iter()
+                        .filter_map(number)
+                        .for_each(|e| miss(Some(season), Some(e))),
+                    None => miss(Some(season), None),
+                }
+            }
+        }
+    }
+    out
 }
 
 fn scrobble_body(target: &ScrobbleTarget, progress: f64) -> Value {
@@ -1330,6 +1394,9 @@ pub struct TraktWatchedShows {
     pub episodes: Vec<TraktEpisode>,
     /// Only timestamps actually supplied by Trakt.
     pub episode_dates: HashMap<TraktEpisode, i64>,
+    /// Per-episode play counts actually supplied by Trakt (`>= 1`).
+    /// Never populated from a show's top-level `plays` total.
+    pub episode_plays: HashMap<TraktEpisode, u32>,
     /// Every show with at least one watched episode.
     pub shows: Vec<TraktWatchedShow>,
     /// Shows asked about (IMDb ids) that are not in the list by IMDb id and could
@@ -1393,6 +1460,13 @@ pub fn parse_watched_shows_full(
                     if let Some(ts) = e["last_watched_at"].as_str().and_then(parse_trakt_time) {
                         out.episode_dates.insert(key.clone(), ts);
                     }
+                    if let Some(plays) = e["plays"]
+                        .as_u64()
+                        .filter(|&n| n >= 1)
+                        .and_then(|n| u32::try_from(n).ok())
+                    {
+                        out.episode_plays.insert(key.clone(), plays);
+                    }
                     out.episodes.push(key);
                     if season > 0 {
                         regular.insert((season, episode));
@@ -1408,6 +1482,7 @@ pub fn parse_watched_shows_full(
                 title: show["title"].as_str().unwrap_or_default().to_owned(),
                 year: show["year"].as_u64().and_then(|y| u16::try_from(y).ok()),
                 at: None,
+                plays: None,
             },
             fully_watched: aired > 0 && regular.len() as u64 >= aired,
             last_watched_at: entry["last_watched_at"].as_str().and_then(parse_trakt_time),
@@ -1558,6 +1633,14 @@ pub fn parse_media_list(v: &Value, kind: TraktKind) -> Vec<TraktMedia> {
                             .as_str()
                             .or_else(|| e["listed_at"].as_str())
                             .and_then(parse_trakt_time),
+                        plays: (kind == TraktKind::Movie)
+                            .then(|| {
+                                e["plays"]
+                                    .as_u64()
+                                    .filter(|&n| n >= 1)
+                                    .and_then(|n| u32::try_from(n).ok())
+                            })
+                            .flatten(),
                     })
                 })
                 .collect()
@@ -1747,7 +1830,8 @@ impl TraktAccount {
 
     /// Waits until the user approves `auth` on Trakt's page (checking at the
     /// interval Trakt asked for), saves the tokens and returns the username.
-    /// Fails when the code expires or is denied. Drop the future to stop.
+    /// Fails when the code expires or is denied; network and server errors in
+    /// between are waited out. Drop the future to stop.
     pub async fn wait_device_auth(&self, auth: &DeviceAuth) -> Result<String, TraktError> {
         let mut interval = auth.interval;
         loop {
@@ -1755,10 +1839,16 @@ impl TraktAccount {
             if !auth.is_live() {
                 return Err(TraktError::AuthTimedOut);
             }
-            match self.client.device_token(auth).await? {
-                DevicePoll::Pending => {}
-                DevicePoll::SlowDown => interval += Duration::from_secs(1),
-                DevicePoll::Approved(t) => return self.signed_in(t).await,
+            match self.client.device_token(auth).await {
+                Ok(DevicePoll::Pending) => {}
+                Ok(DevicePoll::SlowDown) => interval += Duration::from_secs(1),
+                Ok(DevicePoll::Approved(t)) => return self.signed_in(t).await,
+                // The user may be approving right now: a dropped connection
+                // must not end the sign-in. The code's lifetime ends the loop.
+                Err(e) if e.is_temporary() => {
+                    tracing::debug!(error = %e, "trakt device check failed, trying again");
+                }
+                Err(e) => return Err(e),
             }
         }
     }

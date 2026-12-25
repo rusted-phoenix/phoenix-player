@@ -3,7 +3,7 @@ description: "Phoenix Player"
 publish_to: 'none'
 
 # Release builds take the version from the tag (tools/release-version.sh).
-version: 1.7.0+10700
+version: 2.0.0+20000
 
 environment:
   sdk: ^3.14.0
@@ -55,3 +55,5 @@ flutter:
   generate: true
   assets:
     - assets/images/icon.png
+    # TMDB's official logo (themoviedb.org Logos & Attribution, "Primary short"), as PNG.
+    - assets/images/tmdb_logo.png

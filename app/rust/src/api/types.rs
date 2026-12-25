@@ -1,6 +1,7 @@
 //! Bridge-friendly copies of the core types (plain fields, `i64` sizes so
 //! Dart gets `int`, not `BigInt`).
 
+use phoenix_catalog::{KnownReleases, Verdict};
 use phoenix_core as core;
 
 /// Which list a browse page shows.
@@ -8,10 +9,13 @@ use phoenix_core as core;
 pub enum SortBy {
     /// Most popular right now.
     Popular,
-    /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
+    /// Newest releases. Cinemeta: one year at a time (`year`, see `list_years`);
+    /// TMDB: newest first, any genre and year or decade.
     Newest,
-    /// The catalog's curated picks.
+    /// The catalog's curated picks; "Top rated" with TMDB.
     Featured,
+    /// Oldest first (TMDB; Cinemeta serves Popular).
+    Oldest,
 }
 
 /// A catalog genre and how many titles it contains.
@@ -32,6 +36,32 @@ impl From<phoenix_catalog::Genre> for GenreItem {
     }
 }
 
+/// A movie's collection for its page ("Dune" and its films in release order).
+#[derive(Debug, Clone)]
+pub struct MovieCollectionItem {
+    /// Name without " Collection" ("Dune"), as TMDB has it.
+    pub name: String,
+    /// All its movies, the one asked about included.
+    pub movies: Vec<MovieItem>,
+}
+
+/// An entry of the browse Studio menu (TMDB mode); pass `key` as `studio`.
+#[derive(Debug, Clone)]
+pub struct StudioItem {
+    pub key: String,
+    /// Brand name (not translated).
+    pub name: String,
+}
+
+impl From<phoenix_catalog::Studio> for StudioItem {
+    fn from(s: phoenix_catalog::Studio) -> Self {
+        Self {
+            key: s.key,
+            name: s.name,
+        }
+    }
+}
+
 impl From<SortBy> for phoenix_catalog::Sort {
     fn from(s: SortBy) -> Self {
         use phoenix_catalog::Sort;
@@ -39,6 +69,7 @@ impl From<SortBy> for phoenix_catalog::Sort {
             SortBy::Popular => Sort::Popular,
             SortBy::Newest => Sort::Newest,
             SortBy::Featured => Sort::Featured,
+            SortBy::Oldest => Sort::Oldest,
         }
     }
 }
@@ -113,12 +144,79 @@ impl SourceItem {
     }
 }
 
+/// When a movie comes out, by everything known when this was asked.
+#[flutter_rust_bridge::frb]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseItem {
+    /// `YYYY-MM-DD`, if the catalog has a day.
+    pub date: Option<String>,
+    /// The catalog says it is still being made.
+    pub in_the_making: bool,
+    /// The first day it counts as out, in days since 1970-01-01: it is
+    /// upcoming before that. The largest number: some day not known yet.
+    pub out_from: i32,
+    /// Of two answers about a movie, the one with the higher number knows more:
+    /// it counts, whatever the other says. 0: not known which came first.
+    #[frb(default = 0)]
+    pub revision: u32,
+}
+
+/// A movie that comes out at another time than the app was told before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovieReleaseNews {
+    pub imdb_id: String,
+    pub release: ReleaseItem,
+}
+
+/// What [`super::catalog::wait_release_news`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseNewsItem {
+    /// Pass it on to wait for what comes after this.
+    pub seen: u32,
+    pub movies: Vec<MovieReleaseNews>,
+}
+
+impl MovieReleaseNews {
+    pub(crate) fn new((imdb_id, verdict): (String, Verdict)) -> Self {
+        let release = ReleaseItem::new(verdict).unwrap_or(ReleaseItem {
+            date: None,
+            in_the_making: false,
+            // Nothing says it isn't out any more.
+            out_from: 0,
+            revision: verdict.revision,
+        });
+        Self { imdb_id, release }
+    }
+}
+
+impl ReleaseItem {
+    fn new(verdict: Verdict) -> Option<Self> {
+        let release = verdict.release;
+        let out_from = release.out_from(verdict.year)?;
+        Some(Self {
+            date: release.date.map(|d| d.to_string()),
+            in_the_making: release.in_the_making,
+            out_from: out_from.number(),
+            revision: verdict.revision,
+        })
+    }
+
+    /// What is worth keeping: the facts, not what followed from them.
+    fn facts(self) -> core::Release {
+        core::Release {
+            date: self.date.as_deref().and_then(core::Day::parse),
+            in_the_making: self.in_the_making,
+        }
+    }
+}
+
 /// A movie.
 #[derive(Debug, Clone)]
 pub struct MovieItem {
     pub imdb_id: String,
     pub title: String,
     pub year: Option<u16>,
+    pub release: Option<ReleaseItem>,
     pub synopsis: String,
     pub runtime_minutes: Option<u32>,
     pub genres: Vec<String>,
@@ -132,13 +230,17 @@ pub struct MovieItem {
     pub sources: Vec<SourceItem>,
 }
 
-impl From<core::Movie> for MovieItem {
-    fn from(m: core::Movie) -> Self {
+impl MovieItem {
+    /// `m` as the app gets it, with everything `releases` knows by now about
+    /// when it comes out.
+    pub(crate) fn new(m: core::Movie, releases: &KnownReleases) -> Self {
+        let verdict = releases.tell(&m.imdb_id, m.release, m.year);
         Self {
             sources: m.torrents.iter().map(SourceItem::from).collect(),
+            release: ReleaseItem::new(verdict),
             imdb_id: m.imdb_id,
             title: m.title,
-            year: m.year,
+            year: verdict.year,
             synopsis: m.synopsis,
             runtime_minutes: m.runtime_minutes,
             genres: m.genres,
@@ -163,6 +265,8 @@ pub struct ShowItem {
     pub rating: Option<f32>,
     pub poster: Option<String>,
     pub fanart: Option<String>,
+    /// Plot summary, when the list carries one.
+    pub synopsis: Option<String>,
 }
 
 impl From<core::ShowSummary> for ShowItem {
@@ -175,6 +279,7 @@ impl From<core::ShowSummary> for ShowItem {
             rating: s.rating,
             poster: s.images.poster,
             fanart: s.images.fanart,
+            synopsis: s.synopsis,
         }
     }
 }
@@ -302,8 +407,8 @@ pub struct StoredSettingsItem {
     pub stream_addons: Vec<String>,
     /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
     pub subtitle_addons: Vec<String>,
-    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
-    pub custom_catalog_addon: Option<String>,
+    /// Where titles, posters and ratings come from.
+    pub metadata_source: MetadataSourceChoice,
     /// VPN kill switch interface name (`None` = off).
     pub kill_switch_interface: Option<String>,
     /// App interface language code (`None` = follow the OS locale).
@@ -389,6 +494,37 @@ impl From<phoenix_sources::SourceResults> for SourceResultsItem {
     }
 }
 
+/// Where titles, posters and ratings come from (Settings → Sources & addons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataSourceChoice {
+    /// TMDB with the token built into the app.
+    Tmdb,
+    /// TMDB with the user's own token.
+    TmdbOwnToken,
+    /// The Stremio catalog (Cinemeta).
+    Cinemeta,
+}
+
+impl From<phoenix_store::MetadataSource> for MetadataSourceChoice {
+    fn from(s: phoenix_store::MetadataSource) -> Self {
+        match s {
+            phoenix_store::MetadataSource::Tmdb => Self::Tmdb,
+            phoenix_store::MetadataSource::TmdbOwnToken => Self::TmdbOwnToken,
+            phoenix_store::MetadataSource::Cinemeta => Self::Cinemeta,
+        }
+    }
+}
+
+impl From<MetadataSourceChoice> for phoenix_store::MetadataSource {
+    fn from(s: MetadataSourceChoice) -> Self {
+        match s {
+            MetadataSourceChoice::Tmdb => Self::Tmdb,
+            MetadataSourceChoice::TmdbOwnToken => Self::TmdbOwnToken,
+            MetadataSourceChoice::Cinemeta => Self::Cinemeta,
+        }
+    }
+}
+
 impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
     fn from(s: phoenix_store::StoredSettings) -> Self {
         Self {
@@ -416,7 +552,7 @@ impl From<phoenix_store::StoredSettings> for StoredSettingsItem {
             window_maximized: s.window_maximized,
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
-            custom_catalog_addon: s.custom_catalog_addon,
+            metadata_source: s.metadata_source.into(),
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
             check_for_updates: s.check_for_updates,
@@ -451,7 +587,9 @@ impl From<StoredSettingsItem> for phoenix_store::StoredSettings {
             window_maximized: s.window_maximized,
             stream_addons: s.stream_addons,
             subtitle_addons: s.subtitle_addons,
-            custom_catalog_addon: s.custom_catalog_addon,
+            // 1.x custom catalog addons are no longer used.
+            custom_catalog_addon: None,
+            metadata_source: s.metadata_source.into(),
             kill_switch_interface: s.kill_switch_interface,
             ui_language: s.ui_language,
             check_for_updates: s.check_for_updates,
@@ -472,15 +610,21 @@ pub struct StoredMediaItem {
     pub poster: Option<String>,
     pub fanart: Option<String>,
     pub added_at: i64,
+    /// When a movie comes out (`None` for shows).
+    pub release: Option<ReleaseItem>,
 }
 
-impl From<phoenix_store::StoredMedia> for StoredMediaItem {
-    fn from(m: phoenix_store::StoredMedia) -> Self {
+impl StoredMediaItem {
+    /// `m` as the app gets it, see [`MovieItem::new`].
+    pub(crate) fn new(m: phoenix_store::StoredMedia, releases: &KnownReleases) -> Self {
+        let is_movie = m.kind == phoenix_store::MediaKind::Movie;
+        let verdict = is_movie.then(|| releases.tell(&m.imdb_id, m.release, m.year));
         Self {
+            release: verdict.and_then(ReleaseItem::new),
             imdb_id: m.imdb_id,
-            is_movie: m.kind == phoenix_store::MediaKind::Movie,
+            is_movie,
             title: m.title,
-            year: m.year,
+            year: verdict.map_or(m.year, |v| v.year),
             num_seasons: m.num_seasons,
             rating: m.rating,
             poster: m.poster,
@@ -493,6 +637,9 @@ impl From<phoenix_store::StoredMedia> for StoredMediaItem {
 impl From<StoredMediaItem> for phoenix_store::StoredMedia {
     fn from(m: StoredMediaItem) -> Self {
         Self {
+            release: m.release.map(ReleaseItem::facts).unwrap_or_default(),
+            // Only the record of all answers knows: see `store::settle`.
+            release_from: phoenix_core::ReleaseSource::default(),
             imdb_id: m.imdb_id,
             kind: if m.is_movie {
                 phoenix_store::MediaKind::Movie
@@ -526,11 +673,12 @@ pub struct WatchProgressItem {
     pub updated_at: i64,
 }
 
-impl From<phoenix_store::WatchProgress> for WatchProgressItem {
-    fn from(p: phoenix_store::WatchProgress) -> Self {
+impl WatchProgressItem {
+    /// `p` as the app gets it, see [`MovieItem::new`].
+    pub(crate) fn new(p: phoenix_store::WatchProgress, releases: &KnownReleases) -> Self {
         Self {
             key: p.key,
-            media: p.media.into(),
+            media: StoredMediaItem::new(p.media, releases),
             season: p.season,
             episode: p.episode,
             info_hash: p.info_hash,

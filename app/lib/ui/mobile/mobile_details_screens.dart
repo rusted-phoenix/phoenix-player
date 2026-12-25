@@ -5,11 +5,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
-import '../desktop/desktop_show_details.dart' show episodeCode, pickInitialEpisode;
+import '../desktop/desktop_show_details.dart'
+    show episodeCode, formatAirDate, nextEpisodeAirDate, pickInitialEpisode;
 import '../desktop/details_common.dart'
     show
         findResumedSource,
@@ -19,6 +21,7 @@ import '../desktop/details_common.dart'
         sourceProviderLabel,
         sourceSwarmParts;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart' show MobilePosterTile;
@@ -80,7 +83,12 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
     final resumeSecs = selectedHash != null ? progressByHash[selectedHash]?.positionSecs : null;
     final canResume = resumeSecs != null && resumeSecs >= kMinResumeSecs;
     final searching = extraAsync.isLoading && allSources.isEmpty;
-    final similar = ref.watch(similarMoviesProvider(m.imdbId)).value ?? const <MovieItem>[];
+    final collection = ref.watch(movieCollectionProvider(m.imdbId)).value;
+    final collectionMovies = collectionOthers(collection, m.imdbId);
+    final similar = similarBesides(
+      ref.watch(similarMoviesProvider(m.imdbId)).value ?? const <MovieItem>[],
+      collectionMovies,
+    );
 
     void play(SourceItem src, {bool resume = true}) {
       final hash = extractInfoHash(src.magnet);
@@ -145,6 +153,7 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                       if (m.rating != null) '★ ${m.rating!.toStringAsFixed(1)}',
                     ],
                     genres: m.genres,
+                    badge: UpcomingMovieBadge(movie: m, padding: const EdgeInsets.only(top: 9, bottom: 2)),
                   ),
                 ),
                 SliverPadding(
@@ -216,6 +225,23 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                     }),
                     onSelect: (s) => setState(() => _manualSelection = s),
                   ),
+                  if (collection != null && collectionMovies.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    _PosterRail(
+                      title: context.l10n.movieCollectionTitle(collection.name),
+                      items: [
+                        for (final s in collectionMovies)
+                          (
+                            title: s.title,
+                            poster: s.poster,
+                            rating: s.rating,
+                            release: s.comesOut,
+                            imdbId: s.imdbId,
+                            onTap: () => context.push('/movie', extra: s),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (similar.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     _PosterRail(
@@ -226,8 +252,9 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
                             title: s.title,
                             poster: s.poster,
                             rating: s.rating,
+                            release: s.comesOut,
                             imdbId: s.imdbId,
-                            onTap: () => context.pushReplacement('/movie', extra: s),
+                            onTap: () => context.push('/movie', extra: s),
                           ),
                       ],
                     ),
@@ -251,9 +278,12 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
 /// Tapping an episode opens a sources sheet with the same live
 /// multi-provider lookup, resume and selection rules as desktop.
 class MobileShowDetailsScreen extends ConsumerStatefulWidget {
-  const MobileShowDetailsScreen({super.key, required this.show});
+  const MobileShowDetailsScreen({super.key, required this.show, this.requested});
 
   final ShowItem show;
+
+  /// Episode to open first (Home "New episodes"), when the show lists it.
+  final ({int season, int episode})? requested;
 
   @override
   ConsumerState<MobileShowDetailsScreen> createState() => _MobileShowDetailsScreenState();
@@ -273,6 +303,8 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
     final d = detail.value;
 
     final allEpisodes = d?.episodes ?? const <EpisodeItem>[];
+    final nextAirSecs = nextEpisodeAirDate(allEpisodes, DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final nextAir = nextAirSecs == null ? null : formatAirDate(nextAirSecs);
     final bySeason = <int, List<EpisodeItem>>{};
     for (final e in allEpisodes) {
       (bySeason[e.season] ??= []).add(e);
@@ -296,6 +328,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
       lastProgress: lastProgress,
       watchedEpisodes: library.watchedEpisodes,
       showImdbId: show.imdbId,
+      requested: widget.requested,
     );
     final season = _season ?? initial.season;
     final episodes = bySeason[season] ?? const <EpisodeItem>[];
@@ -337,6 +370,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
           MobileGlassHeaderPage(
             header: _MobileDetailsTopBar(
               imdbId: show.imdbId,
+              isShow: true,
               isFavorite: isFav,
               isWatched: isWatched,
               onToggleFavorite: () =>
@@ -358,6 +392,7 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                     context.l10n.seasonCount(regularSeasons),
                   if (d?.status != null && d!.status!.isNotEmpty)
                     showStatusLabel(context.l10n, d.status!),
+                  if (nextAir != null) context.l10n.showNextEpisode(nextAir),
                   if (show.rating != null) '★ ${show.rating!.toStringAsFixed(1)}',
                 ],
                 genres: d?.genres ?? const [],
@@ -470,8 +505,9 @@ class _MobileShowDetailsScreenState extends ConsumerState<MobileShowDetailsScree
                               title: s.title,
                               poster: s.poster,
                               rating: s.rating,
+                              release: null,
                               imdbId: s.imdbId,
-                              onTap: () => context.pushReplacement('/show', extra: s),
+                              onTap: () => context.push('/show', extra: s),
                             ),
                         ],
                       ),
@@ -590,16 +626,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
           controller: controller,
           padding: EdgeInsets.fromLTRB(20, 10, 20, 24 + MediaQuery.viewPaddingOf(context).bottom),
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                ),
-              ),
-            ),
+            const MobileSheetHandle(),
             const SizedBox(height: 16),
             Text(
               code,
@@ -684,6 +711,7 @@ bool _hasTrailer(String? trailer) => trailer != null && trailer.trim().isNotEmpt
 class _MobileDetailsTopBar extends ConsumerWidget {
   const _MobileDetailsTopBar({
     required this.imdbId,
+    this.isShow = false,
     required this.isFavorite,
     required this.isWatched,
     required this.onToggleFavorite,
@@ -691,6 +719,9 @@ class _MobileDetailsTopBar extends ConsumerWidget {
   });
 
   final String imdbId;
+
+  /// Series pages also get the "Hide new episodes" button.
+  final bool isShow;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onToggleFavorite;
@@ -699,6 +730,7 @@ class _MobileDetailsTopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hidden = ref.watch(recommendationFeedbackProvider).contains(imdbId);
+    final newEpisodesHidden = isShow && ref.watch(newEpisodesHiddenProvider).contains(imdbId);
     return SizedBox(
       height: kMobileTopBarHeight,
       child: Padding(
@@ -707,6 +739,14 @@ class _MobileDetailsTopBar extends ConsumerWidget {
           children: [
             const MobileBackButton(),
             const Spacer(),
+            if (isShow) ...[
+              MobileRoundButton(
+                icon: newEpisodesHidden ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                tooltip: newEpisodesHidden ? context.l10n.showNewEpisodes : context.l10n.hideNewEpisodes,
+                onTap: () => unawaited(ref.read(newEpisodesHiddenProvider.notifier).toggle(imdbId)),
+              ),
+              const SizedBox(width: 8),
+            ],
             MobileRoundButton(
               icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
               tooltip: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
@@ -741,6 +781,7 @@ class _MobileHero extends StatelessWidget {
     required this.title,
     required this.meta,
     required this.genres,
+    this.badge,
   });
 
   final String? art;
@@ -748,6 +789,9 @@ class _MobileHero extends StatelessWidget {
   final String title;
   final List<String> meta;
   final List<String> genres;
+
+  /// Under the title (a movie's "Upcoming").
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -790,6 +834,7 @@ class _MobileHero extends StatelessWidget {
                     height: 1.1,
                   ),
                 ),
+                ?badge,
                 if (meta.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -1219,6 +1264,7 @@ typedef _RailItem = ({
   String title,
   String? poster,
   double? rating,
+  MovieRelease? release,
   String imdbId,
   VoidCallback onTap,
 });
@@ -1250,6 +1296,7 @@ class _PosterRail extends StatelessWidget {
                 title: item.title,
                 poster: item.poster,
                 rating: item.rating,
+                release: item.release,
                 imdbId: item.imdbId,
                 onTap: item.onTap,
               );

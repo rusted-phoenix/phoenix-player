@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
+import 'package:phoenix/features/accounts/presentation/trakt_app_guide.dart' show traktRedirectUris;
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/player/application/keep_awake.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
 import 'package:phoenix/src/rust/api/phone_setup.dart' as phone;
@@ -46,23 +48,40 @@ class _CountingSettings extends SettingsNotifier {
 }
 
 class _Fake {
-  BigInt revision = BigInt.zero;
+  int revision = 0;
+  int accounts = 0;
+  int syncs = 0;
+  String syncResult = 'Added 12 movies';
+  bool opened = false;
+  phone.PhoneSetupCard? lastSet;
   final starts = <phone.PhoneSetupTextItem>[];
   int stops = 0;
   bool running = true;
   phone.PhoneSetupTraktCodeItem? traktCode;
   final settings = _CountingSettings();
+
+  /// What the TV's screen was told: stay on (true) or may sleep (false).
+  final awake = <bool>[];
   Object? failWith;
   var trakt = _trakt();
   var os = _os();
 
-  Future<phone.PhoneSetupInfoItem> start(phone.PhoneSetupTextItem text) async {
+  Future<phone.PhoneSetupInfoItem> start(phone.PhoneSetupTextItem text, phone.PhoneSetupCard? card) async {
     starts.add(text);
     if (failWith case final e?) throw e;
     return _info();
   }
 
   Future<void> stop() async => stops++;
+
+  phone.PhoneSetupStatusItem status() => phone.PhoneSetupStatusItem(
+    running: running,
+    phoneOpened: opened,
+    settingsRevision: revision,
+    accountsRevision: accounts,
+    lastSet: lastSet,
+    traktCode: traktCode,
+  );
 }
 
 Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const Duration(seconds: 1)}) async {
@@ -90,10 +109,13 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
                     builder: (_) => TvPhoneSetupScreen(
                       start: fake.start,
                       stop: fake.stop,
-                      running: () => fake.running,
-                      traktCode: () => fake.traktCode,
-                      sourcesRevision: () => fake.revision,
+                      status: fake.status,
+                      syncTrakt: (_) async {
+                        fake.syncs++;
+                        return fake.syncResult;
+                      },
                       pollEvery: pollEvery,
+                      keepAwake: KeepAwake(apply: (on) async => fake.awake.add(on)),
                     ),
                   ),
                 ),
@@ -110,6 +132,24 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
 }
 
 void main() {
+  testWidgets('a long Trakt sync result fits next to the steps', (tester) async {
+    final fake = _Fake()
+      ..opened = true
+      ..syncResult = 'Synced: 555 movies imported, 5299 episodes imported, 67 shows marked watched\n'
+          'Not found on Trakt, but still in your library: '
+          '${[for (var i = 1; i <= 5; i++) 'A Series With a Rather Long Name $i ($i episodes)'].join(', ')} and 12 more. '
+          'Trakt may number these episodes differently.';
+    await _pump(tester, fake);
+    fake
+      ..accounts = 1
+      ..lastSet = phone.PhoneSetupCard.trakt
+      ..trakt = _trakt(configured: true, connected: true);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text(fake.syncResult), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+  });
+
   testWidgets('shows the QR code and address, then follows what the phone sets', (tester) async {
     final fake = _Fake();
     await _pump(tester, fake);
@@ -118,7 +158,7 @@ void main() {
     final text = fake.starts.single;
     expect(text.lang, 'en');
     expect(text.signedInAs, 'Signed in as {name}', reason: 'Rust fills in the name');
-    expect(text.traktClientIdHelp, contains('developer.trakt.tv'));
+    expect(text.traktGuide.create, contains('Create app'));
 
     expect(find.byType(PhoneSetupQr), findsOneWidget);
     expect(find.text(_url), findsOneWidget);
@@ -127,7 +167,7 @@ void main() {
 
     // The phone changed the sources: the TV reloads them.
     expect(fake.settings.reloads, 0);
-    fake.revision = BigInt.one;
+    fake.revision = 1;
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(fake.settings.reloads, 1);
@@ -136,11 +176,19 @@ void main() {
 
     // The phone saves a Client ID, then signs in; OpenSubtitles too.
     fake
+      ..opened = true
+      ..accounts = 1
       ..trakt = _trakt(configured: true)
       ..os = _os(configured: true);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Client ID saved, not signed in yet'), findsOneWidget);
+
+    expect(find.byType(PhoneSetupQr), findsNothing, reason: 'the phone is there');
+    expect(find.text('Phone connected'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show the QR code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhoneSetupQr), findsOneWidget);
 
     // The phone page asked Trakt for a code: the TV shows it too.
     fake.traktCode = const phone.PhoneSetupTraktCodeItem(
@@ -149,19 +197,26 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
+    expect(find.text('5055CC52'), findsOneWidget, reason: 'large, instead of the QR code');
     expect(find.text('Enter 5055CC52 at trakt.tv/activate'), findsOneWidget);
     expect(find.text('Ready, not signed in'), findsOneWidget);
 
     fake
+      ..accounts = 2
+      ..lastSet = phone.PhoneSetupCard.trakt
+      ..traktCode = null
       ..trakt = _trakt(configured: true, connected: true, username: 'sintel')
       ..os = _os(configured: true, signedIn: true, username: 'bunny');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
+    // The TV syncs at once and says what it added.
+    expect(fake.syncs, 1);
+    expect(find.text('Added 12 movies'), findsOneWidget);
     expect(find.text('Connected as sintel'), findsOneWidget);
     expect(find.text('Signed in as bunny'), findsOneWidget);
 
     // Close stops the page.
-    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
     await tester.pumpAndSettle();
     expect(find.byType(TvPhoneSetupScreen), findsNothing);
     expect(fake.stops, 1);
@@ -170,8 +225,8 @@ void main() {
   testWidgets('a sources change the phone made just before closing is still loaded', (tester) async {
     final fake = _Fake();
     await _pump(tester, fake, pollEvery: const Duration(hours: 1));
-    fake.revision = BigInt.one;
-    await tester.tap(find.widgetWithText(TvPanelRow, 'Close'));
+    fake.revision = 1;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
     await tester.pumpAndSettle();
     expect(fake.stops, 1);
     expect(fake.settings.reloads, 1);
@@ -183,7 +238,7 @@ void main() {
     fake.running = false;
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('The setup page closed after 30 minutes.'), findsOneWidget);
+    expect(find.text('The setup page closed after 30 minutes without use.'), findsOneWidget);
     expect(find.byType(PhoneSetupQr), findsNothing);
     expect(find.text(_url), findsNothing);
 
@@ -192,6 +247,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.starts, hasLength(2));
     expect(find.byType(PhoneSetupQr), findsOneWidget);
+  });
+
+  testWidgets('the TV stays on while the setup page is open', (tester) async {
+    final fake = _Fake();
+    await _pump(tester, fake);
+    expect(fake.awake, [true]);
+
+    fake.running = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false], reason: 'nothing is open any more');
+
+    fake.running = true;
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Show a new code'));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false, true]);
+
+    await tester.tap(find.widgetWithText(TvPanelRow, 'Done'));
+    await tester.pumpAndSettle();
+    expect(fake.awake, [true, false, true, false]);
   });
 
   testWidgets('without a network it says why and can try again', (tester) async {
@@ -218,10 +293,25 @@ void main() {
         t.remove,
         t.errorNoManifest,
         t.intro,
-        t.traktClientIdHelp,
-        t.traktSignInHelp,
+        t.traktGuide.intro,
+        t.traktGuide.account,
+        t.traktGuide.open,
+        t.traktGuide.create,
+        t.traktGuide.redirects,
+        t.traktGuide.copy,
+        t.traktGuide.copied,
+        t.traktGuide.clientId,
+        t.traktGuide.reuse,
+        t.traktGuide.unused,
+        t.traktCodeHelp,
+        t.traktFinished,
+        t.tmdbHelp,
+        t.tmdbOpen,
+        t.closed,
+        t.errorAddonAddress,
+        t.errorCatalogAddon,
+        t.errorOffline,
         t.traktOpenSignIn,
-        t.traktCodeLabel,
         t.traktAfterHelp,
         t.osApiKeyHelp,
         t.saved,
@@ -232,6 +322,7 @@ void main() {
         expect(s, isNotEmpty, reason: locale.toString());
       }
       expect(t.signedInAs, contains('{name}'), reason: locale.toString());
+      expect(t.traktGuide.redirectUris, traktRedirectUris);
       expect(t.lang, locale.languageCode);
     }
   });

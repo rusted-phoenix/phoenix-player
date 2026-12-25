@@ -19,9 +19,11 @@ import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/diagnostics.dart' as diagnostics;
+import '../../../src/rust/api/store.dart' as store_api;
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../src/rust/api/subtitles.dart' as subs_api;
 import '../../../src/rust/api/types.dart';
+import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../../ui/desktop/details_common.dart' show mergeAndSortSources, safePickBestSource;
 import '../../../ui/desktop/window_chrome.dart';
 import '../../../ui/desktop/mini_player_window.dart';
@@ -43,6 +45,7 @@ import '../application/backup_source.dart';
 import '../application/bandwidth_priority.dart';
 import '../application/cast_clock.dart';
 import '../application/cast_lifecycle.dart';
+import '../application/playback_completion.dart';
 import '../application/trakt_scrobble.dart';
 import '../application/device_decoders.dart';
 import '../application/dialogue_boost.dart';
@@ -213,12 +216,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final FocusNode _focusNode = newPlayerFocusNode();
   late PlayRequest _active = widget.request;
 
-  /// What [currentPlayerScopeKey] reports for this player.
-  String? get _scopeKey {
-    final id = _active.imdbId ?? _active.mediaSnapshot?.imdbId;
+  String? _scopeKeyFor(PlayRequest req) {
+    final id = req.imdbId ?? req.mediaSnapshot?.imdbId;
     if (id == null || id.isEmpty) return null;
-    return watchProgressKey(imdbId: id, season: _active.season, episode: _active.episode);
+    return watchProgressKey(imdbId: id, season: req.season, episode: req.episode);
   }
+
+  /// What [currentPlayerScopeKey] reports for this player.
+  String? get _scopeKey => _scopeKeyFor(_active);
 
   StreamInfo? _info;
   /// Updated every 1s by the stream-progress poll without triggering a full
@@ -295,6 +300,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Progress key the library was last reloaded for after passing 90 %.
   String? _libraryReloadedFor;
+  /// Credible viewing tracker for idempotent repeat-completion counting.
+  final _completion = PlaybackCompletionTracker();
+  DateTime? _lastExternalSampleAt;
   double _lastNonZeroVolume = 100;
   double _playbackRate = 1.0;
   bool _cropToFill = false;
@@ -647,8 +655,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _savedExternalOnce = false;
     _externalPositionSecs = null;
     _externalDurationSecs = null;
+    _lastExternalSampleAt = null;
     _pendingLocalSeekSecs = null;
     _ticks = 0;
+    _completion.beginOrContinue(_scopeKeyFor(req));
     _series = SeriesTracks.load(req.imdbId, req.season, req.episode);
     _defaultSubtitleLanguage = _series.preferredSubtitle(ref.read(settingsProvider).defaultSubtitleLanguage);
     _trackFacts = const MpvTrackFacts();
@@ -1735,7 +1745,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// Applies a fresh external player snapshot from Rust without wiping valid cached values.
   void _absorbExternalSnapshot(CastSessionItem? snap) {
     if (snap == null) return;
-    if (snap.positionSecs != null) _externalPositionSecs = snap.positionSecs;
+    final now = DateTime.now();
+    if (snap.positionSecs != null) {
+      final wallDelta = _lastExternalSampleAt == null
+          ? 0
+          : now.difference(_lastExternalSampleAt!).inSeconds;
+      _completion.onExternalSample(
+        positionSecs: snap.positionSecs!,
+        wallDeltaSecs: wallDelta,
+        playing: snap.playing,
+      );
+      _lastExternalSampleAt = now;
+      _externalPositionSecs = snap.positionSecs;
+    }
     if (snap.durationSecs != null && snap.durationSecs! > 0) {
       _externalDurationSecs = snap.durationSecs;
     }
@@ -2206,51 +2228,74 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() => _nextCountdownSecs = null);
       }
     }
+    if (_networkCasting) {
+      _completion.onPositionSample(
+        positionSecs: _castClock.positionSecs.round(),
+        playing: _castSession?.playing ?? false,
+      );
+    } else if (!_lastPlaybackWasExternal) {
+      final st = _player.state;
+      _completion.onPositionSample(
+        positionSecs: st.position.inSeconds,
+        playing: st.playing && !st.buffering && st.duration > Duration.zero,
+      );
+    }
     if (_ticks % 5 == 0) {
       unawaited(_persistProgress());
     }
   }
 
   Future<void> _persistProgress({bool forceCompleted = false}) async {
-    final request = _active;
     if (_disposed || !mounted) return;
-    final key = _active.progressKey;
-    final media = _active.mediaSnapshot;
-    if (key == null || media == null) return;
+    final request = _active;
     final (rawPos, dur) = _currentPlaybackPosition();
-    if (dur <= 0) return;
-    final pos = forceCompleted ? dur : rawPos;
-    if (pos < kMinResumeSecs && !forceCompleted) return;
-    final fileIndex = _chosenFileIndex ?? _active.fileIndex ?? _active.source.fileIndex;
-    // Paused, or the same second as the last save: nothing new to store, so
-    // skip the store write and the Continue Watching reload.
-    final signature = '$key|$pos|$dur|$fileIndex|${_active.source.magnet}';
-    if (signature == _lastSavedProgress) return;
+    // Capture the entire immutable WatchProgressItem and completion payload
+    // synchronously from the current request before any `await`, so an
+    // immediate Next Episode or source switch cannot mix metadata across items.
+    final snapshot = buildPlaybackProgressSnapshot<PlayRequest>(
+      request: request,
+      progressKey: request.progressKey,
+      mediaSnapshot: request.mediaSnapshot,
+      season: request.season,
+      episode: request.episode,
+      infoHash: request.infoHash,
+      magnet: request.source.magnet,
+      fileIndex: _chosenFileIndex ?? request.fileIndex ?? request.source.fileIndex,
+      sourceLabel: sourceSummaryLabel(request.source),
+      rawPositionSecs: rawPos,
+      durationSecs: dur,
+      minResumeSecs: kMinResumeSecs,
+      lastSavedSignature: _lastSavedProgress,
+      completionTracker: _completion,
+      forceCompleted: forceCompleted,
+    );
+    if (snapshot == null) return;
+    final continueWatching = ref.read(continueWatchingProvider.notifier);
     try {
-      final saved = await ref.read(continueWatchingProvider.notifier).save(
-            WatchProgressItem(
-              key: key,
-              media: media,
-              season: _active.season,
-              episode: _active.episode,
-              infoHash: _active.infoHash,
-              magnet: _active.source.magnet,
-              fileIndex: fileIndex,
-              sourceLabel: sourceSummaryLabel(_active.source),
-              positionSecs: pos,
-              durationSecs: dur,
-              updatedAt: 0,
-            ),
-          );
-      if (!saved || _disposed || !mounted) return;
-      if (request == _active) _lastSavedProgress = signature;
+      final result = await persistPlaybackProgress(
+        snapshot: snapshot,
+        completionTracker: _completion,
+        recordCompletion: RustLib.instance.initialized
+            ? (completion, durationSecs) => store_api.recordPlaybackCompletion(
+                  scopeKey: completion.scopeKey,
+                  sessionKey: completion.sessionKey,
+                  watchedSecs: BigInt.from(completion.watchedSecs),
+                  durationSecs: BigInt.from(durationSecs),
+                )
+            : null,
+        saveProgress: continueWatching.save,
+      );
+      if (!result.saved || _disposed || !mounted) return;
+      if (snapshot.request == _active) _lastSavedProgress = snapshot.signature;
+      final item = snapshot.item;
       // Past 90 % the store marks the title / episode watched: reload the
-      // library once for it, not on every later save.
-      if (pos / dur >= 0.90 && _libraryReloadedFor != key) {
-        _libraryReloadedFor = key;
+      // library once for it (or after a recorded replay), not on every later save.
+      if ((item.positionSecs / item.durationSecs >= 0.90 && _libraryReloadedFor != item.key) ||
+          result.recordedCompletion) {
+        _libraryReloadedFor = item.key;
         final library = ref.read(libraryProvider.notifier)..reload();
         // An episode played to the end may finish the whole show.
-        if (request.season != null) unawaited(library.syncShowWatched(media.imdbId));
+        if (snapshot.request.season != null) unawaited(library.syncShowWatched(item.media.imdbId));
       }
     } catch (_) {
       debugPrint('persistProgress failed');

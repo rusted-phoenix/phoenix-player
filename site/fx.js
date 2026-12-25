@@ -176,29 +176,6 @@
     }
   }
 
-  // The example only ranks the included sample titles and lives for one page load.
-  function rank(titles, votes) {
-    const signals = titles.filter((t) => votes.has(t.id));
-    const genres = (t) => t.genres.split(' · ');
-    return titles
-      .filter((t) => !votes.has(t.id))
-      .map((t) => {
-        let score = t.rating / 10;
-        const reasons = [];
-        for (const source of signals) {
-          const overlap = genres(source).filter((g) => genres(t).includes(g));
-          score += overlap.length * votes.get(source.id);
-          if (overlap.length && votes.get(source.id) > 0) reasons.push(overlap[0] + ' like ' + source.title);
-        }
-        return {
-          ...t,
-          score,
-          reason: reasons[0] || genres(t)[0] + (signals.length ? ' · Explore more' : ' · Top rated'),
-        };
-      })
-      .sort((a, b) => b.score - a.score);
-  }
-
-  if (typeof module !== 'undefined') module.exports = { PieceWindow, rank };
-  else window.PhoenixPreview = { PieceWindow, Clip, rank };
+  if (typeof module !== 'undefined') module.exports = { PieceWindow };
+  else window.PhoenixPreview = { PieceWindow, Clip };
 })();

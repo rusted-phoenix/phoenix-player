@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/library_view.dart';
+import '../../features/browse/application/metadata_source.dart';
+import '../../features/browse/application/release.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_image.dart';
@@ -14,7 +17,7 @@ import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
-import 'desktop_shell.dart' show BrowseSortMenu, BrowseYearMenu;
+import 'desktop_shell.dart' show BrowseSortMenu, BrowseStudioMenu, BrowseYearMenu;
 import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -35,6 +38,8 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
     try {
       final full = await catalog.movieDetail(imdbId: entry.id);
       if (context.mounted) {
+        final container = ProviderScope.containerOf(context, listen: false);
+        container.read(freshReleasesProvider.notifier).note(full, listed: entry.stored.release);
         await context.push('/movie', extra: full);
       }
     } catch (e) {
@@ -65,10 +70,11 @@ Future<void> warmUpBrowsePosters(
   BuildContext context,
   WidgetRef ref, {
   int perKind = 30,
+  int decodeWidth = kPosterDecodeWidth,
 }) async {
   for (final kind in BrowseKind.values) {
     if (!context.mounted) return;
-    final query = ref.read(browseFilterProvider(kind)).toQuery(kind);
+    final query = ref.read(browseFilterProvider(kind)).toQuery(kind, tmdb: ref.read(usesTmdbProvider));
     final BrowsePage page;
     try {
       page = await ref.read(browseProvider(query).future);
@@ -81,7 +87,7 @@ Future<void> warmUpBrowsePosters(
       await Future.wait([
         for (final url in urls.skip(i).take(6))
           precacheImage(
-            PhoenixNetworkImage.provider(url, kPosterDecodeWidth),
+            PhoenixNetworkImage.provider(url, decodeWidth),
             context,
             onError: (_, _) {},
           ),
@@ -99,161 +105,192 @@ class DesktopBrowseScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final filter = ref.watch(browseFilterProvider(kind));
-    final query = filter.toQuery(kind);
+    final tmdb = ref.watch(usesTmdbProvider);
+    final query = filter.toQuery(kind, tmdb: tmdb);
     final page = ref.watch(browseProvider(query));
 
     final l = context.l10n;
     final kicker = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final genres = ref.watch(genresProvider(kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
-    // Newest shows one year: the picked one, else the newest the catalog has.
-    final year = filter.year ?? years.firstOrNull;
-    final heading = filter.keywords.isNotEmpty
-        ? l.searchHeading(filter.keywords)
-        : filter.picksYear
-            ? year == null
-                ? sortLabel(l, filter.sort)
-                : '${sortLabel(l, filter.sort)} · $year'
-            : filter.genre != null
-                ? '${genreLabel(l, filter.genre!)} · ${sortLabel(l, filter.sort)}'
-                : sortLabel(l, filter.sort);
+    final sort = filter.sortFor(tmdb: tmdb);
+    final showsYear = filter.showsYear(tmdb: tmdb);
+    final showsGenres = filter.showsGenres(tmdb: tmdb);
+    // TMDB: null is All years. Legacy's Newest shows one year: the picked
+    // one, else the newest the catalog has.
+    final year = tmdb ? query.year : query.year ?? years.firstOrNull;
+    final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
+    final studioName = studioNameOf(query.studio, studios);
+    final heading = browseHeading(l, filter, tmdb: tmdb, year: year, studioName: studioName);
     final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
     final first = page.value?.items.firstOrNull;
 
-    return page.when(
-      loading: () => const Center(
-        child: SizedBox(
-          width: 22,
-          height: 22,
-          child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
-        ),
+    // The heading, menus and genre chips stay whatever the list shows, so an
+    // empty result (a studio with no film in a genre) or an error never leaves
+    // the page without a way to change the filters.
+    final Widget? state = page.when(
+      loading: () => const SizedBox(
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
       ),
-      error: (e, _) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: PhoenixErrorText.error(e, source: 'browse', center: true),
-            ),
-            const SizedBox(height: 16),
-            PhoenixGoldButton(
-              label: l.retry,
-              icon: Icons.refresh_rounded,
-              onPressed: () => ref.invalidate(browseProvider(query)),
-            ),
-          ],
-        ),
+      error: (e, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: PhoenixErrorText.error(e, source: 'browse', center: true),
+          ),
+          const SizedBox(height: 16),
+          PhoenixGoldButton(
+            label: l.retry,
+            icon: Icons.refresh_rounded,
+            onPressed: () => ref.invalidate(browseProvider(query)),
+          ),
+        ],
       ),
       data: (p) => p.items.isEmpty
-          ? Center(
-              child: Text(
-                l.nothingFound,
-                style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.bodyLarge),
-              ),
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l.nothingFound,
+                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.bodyLarge),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l.nothingFoundHint,
+                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
+                ),
+              ],
             )
-          : BrowseEndListener(
-              // Fetch the next page ~1.5 screens ahead so fast wheel scrolling
-              // on a tall window doesn't reach the end before it arrives.
-              ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
-              onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
-              child: CustomScrollView(
-                scrollCacheExtent: const ScrollCacheExtent.pixels(800),
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      PhoenixMetrics.pageGutter,
-                      ShellPageInset.of(context),
-                      PhoenixMetrics.pageGutter,
-                      22,
-                    ),
-                    sliver: SliverToBoxAdapter(
+          : null,
+    );
+    final items = page.value?.items ?? const <Object>[];
+
+    final scroll = CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            PhoenixMetrics.pageGutter,
+            ShellPageInset.of(context),
+            PhoenixMetrics.pageGutter,
+            22,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // The first title's art is this tab's blurred wallpaper.
+                SetShellWallpaper(
+                  tab: tab,
+                  url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // The first title's art is this tab's blurred wallpaper.
-                          SetShellWallpaper(
-                            tab: tab,
-                            url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
-                          ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    PhoenixEyebrow(kicker),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      heading,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: PhoenixColors.textPrimary,
-                                        fontSize: PhoenixType.display,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.8,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (filter.picksYear && year != null) ...[
-                                BrowseYearMenu(years: years, selected: year, onSelected: filterNotifier.setYear),
-                                const SizedBox(width: 8),
-                              ],
-                              BrowseSortMenu(selected: filter.sort, onSelected: filterNotifier.setSort),
-                            ],
-                          ),
-                          // Newest can't be filtered by genre (the catalog takes a year there).
-                          if (genres.isNotEmpty && !filter.picksYear) ...[
-                            const SizedBox(height: 18),
-                            // Genres as one row of glass chips (ember = active).
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                FilterPill(
-                                  label: l.filterAll,
-                                  active: filter.genre == null,
-                                  onTap: () => filterNotifier.setGenre(null),
-                                ),
-                                for (final g in genres)
-                                  FilterPill(
-                                    label: genreLabel(l, g.title),
-                                    active: filter.genre == g.key,
-                                    onTap: () => filterNotifier.setGenre(g.key),
-                                  ),
-                              ],
+                          PhoenixEyebrow(kicker),
+                          const SizedBox(height: 4),
+                          Text(
+                            heading,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: PhoenixColors.textPrimary,
+                              fontSize: PhoenixType.display,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.8,
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 2, PhoenixMetrics.pageGutter, 48),
-                    sliver: SliverGrid.builder(
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 192,
-                        childAspectRatio: 166 / 292,
-                        crossAxisSpacing: 18,
-                        mainAxisSpacing: 26,
+                    if (studios.isNotEmpty) ...[
+                      BrowseStudioMenu(
+                        studios: studios,
+                        selected: query.studio,
+                        onSelected: filterNotifier.setStudio,
                       ),
-                      itemCount: p.items.length,
-                      itemBuilder: (context, i) => buildBrowseCard(context, p.items[i]),
-                    ),
+                      const SizedBox(width: 8),
+                    ],
+                    if (showsYear && (tmdb || year != null)) ...[
+                      BrowseYearMenu(
+                        years: [if (tmdb) null, ...years],
+                        selected: year,
+                        onSelected: filterNotifier.setYear,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    BrowseSortMenu(selected: sort, tmdb: tmdb, onSelected: filterNotifier.setSort),
+                  ],
+                ),
+                // Legacy's Newest can't be filtered by genre (the catalog takes a year there).
+                if (genres.isNotEmpty && showsGenres) ...[
+                  const SizedBox(height: 18),
+                  // Genres as one row of glass chips (ember = active).
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilterPill(
+                        label: l.filterAll,
+                        active: filter.genre == null,
+                        onTap: () => filterNotifier.setGenre(null),
+                      ),
+                      for (final g in genres)
+                        FilterPill(
+                          label: genreLabel(l, g.title),
+                          active: filter.genre == g.key,
+                          onTap: () => filterNotifier.setGenre(g.key),
+                        ),
+                    ],
                   ),
                 ],
-              ),
+              ],
             ),
+          ),
+        ),
+        if (state != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 96),
+              child: Center(child: state),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 2, PhoenixMetrics.pageGutter, 48),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 192,
+                childAspectRatio: 166 / 292,
+                crossAxisSpacing: 18,
+                mainAxisSpacing: 26,
+              ),
+              itemCount: items.length,
+              itemBuilder: (context, i) => buildBrowseCard(context, items[i]),
+            ),
+          ),
+      ],
+    );
+    if (state != null) return scroll;
+    return BrowseEndListener(
+      // Fetch the next page ~1.5 screens ahead so fast wheel scrolling
+      // on a tall window doesn't reach the end before it arrives.
+      ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
+      onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
+      child: scroll,
     );
   }
-
 }
 
 /// Poster card for a browse/search item (`MovieItem` or `ShowItem`).
@@ -265,6 +302,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
           subtitle: m.year?.toString() ?? '',
           poster: m.poster,
           rating: m.rating,
+          release: m.comesOut,
           onTap: () => context.push('/movie', extra: m),
           entryBuilder: () => LibraryEntry.movie(m),
         ),
@@ -297,6 +335,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
     required this.rating,
     required this.onTap,
     required this.entryBuilder,
+    this.release,
   });
 
   final String imdbId;
@@ -304,6 +343,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
   final String subtitle;
   final String? poster;
   final double? rating;
+  final MovieRelease? release;
   final VoidCallback onTap;
   final LibraryEntry Function() entryBuilder;
 
@@ -317,6 +357,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
       subtitle: subtitle,
       poster: poster,
       rating: rating,
+      release: release,
       isFavorite: isFavorite,
       isWatched: isWatched,
       onTap: onTap,
@@ -325,10 +366,6 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
     );
   }
 }
-
-enum _LibraryKindFilter { all, movies, series }
-
-enum _LibrarySort { recent, title, rating, year }
 
 /// Favorites or Watched collection screen on Desktop with Movies / Series filter and sort.
 class DesktopLibraryScreen extends ConsumerStatefulWidget {
@@ -341,15 +378,8 @@ class DesktopLibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
-  _LibraryKindFilter _filter = _LibraryKindFilter.all;
-  _LibrarySort _sort = _LibrarySort.recent;
-
-  String _sortLabel(AppLocalizations l, _LibrarySort s) => switch (s) {
-        _LibrarySort.recent => l.librarySortRecent,
-        _LibrarySort.title => l.librarySortTitle,
-        _LibrarySort.rating => l.librarySortRating,
-        _LibrarySort.year => l.sortYear,
-      };
+  LibraryKind _filter = LibraryKind.all;
+  LibrarySort _sort = LibrarySort.recent;
 
   @override
   Widget build(BuildContext context) {
@@ -374,25 +404,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
 
     // The store lists newest first, titles added since then come last: compare.
     final newest = all.reduce((a, b) => b.stored.addedAt > a.stored.addedAt ? b : a);
-    final movieCount = all.where((e) => e.isMovie).length;
-    final showCount = all.length - movieCount;
-    final entries = all.where((e) {
-      return switch (_filter) {
-        _LibraryKindFilter.all => true,
-        _LibraryKindFilter.movies => e.isMovie,
-        _LibraryKindFilter.series => !e.isMovie,
-      };
-    }).toList();
-    switch (_sort) {
-      case _LibrarySort.recent:
-        entries.sort(compareRecentlyAdded);
-      case _LibrarySort.title:
-        entries.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      case _LibrarySort.rating:
-        entries.sort((a, b) => (b.rating ?? -1).compareTo(a.rating ?? -1));
-      case _LibrarySort.year:
-        entries.sort((a, b) => (b.year ?? 0).compareTo(a.year ?? 0));
-    }
+    final entries = libraryEntries(all, (kind: _filter, sort: _sort));
 
     return CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
@@ -435,27 +447,18 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    FilterPill(
-                      label: l.filterAllCount(all.length),
-                      active: _filter == _LibraryKindFilter.all,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.all),
-                    ),
-                    FilterPill(
-                      label: l.filterMoviesCount(movieCount),
-                      active: _filter == _LibraryKindFilter.movies,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.movies),
-                    ),
-                    FilterPill(
-                      label: l.filterSeriesCount(showCount),
-                      active: _filter == _LibraryKindFilter.series,
-                      onTap: () => setState(() => _filter = _LibraryKindFilter.series),
-                    ),
+                    for (final kind in LibraryKind.values)
+                      FilterPill(
+                        label: libraryKindLabel(l, kind, all),
+                        active: _filter == kind,
+                        onTap: () => setState(() => _filter = kind),
+                      ),
                     const SizedBox(width: 6),
-                    PhoenixMenuButton<_LibrarySort>(
+                    PhoenixMenuButton<LibrarySort>(
                       tooltip: l.sortLibrary,
                       selected: _sort,
                       onSelected: (s) => setState(() => _sort = s),
-                      items: [for (final s in _LibrarySort.values) PhoenixMenuItem(value: s, label: _sortLabel(l, s))],
+                      items: [for (final s in LibrarySort.values) PhoenixMenuItem(value: s, label: librarySortLabel(l, s))],
                       child: Container(
                         height: 34,
                         padding: const EdgeInsets.only(left: 14, right: 10),
@@ -468,7 +471,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              l.sortValue(_sortLabel(l, _sort)),
+                              l.sortValue(librarySortLabel(l, _sort)),
                               style: const TextStyle(
                                 color: PhoenixColors.textSecondary,
                                 fontSize: PhoenixType.small,
@@ -495,7 +498,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             hasScrollBody: false,
             child: Center(
               child: Text(
-                _filter == _LibraryKindFilter.movies
+                _filter == LibraryKind.movies
                     ? l.libraryNoMoviesIn(title)
                     : l.libraryNoSeriesIn(title),
                 style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
@@ -527,6 +530,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                   subtitle: subtitle,
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.comesOut,
                   onTap: () => openLibraryEntry(context, e),
                   entryBuilder: () => e,
                 );
@@ -552,8 +556,8 @@ class DesktopSearchScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final q = query.trim();
-    final movies = ref.watch(browseProvider(_searchQuery(BrowseKind.movies, q)));
-    final shows = ref.watch(browseProvider(_searchQuery(BrowseKind.shows, q)));
+    final movies = ref.watch(browseProvider(searchQuery(BrowseKind.movies, q)));
+    final shows = ref.watch(browseProvider(searchQuery(BrowseKind.shows, q)));
     final bothEmpty = (movies.value?.items.isEmpty ?? false) && (shows.value?.items.isEmpty ?? false);
 
     return CustomScrollView(
@@ -608,9 +612,6 @@ class DesktopSearchScreen extends ConsumerWidget {
       ],
     );
   }
-
-  static BrowseQuery _searchQuery(BrowseKind kind, String q) =>
-      (kind: kind, keywords: q, sort: SortBy.popular, genre: null);
 
   Widget _section(
     BuildContext context,

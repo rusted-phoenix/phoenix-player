@@ -23,8 +23,9 @@ impl BindDevice {
         Ok(Self { index, name })
     }
 
+    // PHOENIX PATCH: `_name`, unused on Windows (it warned on every Windows build).
     #[cfg(windows)]
-    pub fn new_from_name(name: &str) -> crate::Result<Self> {
+    pub fn new_from_name(_name: &str) -> crate::Result<Self> {
         Err(Error::BindDeviceNotSupported)
     }
 

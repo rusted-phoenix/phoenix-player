@@ -5,6 +5,78 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [2.0.0] - Unreleased
+
+### Added
+
+- TV: paste your own TMDB token on your phone. The TV checks it and starts using it.
+- Connecting Trakt now comes with step-by-step instructions, and one button copies everything Trakt's form needs. The same Client ID works on your computer, phone and TV.
+- Tune your picks in **Settings → Recommendations** on desktop, phone and Android TV. Adjust how much themes, genres, directors, creators, cast, era, ratings and recent viewing matter. Choose how much movies influence series picks and vice versa, or steer your picks toward lesser-known or popular titles.
+- Pin up to eight movies and eight series to give them more influence, or ignore titles you watched for someone else. Preview new and moved picks before applying changes. You can restore the defaults at any time.
+- **New episodes** on Home shows what to watch next when a new episode airs. It follows your favorite series and shows you watched in the past three months, including season premieres for favorites you haven't started. Series pages show the next air date and let you hide a show from this row.
+- Choose TMDB, your own TMDB token or Cinemeta under **Settings → Sources & addons → Metadata source**. Phoenix checks your token with TMDB and saves it in secure storage.
+- With TMDB, **Hidden gems** highlights highly rated, lesser-known films on Home and explains why each fits your taste. Movie pages show other films in the same collection in release order. More Like This leaves those films out.
+- With TMDB, sort movies and series by Popular, Top rated, Newest or Oldest. Filter by genre, studio or network, and year or decade to find picks like top-rated horror from the 1980s.
+- The first time Phoenix looks up a large library, a small progress line next to **Top picks for you** shows how many titles your picks already learn from.
+- Movies that aren't out yet carry an **Upcoming** badge on every poster, on desktop, phone and Android TV. Their page also shows the release date when it's known, and the badge disappears on release day. When a movie is postponed or brought forward, its page and every poster of it follow, including the ones already on screen. Dates of saved movies are kept up to date.
+- When a metadata source stops responding, Home names the service and offers a retry, a shortcut to settings and, for Cinemeta, a quick switch to TMDB.
+
+### Changed
+
+- TV: the setup page on your phone has a new look and updates by itself, and the TV shows each step as you finish it. The Trakt button opens Trakt with the code filled in.
+- On iPhone and iPad, movie and series pages and Settings slide in like in other iOS apps, and a swipe from the left edge goes back.
+- Recommendations match your main tastes more closely. A few unrelated titles in your history no longer count as an interest of their own, while small interests such as two films by the same director still do.
+- With TMDB, More Like This is much more precise. It looks for titles that share the rare, telling subjects of the one you opened instead of a famous actor, a common word or popularity. A drama about a stage actor no longer leads to superhero films. It also compares what the stories are about, so one shared keyword or a broad genre such as Drama no longer decides alone, and fame only helps titles that are really alike. Films from the same era as a classic come first. It also finds titles that TMDB's lists miss through what Wikidata knows about them, so Casablanca now leads to To Have and Have Not. That information comes with the app and needs no extra requests. Related genres count too: a crime film that TMDB doesn't also tag as a thriller is no longer held back by that.
+- With Cinemeta, More Like This is more precise too. It picks from many more titles, compares the finer genres and subjects Wikidata knows about them, and gives the rare ones more weight than a broad genre or a high rating. Spin-offs and other titles of the same franchise appear even when their names have nothing in common. Facts about the best-known 33,000 films and series now come with the app, so the row is good the first time you open a title, appears faster and asks Wikidata far less often.
+- With Cinemeta, Top picks fit much better too. Phoenix compares your favorites with those built-in facts on your device to find titles about the same subjects, also between movies and series. As before, Wikidata never learns what you watch.
+- With TMDB, Top picks searches for titles that share distinctive subjects with your favorites, so more picks fit what you like. A subject few titles share now counts more than a common one. When several favorites share a subject, such as courtroom films, picks lean on it instead of famous titles of the same genre. Each of your interests is searched for, and a smaller one gets its place in the row with titles that really fit it, not just any title of the genre.
+- Captions under Top picks are more honest. "Because you watched" names a title only when the pick has something real in common with it, never for a broad genre such as Drama alone. Picks can also name many more subjects, such as World War II, magic or the Wild West, and subjects are called what their titles really have in common.
+- With TMDB and a large library, Top picks now also notices subjects you keep coming back to anywhere in your library, not only among your strongest favorites. It looks for more titles about them and ignores subjects that turn up in every big collection, such as superheroes.
+- With TMDB, series you like now also find movies about the same subjects for Top picks, and movies find series. You choose how much one influences the other in the recommendation settings.
+- TMDB is now the default source for titles, artwork, descriptions and ratings. In this mode, Top rated uses TMDB user scores. Phoenix still ranks recommendations on your device and normally keeps the episode numbers your addons and watch history use.
+- Top picks and More Like This no longer suggest movies that aren't out yet. They join in on their release day. When Phoenix learns of a release date while a row is loading or already showing, the next title takes the movie's place, and so it does in the preview under Settings → Recommendations. You still find them in search, lists, collections and your favorites.
+- **Forget seen picks** in **Settings → Recommendations** replaces **Reset recommendations** in Storage & cache. Top picks you see for days without opening move down, and this brings them back. It works at once and keeps everything Phoenix has learned from your library.
+- With Cinemeta, Featured now follows Popular in the Sort menu.
+- On Android TV, **Movies**, **Series**, **Favorites** and **Watched** are made for the big screen: six posters a row, with the selected title's backdrop, rating and synopsis on top. Sorting and filters are behind one **Filters** button, Up from the first row. Back returns to the first title from anywhere in the list, and hold OK on a poster for quick actions.
+- On Android TV, search results use the same big posters and details, movies first and series below. While you type, the first results show above the keyboard.
+- On Android TV, Home also shows the synopsis of a series.
+- Updating takes one press now. **Update now** opens a window with what's new and the progress, and Phoenix restarts into the new version by itself once it's ready. On macOS the separate update window is gone. Close the window and the download goes on: Phoenix tells you when it's ready. It never restarts while something is playing, and Android still asks before it installs.
+- **What's new** in the update notice and in **Settings → Updates** shows a version's release notes (in English), on Windows, macOS, phones and tablets. The notice can be closed and waits while you're in the player.
+- On Android TV, a new version is now a button at the top right of Home: press Up from the first row, then OK. The same button shows the download and installs it. It replaces the bar at the bottom, which the remote couldn't reach from Home and which stayed on screen.
+- On Android TV, holding Left or Right in the player now keeps speeding up: 10 and 30 seconds a step, then 1, 2, 3 and up to 5 minutes. A two-hour film takes about 12 seconds to cross instead of 26. A single press still moves 10 seconds.
+- On Android TV, **Sources & addons**, **Updates** and **About** in Settings are made for the remote: one row per addon, setting or action, with details in a side panel. Down scrolls on through the credits, and license texts can be read with the remote too.
+
+### Removed
+
+- Phoenix ignores custom catalog addresses from earlier versions and imported bundles. Your stream and subtitle addons carry over.
+- Windows releases now use the installer only. It works without admin rights, keeps your settings, library and downloads, and supports in-app updates.
+
+### Fixed
+
+- TV: after you allow Trakt on your phone, the TV adds your Trakt history right away and says what it added.
+- TV: the setup page on your phone no longer closes while you're using it, and the TV's screen stays on meanwhile.
+- Signing in to Trakt with a code no longer stops when the connection drops for a moment or Trakt has a short outage.
+- **Sync now** names the movies and series it can't find on Trakt and how many episodes that affects, instead of showing only a number. Phoenix also no longer sends them again on every sync: it retries once a week, in case Trakt has added them.
+- Back from a movie or series you opened in **More Like This** or a collection returns to the title you came from, one by one, instead of skipping straight to Home or the list.
+- Movie and series pages no longer stay without **More Like This** and the collection row after the device slept or the connection dropped for a moment. Phoenix notices a dead connection within seconds, opens a new one and asks again while the page is open.
+- When TMDB briefly limits requests, Phoenix waits a few seconds instead of three minutes.
+- On Android TV, a search opened with "Show all" in Movies or Series can be cleared again.
+- On Android TV, the quality filters in the sources panel are only as wide as their names, and the list no longer runs under the key hints.
+- On Android TV, the frame around a selected poster on movie and series pages is no longer cut off at the bottom of the screen.
+- On Android TV, the highlighted row in the player's Audio & subtitles panel is no longer cut off at its left and right edges.
+- Reopening the app no longer changes your picks when nothing else has changed. Before, nearly equal titles could swap places, and with a large library several picks could differ depending on what loaded first. More Like This keeps its order too.
+- A signal you turn off, such as genres, era or ratings, no longer influences your picks at all: not when Phoenix groups the titles you've watched, not when it searches for new ones and not in the captions.
+- More like this is complete again moments after a failed request instead of missing titles for half an hour. A title you unwatch or no longer hide returns to the row right away.
+- A garbled answer from TMDB or Cinemeta is no longer kept and shown again for up to a week. Phoenix asks again, and also replaces such answers saved by earlier versions.
+- Captions under picks no longer shorten a title like "Mission: Impossible - Dead Reckoning" to "Mission".
+- Recommendations now learn from your whole library, including titles synced from Trakt, not only the 40 that matter most. Phoenix looks up large libraries once in the background and remembers them after a restart.
+- Posters in the recommendation preview are sharp.
+- Recommendation previews use cached posters and recover after a failed save or an expired preview.
+- On Android TV, discarding recommendation changes now closes Settings without freezing.
+- Retrying a failed playback save no longer counts a first viewing as a rewatch. Launching playback with a valid IMDb ID also saves progress.
+- Playing a fully downloaded title with "Keep sharing downloaded files" off could, rarely, leave its stream stuck paused.
+- On very narrow phones, the buttons on the featured movie no longer run over the edge in Spanish.
+
 ## [1.7.0] - 2026-12-19
 
 ### Added

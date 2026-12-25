@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/pick_activity.dart';
+import '../../features/browse/application/release.dart';
 import '../../features/browse/presentation/visible_pick.dart';
+import '../../features/details/application/show_route.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
@@ -16,8 +19,12 @@ import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'tv_shell.dart' show TvShellScope;
 import 'tv_movie_screen.dart' show showTvTitleActions;
+import 'tv_poster_marks.dart';
 import 'tv_theme.dart';
+import 'tv_update_button.dart';
 import 'tv_widgets.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// Android TV Home, in the style TV launchers use: one row of cards in focus,
 /// the next one peeking in below, and a large hero at the top that describes
@@ -25,7 +32,8 @@ import 'tv_widgets.dart';
 ///
 /// Left/Right moves along a row, which slides so the focused card stays at
 /// the left edge; Up/Down moves between rows, each remembering its place.
-/// Left on a row's first card opens the side rail (see `TvShell`).
+/// Left on a row's first card opens the side rail (see `TvShell`), Up from the
+/// first row reaches the update button while a newer version is known.
 class TvHomeScreen extends ConsumerStatefulWidget {
   const TvHomeScreen({super.key});
 
@@ -121,6 +129,7 @@ class _RowState {
 class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
   final _vScroll = ScrollController();
   final _rowStates = <String, _RowState>{};
+  final _updateNode = FocusNode(debugLabel: 'tv-update');
   List<_TvRowData> _rows = const [];
   String? _focusedRow;
   int? _lastFocusedIndex;
@@ -130,6 +139,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
   @override
   void dispose() {
     _vScroll.dispose();
+    _updateNode.dispose();
     for (final s in _rowStates.values) {
       s.dispose();
     }
@@ -207,6 +217,15 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     });
   }
 
+  /// From the update button back to the card the focus came from.
+  void _leaveUpdateButton() => _focusCard(_focusedIndex, _stateOf(_rows[_focusedIndex].id).col);
+
+  Widget _updateButton({VoidCallback? onLeave}) => Positioned(
+    top: TvMetrics.safeTop,
+    right: TvMetrics.safeRight,
+    child: TvUpdateButton(focusNode: _updateNode, onLeave: onLeave),
+  );
+
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
     if (event is KeyUpEvent || _rows.isEmpty) return KeyEventResult.ignored;
     final primary = FocusManager.instance.primaryFocus;
@@ -232,7 +251,13 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     }
     if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
       final next = r + (key == LogicalKeyboardKey.arrowDown ? 1 : -1);
-      if (next >= 0 && next < _rows.length) _focusCard(next, _stateOf(_rows[next].id).col);
+      if (next >= 0 && next < _rows.length) {
+        _focusCard(next, _stateOf(_rows[next].id).col);
+      } else if (next < 0 && event is KeyDownEvent && (_updateNode.context?.mounted ?? false)) {
+        // Only a new press: holding Up to get back to the top must not end on
+        // a button whose OK starts an update.
+        _updateNode.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -261,6 +286,10 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
       _CardShape.landscape,
       [for (final p in continueWatchingCards(ref.watch(continueWatchingProvider))) _progressItem(l, p)],
     );
+    add('newEpisodes', l.homeNewEpisodes, _CardShape.poster, [
+      for (final item in ref.watch(newEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
+        _newEpisodeItem(l, item),
+    ]);
     add('spotlight', l.homeSpotlight, _CardShape.landscape, [
       for (final m in feed.spotlight) _movieItem(l, m, l.homeKickerFeatured),
     ]);
@@ -274,6 +303,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     add('top10', l.homeTopTen, _CardShape.poster, [
       for (final (i, m) in feed.topTenMovies.indexed) _movieItem(l, m, '${l.homeKickerCharts} · #${i + 1}'),
     ]);
+    final tmdb = ref.watch(usesTmdbProvider);
     add('new', l.homeNewReleases, _CardShape.poster, [
       for (final m in ref.watch(newReleasesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerJustReleased),
@@ -287,7 +317,19 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     add('rediscover', l.homeRediscover, _CardShape.poster, [
       for (final e in ref.watch(rediscoverProvider)) _entryItem(l, e),
     ]);
-    add('topRated', l.homeTopRated, _CardShape.poster, [
+    if (tmdb) {
+      add('gems', l.homeHiddenGems, _CardShape.poster, [
+        for (final g in ref.watch(hiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
+          _movieItem(
+            l,
+            g.movie,
+            g.reasonKind != null
+                ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason)
+                : l.homeKickerHiddenGems,
+          ),
+      ]);
+    }
+    add('topRated', topRatedTitle(l, tmdb: ref.watch(usesTmdbProvider)), _CardShape.poster, [
       for (final m in ref.watch(topRatedMoviesProvider).value ?? const <MovieItem>[])
         _movieItem(l, m, l.homeKickerAllTimeGreats),
     ]);
@@ -325,9 +367,28 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     rating: s.rating,
     poster: s.poster,
     backdrop: s.fanart,
+    synopsis: s.synopsis,
     onOpen: (context, _) => context.push('/show', extra: s),
     entry: LibraryEntry.show(s),
   );
+
+  _TvItem _newEpisodeItem(AppLocalizations l, discover.NewEpisodeItem item) {
+    final s = item.show_;
+    return _TvItem(
+      id: 'n:${s.imdbId}',
+      title: s.title,
+      kicker: newEpisodeLabel(l, item),
+      meta: [if (!item.premiere && item.episodeTitle.isNotEmpty) item.episodeTitle],
+      rating: s.rating,
+      poster: s.poster,
+      backdrop: s.fanart,
+      onOpen: (context, _) => context.push(
+        '/show',
+        extra: item.premiere ? ShowRoute(s) : ShowRoute(s, season: item.season, episode: item.episode),
+      ),
+      entry: LibraryEntry.show(s),
+    );
+  }
 
   _TvItem _entryItem(AppLocalizations l, LibraryEntry e) => _TvItem(
     id: 'f:${e.id}',
@@ -377,24 +438,12 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     final data = feed.value;
     if (data == null) {
       if (feed.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.cloud_off_rounded, size: 36, color: PhoenixColors.textMuted),
-              const SizedBox(height: 12),
-              Text(
-                '${feed.error}',
-                style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.bodyLarge),
-              ),
-              const SizedBox(height: 16),
-              PhoenixGoldButton(
-                label: context.l10n.retry,
-                icon: Icons.refresh_rounded,
-                onPressed: () => ref.invalidate(homeFeedProvider),
-              ),
-            ],
-          ),
+        // An update may be what brings the source back.
+        return Stack(
+          children: [
+            Positioned.fill(child: MetadataSourceDownView(error: feed.error!)),
+            _updateButton(),
+          ],
         );
       }
       return const Center(
@@ -469,6 +518,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
             ),
           ),
         ),
+        _updateButton(onLeave: _rows.isEmpty ? null : _leaveUpdateButton),
       ],
     );
   }
@@ -524,6 +574,11 @@ class _Hero extends StatelessWidget {
               height: 1.05,
               letterSpacing: -1,
             ),
+          ),
+          UpcomingBadge(
+            release: item.entry.stored.comesOut,
+            dated: true,
+            padding: const EdgeInsets.only(top: 12),
           ),
           if (meta.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -583,13 +638,19 @@ class _TvRow extends StatelessWidget {
             height: _rowTitleHeight,
             child: Padding(
               padding: const EdgeInsets.only(left: TvMetrics.pageInset),
-              child: Text(
-                row.title,
-                style: TextStyle(
-                  color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
-                  fontSize: PhoenixType.lead,
-                  fontWeight: FontWeight.w700,
-                ),
+              child: Row(
+                children: [
+                  Text(
+                    row.title,
+                    style: TextStyle(
+                      color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
+                      fontSize: PhoenixType.lead,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (row.id == 'picks')
+                    const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
+                ],
               ),
             ),
           ),
@@ -626,37 +687,6 @@ class _TvRow extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// [PosterStateMarks] and friends over a TV Home poster card.
-class _TvPosterMarks extends ConsumerWidget {
-  const _TvPosterMarks({required this.id});
-
-  final String id;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final (watched, favorite) = ref.watch(
-      libraryProvider.select((l) => (l.isWatched(id), l.isFavorite(id))),
-    );
-    if (!watched && !favorite) return const SizedBox.shrink();
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (watched) ...[
-          // A plain overlay here: TvArt draws the image (see kWatchedPosterDim).
-          const ColoredBox(color: kWatchedPosterDim),
-          DecoratedBox(decoration: watchedPosterRim(PhoenixRadius.sm)),
-          const Positioned(top: 8, left: 8, child: PosterWatchedBadge()),
-        ],
-        Positioned(
-          right: 8,
-          bottom: 8,
-          child: PosterStateMarks(isWatched: watched, isFavorite: favorite),
-        ),
-      ],
     );
   }
 }
@@ -712,7 +742,10 @@ class _TvCardState extends State<_TvCard> {
               TvArt(urls: arts, memCacheWidth: landscape ? 400 : 240),
             // Watched / favorite marks on poster cards, as on desktop and phones
             // (Continue watching shows its progress instead).
-            if (!landscape && item.watch == null) _TvPosterMarks(id: item.entry.id),
+            if (!landscape && item.watch == null)
+              TvPosterMarks(id: item.entry.id, release: item.entry.stored.comesOut, hasArt: art != null)
+            else
+              TvTopUpcoming(release: item.entry.stored.comesOut),
             if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(

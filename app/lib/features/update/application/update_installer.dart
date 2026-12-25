@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:phoenix_sparkle/phoenix_sparkle.dart';
+import 'package:phoenix_sparkle/phoenix_sparkle.dart' as sparkle;
+import 'package:phoenix_sparkle/phoenix_sparkle.dart' show SparklePhase, SparkleStatus;
 
 import '../../../src/rust/api/update.dart' as update_api;
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
@@ -13,7 +14,16 @@ import 'update_providers.dart';
 import '../../diagnostics/application/error_report.dart';
 
 /// Why an in-app update stopped (shown translated in Settings and the notice).
-enum UpdateInstallError { network, verification, storage, notAvailable, installFailed }
+enum UpdateInstallError {
+  network,
+  verification,
+  storage,
+  notAvailable,
+  installFailed,
+
+  /// macOS: the app runs from the disk image or a quarantined folder.
+  wrongFolder,
+}
 
 /// In-app update progress (ADR 0032).
 @immutable
@@ -35,7 +45,7 @@ class UpdateInstallState {
   final int downloaded;
   final int total;
 
-  /// The verified file, once [phase] is `ready`.
+  /// The verified file, once [phase] is `ready` (macOS: Sparkle keeps its own).
   final String? path;
   final UpdateInstallError? error;
   final bool installing;
@@ -45,7 +55,7 @@ class UpdateInstallState {
       phase == update_api.UpdateDownloadPhase.verifying ||
       phase == update_api.UpdateDownloadPhase.downloading;
 
-  bool get ready => !installing && phase == update_api.UpdateDownloadPhase.ready && path != null;
+  bool get ready => !installing && phase == update_api.UpdateDownloadPhase.ready;
 
   /// 0–100 while downloading.
   int get percent => total <= 0 ? 0 : (downloaded * 100 ~/ total).clamp(0, 100);
@@ -63,8 +73,14 @@ abstract class UpdatePlatform {
   /// Hands the verified file to the installer. Windows: never returns (the app quits).
   Future<void> install(update_api.UpdateInstallMethod method, String path);
 
-  /// macOS: Sparkle's update window.
-  Future<void> openSparkle();
+  /// macOS: Sparkle looks for the update, downloads and prepares it.
+  Future<void> startSparkle();
+
+  /// Where Sparkle stands.
+  Future<SparkleStatus> sparkleStatus();
+
+  /// Restarts into the update Sparkle has prepared. Sparkle quits the app.
+  Future<void> installSparkle();
 
   /// Opens the release page.
   Future<void> openReleasePage(String url);
@@ -129,7 +145,13 @@ class _RealUpdatePlatform implements UpdatePlatform {
   }
 
   @override
-  Future<void> openSparkle() => sparkleCheckForUpdates();
+  Future<void> startSparkle() => sparkle.sparkleStart();
+
+  @override
+  Future<SparkleStatus> sparkleStatus() => sparkle.sparkleStatus();
+
+  @override
+  Future<void> installSparkle() => sparkle.sparkleInstall();
 
   @override
   Future<void> openReleasePage(String url) => openExternalLink(url);
@@ -154,9 +176,26 @@ final updatePlatformProvider = Provider<UpdatePlatform>((ref) => _RealUpdatePlat
 /// How often the download progress is read while it runs.
 const Duration kUpdatePollInterval = Duration(milliseconds: 300);
 
+/// Our reason for one of Sparkle's `SUError` codes.
+UpdateInstallError _sparkleError(int code) => switch (code) {
+      // SUAppcastError, SUDownloadError.
+      1002 || 2001 => UpdateInstallError.network,
+      // SUAppcastParseError, SUUnarchivingError, SUSignatureError, SUValidationError.
+      1000 || 3000 || 3001 || 3002 => UpdateInstallError.verification,
+      // SUTemporaryDirectoryError.
+      2000 => UpdateInstallError.storage,
+      // SUNoUpdateError.
+      1001 => UpdateInstallError.notAvailable,
+      // SURunningFromDiskImageError, SURunningTranslocated.
+      1003 || 1005 => UpdateInstallError.wrongFolder,
+      _ => UpdateInstallError.installFailed,
+    };
+
 /// Runs an in-app update: "Update now" → download + verify → "Restart to update" /
 /// "Install". Releases that can't be installed in the app open their page instead.
 class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
+  /// How the running or finished update is installed.
+  update_api.UpdateInstallMethod? _method;
   Timer? _poll;
   StreamSubscription<int>? _statusSub;
 
@@ -193,68 +232,100 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
         final url = check.releaseUrl;
         if (url != null) await platform.openReleasePage(url);
       case update_api.UpdateInstallMethod.sparkle:
-        await platform.openSparkle();
       case update_api.UpdateInstallMethod.windowsInstaller:
       case update_api.UpdateInstallMethod.androidPackage:
         if (state.ready && state.version == check.latestVersion) {
           await install();
           return;
         }
+        final sparkle = check.installMethod == update_api.UpdateInstallMethod.sparkle;
+        _method = check.installMethod;
         state = UpdateInstallState(
           phase: update_api.UpdateDownloadPhase.verifying,
           version: check.latestVersion,
         );
         try {
-          await platform.startDownload(await ref.read(appVersionProvider.future));
+          if (sparkle) {
+            await platform.startSparkle();
+          } else {
+            await platform.startDownload(await ref.read(appVersionProvider.future));
+          }
         } catch (e) {
           debugPrint('Update download did not start');
           logError('update.download', e);
-          state = const UpdateInstallState(
+          state = UpdateInstallState(
             phase: update_api.UpdateDownloadPhase.failed,
-            error: UpdateInstallError.network,
+            error: sparkle ? UpdateInstallError.installFailed : UpdateInstallError.network,
           );
           return;
         }
-        _poll?.cancel();
-        _poll = Timer.periodic(kUpdatePollInterval, (_) => unawaited(_refresh()));
+        _startPolling();
     }
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(kUpdatePollInterval, (_) => unawaited(_refresh()));
   }
 
   Future<void> _refresh() async {
     final previous = state;
-    final s = await ref.read(updatePlatformProvider).status();
-    if (!ref.mounted || !identical(state, previous) || !state.busy || state.installing) return;
-    final next = UpdateInstallState(
-      phase: s.phase,
-      version: s.version ?? state.version,
-      downloaded: s.downloaded.toInt(),
-      total: s.total.toInt(),
-      path: s.path,
-      error: switch (s.failure) {
-        null => null,
-        update_api.UpdateFailure.network => UpdateInstallError.network,
-        update_api.UpdateFailure.verification => UpdateInstallError.verification,
-        update_api.UpdateFailure.storage => UpdateInstallError.storage,
-        update_api.UpdateFailure.notAvailable => UpdateInstallError.notAvailable,
-      },
-    );
-    if (s.failure case final failure?) {
-      logError('update.download', switch (failure) {
-        update_api.UpdateFailure.network => DiagnosticFailure.network,
-        update_api.UpdateFailure.verification => DiagnosticFailure.verification,
-        update_api.UpdateFailure.storage => DiagnosticFailure.storage,
-        update_api.UpdateFailure.notAvailable => DiagnosticFailure.unavailable,
+    final sparkle = _method == update_api.UpdateInstallMethod.sparkle;
+    // Only Sparkle is still followed while it installs: Android answers by itself.
+    if (!state.busy || (state.installing && !sparkle)) return;
+    final platform = ref.read(updatePlatformProvider);
+    final next =
+        sparkle ? _fromSparkle(await platform.sparkleStatus()) : _fromDownload(await platform.status());
+    if (!ref.mounted || !identical(state, previous)) return;
+    if (next.error case final error?) {
+      logError('update.download', switch (error) {
+        UpdateInstallError.network => DiagnosticFailure.network,
+        UpdateInstallError.verification => DiagnosticFailure.verification,
+        UpdateInstallError.storage => DiagnosticFailure.storage,
+        UpdateInstallError.notAvailable => DiagnosticFailure.unavailable,
+        UpdateInstallError.installFailed || UpdateInstallError.wrongFolder => DiagnosticFailure.failed,
       });
     }
     if (!next.busy) _poll?.cancel();
     state = next;
   }
 
-  /// "Restart to update" (Windows) / "Install" (Android) once the file is verified.
+  UpdateInstallState _fromDownload(update_api.UpdateDownloadStatus s) => UpdateInstallState(
+        phase: s.phase,
+        version: s.version ?? state.version,
+        downloaded: s.downloaded.toInt(),
+        total: s.total.toInt(),
+        path: s.path,
+        error: switch (s.failure) {
+          null => null,
+          update_api.UpdateFailure.network => UpdateInstallError.network,
+          update_api.UpdateFailure.verification => UpdateInstallError.verification,
+          update_api.UpdateFailure.storage => UpdateInstallError.storage,
+          update_api.UpdateFailure.notAvailable => UpdateInstallError.notAvailable,
+        },
+      );
+
+  UpdateInstallState _fromSparkle(SparkleStatus s) => UpdateInstallState(
+        phase: switch (s.phase) {
+          SparklePhase.idle => update_api.UpdateDownloadPhase.idle,
+          SparklePhase.checking || SparklePhase.preparing => update_api.UpdateDownloadPhase.verifying,
+          SparklePhase.downloading => update_api.UpdateDownloadPhase.downloading,
+          SparklePhase.ready || SparklePhase.installing => update_api.UpdateDownloadPhase.ready,
+          SparklePhase.failed => update_api.UpdateDownloadPhase.failed,
+        },
+        version: state.version,
+        downloaded: s.received,
+        total: s.total,
+        error: s.phase == SparklePhase.failed ? _sparkleError(s.errorCode) : null,
+        // Asked to install, it may still say "ready" once.
+        installing: s.phase == SparklePhase.installing || (state.installing && s.phase == SparklePhase.ready),
+      );
+
+  /// "Restart to update" (Windows, macOS) / "Install" (Android) once the update is verified.
   Future<void> install() async {
     final path = state.path;
-    final method = ref.read(updateCheckProvider).value?.installMethod;
-    if (!state.ready || path == null || method == null) return;
+    final method = _method;
+    if (!state.ready || method == null) return;
     state = UpdateInstallState(
       phase: state.phase,
       version: state.version,
@@ -263,8 +334,14 @@ class UpdateInstallNotifier extends Notifier<UpdateInstallState> {
       total: state.total,
       installing: true,
     );
+    final platform = ref.read(updatePlatformProvider);
     try {
-      await ref.read(updatePlatformProvider).install(method, path);
+      if (method == update_api.UpdateInstallMethod.sparkle) {
+        await platform.installSparkle();
+        if (ref.mounted) _startPolling();
+      } else {
+        await platform.install(method, path!);
+      }
     } catch (e) {
       debugPrint('Update install failed');
       logError('update.install', e);

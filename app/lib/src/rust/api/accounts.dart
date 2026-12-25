@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `change_key`, `changed_dates`, `current_oscom`, `current_trakt`, `drop_phone`, `episode_change_key`, `episode_key`, `imdb_ids`, `key`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `media_key`, `note_changes`, `push_episodes_in_background`, `push_toggle_in_background`, `recent_changes`, `relogin_opensubtitles`, `remember_series`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `series_plan`, `set_current_oscom`, `set_current_trakt`, `sync_with_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_device_auth`, `trakt`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingTraktAuth`, `SavedOsLogin`, `SavedTraktApp`, `SeriesPlan`, `TraktList`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `build_initial_oscom`, `build_initial_trakt`, `build_os_api_key`, `build_trakt_client_id`, `change_key`, `changed_dates`, `current_oscom`, `current_trakt`, `drop_phone`, `episode_change_key`, `episode_key`, `hold_refused`, `imdb_ids`, `key`, `live_phone`, `load_os_login`, `load_saved_os_api_key`, `load_saved_trakt_client_id`, `media_key`, `not_found_items`, `note_changes`, `opensubtitles_account`, `phone_sign_in`, `push_episodes_in_background`, `push_toggle_in_background`, `recent_changes`, `refused_episodes`, `refused_titles`, `relogin_opensubtitles`, `remember_series`, `resolve_os_api_key`, `resolve_signed_in_quota`, `resolve_trakt_client_id`, `restore_opensubtitles_session`, `series_plan`, `set_current_oscom`, `set_current_trakt`, `start_phone_sign_in`, `sync_with_trakt`, `to_stored`, `to_trakt`, `trakt_drop_phone_auth`, `trakt_phone_code`, `trakt_phone_sign_in`, `trakt`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingTraktAuth`, `PhoneTraktSignIn`, `SavedOsLogin`, `SavedTraktApp`, `SeriesPlan`, `TraktList`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Current Trakt status.
@@ -215,6 +215,28 @@ class TraktAuthStartItem {
           redirectUri == other.redirectUri;
 }
 
+/// A title Trakt could not match, or episodes of it.
+class TraktNotFoundItem {
+  /// Title (the IMDb id when no title is known).
+  final String title;
+
+  /// Episodes Trakt doesn't have under these numbers; 0 for the whole title.
+  final int episodes;
+
+  const TraktNotFoundItem({required this.title, required this.episodes});
+
+  @override
+  int get hashCode => title.hashCode ^ episodes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TraktNotFoundItem &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          episodes == other.episodes;
+}
+
 /// Trakt connection state for Settings.
 class TraktStatusItem {
   /// A Trakt Client ID is available (saved in Settings or embedded at build time).
@@ -286,8 +308,9 @@ class TraktSyncReportItem {
   /// Shows marked watched here that were sent to Trakt as watched.
   final int pushedShows;
 
-  /// Local items Trakt could not match to a title (sent again on every sync).
-  final int notFound;
+  /// What is watched or bookmarked here and Trakt could not match, most
+  /// episodes first.
+  final List<TraktNotFoundItem> notFound;
 
   /// Bookmarks, watched titles and episodes removed here because they were
   /// removed on Trakt (by another device) since the last sync.

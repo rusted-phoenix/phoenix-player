@@ -61,7 +61,7 @@ class _ErrorNoticeHostState extends State<ErrorNoticeHost> {
   @override
   Widget build(BuildContext context) {
     final notice = _notice;
-    final bottom = MediaQuery.viewPaddingOf(context).bottom + (isMobileHost && !isTvUi ? 92 : 28);
+    final bottom = MediaQuery.viewPaddingOf(context).bottom + (isMobileHost && !isTvUi ? PhoenixMetrics.mobileNoticeInset : 28);
     final panel = notice == null
         ? const SizedBox.shrink(key: ValueKey('no-error-notice'))
         : _NoticePanel(key: ValueKey(notice.id), message: notice.message, onTap: isTvUi ? null : _dismiss);

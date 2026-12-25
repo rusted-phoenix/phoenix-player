@@ -27,8 +27,17 @@ class _VisiblePickState extends State<VisiblePick> with WidgetsBindingObserver {
   final _positions = <ScrollPosition>[];
   Timer? _timer;
   bool _active = false;
-  bool _counted = false;
+  int? _countedDay;
+  int? _countedGen;
   bool _scheduled = false;
+
+  PickActivity get _tracker => widget.activity ?? pickActivity;
+
+  int get _today =>
+      DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+
+  bool get _counted =>
+      _countedDay == _today && _countedGen == _tracker.generation;
 
   @override
   void initState() {
@@ -56,7 +65,8 @@ class _VisiblePickState extends State<VisiblePick> with WidgetsBindingObserver {
   void didUpdateWidget(VisiblePick oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.id != oldWidget.id) {
-      _counted = false;
+      _countedDay = null;
+      _countedGen = null;
       _schedule();
     }
   }
@@ -90,8 +100,9 @@ class _VisiblePickState extends State<VisiblePick> with WidgetsBindingObserver {
       if (!_eligible || !_visible()) return;
       _timer = Timer(const Duration(seconds: 1), () {
         if (!_eligible || !_visible()) return;
-        _counted = true;
-        (widget.activity ?? pickActivity).note(widget.id);
+        _countedDay = _today;
+        _countedGen = _tracker.generation;
+        _tracker.note(widget.id);
       });
     });
   }

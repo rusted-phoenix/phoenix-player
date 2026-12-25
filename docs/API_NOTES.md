@@ -1,19 +1,46 @@
 # Catalog & Source Protocol Notes
 
-Phoenix uses **Cinemeta (`https://v3-cinemeta.strem.io`)** as its default metadata
-catalog for movies, TV series, posters/fanart, trailers, episode lists, and credits
-(`director`, `writer`, `cast`), cached on disk (`catalog_cache/`) with per-endpoint TTLs
-(7 days for movie metadata, 6 hours for series metadata, 30 minutes for catalog pages) and
-per-host `429`/`403`/`503` cooldowns. Any other Stremio catalog addon can replace it.
+Phoenix Player ships with **no stream sources**. Users add Stremio stream and
+subtitle addons in **Settings → Sources & addons** or import them as JSON.
+Version 2.0 ignores catalog addresses in older settings and addon bundles.
 
-Phoenix Player ships with **no stream sources**. Users add Stremio addons (`stream`,
-`subtitles`, `catalog`) in **Settings → Sources & Addons** (or via JSON import/export).
+## Metadata sources
+
+The app defaults to **TMDB**. The client sends the built-in or user-supplied
+API Read Access Token as a Bearer header. If the token is missing or TMDB
+rejects it, the app uses Cinemeta. Users can also select **Cinemeta** directly.
+Switching providers clears recommendation results and previews.
+
+The app keeps IMDb IDs across providers. With TMDB selected, it fetches series
+details from TMDB and the episode list from Cinemeta in parallel to preserve
+the numbering used by stream addons and watch history. If the list is empty
+or unavailable, it requests the seasons from TMDB.
+
+Phoenix ranks recommendations on the device. Catalog requests still fetch
+titles and ranking metadata, including TMDB keywords or Wikidata themes
+in Cinemeta mode.
+
+With TMDB, one list per keyword (`/discover/{movie|tv}?with_keywords=<id>`, most votes
+first, at least 20 votes for movies and 10 for series) finds titles on the same subject.
+Its `total_results` says how rare the keyword is. TMDB also tags moods ("hopeful"),
+places and production facts ("sequel") as keywords. Phoenix counts the first two
+less and ignores the last.
+
+For a large library, the first page of the same list also shows how well known a subject
+is: the votes of its best-known titles, plus an estimate for the rest. Phoenix compares
+that with how many of the library's titles have the subject, so superheroes don't stand
+out only because hits are full of them. These counts are saved with the library details
+and looked up again after 60 days.
 
 Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
 real APIs; titles, release names and hashes are replaced with open films (Sintel) or
 made-up ones.
 
-## Default Metadata Catalog: Stremio Catalog Protocol (`v3-cinemeta.strem.io` or custom)
+## Cinemeta catalog protocol (`v3-cinemeta.strem.io`)
+
+The disk cache (`catalog_cache/`) keeps movie metadata for 7 days, series
+metadata for 6 hours and listings for 30 minutes. The client applies per-host
+cooldowns after `429`, `403` or `503` responses.
 
 | Endpoint | Returns |
 |---|---|
@@ -55,7 +82,19 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
   `Q2137852`), main subjects `P921` ("vampire" `Q46721`). Films and series use different
   genre items for one idea ("vampire television program" `Q101893835`), so the app folds
   them into one concept key.
-- `P136` also lists broad genres ("drama film" `Q130232`); those are ignored.
+- `P136` also lists broad genres ("drama film" `Q130232`). They need no word list: a
+  fact counts by how few of the compared titles have it (`facts.rs`).
+- `P8345` (media franchise) ties spin-offs together, `wikibase:sitelinks` (Wikipedia
+  editions) says how well known a title is. Cinemeta's `popularity` only says what is
+  watched this week.
+- **Bundled facts:** `crates/phoenix-catalog/data/title_facts.bin` (581 KB) holds genres,
+  subjects, franchises, editions and TMDB's number (`P4947` film, `P4983` series) of every
+  film and series at least ten Wikipedias write about (34,491 titles; layout in
+  `bundle.rs`). Wikidata is asked only about other titles.
+  Personal picks search this table on the device, and with TMDB "More Like This" finds
+  titles in it that TMDB's lists don't have (the number saves looking them up). Renew it before a release:
+  `cargo test -p phoenix-catalog renew_the_bundled_facts -- --ignored`. Wikidata data
+  is CC0.
 - Best-known titles with a theme: order by `wikibase:sitelinks`, filter films by `P31` in
   film / feature film / animated film, series by television series / miniseries /
   animated (television) series / web series / anime television series.
@@ -69,9 +108,11 @@ Keyless SPARQL, used only to learn what a title is about (`themes.rs`, `wikidata
   of time for titles in public lists on screen. An open title not known yet is asked
   about in one query with names (`facets_query`: ~0.5–0.8 s, vs. a batch plus a names
   query ~1–1.4 s). "More Like This" gives the open title's themes and its theme lists
-  2 s in total (catalog lookups run meanwhile), never waits for the candidates' themes
-  (filled in the background, used on the next visit), and for a title taken from the
-  user's history (Home "Because you watched") asks Wikidata nothing at all.
+  2 s in total (catalog lookups run meanwhile), waits up to 0.7 s for facts about the
+  candidates that aren't bundled (what comes later is used on the next visit), and for a
+  title taken from the user's history (Home "Because you watched") asks Wikidata nothing
+  at all.
+- Theme lists come from the bundle when it knows at least 20 titles with the theme.
 - Fixtures: `crates/phoenix-catalog/tests/fixtures/wikidata_*.json`.
 
 ## User-Configured Stream Addons: Stremio Stream Protocol

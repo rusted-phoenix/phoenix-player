@@ -4,11 +4,32 @@
 //! positions behind the [`AppStore`] trait, plus disk cache inspection and
 //! cleanup helpers.
 
+mod recommendations;
+
+pub use recommendations::{
+    CrossKind, HistoryAction, Level, MAX_ACTIONS, MAX_PINS_PER_KIND, PreferenceError,
+    RECOMMENDATION_SCHEMA, RecommendationPreferences, Shift, Weights,
+};
+
+use phoenix_core::{Day, Release, ReleaseSource};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Cap on persisted completions per movie or episode (`replays = plays - 1`).
+pub const MAX_PLAY_COUNT: u16 = 20;
+/// Cap on distinct movie/episode keys tracked in [`StoreData::play_counts`].
+const MAX_PLAY_COUNT_ENTRIES: usize = 10_000;
+/// Recent playback completion sessions remembered in memory for idempotency.
+const MAX_PLAY_SESSIONS: usize = 256;
+/// Shortest media duration (seconds) eligible for credible completion tracking.
+const MIN_COMPLETION_DURATION_SECS: u64 = 10;
+/// Minimum percentage of media runtime that must actually elapse while playing
+/// before a completion counts (prevents seek-to-end or reopen-at-credits replays).
+const MIN_REPLAY_WATCHED_PCT: u64 = 35;
 
 /// Errors produced by persistence or cache filesystem operations.
 #[derive(Debug, thiserror::Error)]
@@ -22,6 +43,9 @@ pub enum StoreError {
     /// Internal lock was poisoned.
     #[error("storage lock poisoned")]
     Lock,
+    /// Recommendation preferences were refused (nothing was written).
+    #[error(transparent)]
+    Preferences(#[from] PreferenceError),
 }
 
 /// Default keyless Stremio subtitle addon enabled out of the box (removable in Settings).
@@ -92,8 +116,12 @@ pub struct StoredSettings {
     /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
     #[serde(default = "default_subtitle_addons")]
     pub subtitle_addons: Vec<String>,
-    /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
+    /// Custom Stremio catalog addon URL from 1.x. No longer used (2.0 picks
+    /// the metadata source in [`Self::metadata_source`]); kept so older state
+    /// files and source bundles still load.
     pub custom_catalog_addon: Option<String>,
+    /// Where titles, posters and ratings come from.
+    pub metadata_source: MetadataSource,
     /// VPN kill switch: network interface to watch (`None` = off). While it is down
     /// every torrent is paused.
     pub kill_switch_interface: Option<String>,
@@ -101,6 +129,32 @@ pub struct StoredSettings {
     pub ui_language: Option<String>,
     /// Ask GitHub Releases for a newer version when the app starts.
     pub check_for_updates: bool,
+}
+
+/// Where titles, posters and ratings come from ([`StoredSettings::metadata_source`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetadataSource {
+    /// TMDB with the token built into the app (falls back to Cinemeta when
+    /// the build has none). An unknown stored value reads as this.
+    #[default]
+    Tmdb,
+    /// TMDB with the user's own token (kept in the OS keychain).
+    TmdbOwnToken,
+    /// The Stremio catalog (Cinemeta) with Wikidata themes.
+    Cinemeta,
+}
+
+impl<'de> Deserialize<'de> for MetadataSource {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // A value from a newer version (or garbage) reads as the default
+        // instead of failing the whole settings file.
+        Ok(match String::deserialize(d)?.as_str() {
+            "tmdb_own_token" => Self::TmdbOwnToken,
+            "cinemeta" => Self::Cinemeta,
+            _ => Self::Tmdb,
+        })
+    }
 }
 
 impl Default for StoredSettings {
@@ -131,6 +185,7 @@ impl Default for StoredSettings {
             stream_addons: Vec::new(),
             subtitle_addons: default_subtitle_addons(),
             custom_catalog_addon: None,
+            metadata_source: MetadataSource::default(),
             kill_switch_interface: None,
             ui_language: None,
             check_for_updates: true,
@@ -164,6 +219,9 @@ pub struct SyncedSets {
     pub shows: BTreeSet<String>,
     /// Watched episodes (`tt…:S01E02` keys).
     pub episodes: BTreeSet<String>,
+    /// What Trakt could not match when it was sent, and when that was (Unix
+    /// seconds): list and title or episode (`history:tt…:S01E02`).
+    pub refused: BTreeMap<String, i64>,
 }
 
 /// Lightweight persisted snapshot of a movie or show for offline Library rendering.
@@ -187,6 +245,74 @@ pub struct StoredMedia {
     pub fanart: Option<String>,
     /// Unix timestamp (seconds) when added.
     pub added_at: i64,
+    /// When a movie comes out, as the catalog last said. Titles saved by an
+    /// older version have none.
+    #[serde(default, skip_serializing_if = "is_unknown")]
+    pub release: Release,
+    /// Who gave the day in `release`.
+    #[serde(default, skip_serializing_if = "has_no_source")]
+    pub release_from: ReleaseSource,
+}
+
+/// When a saved movie comes out, by what is known now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReleaseNews {
+    /// IMDb identifier (`tt...`).
+    pub imdb_id: String,
+    /// Release year if known.
+    pub year: Option<u16>,
+    /// Its day and status.
+    pub release: Release,
+    /// See [`StoredMedia::release_from`].
+    pub from: ReleaseSource,
+}
+
+/// The saved movies to ask the catalog about next, at most `limit`: the ones
+/// whose release [is unsettled](StoredMedia::release_is_unsettled), in the
+/// order of their ids from the one after `after`, then from the start. So each
+/// gets its turn however many there are and stay unsettled.
+pub fn next_unsettled_releases(
+    saved: impl IntoIterator<Item = StoredMedia>,
+    after: Option<&str>,
+    limit: usize,
+    today: Day,
+) -> Vec<String> {
+    let open: BTreeSet<String> = saved
+        .into_iter()
+        .filter(|m| m.release_is_unsettled(today))
+        .map(|m| m.imdb_id)
+        .collect();
+    let (before, next): (Vec<String>, Vec<String>) = open
+        .into_iter()
+        .partition(|id| after.is_some_and(|after| id.as_str() <= after));
+    next.into_iter().chain(before).take(limit).collect()
+}
+
+fn is_unknown(release: &Release) -> bool {
+    *release == Release::default()
+}
+
+fn has_no_source(from: &ReleaseSource) -> bool {
+    *from == ReleaseSource::Unknown
+}
+
+/// How long after its release day a saved movie may still turn out to have
+/// been put off. Pages ask again for as long.
+const PUT_OFF_DAYS: i32 = 90;
+
+impl StoredMedia {
+    /// Whether it is worth asking the catalog again when this movie comes out:
+    /// it isn't out yet, not for long, or it is new and has no date.
+    pub fn release_is_unsettled(&self, today: Day) -> bool {
+        if self.kind != MediaKind::Movie {
+            return false;
+        }
+        let recent = Day::from_number(today.number() - PUT_OFF_DAYS);
+        match self.release.date {
+            Some(date) => date > recent,
+            None => self.year.is_none_or(|y| i64::from(y) >= recent.ymd().0),
+        }
+    }
 }
 
 /// Saved playback resume position scoped to a specific torrent
@@ -306,6 +432,23 @@ pub trait AppStore: Send + Sync {
     /// Update only the tracks explicitly selected in the player.
     fn remember_tracks(&self, id: &str, choices: SeriesTracks) -> Result<(), StoreError>;
 
+    /// Saved recommendation preferences: defaults when none were saved, or
+    /// when the saved block is unreadable or from a newer app version.
+    fn recommendation_preferences(&self) -> RecommendationPreferences;
+    /// False when the saved preferences come from a newer app version (they
+    /// are then kept as they are and can't be changed here).
+    fn recommendation_preferences_writable(&self) -> bool;
+    /// Validates `prefs` and saves it when the saved revision is still
+    /// `expected_revision`, as one atomic write of the preferences only.
+    /// Returns what was saved (its revision bumped); on any error nothing
+    /// changes ([`PreferenceError::Conflict`], [`PreferenceError::NewerSchema`]
+    /// or a validation error inside [`StoreError::Preferences`]).
+    fn apply_recommendation_preferences(
+        &self,
+        expected_revision: u64,
+        prefs: RecommendationPreferences,
+    ) -> Result<RecommendationPreferences, StoreError>;
+
     /// Local-only IMDb IDs excluded from recommendations.
     fn hidden_recommendations(&self) -> Vec<String>;
     /// Distinct days shown and opened in the last two weeks, per recommended title.
@@ -317,6 +460,11 @@ pub trait AppStore: Send + Sync {
     fn clear_pick_activity(&self) -> Result<(), StoreError>;
     /// Sets a reversible recommendation exclusion independently of Trakt and library lists.
     fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
+    /// Local-only IMDb IDs of shows kept out of the Home "New episodes" row.
+    fn new_episodes_hidden(&self) -> Vec<String>;
+    /// Keeps a show out of (or back in) the "New episodes" row; independent of
+    /// favorites, watched history, recommendations and Trakt.
+    fn set_new_episodes_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError>;
     /// Returns all favorited titles, newest first.
     fn list_favorites(&self) -> Vec<StoredMedia>;
     /// Toggles favorite status; returns `true` if now favorited.
@@ -390,6 +538,29 @@ pub trait AppStore: Send + Sync {
 
     /// Returns per-episode watch timestamps (Unix seconds) for watched episodes.
     fn list_watched_episode_dates(&self) -> BTreeMap<String, i64>;
+    /// Verified total completions (`>= 1`) per movie IMDb id or watched-episode key.
+    fn list_play_counts(&self) -> BTreeMap<String, u16>;
+    /// Records one credible playback completion for `scope_key` (movie IMDb id
+    /// or `tt...:S01E02` episode key) under an idempotent `session_key`.
+    /// Returns `true` when the counter advanced; returns `false` for repeated
+    /// calls in the same session or non-credible viewing (e.g. seek-to-end).
+    fn record_playback_completion(
+        &self,
+        scope_key: &str,
+        session_key: &str,
+        watched_secs: u64,
+        duration_secs: u64,
+    ) -> Result<bool, StoreError>;
+    /// Folds verified external play counts (e.g. Trakt) with conservative `max`
+    /// for items currently watched; never adds local and synced totals.
+    /// Returns how many entries changed.
+    fn merge_play_counts(&self, counts: &[(String, u16)]) -> Result<usize, StoreError>;
+    /// Updates watch timestamps for watched episodes whose dates changed
+    /// (e.g. date-only Trakt updates); returns how many changed.
+    fn redate_watched_episodes(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
+    /// Monotonic counter bumped whenever history, dates, play counts, or
+    /// recommendation exclusions change (not bumped on ordinary progress ticks).
+    fn history_revision(&self) -> u64;
     /// Zero-allocation check for whether any positive signal (favorite, watched
     /// title/episode, or `>= 10%` playback progress) exists.
     fn has_recommendation_history(&self) -> bool;
@@ -401,6 +572,15 @@ pub trait AppStore: Send + Sync {
     fn remove_watched(&self, imdb_ids: &[String]) -> Result<usize, StoreError>;
     /// Removes these watched-episode keys; returns how many were there.
     fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError>;
+    /// Updates when saved movies come out (missing ids skipped); returns how
+    /// many changed. That a list said the same once more is saved, too, but
+    /// isn't a change.
+    fn set_releases(&self, news: &[ReleaseNews]) -> Result<usize, StoreError>;
+    /// The saved movie whose release was asked for last
+    /// ([`next_unsettled_releases`]).
+    fn last_release_check(&self) -> Option<String>;
+    /// Notes the saved movie whose release was asked for last.
+    fn set_last_release_check(&self, imdb_id: &str) -> Result<(), StoreError>;
     /// Sets when favorites were added (`(imdb_id, unix_secs)`, missing ids
     /// skipped); returns how many changed.
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError>;
@@ -480,14 +660,49 @@ struct StoreData {
     series_tracks: BTreeMap<String, SeriesTracks>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     hidden_recommendations: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    new_episodes_hidden: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pick_days: BTreeMap<String, PickDays>,
     favorites: BTreeMap<String, StoredMedia>,
     watched: BTreeMap<String, StoredMedia>,
     watched_episodes: BTreeSet<String>,
     watched_episode_dates: BTreeMap<String, i64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    play_counts: BTreeMap<String, u16>,
     progress: BTreeMap<String, WatchProgress>,
     synced_sets: Option<SyncedSets>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_release_check: Option<String>,
+    #[serde(skip_serializing_if = "recommendations::Block::is_default")]
+    recommendations: recommendations::Block,
+}
+
+impl StoreData {
+    /// The kind of a title the library knows (favorites, watched, progress,
+    /// watched episodes), if any.
+    fn library_kind(&self, id: &str) -> Option<MediaKind> {
+        if let Some(m) = self.favorites.get(id).or_else(|| self.watched.get(id)) {
+            return Some(m.kind);
+        }
+        if let Some(p) = self.progress.values().find(|p| p.media.imdb_id == id) {
+            return Some(p.media.kind);
+        }
+        self.watched_episodes
+            .iter()
+            .any(|k| parse_episode_watched_key(k).is_some_and(|(show, _, _)| show == id))
+            .then_some(MediaKind::Show)
+    }
+}
+
+#[derive(Debug)]
+struct PlaySession {
+    scope: String,
+    key: String,
+    // Progress can mark the title watched between a failed write and its retry.
+    // Only a watch that predates the first attempt counts as a prior viewing.
+    previously_watched: bool,
+    committed: bool,
 }
 
 /// JSON-file backed [`AppStore`] with atomic temp-file writes.
@@ -499,6 +714,8 @@ pub struct JsonFileStore {
     path: PathBuf,
     state: RwLock<StoreData>,
     io_lock: Mutex<()>,
+    play_sessions: Mutex<VecDeque<PlaySession>>,
+    history_revision: AtomicU64,
 }
 
 /// Extra attempts at replacing the store file on Windows (15, 30, … ms apart,
@@ -594,6 +811,8 @@ impl JsonFileStore {
             path,
             state: RwLock::new(data),
             io_lock: Mutex::new(()),
+            play_sessions: Mutex::new(VecDeque::new()),
+            history_revision: AtomicU64::new(0),
         })
     }
 
@@ -655,6 +874,23 @@ impl JsonFileStore {
         }
         Ok(result)
     }
+
+    /// Same as [`Self::write_and_persist`], bumping [`Self::history_revision`]
+    /// whenever the mutation actually persisted a change.
+    fn write_history<R>(
+        &self,
+        mutate: impl FnOnce(&mut StoreData) -> (R, bool),
+    ) -> Result<R, StoreError> {
+        let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
+        let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
+        let (result, dirty) = mutate(&mut next);
+        if dirty {
+            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            *self.state.write().map_err(|_| StoreError::Lock)? = next;
+            self.history_revision.fetch_add(1, Ordering::AcqRel);
+        }
+        Ok(result)
+    }
 }
 
 impl AppStore for JsonFileStore {
@@ -698,6 +934,47 @@ impl AppStore for JsonFileStore {
             g.settings = settings;
             ((), true)
         })
+    }
+
+    fn recommendation_preferences(&self) -> RecommendationPreferences {
+        self.state
+            .read()
+            .map(|g| g.recommendations.effective())
+            .unwrap_or_default()
+    }
+
+    fn recommendation_preferences_writable(&self) -> bool {
+        self.state
+            .read()
+            .is_ok_and(|g| !matches!(g.recommendations, recommendations::Block::Newer(_)))
+    }
+
+    fn apply_recommendation_preferences(
+        &self,
+        expected_revision: u64,
+        prefs: RecommendationPreferences,
+    ) -> Result<RecommendationPreferences, StoreError> {
+        use recommendations::Block;
+        self.write_and_persist(|g| {
+            let current = match &g.recommendations {
+                Block::Known(p) => p.revision,
+                Block::Unreadable(_) => 0,
+                Block::Newer(_) => return (Err(PreferenceError::NewerSchema), false),
+            };
+            if current != expected_revision {
+                return (Err(PreferenceError::Conflict { current }), false);
+            }
+            if let Err(e) = prefs.validate(|id| g.library_kind(id)) {
+                return (Err(e), false);
+            }
+            let saved = RecommendationPreferences {
+                revision: current.saturating_add(1),
+                ..prefs
+            };
+            g.recommendations = Block::Known(saved.clone());
+            (Ok(saved), true)
+        })?
+        .map_err(StoreError::from)
     }
 
     fn hidden_recommendations(&self) -> Vec<String> {
@@ -771,11 +1048,29 @@ impl AppStore for JsonFileStore {
     }
 
     fn set_recommendation_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let changed = if hidden {
                 g.hidden_recommendations.insert(id.to_owned())
             } else {
                 g.hidden_recommendations.remove(id)
+            };
+            ((), changed)
+        })
+    }
+
+    fn new_episodes_hidden(&self) -> Vec<String> {
+        self.state
+            .read()
+            .map(|g| g.new_episodes_hidden.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn set_new_episodes_hidden(&self, id: &str, hidden: bool) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let changed = if hidden {
+                g.new_episodes_hidden.insert(id.to_owned())
+            } else {
+                g.new_episodes_hidden.remove(id)
             };
             ((), changed)
         })
@@ -791,7 +1086,7 @@ impl AppStore for JsonFileStore {
     }
 
     fn toggle_favorite(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let now_present = if g.favorites.remove(&item.imdb_id).is_some() {
                 false
             } else {
@@ -815,8 +1110,9 @@ impl AppStore for JsonFileStore {
     }
 
     fn toggle_watched(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let now_present = if let Some(old) = g.watched.remove(&item.imdb_id) {
+                g.play_counts.remove(&item.imdb_id);
                 // Un-marking a whole show un-marks its episodes too, like Trakt
                 // (which removes the show's whole history); otherwise a sync would
                 // send those episodes back and mark the show watched again.
@@ -825,6 +1121,7 @@ impl AppStore for JsonFileStore {
                     g.watched_episodes.retain(|k| !k.starts_with(&prefix));
                     g.watched_episode_dates
                         .retain(|k, _| !k.starts_with(&prefix));
+                    g.play_counts.retain(|k, _| !k.starts_with(&prefix));
                 }
                 false
             } else {
@@ -839,7 +1136,7 @@ impl AppStore for JsonFileStore {
     }
 
     fn mark_watched(&self, mut item: StoredMedia) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             if item.added_at == 0 {
                 item.added_at = now_unix();
             }
@@ -852,7 +1149,7 @@ impl AppStore for JsonFileStore {
         if items.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let ts = now_unix();
             let added = insert_missing(&mut g.favorites, items, ts);
             (added, added > 0)
@@ -863,7 +1160,7 @@ impl AppStore for JsonFileStore {
         if items.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let ts = now_unix();
             let added = insert_missing(&mut g.watched, items, ts);
             (added, added > 0)
@@ -897,10 +1194,11 @@ impl AppStore for JsonFileStore {
         season: u32,
         episode: u32,
     ) -> Result<bool, StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let key = episode_watched_key(show_imdb_id, season, episode);
             let now_watched = if g.watched_episodes.remove(&key) {
                 g.watched_episode_dates.remove(&key);
+                g.play_counts.remove(&key);
                 false
             } else {
                 let ts = now_unix();
@@ -918,7 +1216,7 @@ impl AppStore for JsonFileStore {
         episodes: &[(u32, u32)],
         watched: bool,
     ) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let ts = now_unix();
             let mut changed = false;
             for &(s, e) in episodes {
@@ -930,6 +1228,7 @@ impl AppStore for JsonFileStore {
                     }
                 } else {
                     g.watched_episode_dates.remove(&key);
+                    g.play_counts.remove(&key);
                     changed |= g.watched_episodes.remove(&key);
                 }
             }
@@ -946,7 +1245,7 @@ impl AppStore for JsonFileStore {
         if keys.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let mut added = 0;
             for (k, at) in keys {
                 if g.watched_episodes.insert(k.clone()) {
@@ -965,7 +1264,7 @@ impl AppStore for JsonFileStore {
         show_imdb_id: &str,
         aired: &[(u32, u32)],
     ) -> Result<usize, StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             if !g
                 .watched
                 .get(show_imdb_id.trim())
@@ -991,7 +1290,7 @@ impl AppStore for JsonFileStore {
         mut show: StoredMedia,
         aired: &[(u32, u32)],
     ) -> Result<Option<bool>, StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             if aired.is_empty() {
                 return (None, false);
             }
@@ -1025,7 +1324,7 @@ impl AppStore for JsonFileStore {
     }
 
     fn save_progress(&self, mut progress: WatchProgress) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        let completed_changed = self.write_and_persist(|g| {
             if progress.updated_at == 0 {
                 progress.updated_at = now_unix();
             }
@@ -1059,13 +1358,24 @@ impl AppStore for JsonFileStore {
                 } else {
                     removed
                 };
-                ((), changed)
+                (changed, changed)
             } else if progress.position_secs >= MIN_RESUME_SECS {
                 // Remove any legacy non-torrent-scoped key for this same title/episode
                 // once a specific torrent progress is saved.
                 let legacy_removed = progress.info_hash.is_some()
                     && g.progress.remove(&progress.media_scope_prefix()).is_some();
                 // A paused player re-saves the same position: nothing to write.
+                let old_bucket = g.progress.get(&progress.key).map(|old| {
+                    old.position_secs
+                        .saturating_mul(10)
+                        .checked_div(old.duration_secs)
+                        .unwrap_or(0)
+                });
+                let new_bucket = progress
+                    .position_secs
+                    .saturating_mul(10)
+                    .checked_div(progress.duration_secs)
+                    .unwrap_or(0);
                 let unchanged = !legacy_removed
                     && g.progress.get(&progress.key).is_some_and(|old| {
                         let mut same = progress.clone();
@@ -1073,19 +1383,24 @@ impl AppStore for JsonFileStore {
                         *old == same
                     });
                 if unchanged {
-                    return ((), false);
+                    return (false, false);
                 }
+                let rev_changed = old_bucket != Some(new_bucket);
                 g.progress.insert(progress.key.clone(), progress);
-                ((), true)
+                (rev_changed, true)
             } else {
                 // Under MIN_RESUME_SECS and not completed: nothing changed, skip disk I/O.
-                ((), false)
+                (false, false)
             }
-        })
+        })?;
+        if completed_changed {
+            self.history_revision.fetch_add(1, Ordering::AcqRel);
+        }
+        Ok(())
     }
 
     fn clear_progress(&self, key: &str) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let removed = g.progress.remove(key).is_some();
             ((), removed)
         })
@@ -1121,6 +1436,137 @@ impl AppStore for JsonFileStore {
         g.watched_episode_dates.clone()
     }
 
+    fn list_play_counts(&self) -> BTreeMap<String, u16> {
+        let Ok(g) = self.state.read() else {
+            return BTreeMap::new();
+        };
+        g.play_counts.clone()
+    }
+
+    fn record_playback_completion(
+        &self,
+        scope_key: &str,
+        session_key: &str,
+        watched_secs: u64,
+        duration_secs: u64,
+    ) -> Result<bool, StoreError> {
+        let scope = scope_key.trim();
+        let session = session_key.trim();
+        if scope.is_empty()
+            || scope.len() > 64
+            || !scope.starts_with("tt")
+            || session.is_empty()
+            || session.len() > 128
+            || duration_secs < MIN_COMPLETION_DURATION_SECS
+            || watched_secs.saturating_mul(100)
+                < duration_secs.saturating_mul(MIN_REPLAY_WATCHED_PCT)
+        {
+            return Ok(false);
+        }
+        let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
+        let mut sessions = self.play_sessions.lock().map_err(|_| StoreError::Lock)?;
+        let previous = sessions
+            .iter_mut()
+            .find(|s| s.scope == scope && s.key == session);
+        if previous.as_ref().is_some_and(|s| s.committed) {
+            return Ok(false);
+        }
+        let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
+        let already_watched = if scope.contains(':') {
+            next.watched_episodes.contains(scope)
+        } else {
+            next.watched
+                .get(scope)
+                .is_some_and(|m| m.kind == MediaKind::Movie)
+        };
+        let attempt = if let Some(previous) = previous {
+            previous
+        } else {
+            if sessions.len() >= MAX_PLAY_SESSIONS {
+                sessions.pop_front();
+            }
+            sessions.push_back(PlaySession {
+                scope: scope.to_owned(),
+                key: session.to_owned(),
+                previously_watched: already_watched,
+                committed: false,
+            });
+            sessions.back_mut().ok_or(StoreError::Lock)?
+        };
+        let current = next.play_counts.get(scope).copied().unwrap_or(0);
+        let baseline = if attempt.previously_watched && already_watched {
+            current.max(1)
+        } else {
+            current
+        };
+        let updated = baseline.saturating_add(1).min(MAX_PLAY_COUNT);
+        let can_store =
+            next.play_counts.contains_key(scope) || next.play_counts.len() < MAX_PLAY_COUNT_ENTRIES;
+        if can_store && updated > current {
+            next.play_counts.insert(scope.to_owned(), updated);
+            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            *self.state.write().map_err(|_| StoreError::Lock)? = next;
+            self.history_revision.fetch_add(1, Ordering::AcqRel);
+        }
+        attempt.committed = true;
+        Ok(can_store && updated > current)
+    }
+
+    fn merge_play_counts(&self, counts: &[(String, u16)]) -> Result<usize, StoreError> {
+        if counts.is_empty() {
+            return Ok(0);
+        }
+        self.write_history(|g| {
+            let mut changed = 0;
+            for (raw_key, raw_plays) in counts {
+                let key = raw_key.trim();
+                let plays = (*raw_plays).min(MAX_PLAY_COUNT);
+                if plays == 0 || key.is_empty() || key.len() > 64 || !key.starts_with("tt") {
+                    continue;
+                }
+                let is_watched = if key.contains(':') {
+                    g.watched_episodes.contains(key)
+                } else {
+                    g.watched
+                        .get(key)
+                        .is_some_and(|m| m.kind == MediaKind::Movie)
+                };
+                if !is_watched {
+                    continue;
+                }
+                let existing = g.play_counts.get(key).copied().unwrap_or(0);
+                if plays > existing
+                    && (existing > 0 || g.play_counts.len() < MAX_PLAY_COUNT_ENTRIES)
+                {
+                    g.play_counts.insert(key.to_owned(), plays);
+                    changed += 1;
+                }
+            }
+            (changed, changed > 0)
+        })
+    }
+
+    fn redate_watched_episodes(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
+        if dates.is_empty() {
+            return Ok(0);
+        }
+        self.write_history(|g| {
+            let mut changed = 0;
+            for (key, at) in dates {
+                if g.watched_episodes.contains(key) && g.watched_episode_dates.get(key) != Some(at)
+                {
+                    g.watched_episode_dates.insert(key.clone(), *at);
+                    changed += 1;
+                }
+            }
+            (changed, changed > 0)
+        })
+    }
+
+    fn history_revision(&self) -> u64 {
+        self.history_revision.load(Ordering::Acquire)
+    }
+
     fn has_recommendation_history(&self) -> bool {
         let Ok(g) = self.state.read() else {
             return false;
@@ -1137,7 +1583,7 @@ impl AppStore for JsonFileStore {
         if imdb_ids.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let n = remove_ids(&mut g.favorites, imdb_ids);
             (n, n > 0)
         })
@@ -1147,8 +1593,11 @@ impl AppStore for JsonFileStore {
         if imdb_ids.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let n = remove_ids(&mut g.watched, imdb_ids);
+            for id in imdb_ids {
+                g.play_counts.remove(id);
+            }
             (n, n > 0)
         })
     }
@@ -1157,11 +1606,12 @@ impl AppStore for JsonFileStore {
         if keys.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let mut n = 0;
             for k in keys {
                 if g.watched_episodes.remove(k) {
                     g.watched_episode_dates.remove(k);
+                    g.play_counts.remove(k);
                     n += 1;
                 }
             }
@@ -1169,11 +1619,57 @@ impl AppStore for JsonFileStore {
         })
     }
 
+    fn set_releases(&self, news: &[ReleaseNews]) -> Result<usize, StoreError> {
+        if news.is_empty() {
+            return Ok(0);
+        }
+        self.write_and_persist(|g| {
+            let (mut changed, mut touched) = (0, false);
+            for new in news {
+                let id = &new.imdb_id;
+                let saved = [g.favorites.get_mut(id), g.watched.get_mut(id)];
+                let playing = g.progress.values_mut().map(|p| &mut p.media);
+                let playing = playing.filter(|m| m.imdb_id == *id);
+                for m in saved.into_iter().flatten().chain(playing) {
+                    let (release, year) =
+                        Release::updated((m.release, m.year), (new.release, new.year));
+                    // Without a day in the news, the one it had stays what it was.
+                    let from = match new.release.day(new.year) {
+                        Some(_) => new.from,
+                        None if release == m.release => m.release_from,
+                        None => ReleaseSource::Unknown,
+                    };
+                    let old = (m.release, m.year, m.release_from);
+                    if old != (release, year, from) {
+                        (m.release, m.year, m.release_from) = (release, year, from);
+                        let list = |from| matches!(from, ReleaseSource::List(_));
+                        let again = (old.0, old.1) == (release, year) && list(old.2) && list(from);
+                        changed += usize::from(!again);
+                        touched = true;
+                    }
+                }
+            }
+            (changed, touched)
+        })
+    }
+
+    fn last_release_check(&self) -> Option<String> {
+        self.state.read().ok()?.last_release_check.clone()
+    }
+
+    fn set_last_release_check(&self, imdb_id: &str) -> Result<(), StoreError> {
+        self.write_and_persist(|g| {
+            let new = g.last_release_check.as_deref() != Some(imdb_id);
+            g.last_release_check = Some(imdb_id.to_owned());
+            ((), new)
+        })
+    }
+
     fn redate_favorites(&self, dates: &[(String, i64)]) -> Result<usize, StoreError> {
         if dates.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let n = redate(&mut g.favorites, dates);
             (n, n > 0)
         })
@@ -1183,7 +1679,7 @@ impl AppStore for JsonFileStore {
         if dates.is_empty() {
             return Ok(0);
         }
-        self.write_and_persist(|g| {
+        self.write_history(|g| {
             let n = redate(&mut g.watched, dates);
             (n, n > 0)
         })
@@ -1379,6 +1875,8 @@ mod tests {
             poster: None,
             fanart: None,
             added_at: 100,
+            release: Release::default(),
+            release_from: ReleaseSource::default(),
         }
     }
 
@@ -1431,6 +1929,27 @@ mod tests {
         store.clear_pick_activity().unwrap();
         assert!(store.pick_activity(124).is_empty());
         assert_eq!(store.hidden_recommendations(), ids);
+    }
+
+    #[test]
+    fn new_episodes_hidden_round_trips_and_is_independent() {
+        let file = temp_path("new-episodes-hidden").join("state.json");
+        let store = JsonFileStore::open(&file).unwrap();
+        store.set_new_episodes_hidden("tt0000001", true).unwrap();
+        assert_eq!(store.new_episodes_hidden(), ["tt0000001"]);
+        assert!(store.hidden_recommendations().is_empty());
+        let reopened = JsonFileStore::open(&file).unwrap();
+        assert_eq!(reopened.new_episodes_hidden(), ["tt0000001"]);
+        reopened
+            .set_new_episodes_hidden("tt0000001", false)
+            .unwrap();
+        assert!(reopened.new_episodes_hidden().is_empty());
+        assert!(
+            JsonFileStore::open(&file)
+                .unwrap()
+                .new_episodes_hidden()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1576,6 +2095,7 @@ mod tests {
                 stream_addons: vec!["https://stream.example.test".into()],
                 subtitle_addons: vec!["https://subs.example.test".into()],
                 custom_catalog_addon: Some("https://catalog.example.test".into()),
+                metadata_source: MetadataSource::Cinemeta,
                 kill_switch_interface: Some("wg0".into()),
                 ui_language: Some("de".into()),
                 check_for_updates: false,
@@ -1598,6 +2118,7 @@ mod tests {
             loaded.custom_catalog_addon.as_deref(),
             Some("https://catalog.example.test")
         );
+        assert_eq!(loaded.metadata_source, MetadataSource::Cinemeta);
         assert_eq!(loaded.kill_switch_interface.as_deref(), Some("wg0"));
         assert_eq!(loaded.ui_language.as_deref(), Some("de"));
         assert!(!loaded.check_for_updates);
@@ -1879,6 +2400,156 @@ mod tests {
     }
 
     #[test]
+    fn recommendation_preferences_apply_persist_and_conflict()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-prefs");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        store.add_favorites(vec![sample_movie("tt1")])?;
+        // Old state: no block, defaults, revision 0, nothing written for it.
+        assert_eq!(
+            store.recommendation_preferences(),
+            RecommendationPreferences::default()
+        );
+        assert!(!std::fs::read_to_string(&file)?.contains("recommendations"));
+
+        let mut draft = store.recommendation_preferences();
+        draft.shared.cast = Level::OFF;
+        draft.actions.insert("tt1".into(), HistoryAction::Pin);
+        let saved = store.apply_recommendation_preferences(0, draft.clone())?;
+        assert_eq!(saved.revision, 1);
+        // A stale editor can't overwrite it.
+        let err = store
+            .apply_recommendation_preferences(0, draft)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::Conflict { current: 1 })
+        ));
+        // Unrelated saves keep the preferences.
+        let mut settings = store.load_settings();
+        settings.start_fullscreen = !settings.start_fullscreen;
+        store.save_settings(settings)?;
+        store.add_favorites(vec![sample_movie("tt2")])?;
+        let reopened = JsonFileStore::open(&file)?;
+        assert_eq!(reopened.recommendation_preferences(), saved);
+        assert_eq!(reopened.list_favorites().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_preferences_write_nothing() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-invalid");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        let mut draft = RecommendationPreferences::default();
+        draft.shared.themes = Level::OFF;
+        draft.shared.genres = Level::OFF;
+        draft.shared.makers = Level::OFF;
+        draft.shared.cast = Level::OFF;
+        let err = store
+            .apply_recommendation_preferences(0, draft)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::NoContentSignal(MediaKind::Movie))
+        ));
+        assert_eq!(store.recommendation_preferences().revision, 0);
+        assert!(!file.exists() || !std::fs::read_to_string(&file)?.contains("recommendations"));
+        // Pins are counted per library kind.
+        let shows: Vec<String> = (0..=MAX_PINS_PER_KIND)
+            .map(|i| episode_watched_key(&format!("tt20{i}"), 1, 1))
+            .collect();
+        store.add_watched_episodes(shows)?;
+        let mut pins = RecommendationPreferences::default();
+        for i in 0..=MAX_PINS_PER_KIND {
+            pins.actions.insert(format!("tt20{i}"), HistoryAction::Pin);
+        }
+        let err = store.apply_recommendation_preferences(0, pins).unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::Preferences(PreferenceError::TooManyPins(MediaKind::Show))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_or_newer_preferences_block_never_costs_the_library()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (name, block, writable) in [
+            ("bad", r#"{"schema":1,"shared":{"genres":42}}"#, true),
+            ("newer", r#"{"schema":9,"revision":4,"other":[1]}"#, false),
+        ] {
+            let dir = temp_path(&format!("rec-{name}"));
+            let file = dir.join("state.json");
+            let store = JsonFileStore::open(&file)?;
+            store.add_favorites(vec![sample_movie("tt1")])?;
+            drop(store);
+            let mut json: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+            json["recommendations"] = serde_json::from_str(block)?;
+            std::fs::write(&file, serde_json::to_vec(&json)?)?;
+
+            let store = JsonFileStore::open(&file)?;
+            assert_eq!(store.list_favorites().len(), 1, "{name}: library kept");
+            assert_eq!(
+                store.recommendation_preferences(),
+                RecommendationPreferences::default()
+            );
+            // An unrelated save keeps the block exactly as it was.
+            store.add_favorites(vec![sample_movie("tt2")])?;
+            let on_disk: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+            assert_eq!(
+                on_disk["recommendations"],
+                serde_json::from_str::<serde_json::Value>(block)?
+            );
+            assert_eq!(
+                store.recommendation_preferences_writable(),
+                writable,
+                "{name}"
+            );
+            let result =
+                store.apply_recommendation_preferences(0, RecommendationPreferences::default());
+            assert_eq!(result.is_ok(), writable, "{name}: {result:?}");
+            if !writable {
+                assert!(matches!(
+                    result,
+                    Err(StoreError::Preferences(PreferenceError::NewerSchema))
+                ));
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_preferences_write_keeps_the_old_ones() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-failed");
+        let file = dir.join("state.json");
+        let store = JsonFileStore::open(&file)?;
+        let mut draft = RecommendationPreferences::default();
+        draft.shared.era = Level::OFF;
+        let first = store.apply_recommendation_preferences(0, draft.clone())?;
+        std::fs::remove_file(&file)?;
+        std::fs::create_dir(&file)?;
+        draft.shared.era = Level::new(4).ok_or("level")?;
+        assert!(
+            store
+                .apply_recommendation_preferences(1, draft.clone())
+                .is_err()
+        );
+        assert_eq!(store.recommendation_preferences(), first, "not published");
+        std::fs::remove_dir(&file)?;
+        let second = store.apply_recommendation_preferences(1, draft)?;
+        assert_eq!(second.revision, 2, "retry after the failure works");
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
     fn failed_rename_does_not_publish_or_suppress_retry() -> Result<(), Box<dyn std::error::Error>>
     {
         let dir = temp_path("failed-save");
@@ -2062,6 +2733,27 @@ mod tests {
     }
 
     #[test]
+    fn metadata_source_reads_old_new_and_unknown_values() {
+        let old: StoredSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            old.metadata_source,
+            MetadataSource::Tmdb,
+            "1.x files get TMDB"
+        );
+        let own: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"tmdb_own_token"}"#).unwrap();
+        assert_eq!(own.metadata_source, MetadataSource::TmdbOwnToken);
+        let cine: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"cinemeta"}"#).unwrap();
+        assert_eq!(cine.metadata_source, MetadataSource::Cinemeta);
+        let later: StoredSettings =
+            serde_json::from_str(r#"{"metadata_source":"something_newer"}"#).unwrap();
+        assert_eq!(later.metadata_source, MetadataSource::Tmdb);
+        let json = serde_json::to_string(&own).unwrap();
+        assert!(json.contains(r#""metadata_source":"tmdb_own_token""#));
+    }
+
+    #[test]
     fn remove_dir_contents_except_keeps_named_entries() {
         let dir = std::env::temp_dir().join(format!("phoenix-keep-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2087,6 +2779,7 @@ mod tests {
         assert!(parsed.stream_addons.is_empty());
         assert_eq!(parsed.subtitle_addons, vec![DEFAULT_SUBTITLE_ADDON]);
         assert!(parsed.custom_catalog_addon.is_none());
+        assert_eq!(parsed.metadata_source, MetadataSource::Tmdb);
         assert!(parsed.kill_switch_interface.is_none());
         assert!(parsed.ui_language.is_none());
         assert!(
@@ -2294,6 +2987,7 @@ mod tests {
             account: "someone".into(),
             movies: ["tt2".to_owned()].into(),
             episodes: ["tt9:S01E01".to_owned()].into(),
+            refused: [("history:tt9:S02E01".to_owned(), 77)].into(),
             ..SyncedSets::default()
         };
         store.set_synced_sets(Some(sets.clone())).unwrap();
@@ -2363,5 +3057,455 @@ mod tests {
         other.toggle_episode_watched("tt0000009", 1, 1).unwrap();
         assert!(other.has_recommendation_history());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn playback_completions_are_idempotent_credible_and_cleaned_on_removal() {
+        let dir = temp_path("play-counts");
+        let path = dir.join("state.json");
+        let store = JsonFileStore::open(&path).unwrap();
+        let rev0 = store.history_revision();
+
+        // Seek-to-end / reopen-at-credits (< 35% watched) does not count.
+        assert!(
+            !store
+                .record_playback_completion("tt0000101", "sess-seek", 30, 3600)
+                .unwrap()
+        );
+        assert!(store.list_play_counts().is_empty());
+        assert_eq!(store.history_revision(), rev0);
+
+        // First credible watch of an unwatched movie sets count = 1 (0 replays).
+        assert!(
+            store
+                .record_playback_completion("tt0000101", "sess-1", 3200, 3600)
+                .unwrap()
+        );
+        assert_eq!(store.list_play_counts().get("tt0000101"), Some(&1));
+        assert!(store.history_revision() > rev0);
+
+        // Repeated ticks or source switch using the same session key are idempotent.
+        assert!(
+            !store
+                .record_playback_completion("tt0000101", "sess-1", 3400, 3600)
+                .unwrap()
+        );
+        assert_eq!(store.list_play_counts().get("tt0000101"), Some(&1));
+
+        // Saving completed progress or manual mark_watched never adds a second play.
+        store.mark_watched(sample_movie("tt0000101")).unwrap();
+        assert_eq!(store.list_play_counts().get("tt0000101"), Some(&1));
+
+        // A distinct credible replay increments to 2.
+        assert!(
+            store
+                .record_playback_completion("tt0000101", "sess-2", 2000, 3600)
+                .unwrap()
+        );
+        assert_eq!(store.list_play_counts().get("tt0000101"), Some(&2));
+
+        // A movie previously marked watched (no play_counts yet) increments from 1 -> 2 on replay.
+        store.mark_watched(sample_movie("tt0000102")).unwrap();
+        assert!(
+            store
+                .record_playback_completion("tt0000102", "sess-3", 2500, 3600)
+                .unwrap()
+        );
+        assert_eq!(store.list_play_counts().get("tt0000102"), Some(&2));
+
+        // Two different episodes count separately; unmarking one cleans only that key.
+        store.toggle_episode_watched("tt0000200", 1, 1).unwrap();
+        store.toggle_episode_watched("tt0000200", 1, 2).unwrap();
+        assert!(
+            store
+                .record_playback_completion("tt0000200:S01E01", "ep-1", 1800, 2400)
+                .unwrap()
+        );
+        assert_eq!(store.list_play_counts().get("tt0000200:S01E01"), Some(&2));
+        assert_eq!(store.list_play_counts().get("tt0000200:S01E02"), None);
+        store.toggle_episode_watched("tt0000200", 1, 1).unwrap();
+        assert_eq!(store.list_play_counts().get("tt0000200:S01E01"), None);
+
+        // Persists across restart.
+        drop(store);
+        let store = JsonFileStore::open(&path).unwrap();
+        assert_eq!(store.list_play_counts().get("tt0000101"), Some(&2));
+
+        // Unwatching the movie removes its play count.
+        store.toggle_watched(sample_movie("tt0000101")).unwrap();
+        assert_eq!(store.list_play_counts().get("tt0000101"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn completion_retry_does_not_count_its_own_progress_as_a_previous_watch() {
+        let dir = temp_path("completion-retry");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        let tmp = dir.join(format!("state.{}.tmp", std::process::id()));
+        for (id, episode, prior) in [
+            ("tt0000001", false, false),
+            ("tt0000002", true, false),
+            ("tt0000003", false, true),
+            ("tt0000004", true, true),
+        ] {
+            let mut media = sample_movie(id);
+            let key = if episode {
+                media.kind = MediaKind::Show;
+                if prior {
+                    store.toggle_episode_watched(id, 1, 2).unwrap();
+                }
+                episode_watched_key(id, 1, 2)
+            } else {
+                if prior {
+                    store.mark_watched(media.clone()).unwrap();
+                }
+                id.to_owned()
+            };
+            // A directory occupying just the temp filename forces a real failed write.
+            std::fs::create_dir(&tmp).unwrap();
+            assert!(
+                store
+                    .record_playback_completion(&key, "a", 80, 100)
+                    .is_err()
+            );
+            std::fs::remove_dir(&tmp).unwrap();
+            store
+                .save_progress(WatchProgress {
+                    key: key.clone(),
+                    media,
+                    season: episode.then_some(1),
+                    episode: episode.then_some(2),
+                    info_hash: None,
+                    magnet: None,
+                    file_index: None,
+                    source_label: None,
+                    position_secs: 95,
+                    duration_secs: 100,
+                    updated_at: 123,
+                })
+                .unwrap();
+            assert!(
+                store
+                    .record_playback_completion(&key, "a", 80, 100)
+                    .unwrap()
+            );
+            assert!(
+                !store
+                    .record_playback_completion(&key, "a", 81, 100)
+                    .unwrap()
+            );
+            assert_eq!(store.list_play_counts()[&key], 1 + u16::from(prior));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn merge_play_counts_uses_conservative_max_and_redate_episodes_bumps_revision() {
+        let dir = temp_path("merge-plays");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        store.mark_watched(sample_movie("tt0000301")).unwrap();
+        store.toggle_episode_watched("tt0000400", 1, 1).unwrap();
+
+        // Conservative max: local 2 vs remote 1 keeps 2; remote 4 raises to 4; reimport is idempotent.
+        store
+            .record_playback_completion("tt0000301", "s1", 2000, 3600)
+            .unwrap();
+        assert_eq!(store.list_play_counts().get("tt0000301"), Some(&2));
+        assert_eq!(
+            store
+                .merge_play_counts(&[
+                    ("tt0000301".into(), 1),
+                    ("tt0000999".into(), 5), // unwatched: ignored
+                    ("tt0000400:S01E01".into(), 3),
+                ])
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.list_play_counts().get("tt0000301"), Some(&2));
+        assert_eq!(store.list_play_counts().get("tt0000999"), None);
+        assert_eq!(store.list_play_counts().get("tt0000400:S01E01"), Some(&3));
+        assert_eq!(
+            store
+                .merge_play_counts(&[("tt0000301".into(), 4), ("tt0000400:S01E01".into(), 3)])
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.list_play_counts().get("tt0000301"), Some(&4));
+        // Reimport changes nothing.
+        assert_eq!(
+            store.merge_play_counts(&[("tt0000301".into(), 4)]).unwrap(),
+            0
+        );
+
+        // Date-only episode update bumps history_revision.
+        let rev = store.history_revision();
+        assert_eq!(
+            store
+                .redate_watched_episodes(&[("tt0000400:S01E01".into(), 1_750_000_000)])
+                .unwrap(),
+            1
+        );
+        assert!(store.history_revision() > rev);
+        assert_eq!(
+            store.list_watched_episode_dates().get("tt0000400:S01E01"),
+            Some(&1_750_000_000)
+        );
+
+        // Progress bucket transitions and clear_progress advance history_revision
+        // so Settings history caches and preview handles never go stale, while
+        // small playback ticks inside the same 10% bucket do not churn it.
+        let mut p = WatchProgress {
+            key: "tt0000501".into(),
+            media: StoredMedia {
+                imdb_id: "tt0000501".into(),
+                kind: MediaKind::Movie,
+                title: "Progress Film".into(),
+                year: Some(2023),
+                num_seasons: 0,
+                rating: None,
+                poster: None,
+                fanart: None,
+                added_at: 0,
+                release: Release::default(),
+                release_from: ReleaseSource::default(),
+            },
+            season: None,
+            episode: None,
+            file_index: None,
+            position_secs: 600,
+            duration_secs: 3600,
+            info_hash: None,
+            magnet: None,
+            source_label: None,
+            updated_at: 1_750_000_100,
+        };
+        let rev_before_prog = store.history_revision();
+        store.save_progress(p.clone()).unwrap();
+        let rev_after_start = store.history_revision();
+        assert!(rev_after_start > rev_before_prog);
+        p.position_secs = 650;
+        p.updated_at = 1_750_000_150;
+        store.save_progress(p.clone()).unwrap();
+        assert_eq!(store.history_revision(), rev_after_start);
+        p.position_secs = 900;
+        p.updated_at = 1_750_000_200;
+        store.save_progress(p).unwrap();
+        let rev_after_bucket2 = store.history_revision();
+        assert!(rev_after_bucket2 > rev_after_start);
+        store.clear_progress("tt0000501").unwrap();
+        assert!(store.history_revision() > rev_after_bucket2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_movies_keep_when_they_come_out() {
+        let dir = temp_path("releases");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        // Saved by a version that knew nothing about it.
+        std::fs::write(
+            &path,
+            r#"{"favorites":{"tt0000001":{"imdb_id":"tt0000001","kind":"movie","title":"Sintel",
+            "year":2026,"num_seasons":0,"rating":null,"poster":null,"fanart":null,"added_at":5}}}"#,
+        )
+        .unwrap();
+        let store = JsonFileStore::open(&path).unwrap();
+        let old = store.list_favorites().remove(0);
+        assert_eq!(
+            (old.title.as_str(), old.release),
+            ("Sintel", Release::default())
+        );
+
+        let date = Day::parse("2027-02-05");
+        let release = Release {
+            date,
+            in_the_making: false,
+        };
+        let revision = store.history_revision();
+        let news = |id: &str, year, release, from| ReleaseNews {
+            imdb_id: id.to_owned(),
+            year,
+            release,
+            from,
+        };
+        let list = ReleaseSource::List;
+        let lists = [
+            news("tt0000001", Some(2027), release, list(100)),
+            news("tt0000009", None, release, list(100)),
+        ];
+        assert_eq!(store.set_releases(&lists).unwrap(), 1);
+        assert_eq!(store.set_releases(&lists).unwrap(), 0, "nothing new");
+        let from = || {
+            let saved = JsonFileStore::open(&path).unwrap();
+            saved.list_favorites().remove(0).release_from
+        };
+        assert_eq!(from(), list(100), "that was only a list");
+        let again = [news("tt0000001", Some(2027), release, list(200))];
+        assert_eq!(store.set_releases(&again).unwrap(), 0, "nothing new");
+        assert_eq!(from(), list(200), "but said again");
+        let page = [news(
+            "tt0000001",
+            Some(2027),
+            release,
+            ReleaseSource::Details,
+        )];
+        assert_eq!(store.set_releases(&page).unwrap(), 1, "now the page agrees");
+        let unknown = ReleaseSource::Unknown;
+        let nothing = [news("tt0000001", Some(2026), Release::default(), unknown)];
+        assert_eq!(store.set_releases(&nothing).unwrap(), 0, "it stays known");
+        assert_eq!(from(), ReleaseSource::Details, "and where from");
+        // No reason to work out the recommendations again.
+        assert_eq!(store.history_revision(), revision);
+        let saved = JsonFileStore::open(&path)
+            .unwrap()
+            .list_favorites()
+            .remove(0);
+        assert_eq!((saved.year, saved.release), (Some(2027), release));
+        assert_eq!(saved.added_at, 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Answers that say less leave a saved movie as it is, also over a restart.
+    #[test]
+    fn saved_release_dates_only_change_for_better_ones() {
+        let dir = temp_path("release-evidence");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let day = |text: &str| Release {
+            date: Day::parse(text),
+            in_the_making: false,
+        };
+        let (nothing, status) = (
+            Release::default(),
+            Release {
+                date: None,
+                in_the_making: true,
+            },
+        );
+        for (saved, answer, kept) in [
+            // No day, or only a status or year.
+            (("2027-03-05", 2027), (nothing, None), ("2027-03-05", 2027)),
+            (
+                ("2027-03-05", 2027),
+                (status, Some(2026)),
+                ("2027-03-05", 2027),
+            ),
+            (("", 2027), (nothing, Some(2026)), ("", 2027)),
+            (("", 2027), (nothing, None), ("", 2027)),
+            // A day, later or earlier.
+            (
+                ("2026-12-18", 2026),
+                (day("2027-03-05"), Some(2027)),
+                ("2027-03-05", 2027),
+            ),
+            (
+                ("2027-03-05", 2027),
+                (day("2026-12-11"), Some(2026)),
+                ("2026-12-11", 2026),
+            ),
+            (
+                ("", 2027),
+                (day("2026-12-11"), Some(2026)),
+                ("2026-12-11", 2026),
+            ),
+        ] {
+            let store = JsonFileStore::open(&path).unwrap();
+            let id = "tt0000001";
+            store.remove_favorites(&[id.to_owned()]).unwrap();
+            store
+                .add_favorites(vec![StoredMedia {
+                    year: Some(saved.1),
+                    release: day(saved.0),
+                    ..sample_movie(id)
+                }])
+                .unwrap();
+            store
+                .set_releases(&[ReleaseNews {
+                    imdb_id: id.to_owned(),
+                    year: answer.1,
+                    release: answer.0,
+                    from: ReleaseSource::Details,
+                }])
+                .unwrap();
+            let m = JsonFileStore::open(&path)
+                .unwrap()
+                .list_favorites()
+                .remove(0);
+            assert_eq!(
+                (m.release, m.year),
+                (day(kept.0), Some(kept.1)),
+                "{saved:?}, {answer:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_unsettled_movie_gets_its_turn() {
+        let dir = temp_path("release-turns");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let today = Day::parse("2026-12-24").unwrap();
+        // None of a hundred is settled by asking, and one is long out.
+        let mut saved: Vec<StoredMedia> = (0..100)
+            .map(|i| StoredMedia {
+                year: Some(2027),
+                ..sample_movie(&format!("tt{:07}", 500 - i))
+            })
+            .collect();
+        saved.push(StoredMedia {
+            year: Some(1999),
+            ..sample_movie("tt0000001")
+        });
+        let mut asked: Vec<String> = Vec::new();
+        for start in 0..3 {
+            // Each time the app starts again.
+            let store = JsonFileStore::open(&path).unwrap();
+            let after = store.last_release_check();
+            let next = next_unsettled_releases(saved.clone(), after.as_deref(), 40, today);
+            assert_eq!(next.len(), 40, "start {start}");
+            store.set_last_release_check(next.last().unwrap()).unwrap();
+            asked.extend(next);
+        }
+        let all: BTreeSet<&String> = asked.iter().collect();
+        assert_eq!(all.len(), 100, "all within three starts");
+        assert!(!asked.contains(&"tt0000001".to_owned()));
+        // A few are all asked every time, whatever came last.
+        let few = next_unsettled_releases(saved[..3].to_vec(), Some("tt0000499"), 40, today);
+        assert_eq!(few, ["tt0000500", "tt0000498", "tt0000499"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_movies_that_may_still_move_are_checked_again() {
+        let checked_on = |today: &str, year: Option<u16>, date: &str| {
+            let release = Release {
+                date: Day::parse(date),
+                in_the_making: false,
+            };
+            let movie = StoredMedia {
+                year,
+                release,
+                ..sample_movie("tt1")
+            };
+            movie.release_is_unsettled(Day::parse(today).unwrap())
+        };
+        let checked = |year, date| checked_on("2026-12-24", year, date);
+        assert!(checked(Some(2027), "2027-05-01"), "it can be put off");
+        assert!(checked(Some(2026), "2026-12-20"), "or just was");
+        assert!(checked(Some(2026), "2026-11-20"), "or a while ago");
+        assert!(!checked(Some(2026), "2026-09-20"));
+        assert!(checked(Some(2026), ""), "new, saved without a date");
+        assert!(checked(None, ""));
+        assert!(!checked(Some(2025), ""));
+        assert!(checked_on("2027-01-10", Some(2026), ""), "a December film");
+        assert!(!checked_on("2027-04-10", Some(2026), ""));
+        let show = StoredMedia {
+            kind: MediaKind::Show,
+            year: Some(2027),
+            ..sample_movie("tt2")
+        };
+        assert!(!show.release_is_unsettled(Day::parse("2026-12-24").unwrap()));
     }
 }

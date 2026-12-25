@@ -9,8 +9,16 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `history`, `kind_of`, `merge_history`, `movies_only`, `now_unix`, `reason_kind`, `reason_values`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Followed`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+/// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
+/// recommender history/preferences snapshot, rotates deterministically over up
+/// to 14 full pages, ranks with the shared scorer, carries truthful personal
+/// reasons when evidence exists, and softly deprioritizes titles in Top Picks.
+Future<List<HiddenGemItem>> hiddenGemMovies() =>
+    RustLib.instance.api.crateApiDiscoverHiddenGemMovies();
 
 /// Local recommendation exclusions, including titles outside the library.
 List<String> hiddenRecommendations() =>
@@ -39,11 +47,25 @@ Future<void> recordPickActivity({
   opened: opened,
 );
 
-/// Forces the personal picks to be worked out again from scratch: drops the
-/// recommender's cached title profiles and lists. Nothing in the library is
-/// changed or ignored.
-Future<void> resetRecommendations() =>
-    RustLib.instance.api.crateApiDiscoverResetRecommendations();
+/// Forgets which Top picks were seen or opened. The library, hidden titles,
+/// preferences and everything looked up so far stay, so the picks are ranked
+/// again without new lookups.
+Future<void> forgetSeenPicks() =>
+    RustLib.instance.api.crateApiDiscoverForgetSeenPicks();
+
+/// Resolves once more of the user's library has been looked up than at
+/// `known_revision` (0 at start) and returns the new value. Picks and previews
+/// worked out again then learn from more titles.
+Future<BigInt> waitLibraryLearned({required BigInt knownRevision}) => RustLib
+    .instance
+    .api
+    .crateApiDiscoverWaitLibraryLearned(knownRevision: knownRevision);
+
+/// Resolves once the progress differs from `seen` (`None` at start) and
+/// returns it. `None` means there is nothing to show: no big lookup is running
+/// or the source doesn't answer.
+Future<LibraryProgress?> waitLibraryProgress({LibraryProgress? seen}) =>
+    RustLib.instance.api.crateApiDiscoverWaitLibraryProgress(seen: seen);
 
 /// "New Releases": popular movies released in the last ~5 months, freshest hits first.
 Future<List<MovieItem>> newReleaseMovies() =>
@@ -65,6 +87,25 @@ Future<List<RecommendedShow>> recommendedShows() =>
 /// "Because you watched X": titles like the user's most engaging recent title.
 Future<BecauseYouWatchedRail?> becauseYouWatched() =>
     RustLib.instance.api.crateApiDiscoverBecauseYouWatched();
+
+/// Home "New episodes": followed shows with a newly aired episode to watch.
+/// Fetches only each show's catalog episode list (cached), a few at a time;
+/// a show that fails to load is left out.
+Future<List<NewEpisodeItem>> newEpisodes() =>
+    RustLib.instance.api.crateApiDiscoverNewEpisodes();
+
+/// Shows kept out of "New episodes" (local only, never synced).
+List<String> newEpisodesHidden() =>
+    RustLib.instance.api.crateApiDiscoverNewEpisodesHidden();
+
+/// Keeps a show out of (or back in) "New episodes".
+Future<void> setNewEpisodesHidden({
+  required String imdbId,
+  required bool hidden,
+}) => RustLib.instance.api.crateApiDiscoverSetNewEpisodesHidden(
+  imdbId: imdbId,
+  hidden: hidden,
+);
 
 /// "Because you watched X" rail (movies or shows, depending on X).
 class BecauseYouWatchedRail {
@@ -96,6 +137,130 @@ class BecauseYouWatchedRail {
           anchorImdbId == other.anchorImdbId &&
           movies == other.movies &&
           shows == other.shows;
+}
+
+/// A Home "Hidden gems" movie card with an optional truthful personal reason.
+/// Cold-start and general fallback gems leave `reason_kind` as `None`.
+class HiddenGemItem {
+  final MovieItem movie;
+
+  /// English fallback label (empty when `reason_kind` is `None`).
+  final String reason;
+
+  /// Structured reason id (`because_you_watched`, `from`, `theme`, …), or
+  /// `None` when the gem is a general non-personalized pick.
+  final String? reasonKind;
+
+  /// Title, person, theme key, or genres behind the reason.
+  final List<String> reasonValues;
+
+  const HiddenGemItem({
+    required this.movie,
+    required this.reason,
+    this.reasonKind,
+    required this.reasonValues,
+  });
+
+  @override
+  int get hashCode =>
+      movie.hashCode ^
+      reason.hashCode ^
+      reasonKind.hashCode ^
+      reasonValues.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HiddenGemItem &&
+          runtimeType == other.runtimeType &&
+          movie == other.movie &&
+          reason == other.reason &&
+          reasonKind == other.reasonKind &&
+          reasonValues == other.reasonValues;
+}
+
+/// How far a big first lookup of the user's library is, for the line next to
+/// Top picks.
+class LibraryProgress {
+  /// Titles the picks can learn from by now.
+  final int known;
+
+  /// `known` plus the titles the metadata source doesn't have.
+  final int checked;
+
+  /// Library titles that can shape the picks.
+  final int total;
+
+  const LibraryProgress({
+    required this.known,
+    required this.checked,
+    required this.total,
+  });
+
+  @override
+  int get hashCode => known.hashCode ^ checked.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryProgress &&
+          runtimeType == other.runtimeType &&
+          known == other.known &&
+          checked == other.checked &&
+          total == other.total;
+}
+
+/// A card in the Home "New episodes" row: the next episode to watch of a
+/// followed show, or the season premiere of a favorite not started yet.
+class NewEpisodeItem {
+  final ShowItem show_;
+  final int season;
+  final int episode;
+  final String episodeTitle;
+  final String? thumbnail;
+  final PlatformInt64? firstAired;
+
+  /// Out, unwatched episodes after this one.
+  final int moreCount;
+
+  /// A season premiere of a show not started yet.
+  final bool premiere;
+
+  const NewEpisodeItem({
+    required this.show_,
+    required this.season,
+    required this.episode,
+    required this.episodeTitle,
+    this.thumbnail,
+    this.firstAired,
+    required this.moreCount,
+    required this.premiere,
+  });
+
+  @override
+  int get hashCode =>
+      show_.hashCode ^
+      season.hashCode ^
+      episode.hashCode ^
+      episodeTitle.hashCode ^
+      thumbnail.hashCode ^
+      firstAired.hashCode ^
+      moreCount.hashCode ^
+      premiere.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewEpisodeItem &&
+          runtimeType == other.runtimeType &&
+          show_ == other.show_ &&
+          season == other.season &&
+          episode == other.episode &&
+          episodeTitle == other.episodeTitle &&
+          thumbnail == other.thumbnail &&
+          firstAired == other.firstAired &&
+          moreCount == other.moreCount &&
+          premiere == other.premiere;
 }
 
 /// A personal movie pick and why it was picked ("Because you watched Dune").

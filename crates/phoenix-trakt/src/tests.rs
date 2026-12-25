@@ -92,6 +92,22 @@ async fn serve() -> (String, Mock) {
                     if b["code"] == "denied_code" {
                         return (StatusCode::IM_A_TEAPOT, axum::Json(Value::Null));
                     }
+                    // A connection that drops, then a server hiccup, then the approval.
+                    if b["code"] == "flaky_code" {
+                        match polls {
+                            1 => panic!("the connection drops here (expected in this test)"),
+                            2 => {
+                                return (
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    axum::Json(Value::Null),
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    if b["code"] == "unknown_code" {
+                        return (StatusCode::NOT_FOUND, axum::Json(Value::Null));
+                    }
                     // Like Trakt: 400 while the user hasn't approved yet.
                     if polls < 2 {
                         return (StatusCode::BAD_REQUEST, axum::Json(Value::Null));
@@ -587,6 +603,7 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
         title: String::new(),
         year: None,
         at: None,
+        plays: None,
     };
     let sent = [movie("tt1727587"), movie("tt0000111")];
     let added = client.add_to_history("tok", &sent).await.unwrap();
@@ -596,7 +613,7 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
             movies: 1,
             shows: 0,
             episodes: 0,
-            not_found: 1
+            missing: vec![missing("tt0000111", None, None)],
         }
     );
     // Nothing to send: no request, nothing added.
@@ -765,10 +782,57 @@ fn parse_added_reads_watchlist_counts_and_tolerates_empty_bodies() {
             movies: 2,
             shows: 1,
             episodes: 0,
-            not_found: 1
+            missing: vec![missing("tt0000222", None, None)],
         }
     );
     assert_eq!(parse_added(&Value::Null), TraktAdded::default());
+}
+
+fn missing(imdb_id: &str, season: Option<u32>, episode: Option<u32>) -> TraktMissing {
+    TraktMissing {
+        imdb_id: imdb_id.into(),
+        season,
+        episode,
+    }
+}
+
+/// Trakt's own API source: "A season or episode missing under a show echoes that
+/// show once per miss, holding only that season or episode."
+#[test]
+fn parse_added_says_which_episodes_trakt_does_not_have() {
+    let ids = json!({ "imdb": "tt0000222" });
+    let v = json!({
+        "added": { "movies": 0, "episodes": 2 },
+        "not_found": {
+            "movies": [],
+            // A show Trakt doesn't know, echoed with what was sent for it.
+            "shows": [{ "ids": { "imdb": "tt0000333" },
+                        "seasons": [{ "number": 1, "episodes": [{ "number": 7 }] }] }],
+            "seasons": [
+                { "ids": ids, "seasons": [{ "number": 21 }] },
+                { "ids": ids, "seasons": [{ "number": 22, "episodes": [{ "number": 1 }] }] },
+                // Doesn't say which season: must not count as the whole show.
+                { "ids": ids }
+            ],
+            "episodes": [
+                { "ids": ids, "seasons": [{ "number": 2, "episodes": [{ "number": 1 }] }] },
+                { "ids": ids, "seasons": [{ "number": 2, "episodes": [{ "number": 2 }] }] }
+            ],
+            "ids": [12345]
+        }
+    });
+    let mut got = parse_added(&v).missing;
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            missing("tt0000222", Some(2), Some(1)),
+            missing("tt0000222", Some(2), Some(2)),
+            missing("tt0000222", Some(21), None),
+            missing("tt0000222", Some(22), Some(1)),
+            missing("tt0000333", Some(1), Some(7)),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -828,6 +892,7 @@ fn titles(ids: &[&str]) -> Vec<TraktMedia> {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         })
         .collect()
 }
@@ -930,6 +995,7 @@ fn two_way_plan_is_additive_by_kind_and_id() {
         title: id.into(),
         year: None,
         at: None,
+        plays: None,
     };
     let local = [m(TraktKind::Movie, "tt1"), m(TraktKind::Show, "tt2")];
     let remote = [
@@ -955,6 +1021,7 @@ fn items_body_splits_movies_and_shows() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         },
         TraktMedia {
             kind: TraktKind::Show,
@@ -962,6 +1029,7 @@ fn items_body_splits_movies_and_shows() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         },
     ]);
     assert_eq!(b["movies"][0]["ids"]["imdb"], "tt1");
@@ -1066,6 +1134,28 @@ async fn device_sign_in_waits_for_approval_with_the_client_id_only() {
         assert_eq!(body["client_id"], "cid");
         assert!(body.get("client_secret").is_none());
     }
+}
+
+#[tokio::test]
+async fn device_sign_in_survives_a_dropped_connection_and_a_server_error() {
+    let (base, _mock) = serve().await;
+    let acct = TraktAccount::new(cfg(&base), Arc::new(MemorySecretStore::default())).unwrap();
+    let mut auth = acct.begin_device_auth().await.unwrap();
+    auth.device_code = "flaky_code".into();
+    assert_eq!(acct.wait_device_auth(&auth).await.unwrap(), "phoenix_fan");
+    assert!(acct.is_connected().await);
+}
+
+#[tokio::test]
+async fn device_sign_in_gives_up_on_an_unknown_code() {
+    let (base, _mock) = serve().await;
+    let acct = TraktAccount::new(cfg(&base), Arc::new(MemorySecretStore::default())).unwrap();
+    let mut auth = acct.begin_device_auth().await.unwrap();
+    auth.device_code = "unknown_code".into();
+    assert!(matches!(
+        acct.wait_device_auth(&auth).await,
+        Err(TraktError::Status { status: 404, .. })
+    ));
 }
 
 #[tokio::test]
@@ -1183,6 +1273,7 @@ fn watched_shows_plan_imports_finished_shows_and_never_marks_new_seasons() {
         title: id.into(),
         year: None,
         at: None,
+        plays: None,
     };
     let remote = |id: &str, full: bool, last: i64| TraktWatchedShow {
         media: show(id),
@@ -1223,6 +1314,7 @@ async fn marking_a_show_watched_adds_only_its_unwatched_aired_episodes() {
         title: String::new(),
         year: None,
         at: None,
+        plays: None,
     };
     let added = client
         .add_show_to_history("tok", &show("tt0000666"))
@@ -1276,6 +1368,7 @@ async fn large_history_adds_are_sent_in_chunks_and_counted_together() {
             title: String::new(),
             year: None,
             at: None,
+            plays: None,
         })
         .collect();
     let added = client.add_to_history("tok", &movies).await.unwrap();
@@ -1352,4 +1445,49 @@ fn unwatched_progress_skips_completed_episodes_and_specials() {
     let eps = parse_unwatched_progress(&v, "tt0000666");
     let pairs: Vec<(u32, u32)> = eps.iter().map(|e| (e.season, e.episode)).collect();
     assert_eq!(pairs, [(1, 2), (2, 1), (2, 2)]);
+}
+
+#[test]
+fn parses_movie_and_episode_plays_without_treating_show_totals_as_rewatches() {
+    let movies = parse_media_list(
+        &json!([
+            { "plays": 3, "last_watched_at": "2026-12-01T10:00:00.000Z", "movie": { "title": "Dune", "year": 2021, "ids": { "imdb": "tt1160419" } } },
+            { "listed_at": "2026-12-01T10:00:00.000Z", "movie": { "title": "Alien", "year": 1979, "ids": { "imdb": "tt0078748" } } }
+        ]),
+        TraktKind::Movie,
+    );
+    assert_eq!(movies[0].plays, Some(3));
+    assert_eq!(movies[1].plays, None);
+
+    let shows = parse_watched_shows_full(
+        &json!([
+            {
+                "plays": 25,
+                "last_watched_at": "2026-12-10T10:00:00.000Z",
+                "show": { "title": "Demo", "year": 2020, "aired_episodes": 2, "ids": { "imdb": "tt9990001" } },
+                "seasons": [{
+                    "number": 1,
+                    "episodes": [
+                        { "number": 1, "plays": 1, "last_watched_at": "2026-12-09T10:00:00.000Z" },
+                        { "number": 2, "plays": 3, "last_watched_at": "2026-12-10T10:00:00.000Z" }
+                    ]
+                }]
+            }
+        ]),
+        &HashMap::new(),
+    );
+    // Show-level plays (25) must NOT be copied to show media or episodes.
+    assert_eq!(shows.shows[0].media.plays, None);
+    let ep1 = TraktEpisode {
+        show_imdb_id: "tt9990001".into(),
+        season: 1,
+        episode: 1,
+    };
+    let ep2 = TraktEpisode {
+        show_imdb_id: "tt9990001".into(),
+        season: 1,
+        episode: 2,
+    };
+    assert_eq!(shows.episode_plays.get(&ep1), Some(&1));
+    assert_eq!(shows.episode_plays.get(&ep2), Some(&3));
 }

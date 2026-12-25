@@ -11,6 +11,7 @@ import 'app/app.dart';
 import 'app/perf_probe.dart';
 import 'app/render_watchdog.dart';
 import 'app/smooth_wheel.dart';
+import 'features/browse/application/release.dart';
 import 'features/diagnostics/application/error_report.dart';
 import 'features/downloads/application/drop_providers.dart';
 import 'l10n/l10n.dart';
@@ -84,6 +85,8 @@ Future<void> _start(List<String> args) async {
   runApp(const _PhoenixBootstrap());
 }
 
+void _tellUtcOffset(Duration offset) => rust_app.setUtcOffset(minutes: offset.inMinutes);
+
 class _PhoenixBootstrap extends StatefulWidget {
   const _PhoenixBootstrap();
 
@@ -122,6 +125,7 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
       // Phones may purge the cache dir (Android "Clear cache", iOS low
       // storage): keep settings, library and resume points in app support.
       final data = isMobileHost ? (await getApplicationSupportDirectory()).path : null;
+      _tellUtcOffset(DateTime.now().timeZoneOffset);
       await rust_app.initApp(cacheDir: cache, dataDir: data);
       restoreDesktopWindowBounds();
       if (mounted) {
@@ -139,7 +143,10 @@ class _PhoenixBootstrapState extends State<_PhoenixBootstrap> {
   @override
   Widget build(BuildContext context) {
     if (_ready) {
-      return const ProviderScope(child: PhoenixApp());
+      return ProviderScope(
+        overrides: [tellUtcOffsetProvider.overrideWithValue(_tellUtcOffset)],
+        child: const PhoenixApp(),
+      );
     }
     return MaterialApp(
       title: 'Phoenix Player',

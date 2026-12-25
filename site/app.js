@@ -23,10 +23,9 @@
     {
       id: 'windows', name: 'Windows', icon: ICONS.windows, req: 'Windows 10 or 11, x64',
       hint: 'Installs for your user only, no admin rights. New versions install over the old one and keep your settings.',
-      files: [
-        { re: /windows.*setup\.exe$/i, label: 'Installer' },
-        { re: /windows.*\.zip$/i, label: 'Portable zip' },
-      ],
+      // No portable zip since 2.0: older releases still have one, and it must not be
+      // offered as the current download.
+      files: [{ re: /windows.*setup\.exe$/i, label: 'Installer' }],
     },
     {
       id: 'macos', name: 'macOS', icon: ICONS.apple, req: 'macOS 12+ on Apple Silicon (M1 or later)',

@@ -173,7 +173,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemePoliticalConspiracy.
   ///
   /// In en, this message translates to:
-  /// **'Political conspiracies'**
+  /// **'Corruption and conspiracies'**
   String get pickThemePoliticalConspiracy;
 
   /// No description provided for @pickThemeMedievalWarfare.
@@ -251,7 +251,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemePossession.
   ///
   /// In en, this message translates to:
-  /// **'Possession'**
+  /// **'Demons'**
   String get pickThemePossession;
 
   /// No description provided for @pickThemeWitch.
@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeHeist.
   ///
   /// In en, this message translates to:
-  /// **'Heists'**
+  /// **'Heists and thieves'**
   String get pickThemeHeist;
 
   /// No description provided for @pickThemeSpace.
@@ -305,7 +305,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeCyberpunk.
   ///
   /// In en, this message translates to:
-  /// **'Cyberpunk'**
+  /// **'Hackers and cyberpunk'**
   String get pickThemeCyberpunk;
 
   /// No description provided for @pickThemeDystopia.
@@ -389,7 +389,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeBoxing.
   ///
   /// In en, this message translates to:
-  /// **'Boxing'**
+  /// **'Boxing and wrestling'**
   String get pickThemeBoxing;
 
   /// No description provided for @pickThemeFoundFootage.
@@ -419,7 +419,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickThemeComingOfAge.
   ///
   /// In en, this message translates to:
-  /// **'Coming of age'**
+  /// **'Growing up'**
   String get pickThemeComingOfAge;
 
   /// No description provided for @pickThemeSurvival.
@@ -433,6 +433,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Psychic powers'**
   String get pickThemePsychic;
+
+  /// No description provided for @pickThemeMagic.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic'**
+  String get pickThemeMagic;
+
+  /// No description provided for @pickThemeFrontier.
+  ///
+  /// In en, this message translates to:
+  /// **'The Wild West'**
+  String get pickThemeFrontier;
+
+  /// No description provided for @pickThemeEpicFantasy.
+  ///
+  /// In en, this message translates to:
+  /// **'Epic fantasy'**
+  String get pickThemeEpicFantasy;
+
+  /// No description provided for @pickThemeAristocracy.
+  ///
+  /// In en, this message translates to:
+  /// **'Period pieces'**
+  String get pickThemeAristocracy;
+
+  /// No description provided for @pickThemeNoir.
+  ///
+  /// In en, this message translates to:
+  /// **'Film noir'**
+  String get pickThemeNoir;
+
+  /// No description provided for @pickThemeWw1.
+  ///
+  /// In en, this message translates to:
+  /// **'World War I'**
+  String get pickThemeWw1;
+
+  /// No description provided for @pickThemeWw2.
+  ///
+  /// In en, this message translates to:
+  /// **'World War II'**
+  String get pickThemeWw2;
+
+  /// No description provided for @pickThemeVietnamWar.
+  ///
+  /// In en, this message translates to:
+  /// **'The Vietnam War'**
+  String get pickThemeVietnamWar;
+
+  /// No description provided for @pickThemeCivilWar.
+  ///
+  /// In en, this message translates to:
+  /// **'Civil war'**
+  String get pickThemeCivilWar;
+
+  /// No description provided for @pickThemeColdWar.
+  ///
+  /// In en, this message translates to:
+  /// **'The Cold War'**
+  String get pickThemeColdWar;
+
+  /// No description provided for @pickThemeMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get pickThemeMusic;
+
+  /// No description provided for @pickThemeHitman.
+  ///
+  /// In en, this message translates to:
+  /// **'Hitmen'**
+  String get pickThemeHitman;
+
+  /// No description provided for @pickThemeFairyTale.
+  ///
+  /// In en, this message translates to:
+  /// **'Fairy tales'**
+  String get pickThemeFairyTale;
+
+  /// No description provided for @pickThemePoliceCorruption.
+  ///
+  /// In en, this message translates to:
+  /// **'Corrupt cops'**
+  String get pickThemePoliceCorruption;
+
+  /// No description provided for @pickThemeExpedition.
+  ///
+  /// In en, this message translates to:
+  /// **'Expeditions'**
+  String get pickThemeExpedition;
+
+  /// No description provided for @pickThemeSports.
+  ///
+  /// In en, this message translates to:
+  /// **'Sports and contests'**
+  String get pickThemeSports;
+
+  /// No description provided for @pickThemeOccult.
+  ///
+  /// In en, this message translates to:
+  /// **'The occult'**
+  String get pickThemeOccult;
+
+  /// No description provided for @pickThemeJournalism.
+  ///
+  /// In en, this message translates to:
+  /// **'Journalism'**
+  String get pickThemeJournalism;
+
+  /// No description provided for @pickThemeForensics.
+  ///
+  /// In en, this message translates to:
+  /// **'Forensics'**
+  String get pickThemeForensics;
+
+  /// No description provided for @pickThemeChristmas.
+  ///
+  /// In en, this message translates to:
+  /// **'Christmas'**
+  String get pickThemeChristmas;
+
+  /// No description provided for @pickThemeFilmmaking.
+  ///
+  /// In en, this message translates to:
+  /// **'Filmmaking'**
+  String get pickThemeFilmmaking;
+
+  /// No description provided for @pickThemeAncientWorld.
+  ///
+  /// In en, this message translates to:
+  /// **'The ancient world'**
+  String get pickThemeAncientWorld;
+
+  /// No description provided for @pickThemeDeadlyGame.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadly games'**
+  String get pickThemeDeadlyGame;
+
+  /// No description provided for @pickThemeTimeLoop.
+  ///
+  /// In en, this message translates to:
+  /// **'Time loops'**
+  String get pickThemeTimeLoop;
+
+  /// No description provided for @pickThemeCircus.
+  ///
+  /// In en, this message translates to:
+  /// **'Clowns and circuses'**
+  String get pickThemeCircus;
+
+  /// No description provided for @pickThemeConArtist.
+  ///
+  /// In en, this message translates to:
+  /// **'Cons and frauds'**
+  String get pickThemeConArtist;
+
+  /// No description provided for @pickThemeOutbreak.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadly outbreaks'**
+  String get pickThemeOutbreak;
+
+  /// No description provided for @pickThemeCooking.
+  ///
+  /// In en, this message translates to:
+  /// **'Food and cooking'**
+  String get pickThemeCooking;
+
+  /// No description provided for @pickThemeColdCase.
+  ///
+  /// In en, this message translates to:
+  /// **'Cold cases'**
+  String get pickThemeColdCase;
+
+  /// No description provided for @pickThemeSamurai.
+  ///
+  /// In en, this message translates to:
+  /// **'Samurai'**
+  String get pickThemeSamurai;
+
+  /// No description provided for @pickThemeViking.
+  ///
+  /// In en, this message translates to:
+  /// **'Vikings'**
+  String get pickThemeViking;
+
+  /// No description provided for @pickThemeVigilante.
+  ///
+  /// In en, this message translates to:
+  /// **'Vigilantes'**
+  String get pickThemeVigilante;
+
+  /// No description provided for @pickThemeBodySwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Swapped lives'**
+  String get pickThemeBodySwap;
+
+  /// No description provided for @pickThemeMagician.
+  ///
+  /// In en, this message translates to:
+  /// **'Magicians'**
+  String get pickThemeMagician;
+
+  /// No description provided for @pickThemeVideoGame.
+  ///
+  /// In en, this message translates to:
+  /// **'Video games'**
+  String get pickThemeVideoGame;
+
+  /// No description provided for @pickThemeRacing.
+  ///
+  /// In en, this message translates to:
+  /// **'Racing'**
+  String get pickThemeRacing;
+
+  /// No description provided for @pickThemeRoadTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Road trips'**
+  String get pickThemeRoadTrip;
+
+  /// No description provided for @pickThemeDance.
+  ///
+  /// In en, this message translates to:
+  /// **'Dance'**
+  String get pickThemeDance;
+
+  /// No description provided for @pickThemeTheatre.
+  ///
+  /// In en, this message translates to:
+  /// **'Theater'**
+  String get pickThemeTheatre;
+
+  /// No description provided for @pickThemeFashion.
+  ///
+  /// In en, this message translates to:
+  /// **'Fashion'**
+  String get pickThemeFashion;
+
+  /// No description provided for @pickThemeCollege.
+  ///
+  /// In en, this message translates to:
+  /// **'College life'**
+  String get pickThemeCollege;
 
   /// Title of a stream started with --play and no --title
   ///
@@ -506,6 +752,12 @@ abstract class AppLocalizations {
   /// **'Settings ({shortcut})'**
   String shellSettingsTooltip(String shortcut);
 
+  /// No description provided for @filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get filters;
+
   /// Filter option: no genre / every type
   ///
   /// In en, this message translates to:
@@ -559,6 +811,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Featured'**
   String get sortFeatured;
+
+  /// No description provided for @sortTopRated.
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get sortTopRated;
+
+  /// Browse sort (TMDB): oldest releases first.
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest'**
+  String get sortOldest;
+
+  /// No description provided for @filterAllYears.
+  ///
+  /// In en, this message translates to:
+  /// **'All years'**
+  String get filterAllYears;
+
+  /// Browse filter menu: which studio or TV network (TMDB mode).
+  ///
+  /// In en, this message translates to:
+  /// **'Studio'**
+  String get sortStudio;
+
+  /// No description provided for @filterAllStudios.
+  ///
+  /// In en, this message translates to:
+  /// **'All studios'**
+  String get filterAllStudios;
+
+  /// A decade in the browse year menu, e.g. 1980s.
+  ///
+  /// In en, this message translates to:
+  /// **'{decade}s'**
+  String browseDecade(String decade);
 
   /// No description provided for @sortYear.
   ///
@@ -680,6 +968,54 @@ abstract class AppLocalizations {
   /// **'Western'**
   String get genreWestern;
 
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get genreMusic;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'TV Movie'**
+  String get genreTvMovie;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Kids'**
+  String get genreKids;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'News'**
+  String get genreNews;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Politics'**
+  String get genrePolitics;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Reality'**
+  String get genreReality;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Soap'**
+  String get genreSoap;
+
+  /// Genre name (TMDB genre).
+  ///
+  /// In en, this message translates to:
+  /// **'Talk'**
+  String get genreTalk;
+
   /// No description provided for @couldNotLoadTitle.
   ///
   /// In en, this message translates to:
@@ -775,6 +1111,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sort library'**
   String get sortLibrary;
+
+  /// TV filters of Favorites and Watched: all titles, movies or series.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get libraryType;
 
   /// No description provided for @sortValue.
   ///
@@ -974,6 +1316,36 @@ abstract class AppLocalizations {
   /// **'Check your internet connection and try again.'**
   String get loadErrorMessage;
 
+  /// No description provided for @metadataSourceDownTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata source is not responding'**
+  String get metadataSourceDownTitle;
+
+  /// No description provided for @metadataSourceDownCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinemeta isn\'t answering, so there are no titles to show. Check your internet connection and try again, or choose another metadata source.'**
+  String get metadataSourceDownCinemeta;
+
+  /// No description provided for @metadataSourceDownTmdb.
+  ///
+  /// In en, this message translates to:
+  /// **'Neither TMDB nor Cinemeta is answering, so there are no titles to show. Check your internet connection and try again.'**
+  String get metadataSourceDownTmdb;
+
+  /// No description provided for @metadataSourceDownUseTmdb.
+  ///
+  /// In en, this message translates to:
+  /// **'Use TMDB'**
+  String get metadataSourceDownUseTmdb;
+
+  /// No description provided for @metadataSourceDownSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata source settings'**
+  String get metadataSourceDownSettings;
+
   /// No description provided for @castKindDlna.
   ///
   /// In en, this message translates to:
@@ -1154,6 +1526,18 @@ abstract class AppLocalizations {
   /// **'More like this'**
   String get moreLikeThis;
 
+  /// Movie page section with the other films of its series (TMDB), above its name.
+  ///
+  /// In en, this message translates to:
+  /// **'Collection'**
+  String get movieCollection;
+
+  /// Phone/TV movie page row of the other films of its series, e.g. Dune collection.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} collection'**
+  String movieCollectionTitle(String name);
+
   /// No description provided for @resumeEpisodeAt.
   ///
   /// In en, this message translates to:
@@ -1304,6 +1688,12 @@ abstract class AppLocalizations {
   /// **'Top picks for you'**
   String get homeTopPicks;
 
+  /// No description provided for @homeLearningLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Learning your library: {known} of {total}'**
+  String homeLearningLibrary(int known, int total);
+
   /// No description provided for @homeKickerJustReleased.
   ///
   /// In en, this message translates to:
@@ -1352,6 +1742,12 @@ abstract class AppLocalizations {
   /// **'Top rated on IMDb'**
   String get homeTopRated;
 
+  /// Home row of well-voted titles when ratings come from TMDB (no source named).
+  ///
+  /// In en, this message translates to:
+  /// **'Top rated'**
+  String get homeTopRatedTmdb;
+
   /// No description provided for @homeKickerRediscover.
   ///
   /// In en, this message translates to:
@@ -1363,6 +1759,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rediscover'**
   String get homeRediscover;
+
+  /// No description provided for @homeKickerNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'From the shows you follow'**
+  String get homeKickerNewEpisodes;
+
+  /// Home row: the next episode to watch of followed shows once a new one is out.
+  ///
+  /// In en, this message translates to:
+  /// **'New episodes'**
+  String get homeNewEpisodes;
+
+  /// On a New episodes card after the episode code: how many more unwatched episodes are out.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String homeNewEpisodesMore(int count);
+
+  /// On a New episodes card for a favorite series not started yet: a new season premiered.
+  ///
+  /// In en, this message translates to:
+  /// **'Season {season} out now'**
+  String homeNewEpisodesSeasonOut(int season);
+
+  /// Series page: when the next scheduled episode airs.
+  ///
+  /// In en, this message translates to:
+  /// **'Next episode: {date}'**
+  String showNextEpisode(String date);
+
+  /// No description provided for @hideNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide new episodes'**
+  String get hideNewEpisodes;
+
+  /// No description provided for @showNewEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Show new episodes'**
+  String get showNewEpisodes;
+
+  /// No description provided for @homeHiddenGems.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden gems'**
+  String get homeHiddenGems;
+
+  /// No description provided for @homeKickerHiddenGems.
+  ///
+  /// In en, this message translates to:
+  /// **'Well rated, little known'**
+  String get homeKickerHiddenGems;
 
   /// Under a Rediscover card: when the title was added to favorites (month and year).
   ///
@@ -1988,30 +2438,6 @@ abstract class AppLocalizations {
   /// **'Import'**
   String get import;
 
-  /// No description provided for @catalogReset.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset to default Cinemeta catalog.'**
-  String get catalogReset;
-
-  /// No description provided for @notACatalogAddon.
-  ///
-  /// In en, this message translates to:
-  /// **'Not a Stremio catalog addon (no catalog resource in /manifest.json).'**
-  String get notACatalogAddon;
-
-  /// No description provided for @catalogSwitched.
-  ///
-  /// In en, this message translates to:
-  /// **'Catalog switched to \"{name}\".'**
-  String catalogSwitched(String name);
-
-  /// No description provided for @catalogVerifyFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not verify Stremio catalog manifest ({error}).'**
-  String catalogVerifyFailed(String error);
-
   /// No description provided for @badgeStremioStream.
   ///
   /// In en, this message translates to:
@@ -2029,6 +2455,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No stream addons yet. Add an addon URL or import a JSON config below.'**
   String get noStreamAddons;
+
+  /// No description provided for @tvAddAddon.
+  ///
+  /// In en, this message translates to:
+  /// **'Add an addon'**
+  String get tvAddAddon;
+
+  /// No description provided for @tvNoAddons.
+  ///
+  /// In en, this message translates to:
+  /// **'No stream addons yet.'**
+  String get tvNoAddons;
+
+  /// No description provided for @tvRemoveAddonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this addon?'**
+  String get tvRemoveAddonTitle;
+
+  /// No description provided for @tvOwnTokenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TMDB token'**
+  String get tvOwnTokenTitle;
 
   /// No description provided for @streamAddons.
   ///
@@ -2060,23 +2510,107 @@ abstract class AppLocalizations {
   /// **'Export config'**
   String get exportConfig;
 
-  /// No description provided for @catalogAddonTitle.
+  /// No description provided for @metadataSourceTitle.
   ///
   /// In en, this message translates to:
-  /// **'Metadata catalog addon (optional)'**
-  String get catalogAddonTitle;
+  /// **'Metadata source'**
+  String get metadataSourceTitle;
 
-  /// No description provided for @catalogAddonHint.
+  /// No description provided for @metadataSourceHint.
   ///
   /// In en, this message translates to:
-  /// **'Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.'**
-  String get catalogAddonHint;
+  /// **'Where titles, posters, ratings and recommendations come from. If TMDB refuses a token, Cinemeta is used instead.'**
+  String get metadataSourceHint;
 
-  /// No description provided for @catalogAddonPlaceholder.
+  /// No description provided for @metadataSourceTmdb.
   ///
   /// In en, this message translates to:
-  /// **'Default: {url}'**
-  String catalogAddonPlaceholder(String url);
+  /// **'TMDB'**
+  String get metadataSourceTmdb;
+
+  /// No description provided for @metadataSourceTmdbOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB with your token'**
+  String get metadataSourceTmdbOwn;
+
+  /// No description provided for @metadataSourceCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinemeta'**
+  String get metadataSourceCinemeta;
+
+  /// No description provided for @metadataSourceTmdbMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This build has no TMDB token, so Cinemeta is used.'**
+  String get metadataSourceTmdbMissing;
+
+  /// No description provided for @metadataSourceRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB refused the token, so Cinemeta is used for now.'**
+  String get metadataSourceRejected;
+
+  /// No description provided for @tmdbOwnTokenHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TMDB API Read Access Token (themoviedb.org → Settings → API). It is kept in your system\'s secure storage.'**
+  String get tmdbOwnTokenHint;
+
+  /// No description provided for @tmdbOwnTokenPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'API Read Access Token'**
+  String get tmdbOwnTokenPlaceholder;
+
+  /// No description provided for @tmdbOwnTokenSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'A token is saved.'**
+  String get tmdbOwnTokenSaved;
+
+  /// No description provided for @tmdbOwnTokenMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No token saved yet, so Cinemeta is used.'**
+  String get tmdbOwnTokenMissing;
+
+  /// No description provided for @tmdbOwnTokenAccepted.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB accepted the token.'**
+  String get tmdbOwnTokenAccepted;
+
+  /// No description provided for @tmdbOwnTokenRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.'**
+  String get tmdbOwnTokenRejected;
+
+  /// No description provided for @tmdbOwnTokenUnchecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. TMDB could not be reached to check it.'**
+  String get tmdbOwnTokenUnchecked;
+
+  /// No description provided for @tmdbOwnTokenEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste your API Read Access Token first.'**
+  String get tmdbOwnTokenEmpty;
+
+  /// No description provided for @tmdbOwnTokenRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove token'**
+  String get tmdbOwnTokenRemove;
+
+  /// No description provided for @catalogAddonNotUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.'**
+  String get catalogAddonNotUsed;
 
   /// No description provided for @save.
   ///
@@ -2189,8 +2723,26 @@ abstract class AppLocalizations {
   /// No description provided for @syncNotFound.
   ///
   /// In en, this message translates to:
-  /// **'{count} not found on Trakt'**
-  String syncNotFound(int count);
+  /// **'Not found on Trakt, but still in your library: {titles}.'**
+  String syncNotFound(String titles);
+
+  /// No description provided for @syncNotFoundEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} ({count, plural, =1{1 episode} other{{count} episodes}})'**
+  String syncNotFoundEpisodes(String title, int count);
+
+  /// No description provided for @syncNotFoundMore.
+  ///
+  /// In en, this message translates to:
+  /// **'{titles} and {count} more'**
+  String syncNotFoundMore(String titles, int count);
+
+  /// No description provided for @syncNotFoundNumbering.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt may number these episodes differently.'**
+  String get syncNotFoundNumbering;
 
   /// No description provided for @syncAlreadyInSync.
   ///
@@ -2288,12 +2840,6 @@ abstract class AppLocalizations {
   /// **'Disconnect failed: {error}'**
   String disconnectFailed(String error);
 
-  /// No description provided for @copiedRedirectUri.
-  ///
-  /// In en, this message translates to:
-  /// **'Copied redirect URI: {uri}'**
-  String copiedRedirectUri(String uri);
-
   /// No description provided for @statusChecking.
   ///
   /// In en, this message translates to:
@@ -2360,23 +2906,71 @@ abstract class AppLocalizations {
   /// **'Edit Client ID'**
   String get editClientId;
 
-  /// No description provided for @traktSetupHint.
+  /// No description provided for @traktGuideIntro.
   ///
   /// In en, this message translates to:
-  /// **'Trakt needs a free app of your own: create one on Trakt, set its redirect URI to {uri}, then paste its Client ID below. No Client Secret is needed. Saved securely in {store}.'**
-  String traktSetupHint(String uri, String store);
+  /// **'Trakt needs a free app of your own. You make it once and use it on all your devices.'**
+  String get traktGuideIntro;
 
-  /// No description provided for @createTraktApp.
+  /// No description provided for @traktGuideAccount.
   ///
   /// In en, this message translates to:
-  /// **'Create Trakt app'**
-  String get createTraktApp;
+  /// **'Open Trakt, sign in at the top right and choose “Connect GitHub”. No GitHub account? Create a free one first.'**
+  String get traktGuideAccount;
 
-  /// No description provided for @copyRedirectUri.
+  /// No description provided for @traktGuideOpen.
   ///
   /// In en, this message translates to:
-  /// **'Copy redirect URI'**
-  String get copyRedirectUri;
+  /// **'Open Trakt'**
+  String get traktGuideOpen;
+
+  /// No description provided for @traktGuideCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose “Create app”. Any name works.'**
+  String get traktGuideCreate;
+
+  /// No description provided for @traktGuideRedirects.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste both lines into “Redirect URIs” and create the app.'**
+  String get traktGuideRedirects;
+
+  /// No description provided for @traktGuideCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy both lines'**
+  String get traktGuideCopy;
+
+  /// No description provided for @traktGuideCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get traktGuideCopied;
+
+  /// No description provided for @traktGuideClientId.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the app\'s Client ID and paste it here'**
+  String get traktGuideClientId;
+
+  /// No description provided for @traktGuideReuse.
+  ///
+  /// In en, this message translates to:
+  /// **'Already have one from another device? Use the same Client ID, and check that both lines are in the app\'s Redirect URIs.'**
+  String get traktGuideReuse;
+
+  /// No description provided for @traktGuideUnused.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt deletes apps nobody uses for 30 days. If that happens, make a new one here.'**
+  String get traktGuideUnused;
+
+  /// No description provided for @traktConnectHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Does Trakt show an error? Cancel, choose “{edit}” and go through the steps again.'**
+  String traktConnectHelp(String edit);
 
   /// No description provided for @clientId.
   ///
@@ -4058,6 +4652,18 @@ abstract class AppLocalizations {
   /// **'Install'**
   String get installUpdate;
 
+  /// TV Home button that starts the update
+  ///
+  /// In en, this message translates to:
+  /// **'Update to {version}'**
+  String tvUpdateTo(String version);
+
+  /// TV Home button while the update downloads
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {percent}%'**
+  String tvUpdateDownloading(int percent);
+
   /// No description provided for @updateFailedNetwork.
   ///
   /// In en, this message translates to:
@@ -4087,6 +4693,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The update wasn\'t installed.'**
   String get updateInstallFailed;
+
+  /// No description provided for @whatsNew.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s new'**
+  String get whatsNew;
+
+  /// No description provided for @updateWindowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player {version}'**
+  String updateWindowTitle(String version);
+
+  /// No description provided for @updateYouHave.
+  ///
+  /// In en, this message translates to:
+  /// **'You have version {version}.'**
+  String updateYouHave(String version);
+
+  /// No description provided for @updateRestartsWhenDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix restarts by itself when it\'s done.'**
+  String get updateRestartsWhenDone;
+
+  /// No description provided for @updateFailedMoveApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix can\'t update itself from where it is. Move it to the Applications folder, open it there and try again.'**
+  String get updateFailedMoveApp;
 
   /// No description provided for @updateAvailableSnack.
   ///
@@ -4148,48 +4784,6 @@ abstract class AppLocalizations {
   /// **'Deletes all downloaded video. Resume positions, favorites and history are kept.'**
   String get clearCacheConfirmBodyUnknown;
 
-  /// No description provided for @personalRecommendations.
-  ///
-  /// In en, this message translates to:
-  /// **'Personal recommendations'**
-  String get personalRecommendations;
-
-  /// No description provided for @personalRecommendationsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.'**
-  String get personalRecommendationsSubtitle;
-
-  /// No description provided for @resetRecommendations.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset recommendations'**
-  String get resetRecommendations;
-
-  /// No description provided for @resetRecommendationsConfirmTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset recommendations?'**
-  String get resetRecommendationsConfirmTitle;
-
-  /// No description provided for @resetRecommendationsConfirmBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.'**
-  String get resetRecommendationsConfirmBody;
-
-  /// No description provided for @recommendationsResetDone.
-  ///
-  /// In en, this message translates to:
-  /// **'Top picks are being worked out again.'**
-  String get recommendationsResetDone;
-
-  /// No description provided for @resetRecommendationsFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to reset recommendations: {error}'**
-  String resetRecommendationsFailed(String error);
-
   /// One-line description under the Settings > Playback heading
   ///
   /// In en, this message translates to:
@@ -4229,7 +4823,7 @@ abstract class AppLocalizations {
   /// One-line description under the Settings > Storage & cache heading
   ///
   /// In en, this message translates to:
-  /// **'Where videos are kept, the torrent cache and your recommendations history.'**
+  /// **'Where videos are kept and the torrent cache.'**
   String get settingsDescStorage;
 
   /// One-line description under the Settings > Updates heading
@@ -4309,6 +4903,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch history sync'**
   String get aboutCreditSync;
+
+  /// No description provided for @aboutCreditMetadata.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles, posters and ratings'**
+  String get aboutCreditMetadata;
+
+  /// TMDB's required attribution notice. Keep it in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'This product uses the TMDB API but is not endorsed or certified by TMDB.'**
+  String get aboutTmdbNotice;
 
   /// No description provided for @aboutLicense.
   ///
@@ -4655,7 +5261,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneSetupSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Add sources and set up Trakt and OpenSubtitles with your phone\'s keyboard'**
+  /// **'Add sources and set up TMDB, Trakt and OpenSubtitles with your phone\'s keyboard'**
   String get phoneSetupSubtitle;
 
   /// No description provided for @phoneSetupScan.
@@ -4685,7 +5291,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneSetupExpired.
   ///
   /// In en, this message translates to:
-  /// **'The setup page closed after 30 minutes.'**
+  /// **'The setup page closed after 30 minutes without use.'**
   String get phoneSetupExpired;
 
   /// No description provided for @phoneSetupRestart.
@@ -4712,28 +5318,166 @@ abstract class AppLocalizations {
   /// **'Ready, not signed in'**
   String get phoneSetupApiKeyReady;
 
+  /// No description provided for @phonePageConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to the TV'**
+  String get phonePageConnected;
+
+  /// No description provided for @phonePageClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'The setup screen on the TV is closed. Open it again and scan the new code.'**
+  String get phonePageClosed;
+
+  /// No description provided for @phonePageUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV didn\'t answer. Is its setup screen still open?'**
+  String get phonePageUnreachable;
+
+  /// No description provided for @phonePageReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload this page to see changes.'**
+  String get phonePageReload;
+
+  /// No description provided for @phonePageOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get phonePageOptional;
+
+  /// No description provided for @phonePageTmdbBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Using the built-in token'**
+  String get phonePageTmdbBuiltIn;
+
+  /// No description provided for @phonePageTmdbOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Using your token'**
+  String get phonePageTmdbOwn;
+
+  /// No description provided for @phonePageTmdbCinemeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in use: titles come from Cinemeta'**
+  String get phonePageTmdbCinemeta;
+
+  /// No description provided for @phonePageTmdbHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'1. Sign in at TMDB and copy your API Read Access Token (the long one).'**
+  String get phonePageTmdbHelp;
+
+  /// No description provided for @phonePageTmdbPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Paste it here'**
+  String get phonePageTmdbPaste;
+
+  /// No description provided for @phonePageTmdbOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open TMDB\'s API page'**
+  String get phonePageTmdbOpen;
+
+  /// No description provided for @phonePageTmdbSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Check and use it'**
+  String get phonePageTmdbSave;
+
+  /// No description provided for @phonePageTraktStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Asking Trakt for a code…'**
+  String get phonePageTraktStarting;
+
+  /// No description provided for @phonePageTraktWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your approval'**
+  String get phonePageTraktWaiting;
+
+  /// No description provided for @phonePageTraktDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All set. The TV is adding your history.'**
+  String get phonePageTraktDone;
+
+  /// No description provided for @phonePageTraktConnectedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV keeps your history and favorites in step with Trakt. To disconnect, open Settings → Accounts on the TV.'**
+  String get phonePageTraktConnectedHelp;
+
+  /// No description provided for @phoneSetupConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone connected'**
+  String get phoneSetupConnected;
+
+  /// No description provided for @phoneSetupContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue on the phone. Changes show up here right away.'**
+  String get phoneSetupContinue;
+
+  /// No description provided for @phoneSetupShowCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the QR code'**
+  String get phoneSetupShowCode;
+
+  /// No description provided for @phoneSetupCodeFilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Already filled in on the phone'**
+  String get phoneSetupCodeFilled;
+
+  /// No description provided for @tvOwnTokenType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type or remove the token here'**
+  String get tvOwnTokenType;
+
+  /// No description provided for @phonePageTraktRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt doesn\'t know this Client ID. Copy it again from your app on Trakt.'**
+  String get phonePageTraktRefused;
+
+  /// No description provided for @phonePageAddonFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV can\'t open that address. Paste the addon\'s full address, starting with https://.'**
+  String get phonePageAddonFailed;
+
+  /// No description provided for @phonePageOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV can\'t connect. Check its internet connection and try again.'**
+  String get phonePageOffline;
+
   /// No description provided for @phonePageIntro.
   ///
   /// In en, this message translates to:
   /// **'Type here instead of with the TV remote. What you save goes straight to the TV.'**
   String get phonePageIntro;
 
-  /// No description provided for @phonePageTraktClientIdHelp.
-  ///
-  /// In en, this message translates to:
-  /// **'Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.'**
-  String get phonePageTraktClientIdHelp;
-
   /// No description provided for @phonePageTraktSignInHelp.
   ///
   /// In en, this message translates to:
-  /// **'Open Trakt\'s activation page, sign in, enter this code and allow Phoenix Player.'**
+  /// **'The code is filled in for you. If Trakt asks for it:'**
   String get phonePageTraktSignInHelp;
 
   /// No description provided for @phonePageTraktOpen.
   ///
   /// In en, this message translates to:
-  /// **'Open Trakt'**
+  /// **'Allow on Trakt'**
   String get phonePageTraktOpen;
 
   /// No description provided for @phonePageTraktChangeClientId.
@@ -4772,16 +5516,10 @@ abstract class AppLocalizations {
   /// **'This page works only while the setup screen is open on the TV.'**
   String get phonePageFooter;
 
-  /// No description provided for @phonePageTraktYourCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Your code'**
-  String get phonePageTraktYourCode;
-
   /// No description provided for @phonePageTraktAfter.
   ///
   /// In en, this message translates to:
-  /// **'The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.'**
+  /// **'The TV then connects by itself.'**
   String get phonePageTraktAfter;
 
   /// No description provided for @phoneSetupTraktCode.
@@ -4823,7 +5561,7 @@ abstract class AppLocalizations {
   /// No description provided for @phonePageAddAddonHelp.
   ///
   /// In en, this message translates to:
-  /// **'Paste an addon\'s address (its manifest URL). It is added where its manifest says: streams, subtitles or catalog.'**
+  /// **'Paste an addon\'s address (its manifest URL). It is added where its manifest says: streams or subtitles.'**
   String get phonePageAddAddonHelp;
 
   /// No description provided for @phonePageAddonAddress.
@@ -4843,12 +5581,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Installed'**
   String get phonePageInstalled;
-
-  /// No description provided for @phonePageCatalogDefault.
-  ///
-  /// In en, this message translates to:
-  /// **'Built-in catalog'**
-  String get phonePageCatalogDefault;
 
   /// No description provided for @phonePageNoStream.
   ///
@@ -5095,6 +5827,599 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Subtitle timing restored'**
   String get osdSubtitleSyncUndone;
+
+  /// Settings section title
+  ///
+  /// In en, this message translates to:
+  /// **'Recommendations'**
+  String get settingsRecommendations;
+
+  /// One-line description under the Settings > Recommendations heading
+  ///
+  /// In en, this message translates to:
+  /// **'What shapes your personal picks on Home.'**
+  String get settingsDescRecommendations;
+
+  /// Scope chip: weights shared by movie and series picks
+  ///
+  /// In en, this message translates to:
+  /// **'All picks'**
+  String get recScopeShared;
+
+  /// No description provided for @recScopeMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies'**
+  String get recScopeMovies;
+
+  /// No description provided for @recScopeShows.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get recScopeShows;
+
+  /// No description provided for @recScopeFollowsShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the settings for all picks.'**
+  String get recScopeFollowsShared;
+
+  /// No description provided for @recScopeOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'Own settings for this kind.'**
+  String get recScopeOwn;
+
+  /// Button: drop the movie/series override
+  ///
+  /// In en, this message translates to:
+  /// **'Use the settings for all picks'**
+  String get recFollowShared;
+
+  /// No description provided for @recSignalThemes.
+  ///
+  /// In en, this message translates to:
+  /// **'Themes'**
+  String get recSignalThemes;
+
+  /// No description provided for @recSignalThemesDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Subjects like heists, vampires or space.'**
+  String get recSignalThemesDesc;
+
+  /// No description provided for @recSignalGenres.
+  ///
+  /// In en, this message translates to:
+  /// **'Genres'**
+  String get recSignalGenres;
+
+  /// No description provided for @recSignalGenresDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'The genres you watch most.'**
+  String get recSignalGenresDesc;
+
+  /// No description provided for @recSignalMakers.
+  ///
+  /// In en, this message translates to:
+  /// **'Directors and creators'**
+  String get recSignalMakers;
+
+  /// No description provided for @recSignalMakersDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'People behind titles you watched.'**
+  String get recSignalMakersDesc;
+
+  /// No description provided for @recSignalCast.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast'**
+  String get recSignalCast;
+
+  /// No description provided for @recSignalCastDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Actors you keep watching.'**
+  String get recSignalCastDesc;
+
+  /// No description provided for @recSignalEra.
+  ///
+  /// In en, this message translates to:
+  /// **'Era'**
+  String get recSignalEra;
+
+  /// No description provided for @recSignalEraDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Release years like the ones you watch.'**
+  String get recSignalEraDesc;
+
+  /// No description provided for @recSignalRating.
+  ///
+  /// In en, this message translates to:
+  /// **'Rating'**
+  String get recSignalRating;
+
+  /// No description provided for @recSignalRatingDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Ratings compared with what you usually pick.'**
+  String get recSignalRatingDesc;
+
+  /// No description provided for @recFamiliarity.
+  ///
+  /// In en, this message translates to:
+  /// **'Familiarity'**
+  String get recFamiliarity;
+
+  /// No description provided for @recFamiliarityDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Lesser-known titles or popular ones.'**
+  String get recFamiliarityDesc;
+
+  /// Signal weight step 0
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get recLevelOff;
+
+  /// No description provided for @recLevelLess.
+  ///
+  /// In en, this message translates to:
+  /// **'Less'**
+  String get recLevelLess;
+
+  /// No description provided for @recLevelStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get recLevelStandard;
+
+  /// No description provided for @recLevelMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get recLevelMore;
+
+  /// No description provided for @recLevelMost.
+  ///
+  /// In en, this message translates to:
+  /// **'Most'**
+  String get recLevelMost;
+
+  /// No description provided for @recFamiliarityLesser2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly lesser-known'**
+  String get recFamiliarityLesser2;
+
+  /// No description provided for @recFamiliarityLesser1.
+  ///
+  /// In en, this message translates to:
+  /// **'More lesser-known'**
+  String get recFamiliarityLesser1;
+
+  /// No description provided for @recFamiliarityPopular1.
+  ///
+  /// In en, this message translates to:
+  /// **'More popular'**
+  String get recFamiliarityPopular1;
+
+  /// No description provided for @recFamiliarityPopular2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly popular'**
+  String get recFamiliarityPopular2;
+
+  /// No description provided for @recPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get recPreview;
+
+  /// No description provided for @recPreviewHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-ranks the titles Home already found. After you apply, Home may find others too.'**
+  String get recPreviewHint;
+
+  /// No description provided for @recPreviewEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No picks yet. Watch or favorite something first.'**
+  String get recPreviewEmpty;
+
+  /// No description provided for @recPreviewCold.
+  ///
+  /// In en, this message translates to:
+  /// **'No cached preview yet. Refresh to load candidates from your catalog.'**
+  String get recPreviewCold;
+
+  /// No description provided for @recPreviewRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh preview'**
+  String get recPreviewRefresh;
+
+  /// No description provided for @recApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get recApply;
+
+  /// No description provided for @recRestoreDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get recRestoreDefaults;
+
+  /// No description provided for @recNoticeSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. Home now uses these settings.'**
+  String get recNoticeSaved;
+
+  /// No description provided for @recNoticeRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Defaults are staged. Apply to save them.'**
+  String get recNoticeRestored;
+
+  /// No description provided for @recNoticeConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'These settings changed elsewhere. Check them and apply again.'**
+  String get recNoticeConflict;
+
+  /// No description provided for @recNoticeNewer.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer version of the app saved these settings. They can\'t be changed here.'**
+  String get recNoticeNewer;
+
+  /// No description provided for @recNoticeNoContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one of themes, genres, directors or cast on.'**
+  String get recNoticeNoContent;
+
+  /// No description provided for @recNoticeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'These settings can\'t be saved.'**
+  String get recNoticeInvalid;
+
+  /// No description provided for @recNoticeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save. Try again.'**
+  String get recNoticeError;
+
+  /// No description provided for @recRecency.
+  ///
+  /// In en, this message translates to:
+  /// **'Watching recency'**
+  String get recRecency;
+
+  /// No description provided for @recRecencyDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Favor long-term favorites or what you watched lately.'**
+  String get recRecencyDesc;
+
+  /// No description provided for @recRecencyLongTerm2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly long-term'**
+  String get recRecencyLongTerm2;
+
+  /// No description provided for @recRecencyLongTerm1.
+  ///
+  /// In en, this message translates to:
+  /// **'More long-term'**
+  String get recRecencyLongTerm1;
+
+  /// No description provided for @recRecencyRecent1.
+  ///
+  /// In en, this message translates to:
+  /// **'More recent'**
+  String get recRecencyRecent1;
+
+  /// No description provided for @recRecencyRecent2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mostly recent'**
+  String get recRecencyRecent2;
+
+  /// No description provided for @recIntoMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'Series shaping movie picks'**
+  String get recIntoMovies;
+
+  /// No description provided for @recIntoMoviesDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'How much series you watch influence movie picks.'**
+  String get recIntoMoviesDesc;
+
+  /// No description provided for @recIntoShows.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies shaping series picks'**
+  String get recIntoShows;
+
+  /// No description provided for @recIntoShowsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'How much movies you watch influence series picks.'**
+  String get recIntoShowsDesc;
+
+  /// No description provided for @recHistoryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'History choices'**
+  String get recHistoryTitle;
+
+  /// No description provided for @recHistorySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin favorites to emphasize them, or ignore titles watched for someone else.'**
+  String get recHistorySubtitle;
+
+  /// No description provided for @recHistoryManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage history'**
+  String get recHistoryManage;
+
+  /// No description provided for @recHistorySearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search your library…'**
+  String get recHistorySearchHint;
+
+  /// No description provided for @recHistoryFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get recHistoryFilterAll;
+
+  /// No description provided for @recHistoryFilterPinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get recHistoryFilterPinned;
+
+  /// No description provided for @recHistoryFilterIgnored.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignored'**
+  String get recHistoryFilterIgnored;
+
+  /// No description provided for @recHistoryActionNormal.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get recHistoryActionNormal;
+
+  /// No description provided for @recHistoryActionPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin'**
+  String get recHistoryActionPin;
+
+  /// No description provided for @recHistoryActionIgnore.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore'**
+  String get recHistoryActionIgnore;
+
+  /// No description provided for @recHistoryCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'{moviePins}/{maxPins} movies pinned · {showPins}/{maxPins} series pinned · {ignored} ignored'**
+  String recHistoryCounts(
+    int moviePins,
+    int showPins,
+    int maxPins,
+    int ignored,
+  );
+
+  /// No description provided for @recHistoryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in your library yet.'**
+  String get recHistoryEmpty;
+
+  /// No description provided for @recHistoryNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No titles match these filters.'**
+  String get recHistoryNoMatches;
+
+  /// No description provided for @recHistoryOriginFavorite.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite'**
+  String get recHistoryOriginFavorite;
+
+  /// No description provided for @recHistoryOriginWatched.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched'**
+  String get recHistoryOriginWatched;
+
+  /// No description provided for @recHistoryOriginEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched episodes'**
+  String get recHistoryOriginEpisodes;
+
+  /// No description provided for @recHistoryOriginProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'In progress'**
+  String get recHistoryOriginProgress;
+
+  /// No description provided for @recHistoryOriginStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in library'**
+  String get recHistoryOriginStale;
+
+  /// No description provided for @recHistoryHiddenBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get recHistoryHiddenBadge;
+
+  /// No description provided for @recHistoryHiddenNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles hidden via Not interested stay out of picks even if pinned.'**
+  String get recHistoryHiddenNote;
+
+  /// No description provided for @recHistoryLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get recHistoryLoadMore;
+
+  /// No description provided for @recSeenPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Seen picks'**
+  String get recSeenPicks;
+
+  /// No description provided for @recSeenPicksDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Top picks you see for days without opening move down. Ones you keep opening move up. Phoenix remembers both on this device for up to 14 days.'**
+  String get recSeenPicksDesc;
+
+  /// No description provided for @recSeenPicksForget.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget seen picks'**
+  String get recSeenPicksForget;
+
+  /// No description provided for @recSeenPicksForgotten.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgotten. Home now ranks your picks without them.'**
+  String get recSeenPicksForgotten;
+
+  /// No description provided for @recSeenPicksFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t forget them. Try again.'**
+  String get recSeenPicksFailed;
+
+  /// No description provided for @recRestoreConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore default recommendations?'**
+  String get recRestoreConfirmTitle;
+
+  /// No description provided for @recRestoreConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This stages defaults and clears {weightOverrides} weight overrides, {pins} pinned titles and {ignores} ignored titles. Apply to save.'**
+  String recRestoreConfirmBody(int weightOverrides, int pins, int ignores);
+
+  /// No description provided for @recDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard unsaved changes?'**
+  String get recDiscardTitle;
+
+  /// No description provided for @recDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You have unsaved recommendation settings. Leave without applying?'**
+  String get recDiscardBody;
+
+  /// No description provided for @recDiscardAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get recDiscardAction;
+
+  /// No description provided for @recKeepEditing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get recKeepEditing;
+
+  /// No description provided for @recPreviewMovedUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up {places}'**
+  String recPreviewMovedUp(int places);
+
+  /// No description provided for @recPreviewMovedDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Down {places}'**
+  String recPreviewMovedDown(int places);
+
+  /// No description provided for @recPreviewNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get recPreviewNew;
+
+  /// No description provided for @recPreviewCoverage.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {profiled} of {eligible} library titles.'**
+  String recPreviewCoverage(int profiled, int eligible);
+
+  /// No description provided for @recPreviewCoveragePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {profiled} of {eligible} library titles so far. Phoenix is looking up the rest.'**
+  String recPreviewCoveragePending(int profiled, int eligible, int pending);
+
+  /// No description provided for @recNoticeTooManyPinsMovies.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {maxPins} movies can be pinned.'**
+  String recNoticeTooManyPinsMovies(int maxPins);
+
+  /// No description provided for @recNoticeTooManyPinsShows.
+  ///
+  /// In en, this message translates to:
+  /// **'At most {maxPins} series can be pinned.'**
+  String recNoticeTooManyPinsShows(int maxPins);
+
+  /// No description provided for @recNoticeTooManyChoices.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many pinned or ignored titles.'**
+  String get recNoticeTooManyChoices;
+
+  /// No description provided for @recWhyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Why this pick'**
+  String get recWhyTitle;
+
+  /// No description provided for @upcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get upcoming;
+
+  /// On a movie's page: not released yet, with its release date.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming · {date}'**
+  String upcomingOn(String date);
 }
 
 class _AppLocalizationsDelegate

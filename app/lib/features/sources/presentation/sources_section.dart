@@ -12,29 +12,11 @@ import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
+import '../application/addons.dart';
+import 'metadata_source_panel.dart';
 
-/// An addon error as shown in Sources: a 404 means the address has no
-/// Stremio manifest (only here; elsewhere a 404 is just a 404).
-String addonErrorText(String reason) =>
-    reason.contains('404 Not Found') ? currentL10n.errorNoManifest : reason;
-
-enum _SourceKind {
-  stremio,
-  subtitle;
-
-  String label(AppLocalizations l) => switch (this) {
-        stremio => l.sourceKindStremio,
-        subtitle => l.sourceKindSubtitles,
-      };
-
-  String hint(AppLocalizations l) => switch (this) {
-        stremio => l.sourceKindStremioHint('https://addon.example/manifest.json', 'stremio://…'),
-        subtitle => 'https://subtitles-addon.example/manifest.json',
-      };
-}
-
-/// Settings → Sources & Addons: user-configured Stremio stream/subtitle/catalog
-/// addons and JSON config import/export. Applies live with zero restart.
+/// Settings → Sources & Addons: user-configured Stremio stream/subtitle
+/// addons, JSON config import/export and the metadata source. Applies live with zero restart.
 class SourcesSettingsSection extends ConsumerStatefulWidget {
   const SourcesSettingsSection({super.key});
 
@@ -44,20 +26,14 @@ class SourcesSettingsSection extends ConsumerStatefulWidget {
 
 class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection> {
   final _urlCtrl = TextEditingController();
-  final _catalogCtrl = TextEditingController();
-  bool _catalogSynced = false;
-  _SourceKind _kind = _SourceKind.stremio;
+  AddonKind _kind = AddonKind.stremio;
   bool _busy = false;
-  bool _catalogBusy = false;
   String? _notice;
   bool _noticeIsError = false;
-  String? _catalogNotice;
-  bool _catalogNoticeError = false;
 
   @override
   void dispose() {
     _urlCtrl.dispose();
-    _catalogCtrl.dispose();
     super.dispose();
   }
 
@@ -70,54 +46,20 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _addSource() async {
-    final l = context.l10n;
-    final raw = _urlCtrl.text.trim();
-    if (raw.isEmpty) {
-      _setNotice(l.enterProviderUrl, error: true);
-      return;
-    }
-    final notifier = ref.read(settingsProvider.notifier);
     setState(() {
       _busy = true;
       _notice = null;
-      _noticeIsError = false;
     });
-    try {
-      switch (_kind) {
-        case _SourceKind.stremio:
-          final info = await sources_api.inspectStremioAddon(url: raw);
-          final roles = <String>[];
-          if (info.hasStream) {
-            notifier.addStreamAddon(info.baseUrl);
-            roles.add(l.addonRoleStream);
-          }
-          if (info.hasSubtitles) {
-            notifier.addSubtitleAddon(info.baseUrl);
-            roles.add(l.addonRoleSubtitles);
-          }
-          if (info.hasCatalog && !info.hasStream && !info.hasSubtitles) {
-            notifier.setCustomCatalogAddon(info.baseUrl);
-            _catalogCtrl.text = info.baseUrl;
-            roles.add(l.addonRoleCatalog);
-          }
-          if (roles.isEmpty) {
-            // Fallback: manifest didn't declare standard resources; still add as stream addon.
-            notifier.addStreamAddon(info.baseUrl);
-            roles.add(l.addonRoleStream);
-          }
-          _urlCtrl.clear();
-          _setNotice(l.addedAddon(info.name, roles.join(', ')));
-        case _SourceKind.subtitle:
-          final norm = sources_api.normalizeCustomSourceUrl(kind: 'subtitle', url: raw);
-          notifier.addSubtitleAddon(norm);
-          _urlCtrl.clear();
-          _setNotice(l.addedSubtitleAddon);
-      }
-    } catch (e) {
-      _setNotice(reportError(_kind == _SourceKind.stremio ? 'sources.manifest' : 'sources.validate', e, describe: addonErrorText, notify: false), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final result = await addAddon(
+      ref.read(settingsProvider.notifier),
+      context.l10n,
+      kind: _kind,
+      address: _urlCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result.added) _urlCtrl.clear();
+    _setNotice(result.message, error: !result.added);
   }
 
   Future<void> _exportJson() async {
@@ -136,75 +78,13 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
       context: context,
       builder: (_) => const _ImportSourcesDialog(),
     );
-    if (summary != null && mounted) {
-      final updated = ref.read(settingsProvider);
-      _catalogCtrl.text = updated.customCatalogAddon ?? '';
-      _setNotice(summary);
-    }
-  }
-
-  Future<void> _saveCatalogAddon() async {
-    final raw = _catalogCtrl.text.trim();
-    final notifier = ref.read(settingsProvider.notifier);
-    if (raw.isEmpty) {
-      notifier.setCustomCatalogAddon(null);
-      setState(() {
-        _catalogNotice = context.l10n.catalogReset;
-        _catalogNoticeError = false;
-      });
-      return;
-    }
-    setState(() {
-      _catalogBusy = true;
-      _catalogNotice = null;
-      _catalogNoticeError = false;
-    });
-    try {
-      final info = await sources_api.inspectStremioAddon(url: raw);
-      if (!info.hasCatalog) {
-        if (!mounted) return;
-        setState(() {
-          _catalogNotice = context.l10n.notACatalogAddon;
-          _catalogNoticeError = true;
-        });
-        return;
-      }
-      _catalogCtrl.text = info.baseUrl;
-      notifier.setCustomCatalogAddon(info.baseUrl);
-      if (!mounted) return;
-      setState(() {
-        _catalogNotice = context.l10n.catalogSwitched(info.name);
-        _catalogNoticeError = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _catalogNotice = reportError(
-          'sources.manifest',
-          e,
-          describe: (reason) => context.l10n.catalogVerifyFailed(addonErrorText(reason)),
-          notify: false,
-        );
-        _catalogNoticeError = true;
-      });
-    } finally {
-      if (mounted) setState(() => _catalogBusy = false);
-    }
+    if (summary != null && mounted) _setNotice(summary);
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    if (!_catalogSynced) {
-      _catalogSynced = true;
-      _catalogCtrl.text = settings.customCatalogAddon ?? '';
-    }
-    // Changed elsewhere (the TV's phone setup page): show it, or saving this
-    // field would put the old catalog back.
-    ref.listen(settingsProvider.select((s) => s.customCatalogAddon), (_, next) {
-      if (!_catalogBusy) _catalogCtrl.text = next ?? '';
-    });
 
     final installed = <_InstalledSource>[
       for (final u in settings.streamAddons)
@@ -300,10 +180,10 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 520;
-                  final kindPicker = PhoenixMenuButton<_SourceKind>(
+                  final kindPicker = PhoenixMenuButton<AddonKind>(
                     selected: _kind,
                     onSelected: (v) => setState(() => _kind = v),
-                    items: [for (final k in _SourceKind.values) PhoenixMenuItem(value: k, label: k.label(context.l10n))],
+                    items: [for (final k in AddonKind.values) PhoenixMenuItem(value: k, label: k.label(context.l10n))],
                     child: Container(
                       height: PhoenixMetrics.controlHeight,
                       padding: const EdgeInsets.only(left: 12, right: 8),
@@ -416,78 +296,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
           ),
         ),
         const SizedBox(height: 12),
-        Container(
-          decoration: phoenixPanelDecoration(),
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.l10n.catalogAddonTitle,
-                style: TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.body,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                context.l10n.catalogAddonHint,
-                style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: PhoenixTextField(
-                      controller: _catalogCtrl,
-                      hintText: context.l10n.catalogAddonPlaceholder('https://v3-cinemeta.strem.io'),
-                      onSubmitted: (_) => unawaited(_saveCatalogAddon()),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _catalogBusy ? null : _saveCatalogAddon,
-                    style: phoenixOutlinedButtonStyle(),
-                    child: _catalogBusy
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: PhoenixColors.textPrimary,
-                            ),
-                          )
-                        : Text(context.l10n.save),
-                  ),
-                  if (settings.customCatalogAddon != null) ...[
-                    const SizedBox(width: 6),
-                    TextButton(
-                      onPressed: _catalogBusy
-                          ? null
-                          : () {
-                              _catalogCtrl.clear();
-                              unawaited(_saveCatalogAddon());
-                            },
-                      style: phoenixTextButtonStyle(),
-                      child: Text(context.l10n.reset),
-                    ),
-                  ],
-                ],
-              ),
-              if (_catalogNotice != null) ...[
-                const SizedBox(height: 8),
-                if (_catalogNoticeError)
-                  PhoenixErrorText(_catalogNotice!)
-                else
-                  Text(
-                    _catalogNotice!,
-                    style: const TextStyle(color: PhoenixColors.healthyGreen, fontSize: PhoenixType.small),
-                  ),
-              ],
-            ],
-          ),
-        ),
+        const MetadataSourcePanel(),
       ],
     );
   }

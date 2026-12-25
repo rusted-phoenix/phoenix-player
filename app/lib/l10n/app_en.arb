@@ -35,7 +35,7 @@
   "pickThemeMindBending": "Mind-bending stories",
   "pickThemeRevenge": "Revenge",
   "pickThemeAlienInvasion": "Alien invasions",
-  "pickThemePoliticalConspiracy": "Political conspiracies",
+  "pickThemePoliticalConspiracy": "Corruption and conspiracies",
   "pickThemeMedievalWarfare": "Medieval warfare",
   "pickThemeSimulatedReality": "Simulated reality",
   "pickThemeSpaceExploration": "Space exploration",
@@ -48,16 +48,16 @@
   "pickThemeZombie": "Zombies",
   "pickThemeWerewolf": "Werewolves",
   "pickThemeGhost": "Ghosts",
-  "pickThemePossession": "Possession",
+  "pickThemePossession": "Demons",
   "pickThemeWitch": "Witchcraft",
   "pickThemeSlasher": "Slasher horror",
   "pickThemeSerialKiller": "Serial killers",
   "pickThemeTimeTravel": "Time travel",
-  "pickThemeHeist": "Heists",
+  "pickThemeHeist": "Heists and thieves",
   "pickThemeSpace": "Outer space",
   "pickThemeAliens": "Aliens",
   "pickThemeRobotsAi": "Robots and AI",
-  "pickThemeCyberpunk": "Cyberpunk",
+  "pickThemeCyberpunk": "Hackers and cyberpunk",
   "pickThemeDystopia": "Dystopias",
   "pickThemePostApocalyptic": "Post-apocalyptic stories",
   "pickThemeSuperhero": "Superheroes",
@@ -71,14 +71,55 @@
   "pickThemeShark": "Sharks",
   "pickThemePirate": "Pirates",
   "pickThemeDisaster": "Disasters",
-  "pickThemeBoxing": "Boxing",
+  "pickThemeBoxing": "Boxing and wrestling",
   "pickThemeFoundFootage": "Found footage",
   "pickThemeCannibal": "Cannibalism",
   "pickThemeParallelWorlds": "Parallel worlds",
   "pickThemeDreams": "Dreams",
-  "pickThemeComingOfAge": "Coming of age",
+  "pickThemeComingOfAge": "Growing up",
   "pickThemeSurvival": "Survival",
   "pickThemePsychic": "Psychic powers",
+  "pickThemeMagic": "Magic",
+  "pickThemeFrontier": "The Wild West",
+  "pickThemeEpicFantasy": "Epic fantasy",
+  "pickThemeAristocracy": "Period pieces",
+  "pickThemeNoir": "Film noir",
+  "pickThemeWw1": "World War I",
+  "pickThemeWw2": "World War II",
+  "pickThemeVietnamWar": "The Vietnam War",
+  "pickThemeCivilWar": "Civil war",
+  "pickThemeColdWar": "The Cold War",
+  "pickThemeMusic": "Music",
+  "pickThemeHitman": "Hitmen",
+  "pickThemeFairyTale": "Fairy tales",
+  "pickThemePoliceCorruption": "Corrupt cops",
+  "pickThemeExpedition": "Expeditions",
+  "pickThemeSports": "Sports and contests",
+  "pickThemeOccult": "The occult",
+  "pickThemeJournalism": "Journalism",
+  "pickThemeForensics": "Forensics",
+  "pickThemeChristmas": "Christmas",
+  "pickThemeFilmmaking": "Filmmaking",
+  "pickThemeAncientWorld": "The ancient world",
+  "pickThemeDeadlyGame": "Deadly games",
+  "pickThemeTimeLoop": "Time loops",
+  "pickThemeCircus": "Clowns and circuses",
+  "pickThemeConArtist": "Cons and frauds",
+  "pickThemeOutbreak": "Deadly outbreaks",
+  "pickThemeCooking": "Food and cooking",
+  "pickThemeColdCase": "Cold cases",
+  "pickThemeSamurai": "Samurai",
+  "pickThemeViking": "Vikings",
+  "pickThemeVigilante": "Vigilantes",
+  "pickThemeBodySwap": "Swapped lives",
+  "pickThemeMagician": "Magicians",
+  "pickThemeVideoGame": "Video games",
+  "pickThemeRacing": "Racing",
+  "pickThemeRoadTrip": "Road trips",
+  "pickThemeDance": "Dance",
+  "pickThemeTheatre": "Theater",
+  "pickThemeFashion": "Fashion",
+  "pickThemeCollege": "College life",
   "@reasonBasedOn": {
     "placeholders": {
       "first": {
@@ -119,6 +160,7 @@
       }
     }
   },
+  "filters": "Filters",
   "filterAll": "All",
   "@filterAll": {
     "description": "Filter option: no genre / every type"
@@ -131,6 +173,20 @@
   "sortPopular": "Popular",
   "sortNewest": "Newest",
   "sortFeatured": "Featured",
+  "sortTopRated": "Top rated",
+  "sortOldest": "Oldest",
+  "@sortOldest": {"description": "Browse sort (TMDB): oldest releases first."},
+  "filterAllYears": "All years",
+  "sortStudio": "Studio",
+  "@sortStudio": { "description": "Browse filter menu: which studio or TV network (TMDB mode)." },
+  "filterAllStudios": "All studios",
+  "browseDecade": "{decade}s",
+  "@browseDecade": {
+    "description": "A decade in the browse year menu, e.g. 1980s.",
+    "placeholders": {
+      "decade": {"type": "String", "example": "1980"}
+    }
+  },
   "sortYear": "Year",
   "genreAction": "Action",
   "@genreAction": {
@@ -208,6 +264,38 @@
   "@genreWestern": {
     "description": "Catalog genre name"
   },
+  "genreMusic": "Music",
+  "@genreMusic": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreTvMovie": "TV Movie",
+  "@genreTvMovie": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreKids": "Kids",
+  "@genreKids": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreNews": "News",
+  "@genreNews": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genrePolitics": "Politics",
+  "@genrePolitics": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreReality": "Reality",
+  "@genreReality": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreSoap": "Soap",
+  "@genreSoap": {
+    "description": "Genre name (TMDB genre)."
+  },
+  "genreTalk": "Talk",
+  "@genreTalk": {
+    "description": "Genre name (TMDB genre)."
+  },
   "couldNotLoadTitle": "Could not load {title}: {error}",
   "@couldNotLoadTitle": {
     "placeholders": {
@@ -269,6 +357,8 @@
     }
   },
   "sortLibrary": "Sort library",
+  "libraryType": "Type",
+  "@libraryType": {"description": "TV filters of Favorites and Watched: all titles, movies or series."},
   "sortValue": "Sort: {value}",
   "@sortValue": {
     "placeholders": {
@@ -343,6 +433,11 @@
   "noExternalPlayers": "No external players (VLC / mpv) detected",
   "loadErrorTitle": "Couldn't load this",
   "loadErrorMessage": "Check your internet connection and try again.",
+  "metadataSourceDownTitle": "Metadata source is not responding",
+  "metadataSourceDownCinemeta": "Cinemeta isn't answering, so there are no titles to show. Check your internet connection and try again, or choose another metadata source.",
+  "metadataSourceDownTmdb": "Neither TMDB nor Cinemeta is answering, so there are no titles to show. Check your internet connection and try again.",
+  "metadataSourceDownUseTmdb": "Use TMDB",
+  "metadataSourceDownSettings": "Metadata source settings",
   "castKindDlna": "DLNA / Smart TV",
   "castToTv": "Cast to TV",
   "rescanNetwork": "Rescan network",
@@ -428,6 +523,10 @@
   "copyMagnet": "Copy magnet link",
   "similarTitles": "Similar titles",
   "moreLikeThis": "More like this",
+  "movieCollection": "Collection",
+  "@movieCollection": {"description": "Movie page section with the other films of its series (TMDB), above its name."},
+  "movieCollectionTitle": "{name} collection",
+  "@movieCollectionTitle": {"description": "Phone/TV movie page row of the other films of its series, e.g. Dune collection.", "placeholders": {"name": {"type": "String"}}},
   "resumeEpisodeAt": "Resume {code} ({time})",
   "@resumeEpisodeAt": {
     "placeholders": {
@@ -518,6 +617,13 @@
   "homeTrendingSeries": "Trending series",
   "homeKickerForYou": "For you",
   "homeTopPicks": "Top picks for you",
+  "homeLearningLibrary": "Learning your library: {known} of {total}",
+  "@homeLearningLibrary": {
+    "placeholders": {
+      "known": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
   "homeKickerJustReleased": "Just released",
   "homeNewReleases": "New releases",
   "becauseYouWatched": "Because you watched {title}",
@@ -549,8 +655,25 @@
   "homeSeriesForYou": "Series picked for you",
   "homeKickerAllTimeGreats": "All-time greats",
   "homeTopRated": "Top rated on IMDb",
+  "homeTopRatedTmdb": "Top rated",
+  "@homeTopRatedTmdb": {
+    "description": "Home row of well-voted titles when ratings come from TMDB (no source named)."
+  },
   "homeKickerRediscover": "From your favorites",
   "homeRediscover": "Rediscover",
+  "homeKickerNewEpisodes": "From the shows you follow",
+  "homeNewEpisodes": "New episodes",
+  "@homeNewEpisodes": {"description": "Home row: the next episode to watch of followed shows once a new one is out."},
+  "homeNewEpisodesMore": "+{count} more",
+  "@homeNewEpisodesMore": {"description": "On a New episodes card after the episode code: how many more unwatched episodes are out.", "placeholders": {"count": {"type": "int"}}},
+  "homeNewEpisodesSeasonOut": "Season {season} out now",
+  "@homeNewEpisodesSeasonOut": {"description": "On a New episodes card for a favorite series not started yet: a new season premiered.", "placeholders": {"season": {"type": "int"}}},
+  "showNextEpisode": "Next episode: {date}",
+  "@showNextEpisode": {"description": "Series page: when the next scheduled episode airs.", "placeholders": {"date": {"type": "String"}}},
+  "hideNewEpisodes": "Hide new episodes",
+  "showNewEpisodes": "Show new episodes",
+  "homeHiddenGems": "Hidden gems",
+  "homeKickerHiddenGems": "Well rated, little known",
   "homeRediscoverSaved": "Saved {date}",
   "@homeRediscoverSaved": {
     "description": "Under a Rediscover card: when the title was added to favorites (month and year).",
@@ -847,24 +970,6 @@
   "importSourcesHint": "Paste either a raw JSON configuration or an https:// URL pointing to a data-only sources JSON bundle.",
   "cancel": "Cancel",
   "import": "Import",
-  "catalogReset": "Reset to default Cinemeta catalog.",
-  "notACatalogAddon": "Not a Stremio catalog addon (no catalog resource in /manifest.json).",
-  "catalogSwitched": "Catalog switched to \"{name}\".",
-  "@catalogSwitched": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "catalogVerifyFailed": "Could not verify Stremio catalog manifest ({error}).",
-  "@catalogVerifyFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "badgeStremioStream": "Stremio stream",
   "streamAddonsActive": "{count, plural, =1{1 stream addon active} other{{count} stream addons active}}",
   "@streamAddonsActive": {
@@ -875,21 +980,32 @@
     }
   },
   "noStreamAddons": "No stream addons yet. Add an addon URL or import a JSON config below.",
+  "tvAddAddon": "Add an addon",
+  "tvNoAddons": "No stream addons yet.",
+  "tvRemoveAddonTitle": "Remove this addon?",
+  "tvOwnTokenTitle": "Your TMDB token",
   "streamAddons": "Stream addons",
   "noBuiltInSourcesNotice": "Phoenix Player comes with no stream sources. Add Stremio addons you trust; requests go straight from your device. Only stream content you have the rights to.",
   "add": "Add",
   "importJsonUrl": "Import JSON / URL",
   "exportConfig": "Export config",
-  "catalogAddonTitle": "Metadata catalog addon (optional)",
-  "catalogAddonHint": "Where titles, posters and descriptions come from. Leave empty to use the default (Cinemeta), or enter the URL of another Stremio catalog addon.",
-  "catalogAddonPlaceholder": "Default: {url}",
-  "@catalogAddonPlaceholder": {
-    "placeholders": {
-      "url": {
-        "type": "String"
-      }
-    }
-  },
+  "metadataSourceTitle": "Metadata source",
+  "metadataSourceHint": "Where titles, posters, ratings and recommendations come from. If TMDB refuses a token, Cinemeta is used instead.",
+  "metadataSourceTmdb": "TMDB",
+  "metadataSourceTmdbOwn": "TMDB with your token",
+  "metadataSourceCinemeta": "Cinemeta",
+  "metadataSourceTmdbMissing": "This build has no TMDB token, so Cinemeta is used.",
+  "metadataSourceRejected": "TMDB refused the token, so Cinemeta is used for now.",
+  "tmdbOwnTokenHint": "Your TMDB API Read Access Token (themoviedb.org → Settings → API). It is kept in your system's secure storage.",
+  "tmdbOwnTokenPlaceholder": "API Read Access Token",
+  "tmdbOwnTokenSaved": "A token is saved.",
+  "tmdbOwnTokenMissing": "No token saved yet, so Cinemeta is used.",
+  "tmdbOwnTokenAccepted": "TMDB accepted the token.",
+  "tmdbOwnTokenRejected": "TMDB rejected this token. Copy the API Read Access Token, not the shorter API key.",
+  "tmdbOwnTokenUnchecked": "Saved. TMDB could not be reached to check it.",
+  "tmdbOwnTokenEmpty": "Paste your API Read Access Token first.",
+  "tmdbOwnTokenRemove": "Remove token",
+  "catalogAddonNotUsed": "This is a catalog addon. The catalog is now chosen under Metadata source, so it was not added.",
   "save": "Save",
   "reset": "Reset",
   "removeSource": "Remove source",
@@ -992,14 +1108,37 @@
       }
     }
   },
-  "syncNotFound": "{count} not found on Trakt",
+  "syncNotFound": "Not found on Trakt, but still in your library: {titles}.",
   "@syncNotFound": {
     "placeholders": {
+      "titles": {
+        "type": "String"
+      }
+    }
+  },
+  "syncNotFoundEpisodes": "{title} ({count, plural, =1{1 episode} other{{count} episodes}})",
+  "@syncNotFoundEpisodes": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
       "count": {
         "type": "int"
       }
     }
   },
+  "syncNotFoundMore": "{titles} and {count} more",
+  "@syncNotFoundMore": {
+    "placeholders": {
+      "titles": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncNotFoundNumbering": "Trakt may number these episodes differently.",
   "syncAlreadyInSync": "Already in sync",
   "syncSummary": "Synced: {parts}",
   "@syncSummary": {
@@ -1064,14 +1203,6 @@
       }
     }
   },
-  "copiedRedirectUri": "Copied redirect URI: {uri}",
-  "@copiedRedirectUri": {
-    "placeholders": {
-      "uri": {
-        "type": "String"
-      }
-    }
-  },
   "statusChecking": "Checking…",
   "statusUnavailable": "Unavailable",
   "connectedAs": "Connected as {name}",
@@ -1090,19 +1221,24 @@
   "disconnect": "Disconnect",
   "connectTrakt": "Connect Trakt",
   "editClientId": "Edit Client ID",
-  "traktSetupHint": "Trakt needs a free app of your own: create one on Trakt, set its redirect URI to {uri}, then paste its Client ID below. No Client Secret is needed. Saved securely in {store}.",
-  "@traktSetupHint": {
+  "traktGuideIntro": "Trakt needs a free app of your own. You make it once and use it on all your devices.",
+  "traktGuideAccount": "Open Trakt, sign in at the top right and choose “Connect GitHub”. No GitHub account? Create a free one first.",
+  "traktGuideOpen": "Open Trakt",
+  "traktGuideCreate": "Choose “Create app”. Any name works.",
+  "traktGuideRedirects": "Paste both lines into “Redirect URIs” and create the app.",
+  "traktGuideCopy": "Copy both lines",
+  "traktGuideCopied": "Copied",
+  "traktGuideClientId": "Copy the app's Client ID and paste it here",
+  "traktGuideReuse": "Already have one from another device? Use the same Client ID, and check that both lines are in the app's Redirect URIs.",
+  "traktGuideUnused": "Trakt deletes apps nobody uses for 30 days. If that happens, make a new one here.",
+  "traktConnectHelp": "Does Trakt show an error? Cancel, choose “{edit}” and go through the steps again.",
+  "@traktConnectHelp": {
     "placeholders": {
-      "uri": {
-        "type": "String"
-      },
-      "store": {
+      "edit": {
         "type": "String"
       }
     }
   },
-  "createTraktApp": "Create Trakt app",
-  "copyRedirectUri": "Copy redirect URI",
   "clientId": "Client ID",
   "saveAndConnect": "Save & connect",
   "saveClientId": "Save Client ID",
@@ -1929,11 +2065,48 @@
   "updateReadyRestartHint": "Phoenix Player closes, installs it and opens again. Running downloads continue afterwards.",
   "restartToUpdate": "Restart to update",
   "installUpdate": "Install",
+  "tvUpdateTo": "Update to {version}",
+  "@tvUpdateTo": {
+    "description": "TV Home button that starts the update",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "tvUpdateDownloading": "Downloading {percent}%",
+  "@tvUpdateDownloading": {
+    "description": "TV Home button while the update downloads",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "updateFailedNetwork": "Couldn't download the update. Check your connection and try again.",
   "updateFailedVerification": "The update didn't pass the safety check, so it wasn't installed.",
   "updateFailedStorage": "Couldn't save the update. Free up some space and try again.",
   "updateFailedNotAvailable": "There's no update for this device.",
   "updateInstallFailed": "The update wasn't installed.",
+  "whatsNew": "What's new",
+  "updateWindowTitle": "Phoenix Player {version}",
+  "@updateWindowTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateYouHave": "You have version {version}.",
+  "@updateYouHave": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRestartsWhenDone": "Phoenix restarts by itself when it's done.",
+  "updateFailedMoveApp": "Phoenix can't update itself from where it is. Move it to the Applications folder, open it there and try again.",
   "updateAvailableSnack": "Phoenix Player {version} is available.",
   "@updateAvailableSnack": {
     "placeholders": {
@@ -1974,20 +2147,6 @@
     }
   },
   "clearCacheConfirmBodyUnknown": "Deletes all downloaded video. Resume positions, favorites and history are kept.",
-  "personalRecommendations": "Personal recommendations",
-  "personalRecommendationsSubtitle": "Top Picks learns from your library and remembers which picks you see or open on this device for up to 14 days.",
-  "resetRecommendations": "Reset recommendations",
-  "resetRecommendationsConfirmTitle": "Reset recommendations?",
-  "resetRecommendationsConfirmBody": "Forget recent card views and opens and rebuild Top Picks from your library? Hidden titles stay hidden.",
-  "recommendationsResetDone": "Top picks are being worked out again.",
-  "resetRecommendationsFailed": "Failed to reset recommendations: {error}",
-  "@resetRecommendationsFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
   "settingsDescPlayback": "Picture quality, fullscreen and how video and sound play.",
   "@settingsDescPlayback": {
     "description": "One-line description under the Settings > Playback heading"
@@ -2012,7 +2171,7 @@
   "@settingsDescNetwork": {
     "description": "One-line description under the Settings > Network heading"
   },
-  "settingsDescStorage": "Where videos are kept, the torrent cache and your recommendations history.",
+  "settingsDescStorage": "Where videos are kept and the torrent cache.",
   "@settingsDescStorage": {
     "description": "One-line description under the Settings > Storage & cache heading"
   },
@@ -2047,6 +2206,11 @@
   "aboutCreditInterface": "Interface",
   "aboutCreditSubtitles": "Subtitles",
   "aboutCreditSync": "Watch history sync",
+  "aboutCreditMetadata": "Titles, posters and ratings",
+  "aboutTmdbNotice": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+  "@aboutTmdbNotice": {
+    "description": "TMDB's required attribution notice. Keep it in English in every language."
+  },
   "aboutLicense": "Free and open source under the GNU General Public License v3.",
   "aboutCopyright": "© {year} Phoenix Player contributors",
   "@aboutCopyright": {
@@ -2258,7 +2422,7 @@
     "description": "TV on-screen keyboard: hint for the key that opens the television's own keyboard."
   },
   "phoneSetupTitle": "Set up from your phone",
-  "phoneSetupSubtitle": "Add sources and set up Trakt and OpenSubtitles with your phone's keyboard",
+  "phoneSetupSubtitle": "Add sources and set up TMDB, Trakt and OpenSubtitles with your phone's keyboard",
   "phoneSetupScan": "Scan this code with your phone's camera. The phone must be on the same Wi-Fi as this TV.",
   "phoneSetupOrOpen": "Or open this address in the phone's browser:",
   "phoneSetupStarting": "Opening the setup page…",
@@ -2270,23 +2434,45 @@
       }
     }
   },
-  "phoneSetupExpired": "The setup page closed after 30 minutes.",
+  "phoneSetupExpired": "The setup page closed after 30 minutes without use.",
   "phoneSetupRestart": "Show a new code",
   "phoneSetupNotSetUp": "Not set up",
   "phoneSetupClientIdSaved": "Client ID saved, not signed in yet",
   "phoneSetupApiKeyReady": "Ready, not signed in",
+  "phonePageConnected": "Connected to the TV",
+  "phonePageClosed": "The setup screen on the TV is closed. Open it again and scan the new code.",
+  "phonePageUnreachable": "The TV didn't answer. Is its setup screen still open?",
+  "phonePageReload": "Reload this page to see changes.",
+  "phonePageOptional": "Optional",
+  "phonePageTmdbBuiltIn": "Using the built-in token",
+  "phonePageTmdbOwn": "Using your token",
+  "phonePageTmdbCinemeta": "Not in use: titles come from Cinemeta",
+  "phonePageTmdbHelp": "1. Sign in at TMDB and copy your API Read Access Token (the long one).",
+  "phonePageTmdbPaste": "2. Paste it here",
+  "phonePageTmdbOpen": "Open TMDB's API page",
+  "phonePageTmdbSave": "Check and use it",
+  "phonePageTraktStarting": "Asking Trakt for a code…",
+  "phonePageTraktWaiting": "Waiting for your approval",
+  "phonePageTraktDone": "All set. The TV is adding your history.",
+  "phonePageTraktConnectedHelp": "The TV keeps your history and favorites in step with Trakt. To disconnect, open Settings → Accounts on the TV.",
+  "phoneSetupConnected": "Phone connected",
+  "phoneSetupContinue": "Continue on the phone. Changes show up here right away.",
+  "phoneSetupShowCode": "Show the QR code",
+  "phoneSetupCodeFilled": "Already filled in on the phone",
+  "tvOwnTokenType": "Type or remove the token here",
+  "phonePageTraktRefused": "Trakt doesn't know this Client ID. Copy it again from your app on Trakt.",
+  "phonePageAddonFailed": "The TV can't open that address. Paste the addon's full address, starting with https://.",
+  "phonePageOffline": "The TV can't connect. Check its internet connection and try again.",
   "phonePageIntro": "Type here instead of with the TV remote. What you save goes straight to the TV.",
-  "phonePageTraktClientIdHelp": "Trakt needs a free app of your own: on developer.trakt.tv open My Apps → New app (any Redirect URI is fine), save it, then paste its Client ID here. No Client Secret is needed.",
-  "phonePageTraktSignInHelp": "Open Trakt's activation page, sign in, enter this code and allow Phoenix Player.",
-  "phonePageTraktOpen": "Open Trakt",
+  "phonePageTraktSignInHelp": "The code is filled in for you. If Trakt asks for it:",
+  "phonePageTraktOpen": "Allow on Trakt",
   "phonePageTraktChangeClientId": "Use a different Client ID",
   "phonePageOsHelp": "Optional: subtitles work without it. With a free API key from opensubtitles.com/consumers (and your account to download more each day), subtitles come from OpenSubtitles.com directly.",
   "phonePageApiKey": "API key",
   "phonePageSaved": "Saved on the TV.",
   "phonePageFillIn": "Fill in the field first.",
   "phonePageFooter": "This page works only while the setup screen is open on the TV.",
-  "phonePageTraktYourCode": "Your code",
-  "phonePageTraktAfter": "The TV then signs in by itself; reload this page to see it. The code works for a few minutes; after that, reloading shows a new one.",
+  "phonePageTraktAfter": "The TV then connects by itself.",
   "phoneSetupTraktCode": "Enter {code} at {url}",
   "@phoneSetupTraktCode": {
     "placeholders": {
@@ -2303,11 +2489,10 @@
   "tvOsSignOutTitle": "Sign out of OpenSubtitles.com?",
   "tvOsSignOutBody": "Subtitles keep working without an account, with fewer downloads a day.",
   "tvTraktSyncing": "Syncing with Trakt…",
-  "phonePageAddAddonHelp": "Paste an addon's address (its manifest URL). It is added where its manifest says: streams, subtitles or catalog.",
+  "phonePageAddAddonHelp": "Paste an addon's address (its manifest URL). It is added where its manifest says: streams or subtitles.",
   "phonePageAddonAddress": "Addon address",
   "phonePageImportLabel": "JSON or bundle address",
   "phonePageInstalled": "Installed",
-  "phonePageCatalogDefault": "Built-in catalog",
   "phonePageNoStream": "No stream addon yet: nothing plays until you add one.",
   "phonePageRemove": "Remove",
   "phoneSetupSourcesCount": "{count, plural, =0{No stream addon} =1{1 stream addon} other{{count} stream addons}}",
@@ -2467,5 +2652,174 @@
   "osdSubtitleSyncNotEnoughSpeech": "Too little dialogue here to sync. Try again during a conversation",
   "osdSubtitleSyncNeedsDownload": "Let a few more minutes download around this point, then try again",
   "osdSubtitleSyncFailed": "Couldn't sync the subtitles",
-  "osdSubtitleSyncUndone": "Subtitle timing restored"
+  "osdSubtitleSyncUndone": "Subtitle timing restored",
+  "settingsRecommendations": "Recommendations",
+  "@settingsRecommendations": {
+    "description": "Settings section title"
+  },
+  "settingsDescRecommendations": "What shapes your personal picks on Home.",
+  "@settingsDescRecommendations": {
+    "description": "One-line description under the Settings > Recommendations heading"
+  },
+  "recScopeShared": "All picks",
+  "@recScopeShared": {
+    "description": "Scope chip: weights shared by movie and series picks"
+  },
+  "recScopeMovies": "Movies",
+  "recScopeShows": "Series",
+  "recScopeFollowsShared": "Uses the settings for all picks.",
+  "recScopeOwn": "Own settings for this kind.",
+  "recFollowShared": "Use the settings for all picks",
+  "@recFollowShared": {
+    "description": "Button: drop the movie/series override"
+  },
+  "recSignalThemes": "Themes",
+  "recSignalThemesDesc": "Subjects like heists, vampires or space.",
+  "recSignalGenres": "Genres",
+  "recSignalGenresDesc": "The genres you watch most.",
+  "recSignalMakers": "Directors and creators",
+  "recSignalMakersDesc": "People behind titles you watched.",
+  "recSignalCast": "Cast",
+  "recSignalCastDesc": "Actors you keep watching.",
+  "recSignalEra": "Era",
+  "recSignalEraDesc": "Release years like the ones you watch.",
+  "recSignalRating": "Rating",
+  "recSignalRatingDesc": "Ratings compared with what you usually pick.",
+  "recFamiliarity": "Familiarity",
+  "recFamiliarityDesc": "Lesser-known titles or popular ones.",
+  "recLevelOff": "Off",
+  "@recLevelOff": {
+    "description": "Signal weight step 0"
+  },
+  "recLevelLess": "Less",
+  "recLevelStandard": "Standard",
+  "recLevelMore": "More",
+  "recLevelMost": "Most",
+  "recFamiliarityLesser2": "Mostly lesser-known",
+  "recFamiliarityLesser1": "More lesser-known",
+  "recFamiliarityPopular1": "More popular",
+  "recFamiliarityPopular2": "Mostly popular",
+  "recPreview": "Preview",
+  "recPreviewHint": "Re-ranks the titles Home already found. After you apply, Home may find others too.",
+  "recPreviewEmpty": "No picks yet. Watch or favorite something first.",
+  "recPreviewCold": "No cached preview yet. Refresh to load candidates from your catalog.",
+  "recPreviewRefresh": "Refresh preview",
+  "recApply": "Apply",
+  "recRestoreDefaults": "Restore defaults",
+  "recNoticeSaved": "Saved. Home now uses these settings.",
+  "recNoticeRestored": "Defaults are staged. Apply to save them.",
+  "recNoticeConflict": "These settings changed elsewhere. Check them and apply again.",
+  "recNoticeNewer": "A newer version of the app saved these settings. They can't be changed here.",
+  "recNoticeNoContent": "Keep at least one of themes, genres, directors or cast on.",
+  "recNoticeInvalid": "These settings can't be saved.",
+  "recNoticeError": "Couldn't save. Try again.",
+  "recRecency": "Watching recency",
+  "recRecencyDesc": "Favor long-term favorites or what you watched lately.",
+  "recRecencyLongTerm2": "Mostly long-term",
+  "recRecencyLongTerm1": "More long-term",
+  "recRecencyRecent1": "More recent",
+  "recRecencyRecent2": "Mostly recent",
+  "recIntoMovies": "Series shaping movie picks",
+  "recIntoMoviesDesc": "How much series you watch influence movie picks.",
+  "recIntoShows": "Movies shaping series picks",
+  "recIntoShowsDesc": "How much movies you watch influence series picks.",
+  "recHistoryTitle": "History choices",
+  "recHistorySubtitle": "Pin favorites to emphasize them, or ignore titles watched for someone else.",
+  "recHistoryManage": "Manage history",
+  "recHistorySearchHint": "Search your library…",
+  "recHistoryFilterAll": "All",
+  "recHistoryFilterPinned": "Pinned",
+  "recHistoryFilterIgnored": "Ignored",
+  "recHistoryActionNormal": "Normal",
+  "recHistoryActionPin": "Pin",
+  "recHistoryActionIgnore": "Ignore",
+  "recHistoryCounts": "{moviePins}/{maxPins} movies pinned · {showPins}/{maxPins} series pinned · {ignored} ignored",
+  "@recHistoryCounts": {
+    "placeholders": {
+      "moviePins": {"type": "int"},
+      "showPins": {"type": "int"},
+      "maxPins": {"type": "int"},
+      "ignored": {"type": "int"}
+    }
+  },
+  "recHistoryEmpty": "Nothing in your library yet.",
+  "recHistoryNoMatches": "No titles match these filters.",
+  "recHistoryOriginFavorite": "Favorite",
+  "recHistoryOriginWatched": "Watched",
+  "recHistoryOriginEpisodes": "Watched episodes",
+  "recHistoryOriginProgress": "In progress",
+  "recHistoryOriginStale": "Not in library",
+  "recHistoryHiddenBadge": "Hidden",
+  "recHistoryHiddenNote": "Titles hidden via Not interested stay out of picks even if pinned.",
+  "recHistoryLoadMore": "Show more",
+  "recSeenPicks": "Seen picks",
+  "recSeenPicksDesc": "Top picks you see for days without opening move down. Ones you keep opening move up. Phoenix remembers both on this device for up to 14 days.",
+  "recSeenPicksForget": "Forget seen picks",
+  "recSeenPicksForgotten": "Forgotten. Home now ranks your picks without them.",
+  "recSeenPicksFailed": "Couldn't forget them. Try again.",
+  "recRestoreConfirmTitle": "Restore default recommendations?",
+  "recRestoreConfirmBody": "This stages defaults and clears {weightOverrides} weight overrides, {pins} pinned titles and {ignores} ignored titles. Apply to save.",
+  "@recRestoreConfirmBody": {
+    "placeholders": {
+      "weightOverrides": {"type": "int"},
+      "pins": {"type": "int"},
+      "ignores": {"type": "int"}
+    }
+  },
+  "recDiscardTitle": "Discard unsaved changes?",
+  "recDiscardBody": "You have unsaved recommendation settings. Leave without applying?",
+  "recDiscardAction": "Discard",
+  "recKeepEditing": "Keep editing",
+  "recPreviewMovedUp": "Up {places}",
+  "@recPreviewMovedUp": {
+    "placeholders": {
+      "places": {"type": "int"}
+    }
+  },
+  "recPreviewMovedDown": "Down {places}",
+  "@recPreviewMovedDown": {
+    "placeholders": {
+      "places": {"type": "int"}
+    }
+  },
+  "recPreviewNew": "New",
+  "recPreviewCoverage": "Using {profiled} of {eligible} library titles.",
+  "@recPreviewCoverage": {
+    "placeholders": {
+      "profiled": {"type": "int"},
+      "eligible": {"type": "int"}
+    }
+  },
+  "recPreviewCoveragePending": "Using {profiled} of {eligible} library titles so far. Phoenix is looking up the rest.",
+  "@recPreviewCoveragePending": {
+    "placeholders": {
+      "profiled": {"type": "int"},
+      "eligible": {"type": "int"},
+      "pending": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyPinsMovies": "At most {maxPins} movies can be pinned.",
+  "@recNoticeTooManyPinsMovies": {
+    "placeholders": {
+      "maxPins": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyPinsShows": "At most {maxPins} series can be pinned.",
+  "@recNoticeTooManyPinsShows": {
+    "placeholders": {
+      "maxPins": {"type": "int"}
+    }
+  },
+  "recNoticeTooManyChoices": "Too many pinned or ignored titles.",
+  "recWhyTitle": "Why this pick",
+  "upcoming": "Upcoming",
+  "upcomingOn": "Upcoming · {date}",
+  "@upcomingOn": {
+    "description": "On a movie's page: not released yet, with its release date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }

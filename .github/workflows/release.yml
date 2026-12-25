@@ -3,6 +3,14 @@ name: Release
 # Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand from
 # the Actions tab (builds everything, uploads the files to the run, no release).
 #
+# Pull requests: a PR with the `pre-test` label builds every platform (no release), again
+# on every push while the label stays; the files are on the run for 7 days. A new build
+# cancels the one still running; when its builds finish it posts a PR comment with each
+# platform's result and download link, deletes the previous build's comment and the files
+# of the PR's older runs, so only the newest build is kept. Removing the label cancels a
+# running build and deletes the comment. PRs without the label, and PRs from forks (no
+# secrets), build nothing: the run shows up as skipped.
+#
 # Order: the checks run first: the changelog here, and everything ci.yml checks (Rust on
 # Linux and Windows, cargo-deny, Flutter), called from there so both workflows check the
 # same things. The platform builds start only when all of them pass, so a red check never
@@ -22,10 +30,26 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    paths-ignore:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
 
+# Tags and hand runs never cancel each other. On a PR, a run that builds (see the `if` on
+# `checks` and `changelog`) or that removes the `pre-test` label shares the PR's group and
+# cancels the build still running; any other PR event (another label, a push without the
+# label) gets a group of its own, so it can't cancel a build.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{
+    (github.event_name == 'pull_request'
+      && !(github.event.action == 'unlabeled' && github.event.label.name == 'pre-test')
+      && !(github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test')))
+    && format('-idle-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,8 +63,16 @@ env:
 
 jobs:
   # Rust (Linux + Windows), cargo-deny and Flutter, exactly as on every push.
+  # On a PR, only with the `pre-test` label, from a branch of this repository, and not when
+  # some other label was added. The builds need this job and `changelog`, so they skip
+  # with them. Keep this `if` the same in `changelog` and in the concurrency group above.
   checks:
     name: Checks
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
     uses: ./.github/workflows/ci.yml
     # actions: write only for ci.yml's prune-rust-caches job (runs on main only).
     permissions:
@@ -51,6 +83,12 @@ jobs:
   # seconds when it's missing; other runs only warn.
   changelog:
     name: Changelog
+    # Same as `checks`.
+    if: >-
+      github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+        && contains(github.event.pull_request.labels.*.name, 'pre-test')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -84,6 +122,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      # TMDB API Read Access Token, built into the app (app/rust/build.rs).
+      PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust toolchain (rust-toolchain.toml)
@@ -126,15 +167,13 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --no-progress -y
           }
-      - name: Package (installer + portable zip)
+      - name: Package (installer)
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows
-          path: |
-            dist/Phoenix-windows-x64-setup.exe
-            dist/Phoenix-windows-x64.zip
+          path: dist/Phoenix-windows-x64-setup.exe
           retention-days: 7
 
   # Apple Silicon only (M1 and later): one Rust target instead of two.
@@ -143,6 +182,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      # TMDB API Read Access Token, built into the app (app/rust/build.rs).
+      PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Use the newest stable Xcode
@@ -203,6 +245,9 @@ jobs:
     needs: [changelog, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      # TMDB API Read Access Token, built into the app (app/rust/build.rs).
+      PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
     steps:
       # The Linux runner has ~14 GB free; release Rust builds + Gradle + the SDK need
       # more. Drop preinstalled toolchains this job never uses.
@@ -333,6 +378,8 @@ jobs:
     # Fixed intermediates folder, so cargokit's Rust build can be cached.
     env:
       FLUTTER_XCODE_OBJROOT: ${{ github.workspace }}/app/build/ios-obj
+      # TMDB API Read Access Token, built into the app (app/rust/build.rs).
+      PHOENIX_TMDB_TOKEN: ${{ secrets.PHOENIX_TMDB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Use the newest stable Xcode
@@ -396,6 +443,157 @@ jobs:
           name: release-ios
           path: Phoenix-ios-unsigned.ipa
           retention-days: 7
+
+  # PR builds (`pre-test` label), once this run's builds are done:
+  # 1. Post a comment with each platform's result and download link, then delete the
+  #    comment of the PR's previous build (found by the marker below), so the PR shows
+  #    only the newest one.
+  # 2. Delete the files of the PR's older runs, so only the newest build is kept.
+  # When the checks fail nothing was built: the comment says so and repeats the previous
+  # build's links, and the older files are kept (they expire after 7 days). A run cancelled
+  # by a newer push posts nothing.
+  pr-builds:
+    name: Comment PR builds, delete older ones
+    needs: [checks, changelog, build-windows, build-macos, build-android, build-ios]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.checks.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    steps:
+      - name: Post the builds comment, delete the previous one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          CHECKS: ${{ needs.checks.result }}
+          CHANGELOG: ${{ needs.changelog.result }}
+          WINDOWS: ${{ needs.build-windows.result }}
+          MACOS: ${{ needs.build-macos.result }}
+          ANDROID: ${{ needs.build-android.result }}
+          IOS: ${{ needs.build-ios.result }}
+        run: |
+          set -euo pipefail
+          marker='<!-- phoenix-pre-test-builds -->'
+          builds_marker='<!-- phoenix-pre-test-builds-table -->'
+          old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
+          commit=${HEAD_SHA:0:7}
+          # Links from this run's artifacts, not from job outputs: GitHub drops a job output
+          # that contains a secret's value, and the Android key alias secret appears in the
+          # repository name, so Android's link never arrived that way.
+          artifacts=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | "\(.name) \(.id)"')
+          url_of() { # artifact name -> download link, empty when not uploaded
+            local id
+            id=$(printf '%s\n' "$artifacts" | awk -v n="$1" '$1 == n { print $2; exit }')
+            if [ -n "$id" ]; then echo "$RUN_URL/artifacts/$id"; fi
+          }
+          row() { # platform, result, download link, what the download holds
+            case "$2" in
+              success) if [ -n "$3" ]; then echo "| $1 | ✅ | [$4]($3) |"; else echo "| $1 | ✅ | not uploaded |"; fi ;;
+              failure) echo "| $1 | ❌ failed | [log]($RUN_URL) |" ;;
+              *) echo "| $1 | $2 | |" ;;
+            esac
+          }
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "$marker"
+            echo "### Pre-test builds"
+            echo
+            if [ "$CHECKS" = success ] && [ "$CHANGELOG" = success ]; then
+              echo "$builds_marker"
+              echo "Commit \`$commit\` · [run #$RUN_NUMBER]($RUN_URL) · files kept until $(date -u -d '+7 days' '+%b %-d') · sign in to GitHub to download"
+              echo
+              echo "| Platform | Result | Download |"
+              echo "|---|---|---|"
+              row "Windows (x64)" "$WINDOWS" "$(url_of release-windows)" "setup .exe"
+              row "macOS (Apple Silicon)" "$MACOS" "$(url_of release-macos)" ".dmg"
+              row "Android" "$ANDROID" "$(url_of release-android)" "arm64 + armv7 APKs"
+              row "iOS (unsigned)" "$IOS" "$(url_of release-ios)" ".ipa"
+            else
+              echo "❌ Checks failed on \`$commit\`, so nothing was built: [run #$RUN_NUMBER]($RUN_URL)."
+              echo
+              # Repeat the previous build's links: its files are kept.
+              last=$(printf '%s\n' "$old" | tail -n 1)
+              if [ -n "$last" ]; then
+                previous=$(gh api "repos/$REPO/issues/comments/$last" --jq .body | sed -n "/$builds_marker/,\$p")
+              else
+                previous=""
+              fi
+              if [ -n "$previous" ]; then
+                echo "**Last builds:**"
+                echo
+                printf '%s\n' "$previous"
+              else
+                echo "No earlier builds for this PR."
+              fi
+            fi
+          } > "$body"
+          cat "$body"
+          gh api "repos/$REPO/issues/$PR/comments" -F "body=@$body" --jq .html_url
+          for id in $old; do
+            echo "Deleting previous comment $id"
+            gh api -X DELETE "repos/$REPO/issues/comments/$id"
+          done
+
+      - name: Delete artifacts of this PR's older Release runs
+        if: needs.checks.result == 'success' && needs.changelog.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          runs=$(gh api --paginate -X GET "repos/$REPO/actions/workflows/release.yml/runs" \
+            -f event=pull_request -f branch="$BRANCH" -F per_page=100 \
+            --jq ".workflow_runs[] | select(.id < $RUN_ID) | select(any(.pull_requests[]; .number == $PR)) | .id")
+          deleted=0
+          for run in $runs; do
+            artifacts=$(gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" \
+              --jq '.artifacts[] | select(.expired | not) | .id')
+            for artifact in $artifacts; do
+              echo "Deleting artifact $artifact of run $run"
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$artifact"
+              deleted=$((deleted + 1))
+            done
+          done
+          echo "Deleted $deleted artifact(s) of older runs."
+
+  # Removing the `pre-test` label cancels a running build (concurrency group above) and
+  # deletes the builds comment; the files expire after 7 days.
+  pr-label-removed:
+    name: Delete the PR builds comment
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'unlabeled'
+      && github.event.label.name == 'pre-test'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Delete the builds comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker='<!-- phoenix-pre-test-builds -->'
+          old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
+          for id in $old; do
+            echo "Deleting builds comment $id"
+            gh api -X DELETE "repos/$REPO/issues/comments/$id"
+          done
 
   publish:
     name: Publish Draft Release

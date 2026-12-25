@@ -6,9 +6,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
+import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/details_common.dart'
     show findResumedSource, mergeAndSortSources, safePickBestSource;
@@ -23,6 +26,8 @@ import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// iOS-first Liquid Glass Home screen: full-bleed Spotlight hero banner with
 /// Continue Watching, on-device personal picks ("Top Picks for You", "Because
@@ -51,7 +56,7 @@ class MobileHomeScreen extends ConsumerWidget {
         ),
         error: (e, _) => Padding(
           padding: EdgeInsets.only(top: headerHeight),
-          child: MobileLoadError(error: e, onRetry: () => ref.invalidate(homeFeedProvider)),
+          child: MetadataSourceDownView(error: e),
         ),
         data: (data) {
           final hero = data.spotlight.isNotEmpty ? data.spotlight.first : null;
@@ -67,6 +72,7 @@ class MobileHomeScreen extends ConsumerWidget {
                   child: _MobileHeroBanner(movie: hero, maxQualityHeight: maxH),
                 ),
               const SliverToBoxAdapter(child: _MobileContinueWatchingSection()),
+              const SliverToBoxAdapter(child: _MobileNewEpisodesSection()),
               const SliverToBoxAdapter(child: _MobileForYouMoviesSection()),
               if (data.topTenMovies.isNotEmpty)
                 SliverToBoxAdapter(
@@ -79,6 +85,7 @@ class MobileHomeScreen extends ConsumerWidget {
               const SliverToBoxAdapter(child: _MobileNewReleasesSection()),
               const SliverToBoxAdapter(child: _MobileForYouShowsSection()),
               const SliverToBoxAdapter(child: _MobileRediscoverSection()),
+              const SliverToBoxAdapter(child: _MobileHiddenGemsSection()),
               const SliverToBoxAdapter(child: _MobileTopRatedSection()),
               if (data.trendingShows.isNotEmpty)
                 SliverToBoxAdapter(
@@ -183,10 +190,11 @@ Widget _mobileAsyncRailSlot<T>({
   required bool Function(T data) isEmpty,
   required Widget Function(T data) build,
   bool hasSubtitles = false,
+  Widget? note,
 }) {
   if (!value.hasValue) {
     if (!value.isLoading) return const SizedBox.shrink();
-    return _MobileRailPlaceholder(title: title, height: hasSubtitles ? 224 : 206);
+    return _MobileRailPlaceholder(title: title, height: hasSubtitles ? 224 : 206, note: note);
   }
   final data = value.requireValue;
   if (isEmpty(data)) return const SizedBox.shrink();
@@ -291,14 +299,20 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(hasTasteHistoryProvider)) return const SizedBox.shrink();
     final picks = ref.watch(recommendedMoviesProvider);
+    const note = LibraryProgressLine(
+      padding: EdgeInsets.fromLTRB(kMobilePagePadding, 6, kMobilePagePadding, 0),
+    );
     return _mobileAsyncRailSlot(
+      note: note,
       value: picks,
       title: context.l10n.homeTopPicks,
       hasSubtitles: true,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
         title: context.l10n.homeTopPicks,
+        note: note,
         items: [for (final r in d) r.movie],
+        trackActivity: true,
         subtitles: [
           for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
@@ -342,11 +356,39 @@ class _MobileForYouShowsSection extends ConsumerWidget {
       build: (d) => _MobileShowRail(
         title: context.l10n.homeSeriesForYou,
         items: [for (final r in d) r.show_],
+        trackActivity: true,
         subtitles: [
           for (final r in d) pickReasonShort(context.l10n, r.reasonKind, r.reasonValues, r.reason),
         ],
         onTap: (s) => context.push('/show', extra: s),
       ),
+    );
+  }
+}
+
+// TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
+// they may well turn out empty, and nothing in Legacy mode.
+
+class _MobileHiddenGemsSection extends ConsumerWidget {
+  const _MobileHiddenGemsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(hiddenGemsProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    final hasPersonal = d.any((g) => g.reasonKind != null);
+    return _MobilePosterRail(
+      title: l.homeHiddenGems,
+      items: [for (final g in d) g.movie],
+      subtitles: hasPersonal
+          ? [
+              for (final g in d)
+                g.reasonKind != null ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+            ]
+          : null,
+      onTap: (m) => context.push('/movie', extra: m),
     );
   }
 }
@@ -384,8 +426,61 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.comesOut,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "New episodes": the next episode to watch of each followed show with a
+/// newly aired one; a tile opens the show at that episode.
+class _MobileNewEpisodesSection extends ConsumerWidget {
+  const _MobileNewEpisodesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+            child: MobileSectionTitle(context.l10n.homeNewEpisodes),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 224,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, i) {
+                final item = items[i];
+                final show = item.show_;
+                return MobilePosterTile(
+                  width: 126,
+                  title: show.title,
+                  subtitle: newEpisodeLabel(context.l10n, item),
+                  poster: show.poster,
+                  rating: show.rating,
+                  imdbId: show.imdbId,
+                  onTap: () => context.push(
+                    '/show',
+                    extra: item.premiere
+                        ? ShowRoute(show)
+                        : ShowRoute(show, season: item.season, episode: item.episode),
+                  ),
                 );
               },
             ),
@@ -402,12 +497,13 @@ class _MobileTopRatedSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final topRated = ref.watch(topRatedMoviesProvider);
+    final title = topRatedTitle(context.l10n, tmdb: ref.watch(usesTmdbProvider));
     return _mobileAsyncRailSlot(
       value: topRated,
-      title: context.l10n.homeTopRated,
+      title: title,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _MobilePosterRail(
-        title: context.l10n.homeTopRated,
+        title: title,
         items: d,
         onTap: (m) => context.push('/movie', extra: m),
       ),
@@ -416,9 +512,10 @@ class _MobileTopRatedSection extends ConsumerWidget {
 }
 
 class _MobileRailPlaceholder extends StatelessWidget {
-  const _MobileRailPlaceholder({required this.title, required this.height});
+  const _MobileRailPlaceholder({required this.title, required this.height, this.note});
 
   final String title;
+  final Widget? note;
   final double height;
 
   @override
@@ -432,6 +529,7 @@ class _MobileRailPlaceholder extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: MobileSectionTitle(title),
           ),
+          ?note,
           const SizedBox(height: 12),
           SizedBox(
             height: height,
@@ -488,6 +586,7 @@ class _MobileHeroBanner extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                UpcomingBadge(release: movie.comesOut, dated: true, padding: const EdgeInsets.only(bottom: 12)),
                 // A caption, not a control: spaced capitals, no glass capsule.
                 Text(
                   [
@@ -568,7 +667,10 @@ class _MobileHeroBanner extends ConsumerWidget {
                           radius: PhoenixRadius.sm,
                           blur: true,
                           shadow: false,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          // The narrowest phones need the room for the button beside it.
+                          padding: EdgeInsets.symmetric(
+                            horizontal: MediaQuery.sizeOf(context).width < 360 ? 14 : 20,
+                          ),
                           child: Center(
                             child: Text(
                               context.l10n.details,
@@ -603,12 +705,18 @@ class _MobilePosterRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.note,
+    this.trackActivity = false,
   });
 
   final String title;
+
+  /// Small status under the title.
+  final Widget? note;
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onTap;
   final List<String>? subtitles;
+  final bool trackActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -622,6 +730,7 @@ class _MobilePosterRail extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             child: MobileSectionTitle(title),
           ),
+          ?note,
           const SizedBox(height: 12),
           SizedBox(
             height: hasSubtitles ? 224 : 206,
@@ -639,13 +748,14 @@ class _MobilePosterRail extends StatelessWidget {
                   subtitle: sub,
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.comesOut,
                   imdbId: m.imdbId,
                   onTap: () {
-                    if (hasSubtitles) pickActivity.note(m.imdbId, opened: true);
+                    if (trackActivity) pickActivity.note(m.imdbId, opened: true);
                     onTap(m);
                   },
                 );
-                return hasSubtitles ? VisiblePick(id: m.imdbId, child: card) : card;
+                return trackActivity ? VisiblePick(id: m.imdbId, child: card) : card;
               },
             ),
           ),
@@ -661,12 +771,14 @@ class _MobileShowRail extends StatelessWidget {
     required this.items,
     required this.onTap,
     this.subtitles,
+    this.trackActivity = false,
   });
 
   final String title;
   final List<ShowItem> items;
   final ValueChanged<ShowItem> onTap;
   final List<String>? subtitles;
+  final bool trackActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -699,11 +811,11 @@ class _MobileShowRail extends StatelessWidget {
                   rating: s.rating,
                   imdbId: s.imdbId,
                   onTap: () {
-                    if (hasSubtitles) pickActivity.note(s.imdbId, opened: true);
+                    if (trackActivity) pickActivity.note(s.imdbId, opened: true);
                     onTap(s);
                   },
                 );
-                return hasSubtitles ? VisiblePick(id: s.imdbId, child: card) : card;
+                return trackActivity ? VisiblePick(id: s.imdbId, child: card) : card;
               },
             ),
           ),
@@ -754,6 +866,7 @@ class _ContinueWatchingRail extends StatelessWidget {
                   title: code == null ? p.media.title : '${p.media.title} · $code',
                   poster: p.media.poster,
                   rating: null,
+                  release: p.media.comesOut,
                   progress: fraction,
                   onTap: () => onTap(p),
                   onLongPress: () => onLongPress(p),
@@ -784,11 +897,15 @@ class MobilePosterTile extends ConsumerWidget {
     this.subtitle,
     this.onLongPress,
     this.imdbId,
+    this.release,
   });
 
   final String title;
   final String? poster;
   final double? rating;
+
+  /// When a movie comes out: until then the poster says "Upcoming".
+  final MovieRelease? release;
   final VoidCallback onTap;
 
   /// Optional long-press action (e.g. the Continue Watching actions sheet).
@@ -848,12 +965,13 @@ class MobilePosterTile extends ConsumerWidget {
                         if (watched) const Positioned(top: 7, left: 7, child: PosterWatchedBadge()),
                         if (rating != null)
                           Positioned(top: 7, right: 7, child: RatingPill(rating: rating!)),
-                        if (watched || favorite)
-                          Positioned(
-                            right: 7,
-                            bottom: 7,
-                            child: PosterStateMarks(isWatched: watched, isFavorite: favorite),
-                          ),
+                        PosterBottomMarks(
+                          inset: progress == null ? 7 : 10,
+                          release: release,
+                          marks: watched || favorite
+                              ? PosterStateMarks(isWatched: watched, isFavorite: favorite)
+                              : null,
+                        ),
                         if (progress != null)
                           Positioned(
                             left: 0,

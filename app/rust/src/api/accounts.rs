@@ -4,6 +4,7 @@
 //! build-time keys from `secrets.json` / CI env vars serve as optional defaults.
 
 use super::app::{run, state};
+use super::discover::now_unix;
 use anyhow::{anyhow, Context, Result};
 use phoenix_secrets::SecretStore;
 use phoenix_store::{
@@ -16,7 +17,7 @@ use phoenix_trakt::{
     TraktConfig, TraktEpisode, TraktError, TraktKind, TraktMedia, TraktWatchedShow,
     TraktWatchedShows, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,10 @@ const DESKTOP_AUTH_TIMEOUT: Duration = Duration::from_secs(300);
 /// window sends the item again (another play on Trakt) or brings back one that
 /// was just removed.
 const RECENT_CHANGE_WINDOW: Duration = Duration::from_secs(3 * 3600);
+
+/// How long a sync leaves out what Trakt refused before it tries again: Trakt
+/// may know the title or episode by then.
+const REFUSED_WINDOW_SECS: i64 = 7 * 24 * 3600;
 
 /// Items changed on Trakt by this app run, keyed by [`change_key`] (see
 /// [`RECENT_CHANGE_WINDOW`]).
@@ -82,6 +87,28 @@ pub(crate) struct PendingTraktAuth {
     /// TV sign-in from the phone setup page (`api::phone_setup`): a Trakt
     /// device code and the task waiting for its approval.
     phone: Option<(DeviceAuth, tokio::task::JoinHandle<()>)>,
+    /// Why Trakt gave the phone page no code, and when. The page updates every
+    /// two seconds; Trakt is asked again only after [`PHONE_RETRY`].
+    phone_error: Option<(Instant, String)>,
+    /// Changes when the phone sign-in is dropped (the page closed, another
+    /// Client ID): a code Trakt sends for an earlier request is thrown away.
+    phone_round: u64,
+}
+
+/// How long the phone page shows why Trakt gave no code before asking again.
+const PHONE_RETRY: Duration = Duration::from_secs(30);
+/// How long the phone page waits for Trakt's code before it says so instead.
+const PHONE_CODE_WAIT: Duration = Duration::from_secs(3);
+
+/// How far the phone page's Trakt sign-in is.
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) enum PhoneTraktSignIn {
+    /// Trakt hasn't answered yet.
+    Starting,
+    /// The code waits for the user's approval.
+    Code(DeviceAuth),
+    /// Trakt gave no code: its error.
+    Failed(String),
 }
 
 impl PendingTraktAuth {
@@ -90,6 +117,19 @@ impl PendingTraktAuth {
         if let Some((_, task)) = self.phone.take() {
             task.abort();
         }
+        self.phone_error = None;
+        self.phone_round += 1;
+    }
+
+    /// What is known without asking Trakt again.
+    fn phone_sign_in(&self) -> Option<PhoneTraktSignIn> {
+        if let Some(auth) = self.live_phone() {
+            return Some(PhoneTraktSignIn::Code(auth));
+        }
+        self.phone_error
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < PHONE_RETRY)
+            .map(|(_, e)| PhoneTraktSignIn::Failed(e.clone()))
     }
 
     /// The phone page's device code while it still works and nobody used it.
@@ -251,14 +291,24 @@ pub struct TraktSyncReportItem {
     pub pushed_episodes: u32,
     /// Shows marked watched here that were sent to Trakt as watched.
     pub pushed_shows: u32,
-    /// Local items Trakt could not match to a title (sent again on every sync).
-    pub not_found: u32,
+    /// What is watched or bookmarked here and Trakt could not match, most
+    /// episodes first.
+    pub not_found: Vec<TraktNotFoundItem>,
     /// Bookmarks, watched titles and episodes removed here because they were
     /// removed on Trakt (by another device) since the last sync.
     pub removed_here: u32,
     /// Bookmarks, watched movies and episodes removed on Trakt because they were
     /// removed here since the last sync and Trakt still had them.
     pub removed_on_trakt: u32,
+}
+
+/// A title Trakt could not match, or episodes of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraktNotFoundItem {
+    /// Title (the IMDb id when no title is known).
+    pub title: String,
+    /// Episodes Trakt doesn't have under these numbers; 0 for the whole title.
+    pub episodes: u32,
 }
 
 /// OpenSubtitles.com sign-in state for Settings.
@@ -518,39 +568,69 @@ pub fn trakt_cancel_auth() -> Result<()> {
     Ok(())
 }
 
-/// The phone setup page's Trakt device code: the live one, or a new one
-/// whose approval is then awaited in the background (the TV signs in by
-/// itself when the user enters the code on Trakt's page).
-pub(crate) async fn trakt_phone_device_auth(acct: Arc<TraktAccount>) -> Result<DeviceAuth> {
+/// The phone setup page's Trakt sign-in: the live code, or a new one whose
+/// approval is then awaited in the background (the TV signs in by itself when
+/// the user allows it on Trakt's page). Never holds the page up for long.
+pub(crate) async fn trakt_phone_sign_in(acct: Arc<TraktAccount>) -> Result<PhoneTraktSignIn> {
     let st = state()?;
-    if let Some(auth) = st
-        .trakt_auth
-        .lock()
-        .map_err(|_| anyhow!("trakt auth lock poisoned"))?
-        .live_phone()
-    {
-        return Ok(auth);
-    }
-    let waiter = acct.clone();
-    let auth = run(async move { Ok(waiter.begin_device_auth().await?) }).await?;
-    let mut guard = st
-        .trakt_auth
-        .lock()
-        .map_err(|_| anyhow!("trakt auth lock poisoned"))?;
-    // Another page load may have started one meanwhile: keep that one.
-    if let Some(live) = guard.live_phone() {
-        return Ok(live);
-    }
-    guard.drop_phone();
-    let waiting = auth.clone();
-    let task = st.runtime.spawn(async move {
-        match acct.wait_device_auth(&waiting).await {
-            Ok(name) => tracing::info!(user = %name, "trakt signed in from the phone setup page"),
-            Err(e) => tracing::info!(error = %e, "trakt device sign-in ended"),
+    let pending = || {
+        st.trakt_auth
+            .lock()
+            .map_err(|_| anyhow!("trakt auth lock poisoned"))
+    };
+    let round = {
+        let guard = pending()?;
+        if let Some(known) = guard.phone_sign_in() {
+            return Ok(known);
         }
-    });
-    guard.phone = Some((auth.clone(), task));
-    Ok(auth)
+        guard.phone_round
+    };
+    let start = st.runtime.spawn(start_phone_sign_in(acct, round));
+    // A slow Trakt goes on in the background; a later page update shows it.
+    let _ = tokio::time::timeout(PHONE_CODE_WAIT, start).await;
+    let known = pending()?.phone_sign_in();
+    Ok(known.unwrap_or(PhoneTraktSignIn::Starting))
+}
+
+/// Asks Trakt for a device code and waits for its approval in the background.
+async fn start_phone_sign_in(acct: Arc<TraktAccount>, round: u64) {
+    // Every page update meanwhile lands here too: only the first one asks.
+    static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _asking = ASKING.lock().await;
+    let Ok(st) = state() else { return };
+    let outdated = |p: &PendingTraktAuth| p.phone_round != round || p.phone_sign_in().is_some();
+    if st.trakt_auth.lock().map_or(true, |p| outdated(&p)) {
+        return;
+    }
+    let answer = acct.begin_device_auth().await;
+    let Ok(mut pending) = st.trakt_auth.lock() else {
+        return;
+    };
+    if outdated(&pending) {
+        return;
+    }
+    match answer {
+        Ok(auth) => {
+            let waiting = auth.clone();
+            let task = st.runtime.spawn(async move {
+                match acct.wait_device_auth(&waiting).await {
+                    Ok(_) => {
+                        tracing::info!("trakt signed in from the phone setup page");
+                        super::phone_setup::trakt_approved();
+                    }
+                    Err(e) => tracing::info!(error = %e, "trakt device sign-in ended"),
+                }
+            });
+            // The one before has ended or run out.
+            if let Some((_, ended)) = pending.phone.replace((auth, task)) {
+                ended.abort();
+            }
+        }
+        Err(e) => {
+            tracing::warn!(target: "phoenix_diag::accounts.pair::failed", "pairing failed");
+            pending.phone_error = Some((Instant::now(), e.to_string()));
+        }
+    }
 }
 
 /// The phone setup page's Trakt code while it still works (for the TV screen).
@@ -570,6 +650,10 @@ pub(crate) fn trakt_drop_phone_auth() {
 /// Signs out of Trakt (revokes the token, removes it from the keychain).
 pub async fn trakt_disconnect() -> Result<()> {
     let acct = trakt()?;
+    if let Ok(st) = state() {
+        st.recommender.clear_cache();
+        crate::previews::clear();
+    }
     run(async move { Ok(acct.disconnect().await?) }).await
 }
 
@@ -584,6 +668,7 @@ fn to_trakt(m: &StoredMedia) -> TraktMedia {
         title: m.title.clone(),
         year: m.year,
         at: None,
+        plays: None,
     }
 }
 
@@ -611,6 +696,8 @@ fn to_stored(m: &TraktMedia) -> StoredMedia {
         )),
         // When Trakt saw it watched / bookmarked; 0 = now (set by the store).
         added_at: m.at.unwrap_or(0),
+        release: phoenix_core::Release::default(),
+        release_from: phoenix_core::ReleaseSource::default(),
     }
 }
 
@@ -749,6 +836,87 @@ fn remember_series(
     next
 }
 
+/// Takes out of `push` what Trakt refused within [`REFUSED_WINDOW_SECS`] and
+/// returns it, by [`change_key`].
+fn hold_refused<T>(
+    push: &mut Vec<T>,
+    refused: &BTreeMap<String, i64>,
+    now: i64,
+    key: impl Fn(&T) -> String,
+) -> BTreeMap<String, i64> {
+    let mut held = BTreeMap::new();
+    push.retain(|item| {
+        let key = key(item);
+        match refused.get(&key) {
+            Some(&at) if (0..REFUSED_WINDOW_SECS).contains(&now.saturating_sub(at)) => {
+                held.insert(key, at);
+                false
+            }
+            _ => true,
+        }
+    });
+    held
+}
+
+/// The [`change_key`]s of the titles in `sent` that Trakt answered it doesn't have.
+fn refused_titles(list: &str, sent: &[TraktMedia], answer: &TraktAdded) -> Vec<String> {
+    let missing: HashSet<&str> = answer
+        .missing
+        .iter()
+        .filter(|m| m.season.is_none())
+        .map(|m| m.imdb_id.as_str())
+        .collect();
+    sent.iter()
+        .filter(|m| missing.contains(m.imdb_id.as_str()))
+        .map(|m| change_key(list, &m.imdb_id, None))
+        .collect()
+}
+
+/// The [`change_key`]s of the episodes in `sent` that Trakt answered it doesn't
+/// have: the episode, its season or the whole show.
+fn refused_episodes(sent: &[TraktEpisode], answer: &TraktAdded) -> Vec<String> {
+    let missing: HashSet<(&str, Option<u32>, Option<u32>)> = answer
+        .missing
+        .iter()
+        .map(|m| (m.imdb_id.as_str(), m.season, m.episode))
+        .collect();
+    sent.iter()
+        .filter(|e| {
+            let show = e.show_imdb_id.as_str();
+            missing.contains(&(show, None, None))
+                || missing.contains(&(show, Some(e.season), None))
+                || missing.contains(&(show, Some(e.season), Some(e.episode)))
+        })
+        .map(episode_change_key)
+        .collect()
+}
+
+/// What to tell the user about `refused` ([`change_key`]s): one line per title.
+fn not_found_items(
+    refused: &BTreeMap<String, i64>,
+    titles: &HashMap<&str, &str>,
+) -> Vec<TraktNotFoundItem> {
+    let mut episodes: BTreeMap<&str, u32> = BTreeMap::new();
+    for key in refused.keys() {
+        let mut parts = key.splitn(3, ':').skip(1);
+        let Some(id) = parts.next() else { continue };
+        *episodes.entry(id).or_default() += u32::from(parts.next().is_some());
+    }
+    let mut items: Vec<_> = episodes
+        .into_iter()
+        .map(|(id, episodes)| TraktNotFoundItem {
+            title: titles.get(id).copied().unwrap_or(id).to_owned(),
+            episodes,
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        b.episodes
+            .cmp(&a.episodes)
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    items
+}
+
 async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<TraktSyncReportItem> {
     // One sync at a time: two at once would both send the same items.
     let _sync = acct.sync_guard().await;
@@ -847,9 +1015,9 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     favs.retain(fresh("watchlist"));
     movies.retain(fresh("history"));
     let SeriesPlan {
-        episodes: eps,
+        episodes: mut eps,
         import: import_shows,
-        push: push_shows,
+        push: mut push_shows,
         remove: remove_shows,
     } = series_plan(
         &local_shows_watched,
@@ -859,6 +1027,28 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         synced_eps.as_ref(),
         &recent,
     );
+
+    // Nor what Trakt refused lately: it would only refuse it again.
+    let now = now_unix();
+    let refused_before = synced.as_ref().map(|s| &s.refused);
+    let mut refused = BTreeMap::new();
+    if let Some(before) = refused_before {
+        let title = |list: &'static str| move |m: &TraktMedia| change_key(list, &m.imdb_id, None);
+        refused.extend(hold_refused(
+            &mut favs.push,
+            before,
+            now,
+            title("watchlist"),
+        ));
+        refused.extend(hold_refused(
+            &mut movies.push,
+            before,
+            now,
+            title("history"),
+        ));
+        refused.extend(hold_refused(&mut push_shows, before, now, title("history")));
+        refused.extend(hold_refused(&mut eps.push, before, now, episode_change_key));
+    }
 
     // Titles both sides have take Trakt's date: when it last saw them watched
     // (whole shows: only those it has watched to the end) or bookmarked.
@@ -929,11 +1119,49 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     };
     store.redate_favorites(&fav_dates)?;
     store.redate_watched(&watched_dates)?;
+    let ep_redates: Vec<(String, i64)> = remote_shows
+        .episode_dates
+        .iter()
+        .filter(|(e, _)| !recent.contains(&episode_change_key(e)))
+        .map(|(e, &ts)| (episode_key(e), ts))
+        .collect();
+    store.redate_watched_episodes(&ep_redates)?;
+    let mut play_updates: Vec<(String, u16)> = remote_watched
+        .iter()
+        .filter_map(|m| {
+            let p = m.plays.filter(|&n| n >= 1)?;
+            Some((
+                m.imdb_id.trim().to_owned(),
+                u16::try_from(p).unwrap_or(u16::MAX),
+            ))
+        })
+        .collect();
+    play_updates.extend(
+        remote_shows
+            .episode_plays
+            .iter()
+            .filter(|&(_, &p)| p >= 1)
+            .map(|(e, &p)| (episode_key(e), u16::try_from(p).unwrap_or(u16::MAX))),
+    );
+    let merged_plays = store.merge_play_counts(&play_updates)?;
+    let account_changed = store
+        .synced_sets()
+        .is_some_and(|s| !account.is_empty() && s.account != account);
+    if account_changed
+        || merged_plays > 0
+        || report.imported_bookmarks > 0
+        || report.imported_watched > 0
+        || report.imported_episodes > 0
+        || report.imported_shows > 0
+        || report.removed_here > 0
+    {
+        crate::previews::clear();
+    }
 
     // Send all local changes. Each runs to the end even when another fails (a
     // half-sent list is simply completed next time); the first error is
     // reported after all of them ran. Count what Trakt says it added, not what
-    // was sent: an id Trakt doesn't know is reported as not found.
+    // was sent: it doesn't have every title, and numbers some shows differently.
     let shows_push = async {
         let mut total = TraktAdded::default();
         let mut sent = 0u32;
@@ -995,15 +1223,31 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     report.pushed_watched = watched_added.movies;
     report.pushed_episodes = eps_added.episodes;
     report.pushed_shows = shows_sent;
-    report.not_found = fav_added
-        .not_found
-        .saturating_add(watched_added.not_found)
-        .saturating_add(eps_added.not_found)
-        .saturating_add(shows_added.not_found);
     if let Some(e) = first_err {
         // Not remembered: the next sync works from the last finished one.
         return Err(e.into());
     }
+
+    let refused_now = [
+        refused_titles("watchlist", &favs.push, &fav_added),
+        refused_titles("history", &movies.push, &watched_added),
+        refused_titles("history", &push_shows, &shows_added),
+        refused_episodes(&eps.push, &eps_added),
+    ];
+    refused.extend(refused_now.into_iter().flatten().map(|key| (key, now)));
+    let titles: HashMap<&str, &str> = remote_shows
+        .shows
+        .iter()
+        .map(|s| (s.media.imdb_id.as_str(), s.media.title.as_str()))
+        .chain(
+            local_favs_all
+                .iter()
+                .chain(&local_watched_all)
+                .map(|m| (m.imdb_id.trim(), m.title.as_str())),
+        )
+        .filter(|(_, title)| !title.trim().is_empty())
+        .collect();
+    report.not_found = not_found_items(&refused, &titles);
 
     // Remember what both sides have now, for the next sync to tell additions
     // from removals.
@@ -1061,6 +1305,7 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
                 synced_eps.as_ref(),
                 unresolved,
             ),
+            refused,
             account,
         }))?;
     }
@@ -1391,6 +1636,20 @@ pub async fn opensubtitles_status() -> Result<OpenSubtitlesStatusItem> {
     })
 }
 
+/// Whether OpenSubtitles.com has an API key, and who is signed in, without
+/// asking its server (the phone setup page looks every two seconds).
+pub(crate) fn opensubtitles_account() -> (bool, Option<String>) {
+    let Some(provider) = current_oscom() else {
+        return (false, None);
+    };
+    let name = state()
+        .ok()
+        .filter(|_| provider.is_signed_in())
+        .and_then(|st| load_os_login(st.secrets.as_ref()))
+        .map(|login| login.username);
+    (true, name)
+}
+
 /// Saves an OpenSubtitles.com consumer API key without requiring a user login,
 /// enabling guest mode (~5 downloads/day per IP, used as last resort after
 /// embedded subtitles and Stremio v3).
@@ -1495,6 +1754,28 @@ mod tests {
     use phoenix_secrets::MemorySecretStore;
 
     #[test]
+    fn a_refused_phone_sign_in_is_kept_for_a_while_and_dropped_with_the_page() {
+        let mut pending = PendingTraktAuth::default();
+        assert!(pending.phone_sign_in().is_none(), "Trakt is asked");
+        pending.phone_error = Some((Instant::now(), "invalid_client".into()));
+        assert!(matches!(
+            pending.phone_sign_in(),
+            Some(PhoneTraktSignIn::Failed(e)) if e == "invalid_client"
+        ));
+        if let Some(long_ago) = Instant::now().checked_sub(PHONE_RETRY) {
+            pending.phone_error = Some((long_ago, "invalid_client".into()));
+            assert!(pending.phone_sign_in().is_none(), "asked again");
+        }
+        // Another Client ID or a closed page: start over, and throw away what
+        // Trakt still answers to the request before.
+        pending.phone_error = Some((Instant::now(), "invalid_client".into()));
+        let round = pending.phone_round;
+        pending.drop_phone();
+        assert!(pending.phone_sign_in().is_none());
+        assert_ne!(pending.phone_round, round);
+    }
+
+    #[test]
     fn episode_plan_owns_series_and_preserves_unresolved_removals() {
         let id = "tt0000001";
         let show = TraktMedia {
@@ -1503,6 +1784,7 @@ mod tests {
             title: "Demo".into(),
             year: None,
             at: None,
+            plays: None,
         };
         let local = [(show.clone(), 100_000)];
         let eps = [1, 2].map(|episode| TraktEpisode {
@@ -1541,6 +1823,212 @@ mod tests {
         let reversed = series_plan(&[], &eps[..1], &remote, Some(&shows), Some(&saved), &empty);
         assert_eq!(reversed.episodes.remove_remote, [eps[1].clone()]);
         assert!(reversed.import.is_empty());
+    }
+
+    /// A Trakt that numbers a show on over its seasons (season 2 starts at 3)
+    /// and answers a history write like the real one: what it doesn't know
+    /// comes back once per miss. Returns its address and the writes it got.
+    async fn trakt_with_other_numbers() -> (String, Arc<StdMutex<Vec<serde_json::Value>>>) {
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
+        use serde_json::{json, Value};
+
+        async fn none() -> Json<Value> {
+            Json(json!([]))
+        }
+        fn refuse(sent: &Value) -> Value {
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            let (mut seasons, mut episodes) = (Vec::new(), Vec::new());
+            let mut added = 0;
+            for show in list(&sent["shows"]) {
+                for season in list(&show["seasons"]) {
+                    let known: &[u64] = match season["number"].as_u64() {
+                        Some(1) => &[1, 2],
+                        Some(2) => &[3, 4],
+                        _ => {
+                            seasons.push(json!({
+                                "ids": show["ids"], "seasons": [{ "number": season["number"] }]
+                            }));
+                            continue;
+                        }
+                    };
+                    for ep in list(&season["episodes"]) {
+                        if ep["number"].as_u64().is_some_and(|n| known.contains(&n)) {
+                            added += 1;
+                        } else {
+                            episodes.push(json!({
+                                "ids": show["ids"],
+                                "seasons": [{ "number": season["number"], "episodes": [ep] }]
+                            }));
+                        }
+                    }
+                }
+            }
+            json!({
+                "added": { "movies": 0, "episodes": added },
+                "not_found": {
+                    "movies": sent["movies"], "shows": [], "seasons": seasons, "episodes": episodes
+                }
+            })
+        }
+
+        let writes = Arc::new(StdMutex::new(Vec::new()));
+        let write = {
+            let writes = writes.clone();
+            move |Json(sent): Json<Value>| async move {
+                let answer = refuse(&sent);
+                writes.lock().unwrap().push(sent);
+                Json(answer)
+            }
+        };
+        let app = Router::new()
+            .route("/sync/watchlist/movies", get(none))
+            .route("/sync/watchlist/shows", get(none))
+            .route("/sync/watched/movies", get(none))
+            .route(
+                "/sync/watched/shows",
+                get(|| async {
+                    Json(json!([{
+                        "show": { "title": "Long Runner", "aired_episodes": 4,
+                                  "ids": { "trakt": 1, "imdb": "tt0000901" } },
+                        "seasons": [
+                            { "number": 1, "episodes": [{ "number": 1 }, { "number": 2 }] },
+                            { "number": 2, "episodes": [{ "number": 3 }, { "number": 4 }] }
+                        ]
+                    }]))
+                }),
+            )
+            .route("/sync/history", post(write.clone()))
+            .route("/sync/watchlist", post(write));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), writes)
+    }
+
+    fn trakt_account(base: &str) -> TraktAccount {
+        let secrets = MemorySecretStore::default();
+        let tokens = serde_json::json!({
+            "access_token": "tok", "refresh_token": "ref", "expires_at": i64::MAX
+        });
+        secrets
+            .set(phoenix_trakt::TOKENS_KEY, &tokens.to_string())
+            .unwrap();
+        secrets.set(phoenix_trakt::USERNAME_KEY, "sintel").unwrap();
+        let cfg = TraktConfig {
+            client_id: "cid".into(),
+            api_base: base.into(),
+            auth_base: base.into(),
+        };
+        TraktAccount::new(cfg, Arc::new(secrets)).unwrap()
+    }
+
+    /// A library with a show in the catalog's numbers (each season starts at 1)
+    /// and a movie Trakt doesn't know.
+    fn library_with_other_numbers(name: &str) -> phoenix_store::JsonFileStore {
+        let dir = std::env::temp_dir().join(format!("phoenix-trakt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = phoenix_store::JsonFileStore::open(dir.join("state.json")).unwrap();
+        let title = |id: &str, kind, title: &str| TraktMedia {
+            kind,
+            imdb_id: id.into(),
+            title: title.into(),
+            year: None,
+            at: Some(100),
+            plays: None,
+        };
+        store
+            .add_watched(vec![
+                to_stored(&title("tt0000901", TraktKind::Show, "Long Runner")),
+                to_stored(&title("tt0000902", TraktKind::Movie, "Home Movie")),
+            ])
+            .unwrap();
+        let eps = ["S01E01", "S01E02", "S02E01", "S02E02", "S03E01"];
+        store
+            .add_watched_episodes(eps.map(|e| format!("tt0000901:{e}")).to_vec())
+            .unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn a_sync_does_not_send_again_what_trakt_refused() {
+        let _turn = crate::previews::TEST_TURN.lock().await;
+        let (base, writes) = trakt_with_other_numbers().await;
+        let acct = trakt_account(&base);
+        let store = library_with_other_numbers("refused");
+
+        sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 2, "the movie, the episodes");
+        sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 2, "nothing new to send");
+
+        // A new mark still goes out, alone.
+        store
+            .add_watched_episodes(vec!["tt0000901:S03E02".into()])
+            .unwrap();
+        sync_with_trakt(&acct, &store).await.unwrap();
+        let writes = writes.lock().unwrap();
+        assert_eq!(writes.len(), 3);
+        assert_eq!(
+            writes[2]["shows"][0]["seasons"],
+            serde_json::json!([{ "number": 3, "episodes": [{ "number": 2 }] }])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sync_names_what_is_not_on_trakt_every_time() {
+        let _turn = crate::previews::TEST_TURN.lock().await;
+        let (base, _) = trakt_with_other_numbers().await;
+        let acct = trakt_account(&base);
+        let store = library_with_other_numbers("names");
+        // Also a favorite: one line per title, whatever list it was sent for.
+        store
+            .add_favorites(vec![store
+                .list_watched()
+                .into_iter()
+                .find(|m| m.imdb_id == "tt0000902")
+                .unwrap()])
+            .unwrap();
+        let names = |r: &TraktSyncReportItem| -> Vec<(String, u32)> {
+            r.not_found
+                .iter()
+                .map(|n| (n.title.clone(), n.episodes))
+                .collect()
+        };
+        let all = [("Long Runner".to_owned(), 3), ("Home Movie".to_owned(), 0)];
+
+        let first = sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(names(&first), all);
+        let again = sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(names(&again), all, "also when nothing is sent");
+
+        // No longer watched here: nothing to say about it.
+        store.remove_watched(&["tt0000902".into()]).unwrap();
+        store.remove_favorites(&["tt0000902".into()]).unwrap();
+        let later = sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(names(&later), all[..1]);
+    }
+
+    #[tokio::test]
+    async fn what_trakt_refused_is_tried_again_after_a_week() {
+        let _turn = crate::previews::TEST_TURN.lock().await;
+        let (base, writes) = trakt_with_other_numbers().await;
+        let acct = trakt_account(&base);
+        let store = library_with_other_numbers("week");
+        sync_with_trakt(&acct, &store).await.unwrap();
+        let age = |secs: i64| {
+            let mut sets = store.synced_sets().unwrap();
+            sets.refused.values_mut().for_each(|at| *at -= secs);
+            store.set_synced_sets(Some(sets)).unwrap();
+        };
+        age(REFUSED_WINDOW_SECS - 60);
+        sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 2, "not a week yet");
+        age(120);
+        sync_with_trakt(&acct, &store).await.unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 4);
     }
 
     #[test]

@@ -10,24 +10,33 @@ import 'package:phoenix/app/app.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/sources/presentation/sources_section.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/accounts.dart' as accounts_api;
+import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_media_card.dart';
+import 'package:phoenix/ui/desktop/desktop_settings_screen.dart' show settingsSectionIcons;
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
+import 'package:phoenix/ui/desktop/desktop_show_details.dart' show DesktopShowDetailsScreen;
 import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
+import 'package:phoenix/ui/desktop/window_chrome.dart' show debugDesktopHostOverride;
 import 'package:phoenix/ui/mobile/mobile_home_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_shell.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
+import 'package:phoenix/ui/tv/tv_browse_screen.dart';
 import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_search_screen.dart';
+import 'package:phoenix/ui/tv/tv_settings_rows.dart' show TvPanelBody;
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
-import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow;
+import 'package:phoenix/ui/tv/tv_title_page.dart';
+import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow, showTvSidePanel;
 
 MovieItem _movie(int i, String title) => MovieItem(
   imdbId: 'tt900000$i',
@@ -150,7 +159,7 @@ void main() {
     await _finish(tester);
   });
 
-  testWidgets('TV gets its own shell and Home, and the desktop screens elsewhere', (tester) async {
+  testWidgets('TV gets its own shell, Home and lists', (tester) async {
     final router = await _pumpApp(tester, UiMode.tv);
     expect(find.byType(TvShell), findsOneWidget);
     expect(find.byType(TvHomeScreen), findsOneWidget);
@@ -161,7 +170,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(TvShell), findsOneWidget);
-    expect(find.byType(DesktopBrowseScreen), findsOneWidget);
+    expect(find.byType(TvBrowseScreen), findsOneWidget);
+    expect(find.byType(DesktopBrowseScreen), findsNothing);
 
     // The browse grid asks for a blurred artwork wallpaper; TV keeps the plain one.
     ProviderScope.containerOf(tester.element(find.byType(TvShell)))
@@ -208,6 +218,93 @@ void main() {
       await _finish(tester);
     });
   }
+
+  const newEpisode = NewEpisodeItem(
+    show_: ShowItem(imdbId: 'tt9000021', title: 'Open Series', numSeasons: 2),
+    season: 2,
+    episode: 5,
+    episodeTitle: 'The Open Road',
+    moreCount: 2,
+    premiere: false,
+  );
+
+  for (final mode in UiMode.values) {
+    testWidgets('${mode.name} Home shows New episodes first, with the episode to watch', (tester) async {
+      if (mode == UiMode.tv) debugTvUiOverride = true;
+      await _pumpApp(
+        tester,
+        mode,
+        extra: [newEpisodesProvider.overrideWith((ref) async => const [newEpisode])],
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      if (mode == UiMode.tv) {
+        // The row arrives after the first focus landed on Spotlight; it sits
+        // above it (first, as Continue Watching is empty). Its focused card
+        // puts its kicker in the hero, in capitals.
+        for (var i = 0; i < 4 && find.text('S02E05 · +2 MORE').evaluate().isEmpty; i++) {
+          await _press(tester, LogicalKeyboardKey.arrowUp);
+        }
+        expect(find.text('S02E05 · +2 MORE'), findsOneWidget);
+      } else {
+        expect(find.text('New episodes'), findsOneWidget);
+        expect(find.text('Open Series'), findsOneWidget);
+        expect(find.text('S02E05 · +2 more'), findsOneWidget);
+        // Before the other rows: above New Releases.
+        final releases = find.text('New Releases');
+        if (releases.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(find.text('New episodes')).dy,
+            lessThan(tester.getTopLeft(releases.first).dy),
+          );
+        }
+      }
+      await _finish(tester);
+    });
+
+    testWidgets('${mode.name} Home has no New episodes row when there is nothing new', (tester) async {
+      if (mode == UiMode.tv) debugTvUiOverride = true;
+      await _pumpApp(tester, mode, extra: [newEpisodesProvider.overrideWith((ref) async => const [])]);
+      expect(find.text('New episodes'), findsNothing);
+      expect(find.textContaining('S02E05'), findsNothing);
+      await _finish(tester);
+    });
+  }
+
+  testWidgets('desktop Home: New episodes stays away while loading, other rows show', (tester) async {
+    final never = Completer<List<NewEpisodeItem>>();
+    final entries = [
+      LibraryEntry.fromStored(const StoredMediaItem(imdbId: 'tt9000011', isMovie: true, title: 'Cosmos Laundromat', numSeasons: 0, addedAt: 1742040000)),
+    ];
+    await _pumpApp(
+      tester,
+      UiMode.desktop,
+      extra: [
+        newEpisodesProvider.overrideWith((ref) => never.future),
+        rediscoverProvider.overrideWithValue(entries),
+      ],
+    );
+    expect(find.text('New episodes'), findsNothing);
+    await tester.dragUntilVisible(find.text('Rediscover'), find.byType(DesktopHomeScreen), const Offset(0, -300));
+    expect(find.text('Rediscover'), findsOneWidget);
+    await _finish(tester);
+  });
+
+  testWidgets('desktop: a New episodes card opens the show at its episode', (tester) async {
+    await _pumpApp(
+      tester,
+      UiMode.desktop,
+      extra: [newEpisodesProvider.overrideWith((ref) async => const [newEpisode])],
+    );
+    // The poster is the tap target (the title sits under it).
+    final card = find.ancestor(of: find.text('Open Series'), matching: find.byType(DesktopMediaCard));
+    await tester.tapAt(tester.getTopLeft(card) + const Offset(60, 60));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final screen = tester.widget<DesktopShowDetailsScreen>(find.byType(DesktopShowDetailsScreen));
+    expect(screen.show.imdbId, 'tt9000021');
+    expect(screen.requested, (season: 2, episode: 5));
+    await _finish(tester);
+  });
 
   testWidgets('TV Home: the remote moves along a row, the hero follows, Left opens the rail', (tester) async {
     debugTvUiOverride = true;
@@ -291,17 +388,18 @@ void main() {
       await tester.pump();
     }
     expect(find.text('qws'), findsOneWidget); // In the field above the keyboard.
-    expect(find.byType(DesktopSearchScreen), findsNothing);
+    String searchedFor() => tester.widget<TvTitlePage>(find.byType(TvTitlePage)).list as String;
+    expect(searchedFor(), isEmpty);
     // Results show up once typing pauses, under the open keyboard.
     await tester.pump(const Duration(milliseconds: 700));
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
+    expect(searchedFor(), 'qws');
 
     // Back closes the keyboard and keeps the search (in the address too).
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
     expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=qws');
-    expect(tester.widget<DesktopSearchScreen>(find.byType(DesktopSearchScreen)).query, 'qws');
+    expect(searchedFor(), 'qws');
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);
   });
@@ -389,6 +487,53 @@ void main() {
       await _finish(tester);
     });
 
+    for (final mode in [UiMode.tv, UiMode.desktop]) {
+      testWidgets('/settings?section=sources opens on Sources & addons ($mode)', (tester) async {
+        debugTvUiOverride = mode == UiMode.tv;
+        final router = await _pumpApp(tester, mode, extra: settingsOverrides());
+        unawaited(router.push('/settings?section=sources'));
+        await tester.pumpAndSettle();
+        // Listed on the left and shown as the open section's heading.
+        expect(find.text('Sources & addons'), findsNWidgets(2));
+        expect(find.text('Playback'), findsOneWidget);
+        if (mode == UiMode.tv) {
+          // The open section has focus, so moving on starts from there.
+          expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-3');
+        }
+        await _finish(tester);
+      });
+    }
+
+    testWidgets('/settings?section=sources unfolds Sources & addons on phones', (tester) async {
+      debugDesktopHostOverride = false;
+      addTearDown(() => debugDesktopHostOverride = null);
+      final router = await _pumpApp(tester, UiMode.mobile, extra: settingsOverrides());
+      unawaited(router.push('/settings?section=sources'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SourcesSettingsSection), findsOneWidget);
+      await _finish(tester);
+    });
+
+    for (final mode in [UiMode.tv, UiMode.desktop]) {
+      testWidgets('every Settings section has its own icon ($mode)', (tester) async {
+        debugTvUiOverride = mode == UiMode.tv;
+        final router = await _pumpApp(tester, mode, extra: settingsOverrides());
+        unawaited(router.push('/settings'));
+        await tester.pumpAndSettle();
+        // Listed in the same row as the section's name.
+        IconData? iconOf(String title) {
+          final row = find.ancestor(of: find.text(title).first, matching: find.byType(Row)).first;
+          return tester.widget<Icon>(find.descendant(of: row, matching: find.byType(Icon)).first).icon;
+        }
+
+        expect(iconOf('Sources & addons'), Icons.extension_outlined);
+        expect(iconOf('Accounts'), Icons.person_outline_rounded);
+        expect(iconOf('About'), Icons.info_outline_rounded);
+        expect(settingsSectionIcons.toSet(), hasLength(10));
+        await _finish(tester);
+      });
+    }
+
     testWidgets('moving down the sections shows each; OK on a switch flips it', (tester) async {
       await openSettings(tester);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-settings-section-0');
@@ -413,7 +558,7 @@ void main() {
 
       // Down past the last row stays in Playback (it used to land on a section
       // in the list and switch to it).
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown);
       }
       expect(FocusManager.instance.primaryFocus?.debugLabel, isNot(startsWith('tv-settings-section')));
@@ -459,7 +604,7 @@ void main() {
       );
       unawaited(router.push('/settings'));
       await tester.pumpAndSettle();
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown);
       }
       await tester.pumpAndSettle();
@@ -495,8 +640,76 @@ void main() {
       await _press(tester, LogicalKeyboardKey.select); // Sync now
       await tester.pumpAndSettle();
       expect(find.textContaining('Sync failed'), findsOneWidget);
+
+      // The row has room for one line; its panel shows the whole result.
+      await _press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(TvPanelBody), matching: find.textContaining('Sync failed')),
+        findsOneWidget,
+      );
       await _finish(tester);
     });
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('the longest Trakt sync result fits the panel ($locale)', (tester) async {
+        final l = lookupAppLocalizations(locale);
+        currentL10n = l;
+        addTearDown(() => currentL10n = lookupAppLocalizations(const Locale('en')));
+        final result = describeTraktSync(
+          accounts_api.TraktSyncReportItem(
+            importedBookmarks: 120,
+            importedWatched: 555,
+            importedEpisodes: 5299,
+            importedShows: 67,
+            pushedBookmarks: 12,
+            pushedWatched: 34,
+            pushedEpisodes: 560,
+            pushedShows: 7,
+            removedHere: 0,
+            removedOnTrakt: 0,
+            notFound: [
+              for (var i = 1; i <= 9; i++)
+                accounts_api.TraktNotFoundItem(title: 'A Series With a Rather Long Name $i', episodes: 100 * i),
+            ],
+          ),
+        );
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: phoenixLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: phoenixTheme(),
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showTvSidePanel<void>(
+                  context,
+                  width: 400,
+                  builder: (_) => TvPanelBody(
+                    title: 'Trakt',
+                    body: '${l.connectedAs('sintel')}\n\n$result',
+                    rows: [
+                      TvPanelRow(title: l.syncNow, autofocus: true, onPressed: () {}),
+                      TvPanelRow(title: l.disconnect, onPressed: () {}),
+                      TvPanelRow(title: l.cancel, onPressed: () {}),
+                    ],
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+        expect(tester.getRect(find.widgetWithText(TvPanelRow, l.cancel)).bottom, lessThanOrEqualTo(540));
+      });
+    }
 
     testWidgets('a choice opens a side panel on the current value; Back goes rows, sections, out', (tester) async {
       await openSettings(tester);
@@ -552,7 +765,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 7; i++) {
         await _press(tester, LogicalKeyboardKey.arrowDown); // Storage & cache
       }
       expect(find.text('Clear cache'), findsOneWidget);

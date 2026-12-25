@@ -9,12 +9,17 @@ rust-version.workspace = true
 [dependencies]
 tokio.workspace = true
 phoenix-core.workspace = true
+phoenix-tmdb.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+h2 = "0.4"
+http = "1"
 
 [lints]
 workspace = true

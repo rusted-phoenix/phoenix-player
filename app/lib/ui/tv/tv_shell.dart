@@ -12,6 +12,7 @@ import '../desktop/desktop_browse_screen.dart' show warmUpBrowsePosters;
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
+import 'tv_movie_screen.dart' show kTvPosterDecodeWidth;
 import 'tv_theme.dart';
 
 /// Holds the tab pages of the TV shell. Like the default indexed stack, but
@@ -92,6 +93,14 @@ class _TvShellState extends ConsumerState<TvShell> {
   }
 
   @override
+  void didUpdateWidget(TvShell old) {
+    super.didUpdateWidget(old);
+    // A page that leads to another tab itself ("Browse movies"): the control
+    // that had the focus stays behind. (The rail does this when it closes.)
+    if (old.location != widget.location) _focusContent();
+  }
+
+  @override
   void dispose() {
     FocusManager.instance.removeListener(_trackFocus);
     _warmUpTimer?.cancel();
@@ -111,7 +120,7 @@ class _TvShellState extends ConsumerState<TvShell> {
     }
     if (!mounted) return;
     _warmUpTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (mounted) unawaited(warmUpBrowsePosters(context, ref));
+      if (mounted) unawaited(warmUpBrowsePosters(context, ref, decodeWidth: kTvPosterDecodeWidth));
     });
   }
 
@@ -262,6 +271,7 @@ class _TvShellState extends ConsumerState<TvShell> {
   Widget build(BuildContext context) {
     // Background Trakt sync while the app runs (never throws).
     ref.watch(traktAutoSyncProvider);
+    ref.watch(savedReleasesProvider);
     final active = _activeItem;
 
     return PopScope(

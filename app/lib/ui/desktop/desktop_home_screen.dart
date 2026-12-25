@@ -7,21 +7,26 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/release.dart';
+import '../../features/details/application/show_route.dart';
 import '../../features/browse/application/pick_activity.dart';
 import '../../features/browse/presentation/visible_pick.dart';
 import '../../features/player/presentation/player_screen.dart';
+import '../../features/recommendations/presentation/library_progress.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_baked_blur.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_focus.dart';
+import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show openLibraryEntry;
 import 'desktop_media_card.dart';
 import '../../l10n/l10n.dart';
-import '../../features/diagnostics/presentation/phoenix_error_text.dart';
+import '../../features/browse/presentation/metadata_source_down.dart';
+import '../../features/browse/application/metadata_source.dart';
 
 /// Editorial Cinema Noir Home Discovery screen: asymmetric Spotlight showcase,
 /// Continue Watching, personal "Top Picks for You" (movies & series, learned
@@ -49,29 +54,7 @@ class DesktopHomeScreen extends ConsumerWidget {
           ),
         ),
       ),
-      error: (e, _) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.cloud_off_rounded,
-              size: 36,
-              color: PhoenixColors.textMuted,
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: PhoenixErrorText.error(e, source: 'home', center: true),
-            ),
-            const SizedBox(height: 16),
-            PhoenixGoldButton(
-              label: context.l10n.retry,
-              icon: Icons.refresh_rounded,
-              onPressed: () => ref.invalidate(homeFeedProvider),
-            ),
-          ],
-        ),
-      ),
+      error: (e, _) => MetadataSourceDownView(error: e),
       data: (data) => ListView(
         padding: const EdgeInsets.fromLTRB(
           PhoenixMetrics.pageGutter,
@@ -113,6 +96,7 @@ class DesktopHomeScreen extends ConsumerWidget {
             const SizedBox(height: 40),
           ],
           const _HomeContinueWatchingSection(),
+          const _HomeNewEpisodesSection(),
           const _HomeForYouMoviesSection(),
           if (data.topTenMovies.isNotEmpty) ...[
             Consumer(
@@ -127,6 +111,7 @@ class DesktopHomeScreen extends ConsumerWidget {
           const _HomeNewReleasesSection(),
           const _HomeForYouShowsSection(),
           const _HomeRediscoverSection(),
+          const _HomeHiddenGemsSection(),
           const _HomeTopRatedSection(),
           if (data.trendingShows.isNotEmpty)
             Consumer(
@@ -152,6 +137,7 @@ Widget _asyncRailSlot<T>({
   required String title,
   required bool Function(T data) isEmpty,
   required Widget Function(T data) build,
+  Widget? note,
   bool show = true,
 }) {
   if (!show) return const SizedBox.shrink();
@@ -159,7 +145,7 @@ Widget _asyncRailSlot<T>({
     if (!value.isLoading) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
-      child: _RailPlaceholder(kicker: kicker, title: title),
+      child: _RailPlaceholder(kicker: kicker, title: title, note: note),
     );
   }
   final data = value.requireValue;
@@ -250,11 +236,14 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
       value: forYouMovies,
       kicker: context.l10n.homeKickerForYou,
       title: context.l10n.homeTopPicks,
+      note: const LibraryProgressLine(),
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeTopPicks,
+        note: const LibraryProgressLine(),
         movies: [for (final r in d) r.movie],
+        trackActivity: true,
         subtitles: [
           for (final r in d)
             pickReasonShort(
@@ -323,6 +312,7 @@ class _HomeForYouShowsSection extends ConsumerWidget {
         kicker: context.l10n.homeKickerForYou,
         title: context.l10n.homeSeriesForYou,
         shows: [for (final r in d) r.show_],
+        trackActivity: true,
         subtitles: [
           for (final r in d)
             pickReasonShort(
@@ -348,6 +338,45 @@ class _HomeForYouShowsSection extends ConsumerWidget {
   }
 }
 
+// TMDB-only Home rows (ADR 0055) appear once loaded: no placeholder, since
+// they may well turn out empty, and nothing in Legacy mode.
+
+class _HomeHiddenGemsSection extends ConsumerWidget {
+  const _HomeHiddenGemsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
+    final d = ref.watch(hiddenGemsProvider).value;
+    if (d == null || d.isEmpty) return const SizedBox.shrink();
+    final l = context.l10n;
+    final hasPersonal = d.any((g) => g.reasonKind != null);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _HorizontalMovieRow(
+        kicker: l.homeKickerHiddenGems,
+        title: l.homeHiddenGems,
+        movies: [for (final g in d) g.movie],
+        subtitles: hasPersonal
+            ? [
+                for (final g in d)
+                  g.reasonKind != null ? pickReasonShort(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+              ]
+            : null,
+        subtitleTooltips: hasPersonal
+            ? [
+                for (final g in d)
+                  g.reasonKind != null ? pickReasonLabel(l, g.reasonKind!, g.reasonValues, g.reason) : '',
+              ]
+            : null,
+        library: ref.watch(libraryProvider),
+        posterOnly: false,
+        ref: ref,
+      ),
+    );
+  }
+}
+
 class _HomeRediscoverSection extends ConsumerWidget {
   const _HomeRediscoverSection();
 
@@ -355,14 +384,72 @@ class _HomeRediscoverSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(rediscoverProvider);
     if (entries.isEmpty) return const SizedBox.shrink();
+    final library = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
     return Padding(
       padding: const EdgeInsets.only(bottom: 40),
-      child: _LibraryEntryRow(
+      child: _PosterCardRow(
         kicker: context.l10n.homeKickerRediscover,
         title: context.l10n.homeRediscover,
-        entries: entries,
-        library: ref.watch(libraryProvider),
-        ref: ref,
+        itemCount: entries.length,
+        itemBuilder: (context, i) {
+          final e = entries[i];
+          return DesktopMediaCard(
+            title: e.title,
+            subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+            poster: e.poster,
+            rating: e.rating,
+            release: e.stored.comesOut,
+            isFavorite: library.isFavorite(e.id),
+            isWatched: library.isWatched(e.id),
+            onTap: () => openLibraryEntry(context, e),
+            onToggleFavorite: () => notifier.toggleFavorite(e),
+            onToggleWatched: () => notifier.toggleWatched(e),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// "New episodes": the next episode to watch of each followed show with a
+/// newly aired one (built in Rust); a card opens the show at that episode.
+class _HomeNewEpisodesSection extends ConsumerWidget {
+  const _HomeNewEpisodesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final library = ref.watch(libraryProvider);
+    final notifier = ref.read(libraryProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 40),
+      child: _PosterCardRow(
+        kicker: context.l10n.homeKickerNewEpisodes,
+        title: context.l10n.homeNewEpisodes,
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final item = items[i];
+          final show = item.show_;
+          return DesktopMediaCard(
+            title: show.title,
+            subtitle: newEpisodeLabel(context.l10n, item),
+            subtitleTooltip: item.premiere ? null : item.episodeTitle,
+            poster: show.poster,
+            rating: show.rating,
+            isFavorite: library.isFavorite(show.imdbId),
+            isWatched: library.isWatched(show.imdbId),
+            onTap: () => context.push(
+              '/show',
+              extra: item.premiere
+                  ? ShowRoute(show)
+                  : ShowRoute(show, season: item.season, episode: item.episode),
+            ),
+            onToggleFavorite: () => notifier.toggleFavorite(LibraryEntry.show(show)),
+            onToggleWatched: () => notifier.toggleWatched(LibraryEntry.show(show)),
+          );
+        },
       ),
     );
   }
@@ -375,14 +462,15 @@ class _HomeTopRatedSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final topRated = ref.watch(topRatedMoviesProvider);
     final library = ref.watch(libraryProvider);
+    final title = topRatedTitle(context.l10n, tmdb: ref.watch(usesTmdbProvider));
     return _asyncRailSlot(
       value: topRated,
       kicker: context.l10n.homeKickerAllTimeGreats,
-      title: context.l10n.homeTopRated,
+      title: title,
       isEmpty: (d) => d.isEmpty,
       build: (d) => _HorizontalMovieRow(
         kicker: context.l10n.homeKickerAllTimeGreats,
-        title: context.l10n.homeTopRated,
+        title: title,
         movies: d,
         library: library,
         posterOnly: false,
@@ -396,11 +484,15 @@ class _EditorialSectionHeader extends StatelessWidget {
   const _EditorialSectionHeader({
     required this.kicker,
     required this.title,
+    this.note,
     this.trailing,
   });
 
   final String kicker;
   final String title;
+
+  /// Small status next to the title.
+  final Widget? note;
   final Widget? trailing;
 
   @override
@@ -425,7 +517,18 @@ class _EditorialSectionHeader extends StatelessWidget {
             ),
           ],
         ),
-        const Spacer(),
+        if (note != null) ...[
+          const SizedBox(width: 20),
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              heightFactor: 1,
+              child: Padding(padding: const EdgeInsets.only(bottom: 3), child: note),
+            ),
+          ),
+          const SizedBox(width: 20),
+        ] else
+          const Spacer(),
         ?trailing,
       ],
     );
@@ -635,6 +738,7 @@ class _SpotlightHeroCardState extends State<_SpotlightHeroCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    UpcomingBadge(release: m.comesOut, dated: true, padding: const EdgeInsets.only(bottom: 10)),
                     if (meta.isNotEmpty) ...[
                       // Light text with a soft shadow: thin red text vanished on
                       // bright artwork (snow, sky) above the gradient.
@@ -739,6 +843,7 @@ class _SpotlightMiniCardState extends State<_SpotlightMiniCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    UpcomingBadge(release: m.comesOut, padding: const EdgeInsets.only(bottom: 7)),
                     Text(
                       m.title,
                       maxLines: 1,
@@ -873,10 +978,13 @@ class _HorizontalMovieRow extends StatefulWidget {
     required this.ref,
     this.subtitles,
     this.subtitleTooltips,
+    this.note,
+    this.trackActivity = false,
   });
 
   final String kicker;
   final String title;
+  final Widget? note;
   final List<MovieItem> movies;
   final LibraryState library;
   final bool posterOnly;
@@ -887,6 +995,10 @@ class _HorizontalMovieRow extends StatefulWidget {
 
   /// Per-card hover text for [subtitles] (their long form).
   final List<String>? subtitleTooltips;
+
+  /// Explicit opt-in for impression and open feedback tracking (personal Home
+  /// rows only; never inferred from [subtitles]).
+  final bool trackActivity;
 
   @override
   State<_HorizontalMovieRow> createState() => _HorizontalMovieRowState();
@@ -923,6 +1035,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
         _EditorialSectionHeader(
           kicker: widget.kicker,
           title: widget.title,
+          note: widget.note,
           trailing: _RowArrows(
             onPrev: () => _scrollBy(-620),
             onNext: () => _scrollBy(620),
@@ -951,11 +1064,12 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                   subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.comesOut,
                   posterOnly: widget.posterOnly,
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
                   onTap: () {
-                    if (custom != null) pickActivity.note(m.imdbId, opened: true);
+                    if (widget.trackActivity) pickActivity.note(m.imdbId, opened: true);
                     context.push('/movie', extra: m);
                   },
                   onToggleFavorite: () => widget.ref
@@ -966,7 +1080,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
                       .toggleWatched(LibraryEntry.movie(m)),
                 ),
               );
-              return custom != null ? VisiblePick(id: m.imdbId, child: card) : card;
+              return widget.trackActivity ? VisiblePick(id: m.imdbId, child: card) : card;
             },
           ),
         ),
@@ -977,26 +1091,25 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
 
 /// A row of saved titles (movies and series mixed), each card saying when it
 /// was saved; used by Rediscover.
-class _LibraryEntryRow extends StatefulWidget {
-  const _LibraryEntryRow({
+/// A titled, arrow-scrolled row of poster cards (Rediscover, New episodes).
+class _PosterCardRow extends StatefulWidget {
+  const _PosterCardRow({
     required this.kicker,
     required this.title,
-    required this.entries,
-    required this.library,
-    required this.ref,
+    required this.itemCount,
+    required this.itemBuilder,
   });
 
   final String kicker;
   final String title;
-  final List<LibraryEntry> entries;
-  final LibraryState library;
-  final WidgetRef ref;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
 
   @override
-  State<_LibraryEntryRow> createState() => _LibraryEntryRowState();
+  State<_PosterCardRow> createState() => _PosterCardRowState();
 }
 
-class _LibraryEntryRowState extends State<_LibraryEntryRow> {
+class _PosterCardRowState extends State<_PosterCardRow> {
   final _ctrl = ScrollController();
 
   @override
@@ -1039,26 +1152,9 @@ class _LibraryEntryRowState extends State<_LibraryEntryRow> {
             scrollDirection: Axis.horizontal,
             scrollCacheExtent: const ScrollCacheExtent.pixels(700),
             clipBehavior: Clip.none,
-            itemCount: widget.entries.length,
+            itemCount: widget.itemCount,
             separatorBuilder: (_, _) => const SizedBox(width: 16),
-            itemBuilder: (context, i) {
-              final e = widget.entries[i];
-              final notifier = widget.ref.read(libraryProvider.notifier);
-              return SizedBox(
-                width: 166,
-                child: DesktopMediaCard(
-                  title: e.title,
-                  subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
-                  poster: e.poster,
-                  rating: e.rating,
-                  isFavorite: widget.library.isFavorite(e.id),
-                  isWatched: widget.library.isWatched(e.id),
-                  onTap: () => openLibraryEntry(context, e),
-                  onToggleFavorite: () => notifier.toggleFavorite(e),
-                  onToggleWatched: () => notifier.toggleWatched(e),
-                ),
-              );
-            },
+            itemBuilder: (context, i) => SizedBox(width: 166, child: widget.itemBuilder(context, i)),
           ),
         ),
       ],
@@ -1138,6 +1234,7 @@ class _TopTenRowState extends State<_TopTenRow> {
                   subtitle: m.year?.toString() ?? '',
                   poster: m.poster,
                   rating: m.rating,
+                  release: m.comesOut,
                   posterOnly: true,
                   isFavorite: widget.library.isFavorite(m.imdbId),
                   isWatched: widget.library.isWatched(m.imdbId),
@@ -1347,6 +1444,7 @@ class _HorizontalShowRow extends StatefulWidget {
     required this.ref,
     this.subtitles,
     this.subtitleTooltips,
+    this.trackActivity = false,
   });
 
   final String kicker;
@@ -1360,6 +1458,10 @@ class _HorizontalShowRow extends StatefulWidget {
 
   /// Per-card hover text for [subtitles] (their long form).
   final List<String>? subtitleTooltips;
+
+  /// Explicit opt-in for impression and open feedback tracking (personal Home
+  /// rows only; never inferred from [subtitles]).
+  final bool trackActivity;
 
   @override
   State<_HorizontalShowRow> createState() => _HorizontalShowRowState();
@@ -1430,7 +1532,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   isFavorite: widget.library.isFavorite(s.imdbId),
                   isWatched: widget.library.isWatched(s.imdbId),
                   onTap: () {
-                    if (custom != null) pickActivity.note(s.imdbId, opened: true);
+                    if (widget.trackActivity) pickActivity.note(s.imdbId, opened: true);
                     context.push('/show', extra: s);
                   },
                   onToggleFavorite: () => widget.ref
@@ -1441,7 +1543,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                       .toggleWatched(LibraryEntry.show(s)),
                 ),
               );
-              return custom != null ? VisiblePick(id: s.imdbId, child: card) : card;
+              return widget.trackActivity ? VisiblePick(id: s.imdbId, child: card) : card;
             },
           ),
         ),
@@ -1453,17 +1555,18 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
 /// Header + spinner shown while a rail's first load is running, so rails
 /// below don't jump when it arrives.
 class _RailPlaceholder extends StatelessWidget {
-  const _RailPlaceholder({required this.kicker, required this.title});
+  const _RailPlaceholder({required this.kicker, required this.title, this.note});
 
   final String kicker;
   final String title;
+  final Widget? note;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _EditorialSectionHeader(kicker: kicker, title: title),
+        _EditorialSectionHeader(kicker: kicker, title: title, note: note),
         const SizedBox(height: 14),
         const SizedBox(
           height: 292,
@@ -1602,6 +1705,7 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                 // Same frosted melt as the Spotlight cards: the caption sits on
                 // the picture, no box.
                 _FrostedMeltArt(art: art, sharpWidth: 520, meltFrom: 0.38),
+                Positioned(top: 10, left: 10, child: UpcomingBadge(release: p.media.comesOut)),
 
                 // Mouse only: the remote can't reach these small buttons.
                 if (_hovered && !isTvUi)

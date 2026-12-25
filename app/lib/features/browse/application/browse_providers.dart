@@ -10,15 +10,32 @@ import '../../../src/rust/api/types.dart';
 enum BrowseKind { movies, shows }
 
 /// What to list. Records compare by value, so equal queries share state.
-typedef BrowseQuery = ({BrowseKind kind, String keywords, SortBy sort, String? genre});
+typedef BrowseQuery = ({
+  BrowseKind kind,
+  String keywords,
+  SortBy sort,
+  String? genre,
+  String? year,
+  String? studio,
+});
+
+/// The query of a search for [keywords]: it ignores every filter.
+BrowseQuery searchQuery(BrowseKind kind, String keywords) =>
+    (kind: kind, keywords: keywords, sort: SortBy.popular, genre: null, year: null, studio: null);
 
 /// Available genres for movies or shows, sorted by title count.
 final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
   (ref, kind) => catalog.listGenres(movies: kind == BrowseKind.movies),
 );
 
-/// Years the Newest list offers (newest first, from the catalog's manifest).
-/// Newest shows one year at a time; the catalog requires one.
+/// The Studio menu (TMDB mode; empty with Cinemeta): big studios and
+/// networks, only those with titles on this page.
+final studiosProvider = FutureProvider.family<List<StudioItem>, BrowseKind>(
+  (ref, kind) => catalog.listStudios(movies: kind == BrowseKind.movies),
+);
+
+/// The year menu, newest first. Legacy: the years the catalog's Newest list
+/// offers (one at a time). TMDB: the last ten years, then decades ("2010s").
 final yearsProvider = FutureProvider.family<List<String>, BrowseKind>(
   (ref, kind) => catalog.listYears(movies: kind == BrowseKind.movies),
 );
@@ -82,6 +99,8 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           sort: query.sort,
           keywords: keywords,
           genre: query.genre,
+          year: query.year,
+          studio: query.studio,
         );
         if (keywords == null) prefetchThemes(p.items.map((m) => m.imdbId), movies: true);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);
@@ -91,6 +110,8 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           sort: query.sort,
           keywords: keywords,
           genre: query.genre,
+          year: query.year,
+          studio: query.studio,
         );
         if (keywords == null) prefetchThemes(p.items.map((s) => s.imdbId), movies: false);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);

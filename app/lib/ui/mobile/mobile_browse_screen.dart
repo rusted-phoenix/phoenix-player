@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/metadata_source.dart';
+import '../../features/browse/application/release.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
@@ -44,9 +46,15 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     super.dispose();
   }
 
-  /// Sort options as a bottom sheet (thumb-reachable, matches the other sheets).
-  Future<void> _pickSort(SortBy current) async {
-    final picked = await showModalBottomSheet<SortBy>(
+  /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
+  /// Answers null when dismissed.
+  Future<T?> _pickOption<T>({
+    required String title,
+    required List<T> options,
+    required String Function(T) label,
+    required T current,
+  }) {
+    return showModalBottomSheet<T>(
       context: context,
       // Root navigator: tab screens live under the floating dock, which would
       // otherwise cover the bottom of the sheet.
@@ -55,54 +63,111 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       elevation: 0,
-      builder: (sheetContext) => MobileGlassSheet(
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 20, kMobilePagePadding, 8),
-                  child: MobileSectionTitle(context.l10n.sortBy),
-                ),
-                for (final s in SortBy.values)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-                    title: Text(
-                      sortLabel(context.l10n, s),
-                      style: TextStyle(
-                        color: s == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
-                        fontWeight: s == current ? FontWeight.w700 : FontWeight.w500,
+      builder: (sheetContext) {
+        // Fixed heights, so a short list's sheet ends right under its last row.
+        final text = MediaQuery.textScalerOf(sheetContext);
+        final titleHeight = 24 + text.scale(PhoenixType.title) * 1.2;
+        final rowHeight = math.max(56.0, 16 + text.scale(24));
+        const bottomGap = 8.0;
+        return MobileListSheet(
+          contentHeight: titleHeight + rowHeight * options.length + bottomGap,
+          builder: (context, controller) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                height: titleHeight,
+                padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 16, kMobilePagePadding, 8),
+                child: MobileSectionTitle(title),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: controller,
+                  padding: EdgeInsets.only(bottom: bottomGap + MediaQuery.paddingOf(context).bottom),
+                  itemExtent: rowHeight,
+                  itemCount: options.length,
+                  itemBuilder: (context, i) {
+                    final o = options[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
+                      title: Text(
+                        label(o),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: o == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
+                          fontWeight: o == current ? FontWeight.w700 : FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    trailing: s == current
-                        ? const Icon(Icons.check_rounded, color: PhoenixColors.accent)
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(s),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
+                      trailing: o == current ? const Icon(Icons.check_rounded, color: PhoenixColors.accent) : null,
+                      onTap: () => Navigator.of(sheetContext).pop(o),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickSort(SortBy current, {required bool tmdb}) async {
+    final l = context.l10n;
+    final picked = await _pickOption<SortBy>(
+      title: l.sortBy,
+      options: browseSorts(tmdb: tmdb),
+      label: (s) => sortLabel(l, s, tmdb: tmdb),
+      current: current,
     );
     if (picked != null && picked != current && mounted) {
       ref.read(browseFilterProvider(widget.kind).notifier).setSort(picked);
     }
   }
 
+  /// TMDB's Studio menu: All studios, the big studios and networks.
+  Future<void> _pickStudio(List<StudioItem> studios, String? current) async {
+    final l = context.l10n;
+    // A dismissed sheet answers null, so All studios travels as ''.
+    final picked = await _pickOption<String>(
+      title: l.sortStudio,
+      options: ['', for (final s in studios) s.key],
+      label: (k) => studioNameOf(k, studios) ?? l.filterAllStudios,
+      current: current ?? '',
+    );
+    if (picked != null && mounted) {
+      ref.read(browseFilterProvider(widget.kind).notifier).setStudio(picked.isEmpty ? null : picked);
+    }
+  }
+
+  /// TMDB's year menu: All years, recent years, decades.
+  Future<void> _pickYear(List<String> years, String? current) async {
+    final l = context.l10n;
+    // A dismissed sheet answers null, so All years travels as ''.
+    final picked = await _pickOption<String>(
+      title: l.sortYear,
+      options: ['', ...years],
+      label: (y) => yearLabel(l, y.isEmpty ? null : y),
+      current: current ?? '',
+    );
+    if (picked != null && mounted) {
+      ref.read(browseFilterProvider(widget.kind).notifier).setYear(picked.isEmpty ? null : picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(browseFilterProvider(widget.kind));
-    final query = filter.toQuery(widget.kind);
+    final tmdb = ref.watch(usesTmdbProvider);
+    final query = filter.toQuery(widget.kind, tmdb: tmdb);
+    final sort = filter.sortFor(tmdb: tmdb);
     final page = ref.watch(browseProvider(query));
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(widget.kind)).value ?? const <String>[];
-    // Newest shows one year: the picked one, else the newest the catalog has.
-    final year = filter.year ?? years.firstOrNull;
+    // TMDB: null is All years. Legacy's Newest shows one year: the picked
+    // one, else the newest the catalog has.
+    final year = tmdb ? query.year : query.year ?? years.firstOrNull;
+    final studios = tmdb ? ref.watch(studiosProvider(widget.kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
+    final studioName = studioNameOf(query.studio, studios);
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
     final first = page.value?.items.firstOrNull;
@@ -127,8 +192,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 MobilePillButton(
                   icon: Icons.sort_rounded,
                   iconColor: PhoenixColors.accent,
-                  label: sortLabel(l, filter.sort),
-                  onTap: () => _pickSort(filter.sort),
+                  label: sortLabel(l, sort, tmdb: tmdb),
+                  onTap: () => _pickSort(sort, tmdb: tmdb),
                 ),
                 const SizedBox(width: 8),
                 const MobileSettingsButton(),
@@ -150,8 +215,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               },
             ),
           ),
-          // Newest takes a year instead of a genre (a year is required: no "All").
-          if (filter.picksYear && years.isNotEmpty) ...[
+          // Legacy's Newest takes a year instead of a genre (a year is required: no "All").
+          if (!tmdb && filter.showsYear(tmdb: false) && years.isNotEmpty) ...[
             const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
@@ -164,11 +229,26 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   ),
               ],
             ),
-          ] else if (!filter.picksYear && genres.isNotEmpty) ...[
+          ] else if (filter.showsGenres(tmdb: tmdb) && (genres.isNotEmpty || tmdb)) ...[
             const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
+                // TMDB: every sort takes a year or decade too, picked from a sheet.
+                if (tmdb)
+                  MobileChip(
+                    label: yearLabel(l, year),
+                    active: year != null,
+                    trailingIcon: Icons.expand_more_rounded,
+                    onTap: () => _pickYear(years, year),
+                  ),
+                if (studios.isNotEmpty)
+                  MobileChip(
+                    label: studioName ?? l.filterAllStudios,
+                    active: studioName != null,
+                    trailingIcon: Icons.expand_more_rounded,
+                    onTap: () => _pickStudio(studios, query.studio),
+                  ),
                 MobileChip(
                   label: l.filterAll,
                   active: filter.genre == null,
@@ -232,6 +312,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       title: m.title,
                       poster: m.poster,
                       rating: m.rating,
+                      release: m.comesOut,
                       imdbId: m.imdbId,
                       onTap: () => context.push('/movie', extra: m),
                     ),
@@ -361,6 +442,7 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                   title: e.title,
                   poster: e.poster,
                   rating: e.rating,
+                  release: e.stored.comesOut,
                   imdbId: e.id,
                   onTap: () => openLibraryEntry(context, e),
                 );

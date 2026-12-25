@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `to_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `facts`, `new`, `new`, `new`, `new`, `new`, `to_core`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Torrent cache disk usage statistics.
 class CacheStatsItem {
@@ -296,11 +296,46 @@ class ManagedTorrentItem {
           files == other.files;
 }
 
+/// Where titles, posters and ratings come from (Settings → Sources & addons).
+enum MetadataSourceChoice {
+  /// TMDB with the token built into the app.
+  tmdb,
+
+  /// TMDB with the user's own token.
+  tmdbOwnToken,
+
+  /// The Stremio catalog (Cinemeta).
+  cinemeta,
+}
+
+/// A movie's collection for its page ("Dune" and its films in release order).
+class MovieCollectionItem {
+  /// Name without " Collection" ("Dune"), as TMDB has it.
+  final String name;
+
+  /// All its movies, the one asked about included.
+  final List<MovieItem> movies;
+
+  const MovieCollectionItem({required this.name, required this.movies});
+
+  @override
+  int get hashCode => name.hashCode ^ movies.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MovieCollectionItem &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          movies == other.movies;
+}
+
 /// A movie.
 class MovieItem {
   final String imdbId;
   final String title;
   final int? year;
+  final ReleaseItem? release;
   final String synopsis;
   final int? runtimeMinutes;
   final List<String> genres;
@@ -317,6 +352,7 @@ class MovieItem {
     required this.imdbId,
     required this.title,
     this.year,
+    this.release,
     required this.synopsis,
     this.runtimeMinutes,
     required this.genres,
@@ -335,6 +371,7 @@ class MovieItem {
       imdbId.hashCode ^
       title.hashCode ^
       year.hashCode ^
+      release.hashCode ^
       synopsis.hashCode ^
       runtimeMinutes.hashCode ^
       genres.hashCode ^
@@ -355,6 +392,7 @@ class MovieItem {
           imdbId == other.imdbId &&
           title == other.title &&
           year == other.year &&
+          release == other.release &&
           synopsis == other.synopsis &&
           runtimeMinutes == other.runtimeMinutes &&
           genres == other.genres &&
@@ -389,6 +427,25 @@ class MoviePage {
           nextPage == other.nextPage;
 }
 
+/// A movie that comes out at another time than the app was told before.
+class MovieReleaseNews {
+  final String imdbId;
+  final ReleaseItem release;
+
+  const MovieReleaseNews({required this.imdbId, required this.release});
+
+  @override
+  int get hashCode => imdbId.hashCode ^ release.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MovieReleaseNews &&
+          runtimeType == other.runtimeType &&
+          imdbId == other.imdbId &&
+          release == other.release;
+}
+
 /// A network interface the VPN kill switch can watch.
 class NetInterfaceItem {
   final String name;
@@ -412,6 +469,67 @@ class NetInterfaceItem {
           name == other.name &&
           addresses == other.addresses &&
           isUp == other.isUp;
+}
+
+/// When a movie comes out, by everything known when this was asked.
+class ReleaseItem {
+  /// `YYYY-MM-DD`, if the catalog has a day.
+  final String? date;
+
+  /// The catalog says it is still being made.
+  final bool inTheMaking;
+
+  /// The first day it counts as out, in days since 1970-01-01: it is
+  /// upcoming before that. The largest number: some day not known yet.
+  final int outFrom;
+
+  /// Of two answers about a movie, the one with the higher number knows more:
+  /// it counts, whatever the other says. 0: not known which came first.
+  final int revision;
+
+  const ReleaseItem({
+    this.date,
+    required this.inTheMaking,
+    required this.outFrom,
+    this.revision = 0,
+  });
+
+  @override
+  int get hashCode =>
+      date.hashCode ^
+      inTheMaking.hashCode ^
+      outFrom.hashCode ^
+      revision.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReleaseItem &&
+          runtimeType == other.runtimeType &&
+          date == other.date &&
+          inTheMaking == other.inTheMaking &&
+          outFrom == other.outFrom &&
+          revision == other.revision;
+}
+
+/// What [`super::catalog::wait_release_news`] found.
+class ReleaseNewsItem {
+  /// Pass it on to wait for what comes after this.
+  final int seen;
+  final List<MovieReleaseNews> movies;
+
+  const ReleaseNewsItem({required this.seen, required this.movies});
+
+  @override
+  int get hashCode => seen.hashCode ^ movies.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReleaseNewsItem &&
+          runtimeType == other.runtimeType &&
+          seen == other.seen &&
+          movies == other.movies;
 }
 
 /// A show with episodes.
@@ -472,6 +590,9 @@ class ShowItem {
   final String? poster;
   final String? fanart;
 
+  /// Plot summary, when the list carries one.
+  final String? synopsis;
+
   const ShowItem({
     required this.imdbId,
     required this.title,
@@ -480,6 +601,7 @@ class ShowItem {
     this.rating,
     this.poster,
     this.fanart,
+    this.synopsis,
   });
 
   @override
@@ -490,7 +612,8 @@ class ShowItem {
       numSeasons.hashCode ^
       rating.hashCode ^
       poster.hashCode ^
-      fanart.hashCode;
+      fanart.hashCode ^
+      synopsis.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -503,7 +626,8 @@ class ShowItem {
           numSeasons == other.numSeasons &&
           rating == other.rating &&
           poster == other.poster &&
-          fanart == other.fanart;
+          fanart == other.fanart &&
+          synopsis == other.synopsis;
 }
 
 /// One page of a series list.
@@ -532,11 +656,15 @@ enum SortBy {
   /// Most popular right now.
   popular,
 
-  /// Newest releases, one year at a time (the year goes in `genre`; see `list_years`).
+  /// Newest releases. Cinemeta: one year at a time (`year`, see `list_years`);
+  /// TMDB: newest first, any genre and year or decade.
   newest,
 
-  /// The catalog's curated picks.
+  /// The catalog's curated picks; "Top rated" with TMDB.
   featured,
+
+  /// Oldest first (TMDB; Cinemeta serves Popular).
+  oldest,
 }
 
 /// One torrent for a movie/episode.
@@ -703,6 +831,9 @@ class StoredMediaItem {
   final String? fanart;
   final PlatformInt64 addedAt;
 
+  /// When a movie comes out (`None` for shows).
+  final ReleaseItem? release;
+
   const StoredMediaItem({
     required this.imdbId,
     required this.isMovie,
@@ -713,6 +844,7 @@ class StoredMediaItem {
     this.poster,
     this.fanart,
     required this.addedAt,
+    this.release,
   });
 
   @override
@@ -725,7 +857,8 @@ class StoredMediaItem {
       rating.hashCode ^
       poster.hashCode ^
       fanart.hashCode ^
-      addedAt.hashCode;
+      addedAt.hashCode ^
+      release.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -740,7 +873,8 @@ class StoredMediaItem {
           rating == other.rating &&
           poster == other.poster &&
           fanart == other.fanart &&
-          addedAt == other.addedAt;
+          addedAt == other.addedAt &&
+          release == other.release;
 }
 
 /// Persisted user settings.
@@ -803,8 +937,8 @@ class StoredSettingsItem {
   /// Stremio subtitle addon base URLs (defaults to `opensubtitles-v3.strem.io`).
   final List<String> subtitleAddons;
 
-  /// Optional custom Stremio catalog addon URL (`None` = Cinemeta default).
-  final String? customCatalogAddon;
+  /// Where titles, posters and ratings come from.
+  final MetadataSourceChoice metadataSource;
 
   /// VPN kill switch interface name (`None` = off).
   final String? killSwitchInterface;
@@ -840,7 +974,7 @@ class StoredSettingsItem {
     required this.windowMaximized,
     required this.streamAddons,
     required this.subtitleAddons,
-    this.customCatalogAddon,
+    required this.metadataSource,
     this.killSwitchInterface,
     this.uiLanguage,
     required this.checkForUpdates,
@@ -872,7 +1006,7 @@ class StoredSettingsItem {
       windowMaximized.hashCode ^
       streamAddons.hashCode ^
       subtitleAddons.hashCode ^
-      customCatalogAddon.hashCode ^
+      metadataSource.hashCode ^
       killSwitchInterface.hashCode ^
       uiLanguage.hashCode ^
       checkForUpdates.hashCode;
@@ -906,7 +1040,7 @@ class StoredSettingsItem {
           windowMaximized == other.windowMaximized &&
           streamAddons == other.streamAddons &&
           subtitleAddons == other.subtitleAddons &&
-          customCatalogAddon == other.customCatalogAddon &&
+          metadataSource == other.metadataSource &&
           killSwitchInterface == other.killSwitchInterface &&
           uiLanguage == other.uiLanguage &&
           checkForUpdates == other.checkForUpdates;
@@ -1042,6 +1176,27 @@ class StremioAddonInfoItem {
           hasStream == other.hasStream &&
           hasSubtitles == other.hasSubtitles &&
           hasCatalog == other.hasCatalog;
+}
+
+/// An entry of the browse Studio menu (TMDB mode); pass `key` as `studio`.
+class StudioItem {
+  final String key;
+
+  /// Brand name (not translated).
+  final String name;
+
+  const StudioItem({required this.key, required this.name});
+
+  @override
+  int get hashCode => key.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StudioItem &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          name == other.name;
 }
 
 /// One downloadable external subtitle track (from OpenSubtitles).

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +9,13 @@ import '../features/browse/application/browse_providers.dart';
 import '../features/diagnostics/application/error_report.dart';
 import '../features/diagnostics/presentation/error_notice_host.dart';
 import '../features/browse/application/library_providers.dart';
+import '../features/browse/application/release.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
 import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
+import '../features/details/application/show_route.dart';
 import '../src/rust/api/types.dart';
 import '../ui/desktop/desktop_browse_screen.dart';
 import '../ui/desktop/desktop_downloads_screen.dart';
@@ -29,7 +32,9 @@ import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_frost_backdrop.dart';
 import '../ui/theme/phoenix_theme.dart';
+import '../ui/tv/tv_browse_screen.dart';
 import '../ui/tv/tv_home_screen.dart';
+import '../ui/tv/tv_library_screen.dart';
 import '../ui/tv/tv_movie_screen.dart';
 import '../ui/tv/tv_search_screen.dart';
 import '../ui/tv/tv_settings_screen.dart';
@@ -44,8 +49,8 @@ export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 /// keeps every view, scroll position, and GPU poster cache alive for instant
 /// zero-lag tab transitions.
 GoRouter createPhoenixRouter(UiMode mode) {
-  // Android TV has its own shell (side rail), Home and search (`ui/tv`) and
-  // uses the desktop screens for everything else.
+  // Android TV has its own shell (side rail), Home, Movies, Series and search
+  // (`ui/tv`) and uses the desktop screens for everything else.
   final isTv = mode == UiMode.tv;
   final isDesktop = mode.isBigScreen;
   Widget shell(BuildContext context, GoRouterState state, StatefulNavigationShell navigationShell) {
@@ -68,6 +73,13 @@ GoRouter createPhoenixRouter(UiMode mode) {
             child: navigationShell,
           );
   }
+
+  // Title pages, Settings and Downloads. iPhone and iPad: the system's own slide,
+  // with the drag from the left edge to go back. The player keeps the fade: an
+  // edge drag there would close the video instead of seeking.
+  final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
+  Page<void> subpage(LocalKey key, Widget child) =>
+      iosPages ? MaterialPage<void>(key: key, child: child) : _cinemaTransition(key, child);
 
   final branches = <StatefulShellBranch>[
     StatefulShellBranch(
@@ -104,7 +116,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/movies',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvBrowseScreen(kind: BrowseKind.movies)
+                : isDesktop
                 ? const DesktopBrowseScreen(
                     key: ValueKey('desktop-movies'),
                     kind: BrowseKind.movies,
@@ -123,7 +137,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/shows',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvBrowseScreen(kind: BrowseKind.shows)
+                : isDesktop
                 ? const DesktopBrowseScreen(
                     key: ValueKey('desktop-shows'),
                     kind: BrowseKind.shows,
@@ -142,7 +158,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/favorites',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvLibraryScreen(watched: false)
+                : isDesktop
                 ? const DesktopLibraryScreen(watched: false)
                 : const MobileLibraryScreen(),
           ),
@@ -155,7 +173,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
           path: '/watched',
           pageBuilder: (_, state) => NoTransitionPage(
             key: state.pageKey,
-            child: isDesktop
+            child: isTv
+                ? const TvLibraryScreen(watched: true)
+                : isDesktop
                 ? const DesktopLibraryScreen(watched: true)
                 : const MobileLibraryScreen(initialWatched: true),
           ),
@@ -178,7 +198,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
         path: '/movie',
         pageBuilder: (_, state) {
           final movie = state.extra! as MovieItem;
-          return _cinemaTransition(
+          return subpage(
             state.pageKey,
             isTv
                 ? TvMovieScreen(movie: movie)
@@ -191,28 +211,34 @@ GoRouter createPhoenixRouter(UiMode mode) {
       GoRoute(
         path: '/show',
         pageBuilder: (_, state) {
-          final show = state.extra! as ShowItem;
-          return _cinemaTransition(
+          final extra = state.extra!;
+          final route = extra is ShowRoute ? extra : ShowRoute(extra as ShowItem);
+          final show = route.show;
+          final requested = route.requested;
+          return subpage(
             state.pageKey,
             isTv
-                ? TvShowScreen(show: show)
+                ? TvShowScreen(show: show, requested: requested)
                 : isDesktop
-                ? DesktopShowDetailsScreen(show: show)
-                : MobileShowDetailsScreen(show: show),
+                ? DesktopShowDetailsScreen(show: show, requested: requested)
+                : MobileShowDetailsScreen(show: show, requested: requested),
           );
         },
       ),
       GoRoute(
         path: '/downloads',
-        pageBuilder: (_, state) => _cinemaTransition(state.pageKey, const DesktopDownloadsScreen()),
+        pageBuilder: (_, state) => subpage(state.pageKey, const DesktopDownloadsScreen()),
       ),
       GoRoute(
         path: '/settings',
-        pageBuilder: (_, state) =>
-            _cinemaTransition(
-              state.pageKey,
-              isTv ? const TvSettingsScreen() : const DesktopSettingsScreen(),
-            ),
+        pageBuilder: (_, state) {
+          // `/settings?section=sources` opens on Sources & addons.
+          final sources = state.uri.queryParameters['section'] == 'sources';
+          return subpage(
+            state.pageKey,
+            isTv ? TvSettingsScreen(openSources: sources) : DesktopSettingsScreen(openSources: sources),
+          );
+        },
       ),
       GoRoute(
         path: '/player',
@@ -285,12 +311,21 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
   final season = int.tryParse(valueOf('--season') ?? '');
   final episode = int.tryParse(valueOf('--episode') ?? '');
   final series = season != null && season >= 0 && episode != null && episode > 0;
+  final imdbId = parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']);
+  final title = valueOf('--title') ?? currentL10n.commandLineStream;
   return PlayRequest(
     season: series ? season : null,
     episode: series ? episode : null,
-    title: valueOf('--title') ?? currentL10n.commandLineStream,
+    title: title,
     source: SourceItem(magnet: magnet, quality: 'auto', height: 0, seeds: 0, peers: 0),
-    imdbId: parseLaunchMovieId(['--open-movie', valueOf('--imdb') ?? '']),
+    imdbId: imdbId,
+    mediaSnapshot: imdbId == null ? null : StoredMediaItem(
+      imdbId: imdbId,
+      isMovie: !series,
+      title: title,
+      numSeasons: 0,
+      addedAt: 0,
+    ),
   );
 }
 
@@ -352,6 +387,7 @@ class PhoenixApp extends ConsumerWidget {
     ref.listen(libraryWriteFailureProvider, (_, _) {
       showErrorNotice(currentL10n.libraryWriteFailed);
     });
+    ref.watch(todayOnResumeProvider);
     final router = ref.watch(_routerProvider);
     final uiLanguage = ref.watch(settingsProvider.select((s) => s.uiLanguage));
     final locale = resolveUiLocale(

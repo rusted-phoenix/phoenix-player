@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/browse/application/release.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_poster_marks.dart';
@@ -29,6 +30,7 @@ class DesktopMediaCard extends StatefulWidget {
     required this.onTap,
     required this.onToggleFavorite,
     required this.onToggleWatched,
+    this.release,
     this.posterOnly = false,
     this.subtitleTooltip,
   });
@@ -40,6 +42,9 @@ class DesktopMediaCard extends StatefulWidget {
   final String? subtitleTooltip;
   final String? poster;
   final double? rating;
+
+  /// When a movie comes out: until then the poster says "Upcoming".
+  final MovieRelease? release;
   final bool isFavorite;
   final bool isWatched;
   final VoidCallback onTap;
@@ -204,10 +209,10 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         child: RatingPill(rating: widget.rating!),
                       ),
                     // Quick actions appear cleanly on hover (or if favorited/watched)
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: AnimatedOpacity(
+                    PosterBottomMarks(
+                      inset: 8,
+                      release: widget.release,
+                      marks: AnimatedOpacity(
                         duration: const Duration(milliseconds: 140),
                         // TV: the remote can't reach them; they only show the state.
                         opacity:

@@ -46,7 +46,7 @@ body:
       label: How you installed it
       options:
         - Windows installer
-        - Windows portable zip
+        - Windows portable zip (1.x)
         - macOS app
         - Android APK
         - Sideloaded iOS app

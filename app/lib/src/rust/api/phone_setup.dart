@@ -7,35 +7,44 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `message`, `page_text`, `sources_changed`, `trakt_start`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppAccounts`, `Errors`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `state`
-
-/// Changes each time the phone page adds, imports or removes sources: when it
-/// differs from the last value seen, reload the settings.
-BigInt phoneSetupSourcesRevision() =>
-    RustLib.instance.api.crateApiPhoneSetupPhoneSetupSourcesRevision();
+// These functions are ignored because they are not marked as `pub`: `error`, `note_change`, `other`, `page_text`, `set_last`, `tmdb_status`, `trakt_approved`, `trakt_start`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Messages`, `TvSetup`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `apply`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `state`
 
 /// Opens the phone setup page (closing an earlier one) on this device's LAN
-/// address. Fails without a network.
+/// address; the QR code opens it at `card`. Fails without a network.
 Future<PhoneSetupInfoItem> phoneSetupStart({
   required PhoneSetupTextItem text,
-}) => RustLib.instance.api.crateApiPhoneSetupPhoneSetupStart(text: text);
+  PhoneSetupCard? card,
+}) => RustLib.instance.api.crateApiPhoneSetupPhoneSetupStart(
+  text: text,
+  card: card,
+);
 
-/// The phone page's Trakt code while it still works (none before the phone
-/// opened the page with a Client ID set, or once signed in).
-PhoneSetupTraktCodeItem? phoneSetupTraktCode() =>
-    RustLib.instance.api.crateApiPhoneSetupPhoneSetupTraktCode();
-
-/// Whether the page is still open (it closes by itself after 30 minutes).
-bool phoneSetupRunning() =>
-    RustLib.instance.api.crateApiPhoneSetupPhoneSetupRunning();
+/// See [`PhoneSetupStatusItem`].
+PhoneSetupStatusItem phoneSetupStatus() =>
+    RustLib.instance.api.crateApiPhoneSetupPhoneSetupStatus();
 
 /// Closes the phone setup page and drops a pending phone Trakt sign-in.
 Future<void> phoneSetupStop() =>
     RustLib.instance.api.crateApiPhoneSetupPhoneSetupStop();
 
-/// The running page: its address and the address as a QR code.
+/// The things the phone page sets up, one card each.
+enum PhoneSetupCard {
+  /// Sources & addons.
+  sources,
+
+  /// The user's TMDB token.
+  tmdb,
+
+  /// Trakt.
+  trakt,
+
+  /// OpenSubtitles.com.
+  openSubtitles,
+}
+
+/// The running page: its address and a QR code for it.
 class PhoneSetupInfoItem {
   /// `http://<lan-ip>:<port>/s/<token>`.
   final String url;
@@ -65,12 +74,71 @@ class PhoneSetupInfoItem {
           qrDark == other.qrDark;
 }
 
+/// What the phone did so far. Cheap (nothing is asked over the network), so the
+/// TV screen reads it every second.
+class PhoneSetupStatusItem {
+  /// The page is still open (it closes by itself after 30 minutes without use).
+  final bool running;
+
+  /// A phone has opened it.
+  final bool phoneOpened;
+
+  /// Changes when the phone changed the settings: reload them.
+  final int settingsRevision;
+
+  /// Changes when an account changed: read the accounts again.
+  final int accountsRevision;
+
+  /// The last thing the phone set up.
+  final PhoneSetupCard? lastSet;
+
+  /// The Trakt code while it waits for the user's approval.
+  final PhoneSetupTraktCodeItem? traktCode;
+
+  const PhoneSetupStatusItem({
+    required this.running,
+    required this.phoneOpened,
+    required this.settingsRevision,
+    required this.accountsRevision,
+    this.lastSet,
+    this.traktCode,
+  });
+
+  @override
+  int get hashCode =>
+      running.hashCode ^
+      phoneOpened.hashCode ^
+      settingsRevision.hashCode ^
+      accountsRevision.hashCode ^
+      lastSet.hashCode ^
+      traktCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PhoneSetupStatusItem &&
+          runtimeType == other.runtimeType &&
+          running == other.running &&
+          phoneOpened == other.phoneOpened &&
+          settingsRevision == other.settingsRevision &&
+          accountsRevision == other.accountsRevision &&
+          lastSet == other.lastSet &&
+          traktCode == other.traktCode;
+}
+
 /// Everything the phone page says, translated by the app (`{name}` in
-/// `signed_in_as` is replaced by the account name).
+/// `signed_in_as` and `trakt_connected_as` is replaced by the account name).
 class PhoneSetupTextItem {
   final String lang;
   final String title;
   final String intro;
+  final String connected;
+  final String closed;
+  final String unreachable;
+  final String busy;
+  final String reloadHelp;
+  final String optional;
+  final String notSetUp;
   final String sourcesHeading;
   final String addAddonHelp;
   final String addAddonLabel;
@@ -81,29 +149,51 @@ class PhoneSetupTextItem {
   final String installed;
   final String streamLabel;
   final String subtitlesLabel;
-  final String catalogLabel;
-  final String catalogDefault;
   final String noStream;
   final String remove;
+  final String tmdbHeading;
+  final String tmdbHelp;
+  final String tmdbOpen;
+  final String tmdbTokenLabel;
+  final String tmdbTokenName;
+  final String tmdbSave;
+  final String tmdbRemove;
+  final String tmdbBuiltIn;
+  final String tmdbOwnToken;
+  final String tmdbCinemeta;
+  final String tmdbRefused;
   final String traktHeading;
-  final String traktClientIdHelp;
-  final String traktClientIdLabel;
-  final String traktSignInHelp;
+  final PhoneSetupTraktGuideItem traktGuide;
+  final String traktStarting;
+  final String traktWaiting;
   final String traktOpenSignIn;
-  final String traktCodeLabel;
+  final String traktCodeHelp;
   final String traktAfterHelp;
+  final String traktFinished;
+  final String traktConnectedHelp;
   final String traktChangeClientId;
+  final String traktConnectedAs;
   final String osHeading;
   final String osApiKeyHelp;
   final String osApiKeyLabel;
   final String osUsernameLabel;
   final String osPasswordLabel;
+  final String osReady;
   final String save;
   final String signIn;
   final String signedInAs;
   final String saved;
   final String fillIn;
   final String footer;
+
+  /// Shown when TMDB accepts the token.
+  final String tmdbAccepted;
+
+  /// Shown when the token was saved but TMDB couldn't be asked.
+  final String tmdbUnchecked;
+
+  /// Shown when TMDB refuses the token.
+  final String errorTmdbToken;
 
   /// Shown when Trakt refuses the Client ID.
   final String errorTraktClientId;
@@ -117,10 +207,26 @@ class PhoneSetupTextItem {
   /// Shown when an addon address has no manifest (HTTP 404).
   final String errorNoManifest;
 
+  /// Shown when an addon address isn't one or doesn't answer.
+  final String errorAddonAddress;
+
+  /// Shown when an addon only has a catalog.
+  final String errorCatalogAddon;
+
+  /// Shown when Trakt or OpenSubtitles.com can't be reached.
+  final String errorOffline;
+
   const PhoneSetupTextItem({
     required this.lang,
     required this.title,
     required this.intro,
+    required this.connected,
+    required this.closed,
+    required this.unreachable,
+    required this.busy,
+    required this.reloadHelp,
+    required this.optional,
+    required this.notSetUp,
     required this.sourcesHeading,
     required this.addAddonHelp,
     required this.addAddonLabel,
@@ -131,33 +237,52 @@ class PhoneSetupTextItem {
     required this.installed,
     required this.streamLabel,
     required this.subtitlesLabel,
-    required this.catalogLabel,
-    required this.catalogDefault,
     required this.noStream,
     required this.remove,
+    required this.tmdbHeading,
+    required this.tmdbHelp,
+    required this.tmdbOpen,
+    required this.tmdbTokenLabel,
+    required this.tmdbTokenName,
+    required this.tmdbSave,
+    required this.tmdbRemove,
+    required this.tmdbBuiltIn,
+    required this.tmdbOwnToken,
+    required this.tmdbCinemeta,
+    required this.tmdbRefused,
     required this.traktHeading,
-    required this.traktClientIdHelp,
-    required this.traktClientIdLabel,
-    required this.traktSignInHelp,
+    required this.traktGuide,
+    required this.traktStarting,
+    required this.traktWaiting,
     required this.traktOpenSignIn,
-    required this.traktCodeLabel,
+    required this.traktCodeHelp,
     required this.traktAfterHelp,
+    required this.traktFinished,
+    required this.traktConnectedHelp,
     required this.traktChangeClientId,
+    required this.traktConnectedAs,
     required this.osHeading,
     required this.osApiKeyHelp,
     required this.osApiKeyLabel,
     required this.osUsernameLabel,
     required this.osPasswordLabel,
+    required this.osReady,
     required this.save,
     required this.signIn,
     required this.signedInAs,
     required this.saved,
     required this.fillIn,
     required this.footer,
+    required this.tmdbAccepted,
+    required this.tmdbUnchecked,
+    required this.errorTmdbToken,
     required this.errorTraktClientId,
     required this.errorOsLogin,
     required this.errorOsApiKey,
     required this.errorNoManifest,
+    required this.errorAddonAddress,
+    required this.errorCatalogAddon,
+    required this.errorOffline,
   });
 
   @override
@@ -165,6 +290,13 @@ class PhoneSetupTextItem {
       lang.hashCode ^
       title.hashCode ^
       intro.hashCode ^
+      connected.hashCode ^
+      closed.hashCode ^
+      unreachable.hashCode ^
+      busy.hashCode ^
+      reloadHelp.hashCode ^
+      optional.hashCode ^
+      notSetUp.hashCode ^
       sourcesHeading.hashCode ^
       addAddonHelp.hashCode ^
       addAddonLabel.hashCode ^
@@ -175,33 +307,52 @@ class PhoneSetupTextItem {
       installed.hashCode ^
       streamLabel.hashCode ^
       subtitlesLabel.hashCode ^
-      catalogLabel.hashCode ^
-      catalogDefault.hashCode ^
       noStream.hashCode ^
       remove.hashCode ^
+      tmdbHeading.hashCode ^
+      tmdbHelp.hashCode ^
+      tmdbOpen.hashCode ^
+      tmdbTokenLabel.hashCode ^
+      tmdbTokenName.hashCode ^
+      tmdbSave.hashCode ^
+      tmdbRemove.hashCode ^
+      tmdbBuiltIn.hashCode ^
+      tmdbOwnToken.hashCode ^
+      tmdbCinemeta.hashCode ^
+      tmdbRefused.hashCode ^
       traktHeading.hashCode ^
-      traktClientIdHelp.hashCode ^
-      traktClientIdLabel.hashCode ^
-      traktSignInHelp.hashCode ^
+      traktGuide.hashCode ^
+      traktStarting.hashCode ^
+      traktWaiting.hashCode ^
       traktOpenSignIn.hashCode ^
-      traktCodeLabel.hashCode ^
+      traktCodeHelp.hashCode ^
       traktAfterHelp.hashCode ^
+      traktFinished.hashCode ^
+      traktConnectedHelp.hashCode ^
       traktChangeClientId.hashCode ^
+      traktConnectedAs.hashCode ^
       osHeading.hashCode ^
       osApiKeyHelp.hashCode ^
       osApiKeyLabel.hashCode ^
       osUsernameLabel.hashCode ^
       osPasswordLabel.hashCode ^
+      osReady.hashCode ^
       save.hashCode ^
       signIn.hashCode ^
       signedInAs.hashCode ^
       saved.hashCode ^
       fillIn.hashCode ^
       footer.hashCode ^
+      tmdbAccepted.hashCode ^
+      tmdbUnchecked.hashCode ^
+      errorTmdbToken.hashCode ^
       errorTraktClientId.hashCode ^
       errorOsLogin.hashCode ^
       errorOsApiKey.hashCode ^
-      errorNoManifest.hashCode;
+      errorNoManifest.hashCode ^
+      errorAddonAddress.hashCode ^
+      errorCatalogAddon.hashCode ^
+      errorOffline.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -211,6 +362,13 @@ class PhoneSetupTextItem {
           lang == other.lang &&
           title == other.title &&
           intro == other.intro &&
+          connected == other.connected &&
+          closed == other.closed &&
+          unreachable == other.unreachable &&
+          busy == other.busy &&
+          reloadHelp == other.reloadHelp &&
+          optional == other.optional &&
+          notSetUp == other.notSetUp &&
           sourcesHeading == other.sourcesHeading &&
           addAddonHelp == other.addAddonHelp &&
           addAddonLabel == other.addAddonLabel &&
@@ -221,38 +379,57 @@ class PhoneSetupTextItem {
           installed == other.installed &&
           streamLabel == other.streamLabel &&
           subtitlesLabel == other.subtitlesLabel &&
-          catalogLabel == other.catalogLabel &&
-          catalogDefault == other.catalogDefault &&
           noStream == other.noStream &&
           remove == other.remove &&
+          tmdbHeading == other.tmdbHeading &&
+          tmdbHelp == other.tmdbHelp &&
+          tmdbOpen == other.tmdbOpen &&
+          tmdbTokenLabel == other.tmdbTokenLabel &&
+          tmdbTokenName == other.tmdbTokenName &&
+          tmdbSave == other.tmdbSave &&
+          tmdbRemove == other.tmdbRemove &&
+          tmdbBuiltIn == other.tmdbBuiltIn &&
+          tmdbOwnToken == other.tmdbOwnToken &&
+          tmdbCinemeta == other.tmdbCinemeta &&
+          tmdbRefused == other.tmdbRefused &&
           traktHeading == other.traktHeading &&
-          traktClientIdHelp == other.traktClientIdHelp &&
-          traktClientIdLabel == other.traktClientIdLabel &&
-          traktSignInHelp == other.traktSignInHelp &&
+          traktGuide == other.traktGuide &&
+          traktStarting == other.traktStarting &&
+          traktWaiting == other.traktWaiting &&
           traktOpenSignIn == other.traktOpenSignIn &&
-          traktCodeLabel == other.traktCodeLabel &&
+          traktCodeHelp == other.traktCodeHelp &&
           traktAfterHelp == other.traktAfterHelp &&
+          traktFinished == other.traktFinished &&
+          traktConnectedHelp == other.traktConnectedHelp &&
           traktChangeClientId == other.traktChangeClientId &&
+          traktConnectedAs == other.traktConnectedAs &&
           osHeading == other.osHeading &&
           osApiKeyHelp == other.osApiKeyHelp &&
           osApiKeyLabel == other.osApiKeyLabel &&
           osUsernameLabel == other.osUsernameLabel &&
           osPasswordLabel == other.osPasswordLabel &&
+          osReady == other.osReady &&
           save == other.save &&
           signIn == other.signIn &&
           signedInAs == other.signedInAs &&
           saved == other.saved &&
           fillIn == other.fillIn &&
           footer == other.footer &&
+          tmdbAccepted == other.tmdbAccepted &&
+          tmdbUnchecked == other.tmdbUnchecked &&
+          errorTmdbToken == other.errorTmdbToken &&
           errorTraktClientId == other.errorTraktClientId &&
           errorOsLogin == other.errorOsLogin &&
           errorOsApiKey == other.errorOsApiKey &&
-          errorNoManifest == other.errorNoManifest;
+          errorNoManifest == other.errorNoManifest &&
+          errorAddonAddress == other.errorAddonAddress &&
+          errorCatalogAddon == other.errorCatalogAddon &&
+          errorOffline == other.errorOffline;
 }
 
 /// The Trakt code waiting for approval, shown on the TV too.
 class PhoneSetupTraktCodeItem {
-  /// The code to enter on Trakt's page.
+  /// The code, already filled in behind the phone page's button.
   final String userCode;
 
   /// Trakt's page for it (`https://trakt.tv/activate`).
@@ -273,4 +450,65 @@ class PhoneSetupTraktCodeItem {
           runtimeType == other.runtimeType &&
           userCode == other.userCode &&
           verificationUrl == other.verificationUrl;
+}
+
+/// The steps to an own Trakt app, as in the app's Settings (see
+/// `phoenix_phone_setup::TraktGuideText`).
+class PhoneSetupTraktGuideItem {
+  final String intro;
+  final String account;
+  final String open;
+  final String create;
+  final String redirects;
+  final String copy;
+  final String copied;
+  final String clientId;
+  final String reuse;
+  final String unused;
+  final List<String> redirectUris;
+
+  const PhoneSetupTraktGuideItem({
+    required this.intro,
+    required this.account,
+    required this.open,
+    required this.create,
+    required this.redirects,
+    required this.copy,
+    required this.copied,
+    required this.clientId,
+    required this.reuse,
+    required this.unused,
+    required this.redirectUris,
+  });
+
+  @override
+  int get hashCode =>
+      intro.hashCode ^
+      account.hashCode ^
+      open.hashCode ^
+      create.hashCode ^
+      redirects.hashCode ^
+      copy.hashCode ^
+      copied.hashCode ^
+      clientId.hashCode ^
+      reuse.hashCode ^
+      unused.hashCode ^
+      redirectUris.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PhoneSetupTraktGuideItem &&
+          runtimeType == other.runtimeType &&
+          intro == other.intro &&
+          account == other.account &&
+          open == other.open &&
+          create == other.create &&
+          redirects == other.redirects &&
+          copy == other.copy &&
+          copied == other.copied &&
+          clientId == other.clientId &&
+          reuse == other.reuse &&
+          unused == other.unused &&
+          redirectUris == other.redirectUris;
 }

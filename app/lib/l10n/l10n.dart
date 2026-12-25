@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../features/player/application/dialogue_boost.dart';
+import '../src/rust/api/discover.dart' show NewEpisodeItem;
 import 'app_localizations.dart';
 
 export 'app_localizations.dart';
@@ -70,6 +71,14 @@ String genreLabel(AppLocalizations l, String genre) {
     'thriller' => l.genreThriller,
     'war' => l.genreWar,
     'western' => l.genreWestern,
+    'music' => l.genreMusic,
+    'tv movie' => l.genreTvMovie,
+    'kids' => l.genreKids,
+    'news' => l.genreNews,
+    'politics' => l.genrePolitics,
+    'reality' => l.genreReality,
+    'soap' => l.genreSoap,
+    'talk' => l.genreTalk,
     _ =>
       genre.isEmpty ? genre : '${genre[0].toUpperCase()}${genre.substring(1)}',
   };
@@ -137,6 +146,47 @@ String _pickTheme(AppLocalizations l, String key, String fallback) => switch (ke
   'coming-of-age' => l.pickThemeComingOfAge,
   'survival' => l.pickThemeSurvival,
   'psychic' => l.pickThemePsychic,
+  'magic' => l.pickThemeMagic,
+  'frontier' => l.pickThemeFrontier,
+  'epic-fantasy' => l.pickThemeEpicFantasy,
+  'aristocracy' => l.pickThemeAristocracy,
+  'noir' => l.pickThemeNoir,
+  'ww1' => l.pickThemeWw1,
+  'ww2' => l.pickThemeWw2,
+  'vietnam-war' => l.pickThemeVietnamWar,
+  'civil-war' => l.pickThemeCivilWar,
+  'cold-war' => l.pickThemeColdWar,
+  'music' => l.pickThemeMusic,
+  'hitman' => l.pickThemeHitman,
+  'fairy-tale' => l.pickThemeFairyTale,
+  'police-corruption' => l.pickThemePoliceCorruption,
+  'expedition' => l.pickThemeExpedition,
+  'sports' => l.pickThemeSports,
+  'occult' => l.pickThemeOccult,
+  'journalism' => l.pickThemeJournalism,
+  'forensics' => l.pickThemeForensics,
+  'christmas' => l.pickThemeChristmas,
+  'filmmaking' => l.pickThemeFilmmaking,
+  'ancient-world' => l.pickThemeAncientWorld,
+  'deadly-game' => l.pickThemeDeadlyGame,
+  'time-loop' => l.pickThemeTimeLoop,
+  'circus' => l.pickThemeCircus,
+  'con-artist' => l.pickThemeConArtist,
+  'outbreak' => l.pickThemeOutbreak,
+  'cooking' => l.pickThemeCooking,
+  'cold-case' => l.pickThemeColdCase,
+  'samurai' => l.pickThemeSamurai,
+  'viking' => l.pickThemeViking,
+  'vigilante' => l.pickThemeVigilante,
+  'body-swap' => l.pickThemeBodySwap,
+  'magician' => l.pickThemeMagician,
+  'video-game' => l.pickThemeVideoGame,
+  'racing' => l.pickThemeRacing,
+  'road-trip' => l.pickThemeRoadTrip,
+  'dance' => l.pickThemeDance,
+  'theatre' => l.pickThemeTheatre,
+  'fashion' => l.pickThemeFashion,
+  'college' => l.pickThemeCollege,
   _ => fallback,
 };
 
@@ -174,6 +224,14 @@ String rediscoverSavedLabel(AppLocalizations l, int addedAtSecs) {
   return l.homeRediscoverSaved(DateFormat.yMMM(l.localeName).format(at));
 }
 
+/// Line under a Home "New episodes" card: "S02E05 · +2 more", or for a
+/// premiere of a series not started yet, "Season 3 out now".
+String newEpisodeLabel(AppLocalizations l, NewEpisodeItem item) {
+  if (item.premiere) return l.homeNewEpisodesSeasonOut(item.season);
+  final code = 'S${item.season.toString().padLeft(2, '0')}E${item.episode.toString().padLeft(2, '0')}';
+  return item.moreCount > 0 ? '$code · ${l.homeNewEpisodesMore(item.moreCount)}' : code;
+}
+
 /// Short "why this pick" line for narrow cards: "Like Dune" instead of
 /// "Because you watched Dune: Part Two" (show [pickReasonLabel] as a tooltip).
 String pickReasonShort(
@@ -203,7 +261,12 @@ String shortTitle(String title) {
       final head = t.substring(0, i).trim();
       // Keep one-word series names that read as a title on their own only when
       // the rest is long ("Mission: Impossible" has a short, meaningful rest).
-      if (t.length - i - sep.length > 12 || head.contains(' ')) return head;
+      final rest = t.substring(i + sep.length);
+      if (head.contains(' ')) return head;
+      // "Mission: Impossible - Dead Reckoning": the short rest still counts.
+      final next = rest.indexOf(RegExp(' [-–—] |: '));
+      if (next >= 3 && next <= 12) return t.substring(0, i + sep.length + next);
+      if (rest.length > 12) return head;
     }
   }
   return t;

@@ -5,17 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../features/browse/application/pick_activity.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/player/application/storage_space.dart';
 import '../../features/player/presentation/subtitle_preview.dart';
+import '../../features/recommendations/application/recommendation_editor.dart'
+    show recEditorApplyingProvider, recEditorDirtyProvider, recommendationEditorProvider;
+import '../../features/recommendations/presentation/recommendations_section.dart';
 import '../../features/sources/presentation/sources_section.dart';
 import '../../features/update/application/update_providers.dart';
 import '../../features/update/presentation/update_status_row.dart';
 import '../../src/rust/api/app.dart' as rust_app;
-import '../../src/rust/api/discover.dart' as discover_api;
 import '../../src/rust/api/store.dart' as store;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart' show NetInterfaceItem;
@@ -73,14 +74,14 @@ class DesktopSettingsScreen extends ConsumerStatefulWidget {
   const DesktopSettingsScreen({
     super.key,
     this.clearCacheAction,
-    this.resetRecommendationsAction,
+    this.openSources = false,
   });
+
+  /// Open on Sources & addons (where the metadata source is chosen).
+  final bool openSources;
 
   /// Optional override for clearing torrent cache (used in widget tests).
   final Future<int> Function()? clearCacheAction;
-
-  /// Optional override for resetting recommendations (used in widget tests).
-  final Future<void> Function()? resetRecommendationsAction;
 
   @override
   ConsumerState<DesktopSettingsScreen> createState() => _DesktopSettingsScreenState();
@@ -91,14 +92,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
 
   /// Desktop: the one section shown on the right (the list on the left picks it).
   int _activeSection = 0;
+  bool _openedSources = false;
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
   String? _clearNotice;
   bool _clearNoticeIsError = false;
-  bool _resettingRecs = false;
-  String? _resetRecsNotice;
-  bool _resetRecsNoticeIsError = false;
   String? _cacheDirNotice;
   bool _cacheDirNoticeIsError = false;
 
@@ -117,10 +116,30 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     super.dispose();
   }
 
-  /// Shows section [i] (desktop two-pane layout), starting at its top.
-  void _select(int i) {
+  bool get _recDraftDirty => ref.read(recEditorDirtyProvider);
+  bool get _recApplying => ref.read(recEditorApplyingProvider);
+
+  /// Shows section [i] (desktop two-pane layout), asking before discarding an
+  /// unsaved Recommendations draft and blocking switches during Apply.
+  Future<void> _select(int i) async {
+    if (i == _activeSection || _recApplying) return;
+    if (_recDraftDirty) {
+      final discard = await confirmDiscardRecommendationDraft(context);
+      if (!discard || !mounted) return;
+      ref.read(recommendationEditorProvider.notifier).discard();
+    }
     setState(() => _activeSection = i);
     if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _handleBack() async {
+    if (_recApplying) return;
+    if (_recDraftDirty) {
+      final discard = await confirmDiscardRecommendationDraft(context);
+      if (!discard || !mounted) return;
+      ref.read(recommendationEditorProvider.notifier).discard();
+    }
+    if (mounted) context.pop();
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -218,84 +237,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  /// Confirms before zeroing learned recommendation history.
-  Future<bool> _confirmResetRecommendations() async {
-    final l = context.l10n;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => PhoenixGlassAlert(
-        title: Text(
-          l.resetRecommendationsConfirmTitle,
-          style: const TextStyle(
-            color: PhoenixColors.textPrimary,
-            fontSize: PhoenixType.lead,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        content: Text(
-          l.resetRecommendationsConfirmBody,
-          style: const TextStyle(
-            color: PhoenixColors.textSecondary,
-            fontSize: PhoenixType.body,
-            height: 1.45,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            style: phoenixTextButtonStyle(),
-            child: Text(l.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: phoenixAccentButtonStyle().copyWith(
-              backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
-            ),
-            child: Text(l.reset),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
-
-  Future<void> _resetRecommendations() async {
-    final l = context.l10n;
-    if (!await _confirmResetRecommendations() || !mounted) return;
-    setState(() {
-      _resettingRecs = true;
-      _resetRecsNotice = null;
-      _resetRecsNoticeIsError = false;
-    });
-    try {
-      if (widget.resetRecommendationsAction != null) {
-        await widget.resetRecommendationsAction!();
-      } else {
-        await pickActivity.discard();
-        await discover_api.resetRecommendations();
-      }
-      if (!mounted) return;
-      ref.read(recommendationResetEpochProvider.notifier).bump();
-      ref.invalidate(recommendedMoviesProvider);
-      ref.invalidate(recommendedShowsProvider);
-      if (mounted) {
-        setState(() {
-          _resetRecsNotice = l.recommendationsResetDone;
-          _resetRecsNoticeIsError = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _resetRecsNotice = reportError('settings.reset', e, describe: l.resetRecommendationsFailed, notify: false);
-          _resetRecsNoticeIsError = true;
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _resettingRecs = false);
     }
   }
 
@@ -503,6 +444,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
         title: l.settingsSourcesAddons,
         children: [
                 const SourcesSettingsSection(),
+        ],
+      ),
+      (
+        title: l.settingsRecommendations,
+        children: [
+                const RecommendationsSettingsSection(),
         ],
       ),
       (
@@ -760,54 +707,6 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                         ],
                       ),
                     ),
-                    const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                      child: SettingsActionRow(
-                        text: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l.personalRecommendations,
-                              style: const TextStyle(
-                                color: PhoenixColors.textPrimary,
-                                fontSize: PhoenixType.body,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              l.personalRecommendationsSubtitle,
-                              style: const TextStyle(
-                                color: PhoenixColors.textMuted,
-                                fontSize: PhoenixType.small,
-                              ),
-                            ),
-                            if (_resetRecsNotice != null && _resetRecsNoticeIsError) ...[
-                              const SizedBox(height: 4),
-                              PhoenixErrorText(_resetRecsNotice!),
-                            ] else if (_resetRecsNotice != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                _resetRecsNotice!,
-                                style: const TextStyle(
-                                  color: PhoenixColors.accent,
-                                  fontSize: PhoenixType.caption,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        actions: [
-                          OutlinedButton(
-                            onPressed: _resettingRecs ? null : _resetRecommendations,
-                            style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.badRed),
-                            child: Text(l.resetRecommendations),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
         ],
@@ -835,6 +734,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       ),
     ];
 
+    assert(sections.length == settingsSectionIcons.length);
+    if (widget.openSources && !_openedSources) {
+      _openedSources = true;
+      final i = sections.indexWhere((s) => s.title == l.settingsSourcesAddons);
+      if (i >= 0) _activeSection = i;
+    }
     final active = _activeSection.clamp(0, sections.length - 1);
     final section = sections[active];
     // One line under each section heading, in the order of `sections`.
@@ -843,6 +748,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       l.settingsDescSubtitles,
       l.settingsDescLanguage,
       l.settingsDescSources,
+      l.settingsDescRecommendations,
       l.settingsDescAccounts,
       l.settingsDescNetwork,
       l.settingsDescStorage,
@@ -851,9 +757,16 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     ];
     final description = active < descriptions.length ? descriptions[active] : null;
 
-    return DesktopSubpage(
+    return PopScope(
+      // Only unsaved Recommendations changes hold the page: a page that can
+      // refuse to close has no back swipe on iOS.
+      canPop: !ref.watch(recEditorDirtyProvider) && !ref.watch(recEditorApplyingProvider),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack());
+      },
+      child: DesktopSubpage(
       title: l.settings,
-      onBack: () => context.pop(),
+      onBack: () => unawaited(_handleBack()),
       overlay: desktop ? null : const Positioned(left: 0, right: 0, bottom: 0, child: MobileAndroidNavScrim()),
       // Desktop: list + pane centred together, so wide windows don't leave
       // them hugging the left edge.
@@ -868,7 +781,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                         _SectionNav(
                           titles: [for (final s in sections) s.title],
                           active: active,
-                          onTap: _select,
+                          onTap: (i) => unawaited(_select(i)),
                         ),
                       Expanded(
                         // Builder: on phones the page scrolls under the top bar, so
@@ -904,6 +817,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                                     )
                                   // Phones: the same categories, collapsible, one open at a time.
                                   : MobileSettingsSections(
+                                      initiallyOpen: widget.openSources ? _activeSection : null,
                                       topInset: DesktopSubpage.topInsetOf(context),
                                       sections: [
                                         for (var i = 0; i < sections.length; i++)
@@ -924,6 +838,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                   ),
                     ),
                   ),
+    ),
     );
   }
 }
@@ -1031,16 +946,17 @@ class _KillSwitchRowState extends State<_KillSwitchRow> {
 }
 
 /// Public home of the project (releases, source, issues).
-const _projectUrl = 'https://github.com/rusted-phoenix/phoenix-player';
+const projectUrl = 'https://github.com/rusted-phoenix/phoenix-player';
 
 /// The open-source projects and services the app is built on, with what each
 /// one does for it. Names stay untranslated.
-List<(String, String)> _credits(AppLocalizations l) => [
+List<(String, String)> aboutCredits(AppLocalizations l) => [
       ('mpv & FFmpeg', l.aboutCreditPlayback),
       ('librqbit', l.aboutCreditStreaming),
       ('Flutter', l.aboutCreditInterface),
       ('OpenSubtitles', l.aboutCreditSubtitles),
       ('Trakt', l.aboutCreditSync),
+      ('TMDB', l.aboutCreditMetadata),
     ];
 
 /// Settings → About: the app's card (logo, name, version, tagline, links),
@@ -1110,7 +1026,7 @@ class SettingsAboutPane extends ConsumerWidget {
                 runSpacing: 10,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => unawaited(openExternalLink(_projectUrl)),
+                    onPressed: () => unawaited(openExternalLink(projectUrl)),
                     icon: const Icon(Icons.open_in_new_rounded, size: 15),
                     label: Text(l.aboutProjectPage),
                     style: phoenixOutlinedButtonStyle(),
@@ -1141,7 +1057,7 @@ class SettingsAboutPane extends ConsumerWidget {
         _GroupHeader(title: l.aboutCreditsTitle),
         _SettingsContainer(
           children: [
-            for (final (i, (name, role)) in _credits(l).indexed) ...[
+            for (final (i, (name, role)) in aboutCredits(l).indexed) ...[
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
@@ -1168,9 +1084,36 @@ class SettingsAboutPane extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 18),
+        const TmdbAttribution(),
+        const SizedBox(height: 14),
         Text(
           '${l.aboutLicense}\n${l.aboutCopyright('2026')}',
           style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.6),
+        ),
+      ],
+    );
+  }
+}
+
+/// TMDB's required attribution: their logo and notice (Settings → About).
+class TmdbAttribution extends StatelessWidget {
+  const TmdbAttribution({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Image.asset(
+          'assets/images/tmdb_logo.png',
+          height: 26,
+          semanticLabel: 'TMDB',
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            context.l10n.aboutTmdbNotice,
+            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small, height: 1.45),
+          ),
         ),
       ],
     );
@@ -1487,6 +1430,7 @@ const settingsSectionIcons = <IconData>[
   Icons.subtitles_outlined,
   Icons.translate_rounded,
   Icons.extension_outlined,
+  Icons.auto_awesome_outlined,
   Icons.person_outline_rounded,
   Icons.swap_vert_rounded,
   Icons.folder_outlined,

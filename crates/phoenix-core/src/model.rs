@@ -1,6 +1,7 @@
 //! Catalog domain model: movies, shows, episodes and their torrent sources.
 
 use crate::quality::Quality;
+use crate::release::{Day, Release};
 use serde::{Deserialize, Serialize};
 
 /// What kind of catalog entry something is.
@@ -58,6 +59,9 @@ pub struct Movie {
     pub title: String,
     /// Release year.
     pub year: Option<u16>,
+    /// When it comes out, as far as the catalog knows.
+    #[serde(default)]
+    pub release: Release,
     /// Plot summary.
     pub synopsis: String,
     /// Runtime in minutes.
@@ -82,6 +86,26 @@ pub struct Movie {
     pub torrents: Vec<TorrentSource>,
 }
 
+impl Movie {
+    /// The first day it counts as out ([`Release::out_from`]).
+    #[must_use]
+    pub fn out_from(&self) -> Option<Day> {
+        self.release.out_from(self.year)
+    }
+
+    /// The exact day it comes out, if the catalog knows it.
+    #[must_use]
+    pub fn release_day(&self) -> Option<Day> {
+        self.release.day(self.year)
+    }
+
+    /// Whether it isn't out yet on `today`.
+    #[must_use]
+    pub fn is_upcoming(&self, today: Day) -> bool {
+        self.release.is_upcoming(self.year, today)
+    }
+}
+
 /// A show as listed in the browse grid (no episodes).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShowSummary {
@@ -95,6 +119,9 @@ pub struct ShowSummary {
     pub num_seasons: u32,
     /// Rating on a 0–10 scale.
     pub rating: Option<f32>,
+    /// Plot summary, when the list carries one.
+    #[serde(default)]
+    pub synopsis: Option<String>,
     /// Artwork.
     pub images: Images,
 }
@@ -239,6 +266,7 @@ mod tests {
                 year: Some(2010),
                 num_seasons: 2,
                 rating: None,
+                synopsis: None,
                 images: Images::default(),
             },
             synopsis: String::new(),

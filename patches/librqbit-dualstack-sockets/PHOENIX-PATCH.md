@@ -18,3 +18,6 @@ Windows); it fails without the patch. By hand:
 `cargo check -p librqbit-dualstack-sockets --target aarch64-apple-ios`.
 
 Drop this patch when upstream releases a version that compiles for iOS.
+
+Also: `BindDevice::new_from_name` on Windows names its unused argument `_name`, so Windows
+builds no longer warn about it.

@@ -88,9 +88,11 @@ int? tvSeekSecs(LogicalKeyboardKey key) {
 }
 
 /// Seconds one step of a held Left / Right moves on a TV: 10 s at first, 30 s
-/// after 1.5 s held, a minute after 4 s, so a long film can be crossed.
+/// after 1.5 s held, 1 min after 3 s, then a minute more every 2 s up to 5 min,
+/// so a long film is crossed in about 12 s.
 int tvScanStepSecs(Duration held) {
-  if (held >= const Duration(seconds: 4)) return 60;
-  if (held >= const Duration(milliseconds: 1500)) return 30;
-  return 10;
+  if (held < const Duration(milliseconds: 1500)) return 10;
+  if (held < const Duration(seconds: 3)) return 30;
+  final minutes = 1 + (held.inMilliseconds - 3000) ~/ 2000;
+  return 60 * (minutes > 5 ? 5 : minutes);
 }

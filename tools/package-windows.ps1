@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Packages a Windows Release build into dist\: the portable zip and the
-  Inno Setup installer.
+  Packages a Windows Release build into dist\ as the Inno Setup installer.
+  (There is no portable zip: it could not update itself from inside the app.)
 
 .DESCRIPTION
   Copies the Visual C++ runtime DLLs next to phoenix.exe first (app-local
@@ -19,6 +19,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $Version,
     # Default: <repo>\dist (set below: $PSScriptRoot is empty in Windows PowerShell 5.1 defaults).
     [string] $OutDir = '',
+    # Only bundle the VC++ runtime into the Release folder (to run it locally).
     [switch] $SkipInstaller
 )
 $ErrorActionPreference = 'Stop'
@@ -50,15 +51,10 @@ $dlls = Get-ChildItem -Path $crt.FullName -Filter '*.dll' |
 $dlls | Copy-Item -Destination $release -Force
 Write-Host "Bundled $($dlls.Count) VC++ runtime DLLs from $($crt.FullName)"
 
-# 2. Portable zip.
+# 2. Installer.
+if ($SkipInstaller) { return }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
-$zip = Join-Path $OutDir 'Phoenix-windows-x64.zip'
-Compress-Archive -Force -Path (Join-Path $release '*') -DestinationPath $zip
-Write-Host "Wrote $zip"
-
-# 3. Installer.
-if ($SkipInstaller) { return }
 $candidates = @(
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
     (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
