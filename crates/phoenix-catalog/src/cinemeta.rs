@@ -1126,38 +1126,38 @@ impl<T> SimilarPool<T> {
     }
 }
 
-/// Movies that were left out of a pool, each with the day it waits for.
+/// What a movie says about itself when it comes out: a day, a status, a year.
+type Own = (Release, Option<u16>);
+
+/// Movies that were left out of a pool, each with what the list it was on said
+/// and no more: "2027" is no exact January 1, and any day beats it. Asked in the
+/// same way as when it was left out, so a new pool never waits for it again
+/// unless something changed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Waiting {
     /// By IMDb id.
-    imdb: HashMap<String, Day>,
+    imdb: HashMap<String, Own>,
     /// By TMDB number.
-    tmdb: HashMap<u64, Day>,
+    tmdb: HashMap<u64, Own>,
 }
 
 impl Waiting {
     fn still(&self, releases: &KnownReleases, today: Day) -> bool {
-        let ahead = |id, day: Day| {
-            let own = Release {
-                date: Some(day),
-                in_the_making: false,
-            };
-            releases.out_from(id, own, None) > Some(today)
-        };
+        let ahead = |id, (own, year): Own| releases.out_from(id, own, year) > Some(today);
         let imdb = self.imdb.iter();
         let tmdb = self.tmdb.iter();
-        imdb.map(|(id, day)| ahead(MovieId::Imdb(id), *day))
-            .chain(tmdb.map(|(id, day)| ahead(MovieId::Tmdb(*id), *day)))
+        imdb.map(|(id, own)| ahead(MovieId::Imdb(id), *own))
+            .chain(tmdb.map(|(id, own)| ahead(MovieId::Tmdb(*id), *own)))
             .all(|ahead| ahead)
     }
 }
 
-/// Notes a movie that is left out until `day`.
-pub(crate) fn wait_for(opens: &mut Option<Waiting>, id: MovieId<'_>, day: Day) {
+/// Notes a movie that is left out until it is released.
+pub(crate) fn wait_for(opens: &mut Option<Waiting>, id: MovieId<'_>, own: Own) {
     let waiting = opens.get_or_insert_default();
     match id {
-        MovieId::Imdb(id) => _ = waiting.imdb.insert(id.to_owned(), day),
-        MovieId::Tmdb(id) => _ = waiting.tmdb.insert(id, day),
+        MovieId::Imdb(id) => _ = waiting.imdb.insert(id.to_owned(), own),
+        MovieId::Tmdb(id) => _ = waiting.tmdb.insert(id, own),
     }
 }
 
@@ -1737,10 +1737,9 @@ async fn build_pool<T: Send + 'static>(
                 .note_list(MovieId::Imdb(&id), release, year, ctx.today);
         }
     }
-    let out_from = |id: &str, meta: &CinemetaMeta| {
-        let (release, year) = (meta_release(meta), meta_year(meta));
+    let is_ahead = |id: &str, (release, year): Own| {
         let from = ctx.releases.out_from(MovieId::Imdb(id), release, year);
-        from.filter(|_| is_movie)
+        is_movie && from > Some(ctx.today)
     };
     for (_, flag, metas, _) in pages {
         for (rank, meta) in metas.into_iter().enumerate() {
@@ -1751,8 +1750,9 @@ async fn build_pool<T: Send + 'static>(
                 continue;
             }
             // Not out yet: no lookup and no place of a movie that is.
-            if let Some(day) = out_from(&id, &meta).filter(|day| *day > ctx.today) {
-                wait_for(&mut opens, MovieId::Imdb(&id), day);
+            let own = (meta_release(&meta), meta_year(&meta));
+            if is_ahead(&id, own) {
+                wait_for(&mut opens, MovieId::Imdb(&id), own);
                 continue;
             }
             match pool.get_mut(&id) {
@@ -2413,5 +2413,115 @@ mod tests {
             "More Like This (250 candidates, 20 picks) profile setup {setup:?}, first {first:?}, median {:?}, p95 {:?}",
             timings[15], timings[28]
         );
+    }
+
+    /// A pool is put together again exactly when it would come out different: a
+    /// year or a status is no day, and whatever the lists, the details or the
+    /// library say counts in the same order as when a movie was left out.
+    #[test]
+    fn a_kept_pool_waits_by_the_rule_that_left_a_movie_out() {
+        let day = |text: &str| Day::parse(text).unwrap();
+        let says = |text: &str| -> Own {
+            let release = Release {
+                date: Day::parse(text),
+                in_the_making: text == "in the making",
+            };
+            (release, text.get(..4).and_then(|y| y.parse().ok()))
+        };
+        let today = day("2026-12-24");
+        let (list, details, library) = (0, 1, 2);
+        // What the row said, who says what since, the last day it waits and the
+        // first one it is out.
+        for (own, news, eve, out) in [
+            ("2027", None, "2026-12-31", "2027-01-01"),
+            (
+                "2027",
+                Some((list, "2026-12-18")),
+                "2026-12-17",
+                "2026-12-18",
+            ),
+            (
+                "2027",
+                Some((details, "2026-12-18")),
+                "2026-12-17",
+                "2026-12-18",
+            ),
+            (
+                "2027",
+                Some((library, "2026-12-18")),
+                "2026-12-17",
+                "2026-12-18",
+            ),
+            (
+                "2027",
+                Some((library, "2027-02-05")),
+                "2027-02-04",
+                "2027-02-05",
+            ),
+            (
+                "2027",
+                Some((list, "2027-01-01")),
+                "2026-12-31",
+                "2027-01-01",
+            ),
+            ("2027", Some((details, "2026")), "2026-12-31", "2027-01-01"),
+            (
+                "in the making",
+                Some((list, "2026-12-29")),
+                "2026-12-28",
+                "2026-12-29",
+            ),
+            (
+                "in the making",
+                Some((library, "2026-12-18")),
+                "2026-12-17",
+                "2026-12-18",
+            ),
+            (
+                "2027-03-05",
+                Some((details, "2026-12-29")),
+                "2026-12-28",
+                "2026-12-29",
+            ),
+            (
+                "2027-03-05",
+                Some((details, "in the making")),
+                "2027-03-04",
+                "2027-03-05",
+            ),
+            (
+                "2026-12-29",
+                Some((list, "2027-03-05")),
+                "2027-03-04",
+                "2027-03-05",
+            ),
+            (
+                "2026-12-29",
+                Some((library, "2027-03-05")),
+                "2026-12-28",
+                "2026-12-29",
+            ),
+        ] {
+            for id in [MovieId::Imdb("tt0000002"), MovieId::Tmdb(2)] {
+                let releases = KnownReleases::default();
+                releases.link("tt0000002", 2);
+                let own = says(own);
+                releases.note_list(id, own.0, own.1, today);
+                let mut opens = None;
+                wait_for(&mut opens, id, own);
+                let waiting = opens.unwrap();
+                assert!(waiting.still(&releases, today));
+                if let Some((from, text)) = news {
+                    let (release, year) = says(text);
+                    match from {
+                        0 => releases.note_list(id, release, year, today),
+                        1 => releases.note_details(id, release, year, today),
+                        _ => releases.note_saved("tt0000002", (release, year), false, today),
+                    }
+                }
+                assert!(waiting.still(&releases, day(eve)), "{own:?}, {news:?}");
+                assert!(!waiting.still(&releases, day(out)), "{own:?}, {news:?}");
+            }
+        }
     }
 }

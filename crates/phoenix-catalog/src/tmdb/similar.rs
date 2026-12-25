@@ -879,8 +879,8 @@ impl TmdbProvider {
                     continue;
                 }
                 // Not out yet: the lookup goes to a movie that is.
-                if let Some(day) = self.announced(rk, &row).filter(|day| *day > today) {
-                    wait_for(&mut opens, MovieId::Tmdb(row.id), day);
+                if self.announced(rk, &row) > Some(today) {
+                    wait_for(&mut opens, MovieId::Tmdb(row.id), map::row_release(&row));
                     continue;
                 }
                 let entry = found.entry(row.id).or_insert_with(|| Found {
@@ -910,6 +910,8 @@ impl TmdbProvider {
             // The facts don't tell when a movie comes out, but a list might have.
             let by_facts = Found::by_facts(k, title);
             if self.announced(k, &by_facts.row) > Some(today) {
+                let own = map::row_release(&by_facts.row);
+                wait_for(&mut opens, MovieId::Tmdb(title.tmdb_id), own);
                 continue;
             }
             let Entry::Vacant(entry) = found.entry(title.tmdb_id) else {

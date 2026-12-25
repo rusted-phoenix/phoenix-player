@@ -1089,6 +1089,82 @@ async fn a_movie_brought_forward_joins_the_rows_that_are_already_there() {
     }
 }
 
+/// Left out because of nothing but its year, a movie joins the rows that are
+/// already there as soon as an exact day says so: "2027" is no January 1.
+#[tokio::test]
+async fn a_day_puts_right_the_year_a_kept_row_waits_for() {
+    // The day a later list gives, the last day it keeps the movie out, if any,
+    // and the first day it is in.
+    for (told, eve, out) in [
+        ("2026-12-18", None, "2026-12-24"),
+        ("2026-12-24", None, "2026-12-24"),
+        ("2026-12-29", Some("2026-12-28"), "2026-12-29"),
+        ("2027-01-01", Some("2026-12-31"), "2027-01-01"),
+        ("2027-01-14", Some("2027-01-13"), "2027-01-14"),
+        // Nothing new: the year begins.
+        ("2027", Some("2026-12-31"), "2027-01-01"),
+    ] {
+        let (tmdb, asked_tmdb) = serve(films_with_2(move |path| match path {
+            _ if is_search_for_2(path) => json!(told),
+            _ if path.starts_with("/3/movie/2?") => Value::Null,
+            _ => json!("2027"),
+        }))
+        .await;
+        let (stremio, asked_stremio) = serve(stremio_with_2(move |place| match place {
+            "name" => (told.get(..4), (told.len() > 4).then_some(told)),
+            "page" => (None, None),
+            _ => (Some("2027"), None),
+        }))
+        .await;
+        let tmdb = CatalogClient::with_tmdb_base("t", &tmdb, None, false).unwrap();
+        // From a list, or saved in the library (TMDB has its own numbers: there
+        // that counts once the movie has been looked up).
+        for (new, asked, saved) in [
+            (tmdb, &asked_tmdb, false),
+            (legacy(&stremio), &asked_stremio, false),
+            (legacy(&stremio), &asked_stremio, true),
+        ] {
+            let case = format!("{told}, {:?}, saved: {saved}", new.provider());
+            let rows = Rows::new(new, "2026-12-24", 10).await;
+            let has = |row: &[String]| row.iter().any(|id| id == SECOND);
+            let [alike, because, ..] = rows.kept().await;
+            assert_eq!((alike.len(), because.len()), (10, 10), "{case}");
+            assert!(!has(&alike) && !has(&because), "{case}: only a year");
+
+            if saved {
+                let release = phoenix_core::Release {
+                    date: phoenix_core::Day::parse(told),
+                    in_the_making: false,
+                };
+                let year = told[..4].parse().ok();
+                rows.catalog.note_saved(SECOND, (release, year), false);
+            } else {
+                rows.search().await;
+            }
+            let set = |day: &str| {
+                let day = phoenix_core::Day::parse(day).unwrap();
+                rows.catalog.clock().set(day);
+            };
+            for (day, shown) in eve.map(|day| (day, false)).into_iter().chain([(out, true)]) {
+                set(day);
+                let [alike, because, ..] = rows.kept().await;
+                // Put together from nothing by the same evidence, and what a
+                // preview then has of it.
+                let home = rows.home().await;
+                asked.lock().unwrap().clear();
+                let [again, also, _, opened] = rows.kept().await;
+                for (i, row) in [&alike, &because, &home, &opened].into_iter().enumerate() {
+                    assert_eq!(has(row), shown, "{case} on {day}, row {i}");
+                    assert_eq!(row.len(), 10, "{case} on {day}, row {i}");
+                }
+                // The rows are not put together again and again.
+                assert_eq!([&again, &also], [&alike, &because], "{case} on {day}");
+                assert_eq!(*asked.lock().unwrap(), [""; 0], "{case} on {day}");
+            }
+        }
+    }
+}
+
 /// A Stremio catalog with twenty movies like movie 1, and 2 is the best by far.
 /// What it says about that one (year and day) depends on who asks: a list, the
 /// maker's search, a search for it, or its page.

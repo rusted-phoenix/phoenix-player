@@ -1519,6 +1519,89 @@ mod tests {
         assert_eq!(row(&[]).await, [22584, 3]);
     }
 
+    /// Only the facts lead to it, and a list says it isn't out yet: the row
+    /// notices when it is.
+    #[tokio::test]
+    async fn a_film_only_the_facts_know_joins_the_kept_row_when_it_is_out() {
+        let empty = r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#;
+        let lists = listed(90, &[(3, 300, 18)]);
+        let (mut p, canned) = provider(vec![
+            (
+                "/3/find/tt0034583",
+                200,
+                r#"{"movie_results":[{"id":289}],"tv_results":[]}"#,
+            ),
+            (
+                "/3/movie/289?",
+                200,
+                &tagged(289, 9000, &[18], &[(10, "nightclub")]),
+            ),
+            (
+                "/3/movie/22584?",
+                200,
+                &tagged(22584, 900, &[18], &[(10, "nightclub")]),
+            ),
+            ("/3/movie/3?", 200, &tagged(3, 300, &[18], &[])),
+            ("/3/discover/movie", 200, &lists),
+            ("/3/search/", 200, empty),
+        ])
+        .await;
+        Arc::get_mut(&mut p).unwrap().facts = Bundle::get;
+        let day = |text: &str| phoenix_core::Day::parse(text).unwrap();
+        p.clock.set(day("2026-12-24"));
+        let row = async || -> Vec<u64> {
+            let settings = crate::SimilarPreferences::default();
+            let (none, pools) = (HashSet::new(), &p.movie_pools);
+            let picks: Vec<Movie> = p
+                .similar(
+                    ContentKind::Movie,
+                    "tt0034583",
+                    &none,
+                    10,
+                    Some(&settings),
+                    pools,
+                )
+                .await
+                .unwrap();
+            picks.iter().filter_map(|m| m.tmdb_id).collect()
+        };
+        let list_says = |date: &str| {
+            let row = ListItem {
+                id: 22584,
+                release_date: Some(date.into()),
+                ..ListItem::default()
+            };
+            p.note_days(Kind::Movie, &[row]);
+        };
+        list_says("2027");
+        assert_eq!(row().await, [3]);
+        asked_since(&canned);
+        assert_eq!(row().await, [3]);
+        assert_eq!(asked_since(&canned), [""; 0], "kept while it waits");
+        list_says("2026-12-18");
+        assert_eq!(row().await, [22584, 3]);
+        asked_since(&canned);
+        assert_eq!(row().await, [22584, 3]);
+        assert_eq!(asked_since(&canned), [""; 0], "and from then on");
+
+        // The same when only the library knows, by its IMDb id, and which movie
+        // that is on TMDB turns out later.
+        p.releases.clear();
+        p.movie_pools.clear();
+        list_says("2027");
+        assert_eq!(row().await, [3]);
+        let release = phoenix_core::Release {
+            date: Some(day("2026-12-18")),
+            in_the_making: false,
+        };
+        let today = p.clock.today();
+        p.releases
+            .note_saved("tt0037382", (release, Some(2026)), false, today);
+        assert_eq!(row().await, [3]);
+        p.releases.link("tt0037382", 22584);
+        assert_eq!(row().await, [22584, 3]);
+    }
+
     #[tokio::test]
     async fn what_failed_is_asked_for_again_soon_and_only_that() {
         for (broken, found, again) in [

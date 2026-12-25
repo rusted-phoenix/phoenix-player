@@ -105,6 +105,15 @@ pub struct BecauseYouWatched {
 }
 
 type Cached<T> = Mutex<HashMap<String, (Instant, Duration, Arc<T>)>>;
+
+/// A "Because you watched" row as the catalog gave it.
+struct KeptRow {
+    titles: Vec<Title>,
+    /// Movies: the day it was put together on and the latest release news
+    /// then ([`KnownReleases::news`]), as it came without those not out yet.
+    known: Option<(phoenix_core::Day, u32)>,
+}
+
 type ProfileEntry = (Instant, Duration, Option<Arc<ProfiledTitle>>);
 type ProfileSlot = Arc<tokio::sync::OnceCell<ProfileEntry>>;
 type ProfileMap = HashMap<(ContentKind, String), ProfileSlot>;
@@ -125,7 +134,7 @@ pub struct Recommender {
     // Shared across rails. Only the first caller for a missing ID takes a permit.
     hydration: Arc<tokio::sync::Semaphore>,
     listings: Cached<Vec<ProfiledTitle>>,
-    similar: Cached<Vec<Title>>,
+    similar: Cached<KeptRow>,
     /// Most recent Top Picks IMDb IDs per kind (for soft cross-row overlap
     /// deprioritization in Hidden gems without extra network requests).
     last_picks: Mutex<HashMap<ContentKind, Vec<String>>>,
@@ -1766,10 +1775,15 @@ impl Recommender {
             .collect();
         let generation = self.sync_generation();
         let key = format!("{generation}:{:?}:{}", anchor.kind, anchor.imdb_id);
-        let titles = match cache_get(&self.similar, &key) {
+        // It came without the movies that weren't out by what was known then.
+        let today = self.catalog.clock().today();
+        let releases = self.catalog.releases();
+        let known = (anchor.kind == ContentKind::Movie).then(|| (today, releases.news()));
+        let kept = cache_get(&self.similar, &key).filter(|row| row.known == known);
+        let row = match kept {
             Some(hit) => hit,
             None => {
-                let fetched: Vec<Title> = match anchor.kind {
+                let titles: Vec<Title> = match anchor.kind {
                     ContentKind::Movie => self
                         .catalog
                         .similar_movies_from_history(&anchor.imdb_id, &HashSet::new(), limit + 12)
@@ -1787,7 +1801,7 @@ impl Recommender {
                         .map(Title::Show)
                         .collect(),
                 };
-                let arc = Arc::new(fetched);
+                let arc = Arc::new(KeptRow { titles, known });
                 if self.catalog.generation() == generation {
                     cache_put(
                         &self.similar,
@@ -1800,9 +1814,8 @@ impl Recommender {
                 arc
             }
         };
-        let today = self.catalog.clock().today();
-        let releases = self.catalog.releases();
-        let titles: Vec<Title> = titles
+        let titles: Vec<Title> = row
+            .titles
             .iter()
             .filter(|t| !seen.contains(t.imdb_id()) && !releases.is_upcoming(t, today))
             .take(limit)
