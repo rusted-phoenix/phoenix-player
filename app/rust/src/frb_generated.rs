@@ -6867,11 +6867,13 @@ impl SseDecode for crate::api::update::UpdateCheckItem {
         let mut var_releaseUrl = <Option<String>>::sse_decode(deserializer);
         let mut var_installMethod =
             <crate::api::update::UpdateInstallMethod>::sse_decode(deserializer);
+        let mut var_releaseNotes = <Option<String>>::sse_decode(deserializer);
         return crate::api::update::UpdateCheckItem {
             update_available: var_updateAvailable,
             latest_version: var_latestVersion,
             release_url: var_releaseUrl,
             install_method: var_installMethod,
+            release_notes: var_releaseNotes,
         };
     }
 }
@@ -7932,8 +7934,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupTraktC
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecApplyOutcome {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
 impl flutter_rust_bridge::IntoDart for crate::api::phone_setup::PhoneSetupTraktGuideItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -7964,6 +7964,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::phone_setup::PhoneSetupTraktG
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecApplyOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.status.into_into_dart().into_dart(),
             self.code.into_into_dart().into_dart(),
@@ -8879,6 +8881,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::update::UpdateCheckItem {
             self.latest_version.into_into_dart().into_dart(),
             self.release_url.into_into_dart().into_dart(),
             self.install_method.into_into_dart().into_dart(),
+            self.release_notes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9886,9 +9889,6 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTraktCodeItem {
     }
 }
 
-impl SseEncode for crate::api::recommendations::RecApplyOutcome {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
 impl SseEncode for crate::api::phone_setup::PhoneSetupTraktGuideItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9906,6 +9906,9 @@ impl SseEncode for crate::api::phone_setup::PhoneSetupTraktGuideItem {
     }
 }
 
+impl SseEncode for crate::api::recommendations::RecApplyOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.status, serializer);
         <Option<String>>::sse_encode(self.code, serializer);
         <crate::api::recommendations::RecPreferences>::sse_encode(self.current, serializer);
@@ -10432,6 +10435,7 @@ impl SseEncode for crate::api::update::UpdateCheckItem {
         <Option<String>>::sse_encode(self.latest_version, serializer);
         <Option<String>>::sse_encode(self.release_url, serializer);
         <crate::api::update::UpdateInstallMethod>::sse_encode(self.install_method, serializer);
+        <Option<String>>::sse_encode(self.release_notes, serializer);
     }
 }
 

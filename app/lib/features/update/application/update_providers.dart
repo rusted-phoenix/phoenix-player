@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/update.dart' as update_api;
 
 /// The running app's version (`0.1.0`), read from the platform package metadata
@@ -50,3 +51,27 @@ final updateCheckProvider =
     AsyncNotifierProvider<UpdateCheckNotifier, update_api.UpdateCheckItem?>(
   UpdateCheckNotifier.new,
 );
+
+/// Whether a video plays away from the player page: on a cast device or in another
+/// player. An update never restarts the app then.
+final playingElsewhereProvider = Provider<bool Function()>(
+  (ref) => () {
+    try {
+      return cast_api.activeCastSession() != null;
+    } catch (_) {
+      return false;
+    }
+  },
+);
+
+/// Whether the update window is open. It shows what the notice would say.
+class UpdateWindowOpen extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  /// Set by `showUpdateWindow` only.
+  void set({required bool open}) => state = open;
+}
+
+/// Whether the update window is open.
+final updateWindowOpenProvider = NotifierProvider<UpdateWindowOpen, bool>(UpdateWindowOpen.new);

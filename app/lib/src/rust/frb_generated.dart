@@ -6089,13 +6089,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UpdateCheckItem dco_decode_update_check_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return UpdateCheckItem(
       updateAvailable: dco_decode_bool(arr[0]),
       latestVersion: dco_decode_opt_String(arr[1]),
       releaseUrl: dco_decode_opt_String(arr[2]),
       installMethod: dco_decode_update_install_method(arr[3]),
+      releaseNotes: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -7484,7 +7485,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  @protected
   PhoneSetupTraktGuideItem sse_decode_phone_setup_trakt_guide_item(
     SseDeserializer deserializer,
   ) {
@@ -7515,6 +7515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
   }
 
+  @protected
   RecApplyOutcome sse_decode_rec_apply_outcome(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_status = sse_decode_String(deserializer);
@@ -8263,11 +8264,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_latestVersion = sse_decode_opt_String(deserializer);
     var var_releaseUrl = sse_decode_opt_String(deserializer);
     var var_installMethod = sse_decode_update_install_method(deserializer);
+    var var_releaseNotes = sse_decode_opt_String(deserializer);
     return UpdateCheckItem(
       updateAvailable: var_updateAvailable,
       latestVersion: var_latestVersion,
       releaseUrl: var_releaseUrl,
       installMethod: var_installMethod,
+      releaseNotes: var_releaseNotes,
     );
   }
 
@@ -9529,9 +9532,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_rec_apply_outcome(
-    RecApplyOutcome self,
-  @protected
   void sse_encode_phone_setup_trakt_guide_item(
     PhoneSetupTraktGuideItem self,
     SseSerializer serializer,
@@ -9550,6 +9550,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.redirectUris, serializer);
   }
 
+  @protected
+  void sse_encode_rec_apply_outcome(
+    RecApplyOutcome self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -10079,6 +10082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.latestVersion, serializer);
     sse_encode_opt_String(self.releaseUrl, serializer);
     sse_encode_update_install_method(self.installMethod, serializer);
+    sse_encode_opt_String(self.releaseNotes, serializer);
   }
 
   @protected

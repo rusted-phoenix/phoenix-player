@@ -5,10 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/update.dart' as update_api;
-import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/update_installer.dart';
 import '../application/update_providers.dart';
+import 'update_window.dart';
 
 /// The translated reason an in-app update stopped.
 String updateInstallErrorText(AppLocalizations l, UpdateInstallError error) => switch (error) {
@@ -17,11 +17,17 @@ String updateInstallErrorText(AppLocalizations l, UpdateInstallError error) => s
       UpdateInstallError.storage => l.updateFailedStorage,
       UpdateInstallError.notAvailable => l.updateFailedNotAvailable,
       UpdateInstallError.installFailed => l.updateInstallFailed,
+      UpdateInstallError.wrongFolder => l.updateFailedMoveApp,
     };
 
 /// Label of the button that installs a downloaded update.
 String installUpdateLabel(AppLocalizations l, update_api.UpdateInstallMethod method) =>
-    method == update_api.UpdateInstallMethod.windowsInstaller ? l.restartToUpdate : l.installUpdate;
+    updateRestartsApp(method) ? l.restartToUpdate : l.installUpdate;
+
+/// Whether installing quits the app and starts it again (Android asks first instead).
+bool updateRestartsApp(update_api.UpdateInstallMethod method) =>
+    method == update_api.UpdateInstallMethod.windowsInstaller ||
+    method == update_api.UpdateInstallMethod.sparkle;
 
 /// What Settings → Updates shows and offers right now, on every platform.
 class UpdateStatusView {
@@ -64,7 +70,7 @@ class UpdateStatusView {
       failed = true;
     } else if (inApp && install.ready) {
       status = l.updateReady(install.version ?? '');
-      if (method == update_api.UpdateInstallMethod.windowsInstaller) {
+      if (updateRestartsApp(method)) {
         hint = l.updateReadyRestartHint;
       }
     } else if (check.isLoading) {
@@ -91,10 +97,9 @@ class UpdateStatusView {
       icon = Icons.download_rounded;
       onAction = install.busy ? null : () => unawaited(installer.start());
     } else if (available && result.releaseUrl != null) {
-      final url = result.releaseUrl!;
       action = l.downloadUpdate;
       icon = Icons.download_rounded;
-      onAction = () => unawaited(openExternalLink(url));
+      onAction = () => unawaited(installer.start());
     } else {
       action = l.checkNow;
       icon = Icons.refresh_rounded;
@@ -145,12 +150,19 @@ class UpdateStatusView {
 
 /// Settings row: installed version, the last check's result, and Check now / Update now
 /// (in-app update with progress) / Download (release page where the app can't install).
+/// Update now and What's new open the update window.
 class UpdateStatusRow extends ConsumerWidget {
   const UpdateStatusRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = UpdateStatusView.watch(ref, context.l10n);
+    final l = context.l10n;
+    final view = UpdateStatusView.watch(ref, l);
+    final result = ref.watch(updateCheckProvider).value;
+    final inApp = result != null && result.installMethod != update_api.UpdateInstallMethod.releasePage;
+    // Up to date, the notes are this version's, unless this build is newer than any release.
+    final hasNotes = result?.releaseNotes != null &&
+        (view.available || result?.latestVersion == ref.watch(appVersionProvider).value);
     final icon = Icon(view.icon, size: 15);
     final label = Text(view.action);
     final Widget action;
@@ -163,7 +175,9 @@ class UpdateStatusRow extends ConsumerWidget {
       );
     } else if (view.available) {
       action = OutlinedButton.icon(
-        onPressed: view.onAction,
+        onPressed: view.onAction == null || !inApp
+            ? view.onAction
+            : () => unawaited(showUpdateWindow(context, start: true)),
         icon: icon,
         label: label,
         style: phoenixOutlinedButtonStyle(foregroundColor: PhoenixColors.accent),
@@ -218,6 +232,16 @@ class UpdateStatusRow extends ConsumerWidget {
                     ),
                   ),
                 ],
+                if (hasNotes)
+                  TextButton(
+                    onPressed: () => unawaited(showUpdateWindow(context)),
+                    style: phoenixTextButtonStyle(
+                      height: 32,
+                      foregroundColor: PhoenixColors.textPrimary,
+                      padding: EdgeInsets.zero,
+                    ),
+                    child: Text(l.whatsNew),
+                  ),
               ],
             ),
           ),

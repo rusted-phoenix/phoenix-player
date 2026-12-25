@@ -4676,6 +4676,36 @@ abstract class AppLocalizations {
   /// **'The update wasn\'t installed.'**
   String get updateInstallFailed;
 
+  /// No description provided for @whatsNew.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s new'**
+  String get whatsNew;
+
+  /// No description provided for @updateWindowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix Player {version}'**
+  String updateWindowTitle(String version);
+
+  /// No description provided for @updateYouHave.
+  ///
+  /// In en, this message translates to:
+  /// **'You have version {version}.'**
+  String updateYouHave(String version);
+
+  /// No description provided for @updateRestartsWhenDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix restarts by itself when it\'s done.'**
+  String get updateRestartsWhenDone;
+
+  /// No description provided for @updateFailedMoveApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Phoenix can\'t update itself from where it is. Move it to the Applications folder, open it there and try again.'**
+  String get updateFailedMoveApp;
+
   /// No description provided for @updateAvailableSnack.
   ///
   /// In en, this message translates to:

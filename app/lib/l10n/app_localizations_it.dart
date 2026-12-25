@@ -2788,6 +2788,26 @@ class AppLocalizationsIt extends AppLocalizations {
   String get updateInstallFailed => 'L\'aggiornamento non è stato installato.';
 
   @override
+  String get whatsNew => 'Novità';
+
+  @override
+  String updateWindowTitle(String version) {
+    return 'Phoenix Player $version';
+  }
+
+  @override
+  String updateYouHave(String version) {
+    return 'Hai la versione $version.';
+  }
+
+  @override
+  String get updateRestartsWhenDone => 'Al termine Phoenix si riavvia da solo.';
+
+  @override
+  String get updateFailedMoveApp =>
+      'Phoenix non può aggiornarsi da dove si trova. Spostalo nella cartella Applicazioni, aprilo da lì e riprova.';
+
+  @override
   String updateAvailableSnack(String version) {
     return 'Phoenix Player $version è disponibile.';
   }

@@ -2065,6 +2065,25 @@
   "updateFailedStorage": "Couldn't save the update. Free up some space and try again.",
   "updateFailedNotAvailable": "There's no update for this device.",
   "updateInstallFailed": "The update wasn't installed.",
+  "whatsNew": "What's new",
+  "updateWindowTitle": "Phoenix Player {version}",
+  "@updateWindowTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateYouHave": "You have version {version}.",
+  "@updateYouHave": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRestartsWhenDone": "Phoenix restarts by itself when it's done.",
+  "updateFailedMoveApp": "Phoenix can't update itself from where it is. Move it to the Applications folder, open it there and try again.",
   "updateAvailableSnack": "Phoenix Player {version} is available.",
   "@updateAvailableSnack": {
     "placeholders": {

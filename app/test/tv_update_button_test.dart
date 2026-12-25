@@ -19,6 +19,7 @@ import 'package:phoenix/src/rust/api/update.dart'
     show UpdateCheckItem, UpdateDownloadPhase, UpdateDownloadStatus, UpdateFailure, UpdateInstallMethod;
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/tv/tv_update_button.dart';
+import 'package:phoenix_sparkle/phoenix_sparkle.dart' show SparklePhase, SparkleStatus;
 
 MovieItem _movie(int i, String title) => MovieItem(
   imdbId: 'tt900000$i',
@@ -83,7 +84,13 @@ class _FakePlatform implements UpdatePlatform {
   Future<void> install(UpdateInstallMethod method, String path) async => installed.add(path);
 
   @override
-  Future<void> openSparkle() async {}
+  Future<void> startSparkle() async {}
+
+  @override
+  Future<SparkleStatus> sparkleStatus() async => const SparkleStatus(SparklePhase.idle);
+
+  @override
+  Future<void> installSparkle() async {}
 
   @override
   Future<void> openReleasePage(String url) async {}

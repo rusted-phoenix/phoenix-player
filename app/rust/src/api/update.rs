@@ -46,6 +46,8 @@ pub struct UpdateCheckItem {
     pub release_url: Option<String>,
     /// How the available update can be installed (`ReleasePage` when none is available).
     pub install_method: UpdateInstallMethod,
+    /// What is new in `latest_version`, as Markdown in English. Not signed: text only.
+    pub release_notes: Option<String>,
 }
 
 /// Whether this copy of the app can be updated by the Windows installer.
@@ -71,12 +73,14 @@ pub async fn check_for_update(current_version: String) -> Result<UpdateCheckItem
                 )
                 .into(),
                 release_url: Some(release.url),
+                release_notes: release.notes,
             },
             UpdateStatus::UpToDate { latest } => UpdateCheckItem {
                 update_available: false,
-                latest_version: latest.map(|v| v.to_string()),
+                latest_version: latest.as_ref().map(|r| r.version.to_string()),
                 release_url: None,
                 install_method: UpdateInstallMethod::ReleasePage,
+                release_notes: latest.and_then(|r| r.notes),
             },
         };
         Ok(item)

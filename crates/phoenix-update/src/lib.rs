@@ -130,6 +130,9 @@ pub struct Release {
     pub url: String,
     /// Publication time (RFC 3339) if GitHub sent one.
     pub published_at: Option<String>,
+    /// What is new, as Markdown: the release's text without what GitHub adds below it.
+    /// Not covered by the update list's signature, so only ever show it as text.
+    pub notes: Option<String>,
     /// Files attached to the release.
     pub assets: Vec<ReleaseAsset>,
 }
@@ -150,8 +153,8 @@ pub struct ReleaseAsset {
 pub enum UpdateStatus {
     /// Nothing newer. `latest` is the newest published release, if there is one.
     UpToDate {
-        /// Newest published release version.
-        latest: Option<Version>,
+        /// Newest published release.
+        latest: Option<Release>,
     },
     /// A newer release is published.
     Available(Release),
@@ -166,6 +169,7 @@ struct ApiRelease {
     #[serde(default)]
     prerelease: bool,
     published_at: Option<String>,
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<ApiAsset>,
 }
@@ -176,6 +180,26 @@ struct ApiAsset {
     browser_download_url: String,
     #[serde(default)]
     size: u64,
+}
+
+/// What GitHub's generated release notes start with. The release workflow turns them on,
+/// so GitHub puts them below the changelog section it publishes.
+const GENERATED_NOTES: [&str; 3] = [
+    "## What's Changed",
+    "## New Contributors",
+    "**Full Changelog**",
+];
+
+/// The changelog section in a release's text, with `\n` line ends. `None` when only
+/// GitHub's generated part is there.
+fn own_notes(body: &str) -> Option<String> {
+    let lines: Vec<&str> = body
+        .lines()
+        .take_while(|line| !GENERATED_NOTES.iter().any(|g| line.starts_with(g)))
+        .collect();
+    let notes = lines.join("\n");
+    let notes = notes.trim();
+    (!notes.is_empty()).then(|| notes.to_owned())
 }
 
 /// Parses GitHub's `GET /repos/{owner}/{repo}/releases/latest` response.
@@ -205,6 +229,7 @@ pub fn parse_latest_release(json: &str) -> Result<Option<Release>, UpdateError> 
         tag: api.tag_name,
         url: api.html_url,
         published_at: api.published_at,
+        notes: api.body.as_deref().and_then(own_notes),
         assets: api
             .assets
             .into_iter()
@@ -221,9 +246,7 @@ pub fn parse_latest_release(json: &str) -> Result<Option<Release>, UpdateError> 
 pub fn compare(current: Version, latest: Option<Release>) -> UpdateStatus {
     match latest {
         Some(release) if release.version > current => UpdateStatus::Available(release),
-        other => UpdateStatus::UpToDate {
-            latest: other.map(|r| r.version),
-        },
+        latest => UpdateStatus::UpToDate { latest },
     }
 }
 
@@ -399,6 +422,7 @@ mod tests {
             tag: tag.into(),
             url: format!("https://github.com/example/app/releases/tag/{tag}"),
             published_at: None,
+            notes: None,
             assets: Vec::new(),
         }
     }
@@ -413,13 +437,13 @@ mod tests {
         assert_eq!(
             compare(current, Some(release("v0.2.0"))),
             UpdateStatus::UpToDate {
-                latest: Some(v("0.2.0"))
+                latest: Some(release("v0.2.0"))
             }
         );
         assert_eq!(
             compare(current, Some(release("v0.1.9"))),
             UpdateStatus::UpToDate {
-                latest: Some(v("0.1.9"))
+                latest: Some(release("v0.1.9"))
             }
         );
         assert_eq!(
@@ -490,6 +514,36 @@ mod tests {
     }
 
     #[test]
+    fn notes_end_where_githubs_own_text_begins() {
+        let notes = |body: &str| {
+            parse_latest_release(&with_field("body", body.into()))
+                .unwrap()
+                .unwrap()
+                .notes
+        };
+        // The shape the release workflow publishes.
+        let ours = "### Added\r\n\r\n- One.\r\n- Two.\r\n\r\n### Fixed\r\n\r\n- Three.\r\n";
+        let clean = "### Added\n\n- One.\n- Two.\n\n### Fixed\n\n- Three.";
+        let link = "**Full Changelog**: https://github.com/example/app/compare/v1.0.0...v1.1.0";
+        for body in [
+            ours.to_owned(),
+            format!("{ours}\r\n\r\n{link}"),
+            format!("{ours}\r\n## What's Changed\r\n* A change by @someone\r\n\r\n{link}"),
+            format!("{ours}\r\n## New Contributors\r\n* @someone\r\n\r\n{link}"),
+        ] {
+            assert_eq!(notes(&body).as_deref(), Some(clean), "{body}");
+        }
+        // Said inside an entry, the same words are ours.
+        let entry = "- The **Full Changelog** opens from Settings.";
+        assert_eq!(notes(entry).as_deref(), Some(entry));
+        // Nothing of ours: no notes instead of an empty page.
+        assert_eq!(notes(""), None);
+        assert_eq!(notes(&format!("\r\n\r\n{link}")), None);
+        let json = with_field("body", serde_json::Value::Null);
+        assert_eq!(parse_latest_release(&json).unwrap().unwrap().notes, None);
+    }
+
+    #[test]
     fn ignores_drafts_prereleases_and_foreign_pages() {
         for json in [
             with_field("draft", true.into()),
@@ -535,12 +589,15 @@ mod tests {
         let status = check_for_update(&feed, "10.5.1+100501").await.unwrap();
         assert!(matches!(status, UpdateStatus::Available(r) if r.version == v("10.5.2")));
         let status = check_for_update(&feed, "10.5.2").await.unwrap();
-        assert_eq!(
-            status,
-            UpdateStatus::UpToDate {
-                latest: Some(v("10.5.2"))
-            }
-        );
+        let UpdateStatus::UpToDate {
+            latest: Some(latest),
+        } = status
+        else {
+            panic!("{status:?}");
+        };
+        assert_eq!(latest.version, v("10.5.2"));
+        // Settings shows what is new in the running version too.
+        assert!(latest.notes.is_some());
     }
 
     #[tokio::test]

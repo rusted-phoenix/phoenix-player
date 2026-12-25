@@ -47,11 +47,15 @@ class UpdateCheckItem {
   /// How the available update can be installed (`ReleasePage` when none is available).
   final UpdateInstallMethod installMethod;
 
+  /// What is new in `latest_version`, as Markdown in English. Not signed: text only.
+  final String? releaseNotes;
+
   const UpdateCheckItem({
     required this.updateAvailable,
     this.latestVersion,
     this.releaseUrl,
     required this.installMethod,
+    this.releaseNotes,
   });
 
   @override
@@ -59,7 +63,8 @@ class UpdateCheckItem {
       updateAvailable.hashCode ^
       latestVersion.hashCode ^
       releaseUrl.hashCode ^
-      installMethod.hashCode;
+      installMethod.hashCode ^
+      releaseNotes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -69,7 +74,8 @@ class UpdateCheckItem {
           updateAvailable == other.updateAvailable &&
           latestVersion == other.latestVersion &&
           releaseUrl == other.releaseUrl &&
-          installMethod == other.installMethod;
+          installMethod == other.installMethod &&
+          releaseNotes == other.releaseNotes;
 }
 
 /// Where an in-app update download stands.
