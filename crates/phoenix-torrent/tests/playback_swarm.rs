@@ -249,8 +249,14 @@ struct Rig {
 
 impl Rig {
     async fn new(scene: &Scene) -> Self {
+        Self::with_head(scene, &[]).await
+    }
+
+    /// The film starts with these bytes.
+    async fn with_head(scene: &Scene, head: &[u8]) -> Self {
         let dir = temp_dir(scene.name);
-        let film = Arc::new(Film::make(&dir.join("seed"), scene.size, scene.piece).await);
+        let film = Film::make(&dir.join("seed"), scene.size, scene.piece, head).await;
+        let film = Arc::new(film);
         // A port free for TCP may be taken for UDP: try a few.
         let (engine, port) = loop {
             let port = free_port();
@@ -467,6 +473,31 @@ async fn a_speed_limit_is_kept_and_spent_where_the_player_is() {
     let rate = sent / since.elapsed().as_secs_f64() / limit as f64;
     assert!(rate < 1.35, "{rate:.2} times the limit");
     assert_eq!(v.stalled_ms.load(Ordering::Relaxed), 0);
+    drop(v);
+    rig.close().await;
+}
+
+/// The index of a long MP4 is larger than what is fetched of every file's end. Its first
+/// block tells where it starts, so it comes with the beginning, not after the film.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_index_is_fetched_with_the_beginning() {
+    let index_at = 248 * MIB;
+    let media = u32::try_from(index_at - 16).unwrap().to_be_bytes();
+    let head = [b"\0\0\0\x10ftypisom\0\0\0\0", &media[..], b"mdat"].concat();
+    let scene = small("index", 256, 1, many(8, Habits::good(400)));
+    let rig = Rig::with_head(&scene, &head).await;
+    let v = Viewer::open(&rig.stream.url, 0, rig.video_bps, Instant::now());
+    let start = picture(&v).await;
+    assert!(start < 8.0, "started after {start:.1} s");
+    // The whole film takes over a minute. (A stall meanwhile would mean nothing: a real
+    // player can't show such a file before it has the index.)
+    let index = (index_at / MIB) as usize..256;
+    let since = Instant::now();
+    while !rig.have()[index.clone()].iter().all(|h| *h) {
+        let have = rig.have()[index.clone()].to_vec();
+        assert!(since.elapsed() < Duration::from_secs(20), "index: {have:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     drop(v);
     rig.close().await;
 }

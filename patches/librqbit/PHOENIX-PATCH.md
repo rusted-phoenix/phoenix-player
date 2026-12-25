@@ -52,8 +52,9 @@ reader needs next, placed by when each peer will deliver (`src/pace.rs`). Late b
 asked from a second peer. A jump takes back what it made useless. A piece that fails its
 hash is compared block by block, and the peers that sent bad blocks are dropped.
 `ManagedTorrent::stream_from` opens a reader at a position with a `Demand` (how much it
-wants around it), `FileStream::set_demand` changes it. How it works:
-`src/torrent_state/live/STATE.md`.
+wants around it), `FileStream::set_demand` changes it. `ManagedTorrent::peek_unverified`
+reads what has arrived before its piece is complete, to guess what to fetch next. How it
+works: `src/torrent_state/live/STATE.md`.
 
 `peer_max_request_window` also applies to peers that announce a longer queue (`reqq`); its
 default for them is 512 instead of 128.

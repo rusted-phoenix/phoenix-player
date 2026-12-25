@@ -9,6 +9,7 @@ also its release notes on GitHub.
 
 - Movies and episodes start much sooner, and jumping to a part that isn't downloaded yet takes a moment instead of many seconds. Phoenix now downloads from the point you're watching onwards, and only then the rest. Everyone who shares the video helps with the part you need next, and when one of them is slow, another takes over.
 - After a jump, Phoenix also loads the last few seconds before that point, so a short skip back plays at once.
+- Long movies in MP4 format start a little sooner.
 - Continue Watching opens right where you stopped. The opening of the video no longer shows up for a moment first.
 
 ### Fixed

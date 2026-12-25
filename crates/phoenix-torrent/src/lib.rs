@@ -9,6 +9,7 @@
 //! (e.g. libtorrent), implement the trait; nothing else changes.
 
 mod engine;
+mod index_hint;
 mod netguard;
 mod persist;
 mod pieces;

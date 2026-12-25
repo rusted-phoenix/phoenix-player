@@ -12,6 +12,7 @@ use std::sync::{Arc, RwLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, ReadBuf};
+use tokio::task::JoinSet;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -23,7 +24,7 @@ const URGENT_SECS: f64 = 10.0;
 const BEHIND_SECS: f64 = 20.0;
 /// Fetched from the end of the file early on when playback begins: MKV cues and tags, the
 /// index of an MP4 that was written last. mpv reads an MKV's cues at the first seek only.
-const TAIL_BYTES: u64 = 2 * MIB;
+pub(crate) const TAIL_BYTES: u64 = 2 * MIB;
 /// Keep at least this many pieces in the window (big-piece torrents).
 const MIN_PIECES_AHEAD: u64 = 4;
 /// Upper bound for the window.
@@ -87,6 +88,8 @@ pub(crate) struct PlaybackStream {
     durations: DurationMap,
     demand: Demand,
     planned: Instant,
+    /// Work for this reader that ends with it.
+    _helpers: JoinSet<()>,
 }
 
 impl PlaybackStream {
@@ -95,8 +98,10 @@ impl PlaybackStream {
         file: PlayedFile,
         durations: DurationMap,
         demand: Demand,
+        helpers: JoinSet<()>,
     ) -> Self {
         Self {
+            _helpers: helpers,
             inner,
             file,
             durations,

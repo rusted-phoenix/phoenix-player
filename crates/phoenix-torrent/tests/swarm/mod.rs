@@ -62,8 +62,8 @@ pub struct Film {
 }
 
 impl Film {
-    /// Writes the file into `dir` (different bytes everywhere) and hashes it.
-    pub async fn make(dir: &Path, size: u64, piece: u64) -> Self {
+    /// Writes the file into `dir` (`head`, then different bytes everywhere) and hashes it.
+    pub async fn make(dir: &Path, size: u64, piece: u64, head: &[u8]) -> Self {
         std::fs::create_dir_all(dir).unwrap();
         let path = dir.join("Sintel.Synthetic.mkv");
         let mut f =
@@ -71,6 +71,9 @@ impl Film {
         let mut buf = Vec::with_capacity(1 << 20);
         for i in 0..size / 16 {
             buf.extend_from_slice(&(u128::from(i) * 0x9E37_79B9_7F4A_7C15 + 1).to_le_bytes());
+            if i == 0xFFFF {
+                buf[..head.len()].copy_from_slice(head);
+            }
             if buf.len() == 1 << 20 {
                 f.write_all(&buf).unwrap();
                 buf.clear();

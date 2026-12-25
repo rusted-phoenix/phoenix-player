@@ -620,6 +620,16 @@ impl PieceTracker {
         }
     }
 
+    /// Whether the block is on disk, verified or not.
+    pub fn is_here(&self, piece: ValidPieceIndex, chunk: u32) -> bool {
+        self.chunks.get_have_pieces().as_slice()[piece.get_usize()]
+            || self
+                .started
+                .get(&piece)
+                .and_then(|s| s.blocks.get(chunk as usize))
+                .is_some_and(|b| b.state == BlockState::Here)
+    }
+
     // === ASKING ===
 
     /// Picks blocks to ask the peer for. It must have been offered [`Self::room`].

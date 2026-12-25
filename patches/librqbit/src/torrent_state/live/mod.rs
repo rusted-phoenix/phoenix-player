@@ -299,6 +299,30 @@ impl TorrentStateLive {
         g.wake_requesters();
     }
 
+    /// PHOENIX PATCH: whether these bytes of the torrent are on disk, verified or not.
+    pub(crate) fn has_bytes(&self, bytes: std::ops::Range<u64>) -> bool {
+        let g = self.lock_read("has_bytes");
+        let Ok(pieces) = g.get_pieces() else {
+            return false;
+        };
+        let block = u64::from(CHUNK_SIZE);
+        let piece_len = u64::from(self.lengths.default_piece_length());
+        let mut at = bytes.start;
+        while at < bytes.end {
+            let (piece, within) = (at / piece_len, at % piece_len);
+            let here = u32::try_from(piece)
+                .ok()
+                .and_then(|p| self.lengths.validate_piece_index(p))
+                .is_some_and(|p| pieces.is_here(p, (within / block) as u32));
+            if !here {
+                return false;
+            }
+            // Blocks start anew with each piece.
+            at = (at - within % block + block).min((piece + 1) * piece_len);
+        }
+        true
+    }
+
     /// PHOENIX PATCH: disconnects peers that sent a bad block and never asks them again.
     fn ban_peers(&self, peers: &HashSet<PeerHandle>) {
         let mut g = self.lock_write("ban_peers");

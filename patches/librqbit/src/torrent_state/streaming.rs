@@ -94,6 +94,20 @@ pub(crate) struct TorrentStreams {
     readers: Mutex<Readers>,
 }
 
+/// Puts the pieces of several readers in one order, one of each in turn.
+fn in_turns(readers: &[Range<u32>], lanes: &mut Vec<Range<u32>>) {
+    if let [only] = readers {
+        lanes.push(only.clone());
+        return;
+    }
+    let longest = readers.iter().map(|r| r.len()).max().unwrap_or(0);
+    for ahead in 0..u32::try_from(longest).unwrap_or(u32::MAX) {
+        let one = |r: &Range<u32>| r.start + ahead..r.start + ahead + 1;
+        let left = readers.iter().filter(|r| ahead < r.len() as u32);
+        lanes.extend(left.map(one));
+    }
+}
+
 impl TorrentStreams {
     fn add(&self, stream: StreamState) -> StreamId {
         let mut r = self.readers.lock();
@@ -140,6 +154,7 @@ impl TorrentStreams {
         }
         let mut focus = Focus::default();
         let mut windows = Vec::with_capacity(readers.len());
+        let (mut soon, mut later, mut tails) = (Vec::new(), Vec::new(), Vec::new());
         for s in &readers {
             let window = s.pieces(
                 lengths,
@@ -152,34 +167,23 @@ impl TorrentStreams {
                 s.position.saturating_add(s.demand.urgent.max(1)),
             );
             if s.origin < u64::from(lengths.default_piece_length()) && s.demand.tail > 0 {
-                focus.lanes.push(urgent.clone());
-                focus.lanes.push(s.pieces(
+                tails.push(s.pieces(
                     lengths,
                     s.file_len.saturating_sub(s.demand.tail),
                     s.file_len,
                 ));
             }
+            soon.push(urgent.start..urgent.end.min(window.end));
+            later.push(urgent.end.min(window.end)..window.end);
             focus.urgent.push(urgent);
             focus.starving |= !lingering
                 && s.waiting_since
                     .is_some_and(|w| now.saturating_duration_since(w) > STARVING_AFTER);
             windows.push(window);
         }
-        if let [window] = &windows[..] {
-            focus.lanes.push(window.clone());
-        } else {
-            let longest = windows.iter().map(|w| w.len()).max().unwrap_or(0);
-            for ahead in 0..u32::try_from(longest).unwrap_or(u32::MAX) {
-                focus.lanes.extend(
-                    windows
-                        .iter()
-                        .map(|w| w.start + ahead..w.start + ahead + 1)
-                        .zip(&windows)
-                        .filter(|(piece, w)| piece.start < w.end)
-                        .map(|(piece, _)| piece),
-                );
-            }
-        }
+        in_turns(&soon, &mut focus.lanes);
+        focus.lanes.append(&mut tails);
+        in_turns(&later, &mut focus.lanes);
         focus.near = focus.lanes.len();
         for s in &readers {
             focus.lanes.push(s.pieces(
@@ -450,6 +454,41 @@ impl ManagedTorrent {
         self.stream_from(file_id, 0, Demand::default()).await
     }
 
+    /// PHOENIX PATCH: reads what has arrived of a file, verified or not; `false` while some
+    /// of it is missing. Good for guessing what to fetch next and nothing else: anyone in
+    /// the swarm may have made it up.
+    pub fn peek_unverified(
+        &self,
+        file_id: usize,
+        position: u64,
+        buf: &mut [u8],
+    ) -> anyhow::Result<bool> {
+        let metadata = self
+            .metadata
+            .load_full()
+            .context("torrent metadata is not resolved")?;
+        let file = metadata.file_infos.get(file_id).context("invalid file")?;
+        let end = position
+            .checked_add(buf.len() as u64)
+            .filter(|end| *end <= file.len)
+            .context("outside the file")?;
+        let from = file.offset_in_torrent;
+        if !self
+            .live()
+            .is_some_and(|l| l.has_bytes(from + position..from + end))
+        {
+            return Ok(false);
+        }
+        self.shared.spawner.block_in_place(|| {
+            self.with_storage_and_file(
+                file_id,
+                |files, _| files.pread_exact(file_id, position, buf),
+                &metadata,
+            )
+        })??;
+        Ok(true)
+    }
+
     /// PHOENIX PATCH: opens a stream at `position`, so that nothing is fetched for the
     /// start of the file first.
     pub async fn stream_from(
@@ -529,5 +568,68 @@ impl FileStream {
 
     pub fn len(&self) -> u64 {
         self.file_len
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: u64 = 1024 * 1024;
+
+    /// A reader of a 100 MiB file that wants 2 MiB at once, 4 MiB soon and 3 MiB of the end.
+    fn reader(origin: u64) -> StreamState {
+        StreamState {
+            file_id: 0,
+            file_len: 100 * MIB,
+            file_abs_offset: 0,
+            origin,
+            position: origin,
+            demand: Demand {
+                window: 4 * MIB,
+                urgent: 2 * MIB,
+                behind: MIB,
+                tail: 3 * MIB,
+            },
+            waker: None,
+            waiting_since: None,
+        }
+    }
+
+    /// The pieces (1 MiB each) in the order they are wanted, and how many of them are near.
+    fn order(readers: &[u64]) -> (Vec<u32>, usize) {
+        let lengths = Lengths::new(100 * MIB, MIB as u32).unwrap();
+        let streams = TorrentStreams::default();
+        for origin in readers {
+            streams.add(reader(origin * MIB));
+        }
+        let focus = streams.focus(&lengths, Instant::now());
+        let near = focus.lanes[..focus.near].iter().map(|l| l.len()).sum();
+        (focus.lanes.into_iter().flatten().collect(), near)
+    }
+
+    #[test]
+    fn a_reader_at_the_start_gets_the_end_of_the_file_early() {
+        let (order, near) = order(&[0]);
+        assert_eq!(order[..7], [0, 1, 97, 98, 99, 2, 3]);
+        assert_eq!(near, 7);
+        assert_eq!(order[7..10], [4, 5, 6]);
+    }
+
+    #[test]
+    fn a_reader_in_the_middle_gets_what_follows_then_what_came_before() {
+        let (order, near) = order(&[50]);
+        assert_eq!(order[..5], [50, 51, 52, 53, 49]);
+        assert_eq!(near, 4);
+        assert_eq!(order[5..8], [54, 55, 56]);
+        assert_eq!(order[order.len() - 50..][..2], [0, 1]);
+    }
+
+    /// What each needs at once comes before what any of them needs later.
+    #[test]
+    fn readers_take_turns_and_the_newest_goes_first() {
+        let (order, near) = order(&[0, 50]);
+        assert_eq!(order[..11], [50, 0, 51, 1, 97, 98, 99, 52, 2, 53, 3]);
+        assert_eq!(near, 11);
     }
 }

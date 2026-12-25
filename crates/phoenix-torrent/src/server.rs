@@ -10,6 +10,7 @@
 //!   request header with `CaptionInfo.sec: <srt url>` (Samsung's way to find subtitles).
 //! - `GET /s/{secret}/health` health check.
 
+use crate::index_hint::fetch_index;
 use crate::range::parse_range;
 use crate::readahead::{DurationMap, PlaybackStream, PlayedFile};
 use axum::Router;
@@ -25,6 +26,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
 
@@ -323,14 +325,19 @@ async fn stream_file(
     };
     let demand = played.demand(&state.durations);
     // Opened where the player wants to read, so that nothing is fetched for elsewhere.
-    let stream = match handle.stream_from(file, start, demand).await {
+    let stream = match Arc::clone(&handle).stream_from(file, start, demand).await {
         Ok(s) => s,
         Err(_) => {
             tracing::warn!(target: "phoenix_diag::stream.open::failed", "failed to open torrent stream");
             return plain(StatusCode::INTERNAL_SERVER_ERROR, "stream unavailable");
         }
     };
-    let reader = PlaybackStream::new(stream, played, Arc::clone(&state.durations), demand);
+    let mut helpers = JoinSet::new();
+    if start == 0 {
+        helpers.spawn(fetch_index(handle, file, meta_len));
+    }
+    let durations = Arc::clone(&state.durations);
+    let reader = PlaybackStream::new(stream, played, durations, demand, helpers);
     let buf_cap = usize::try_from(count).map_or(CHUNK, |n| n.clamp(1, CHUNK));
     let body = Body::from_stream(ReaderStream::with_capacity(reader.take(count), buf_cap));
     (status, out, body).into_response()
