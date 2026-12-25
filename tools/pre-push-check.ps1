@@ -7,7 +7,7 @@
   Steps, fastest first (names for -Skip):
     gates    tools\check.ps1: cargo fmt / clippy / test / deny, flutter analyze / test (ci.yml, called by release.yml)
     changelog  CHANGELOG.md has a section for app/pubspec.yaml's version          (release.yml changelog)
-    windows  fetch-ffmpeg.ps1 + flutter build windows --release                   (release.yml build-windows)
+    windows  fetch-ffmpeg.ps1 + flutter build windows --release + libmpv test     (release.yml build-windows)
     android  flutter build apk --release --split-per-abi (arm, arm64)             (release.yml build-android)
     apple    tools\mac-vm-check.ps1 -Target both, in a local WSM macOS VM          (build-macos, build-ios)
 
@@ -112,6 +112,8 @@ Invoke-Step 'windows' 'Windows release build' {
     try {
         Invoke-Native 'flutter pub get' { flutter pub get }
         Invoke-Native 'flutter build windows' { flutter build windows --release }
+        # The gates skip it while there is no Windows build to take libmpv from.
+        Invoke-Native 'flutter test (real libmpv)' { flutter test test/start_over_test.dart }
     } finally { Pop-Location }
 }
 

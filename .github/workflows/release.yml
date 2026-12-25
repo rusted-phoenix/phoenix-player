@@ -170,6 +170,11 @@ jobs:
       - name: Package (installer)
         shell: pwsh
         run: ./tools/package-windows.ps1 -Version $env:BUILD_NAME -OutDir dist
+      # Needs the libmpv of the build above, so the CI jobs skip it.
+      - name: Test starting over in the real libmpv
+        working-directory: app
+        shell: pwsh
+        run: flutter test test/start_over_test.dart
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows

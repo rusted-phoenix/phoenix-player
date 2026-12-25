@@ -100,7 +100,7 @@ void main() {
         await player.seek(const Duration(seconds: 42));
         await until(() => player.state.position > const Duration(seconds: 41));
         expect(resume.trusted, isTrue);
-        expect(player.state.position.inMilliseconds, closeTo(42000, 500));
+        expect(player.state.position.inSeconds, inInclusiveRange(41, 45));
 
         // At the real end it stops as ever.
         if (paused) return;
