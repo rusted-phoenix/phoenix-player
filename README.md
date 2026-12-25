@@ -194,8 +194,9 @@ personal and no addon details.
 - **Update check.** Shortly after launch Phoenix asks GitHub whether a newer release exists.
   It downloads nothing until you press **Update now**, and installs the file only if its checksum
   is signed with the project's update key. You can turn the check off in **Settings → Updates**.
-- **Credentials** (TMDB token, Trakt, OpenSubtitles.com) are kept in Windows Credential
-  Manager, the iOS Keychain, or private app storage on Android and macOS.
+- **Credentials** (TMDB token, Trakt, OpenSubtitles.com) and the addresses of your addons are
+  kept in Windows Credential Manager, the iOS Keychain, or private app storage on Android and
+  macOS.
 - **The error log** stays on your device. It stores fixed codes, never error texts, titles,
   addon details or device information.
 

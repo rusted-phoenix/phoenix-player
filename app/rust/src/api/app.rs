@@ -50,7 +50,8 @@ pub(crate) struct AppState {
     /// Active Stremio subtitle addons (defaults to `opensubtitles-v3.strem.io`, updated live).
     pub custom_subtitle_addons: RwLock<Vec<Arc<OpenSubtitlesV3Provider>>>,
     pub cast: Arc<PhoenixCastManager>,
-    /// Account tokens / logins / user-entered API keys (OS keychain; app-private file on Android).
+    /// Account tokens / logins / user-entered API keys and the addon addresses
+    /// (OS keychain; app-private file on Android and macOS).
     pub secrets: Arc<dyn SecretStore>,
     /// Trakt session; `None` until configured via Settings → Accounts (or `secrets.json`).
     pub trakt: RwLock<Option<Arc<TraktAccount>>>,
@@ -120,7 +121,16 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
     let subtitle_cache_dir = root.join("subtitles");
     let store_path = data_root.join(STATE_FILE);
     migrate_state_file(&root.join(STATE_FILE), &store_path);
-    let store = JsonFileStore::open(&store_path).context("can't open local store")?;
+    let mut store = JsonFileStore::open(&store_path).context("can't open local store")?;
+    // Account API keys come from the OS keychain (set in Settings → Accounts)
+    // with optional build-time defaults from secrets.json / CI env vars.
+    let secrets = playback_secret_store(
+        &data_root,
+        std::env::var_os("PHOENIX_DATA_DIR"),
+        open_secret_store,
+    );
+    // Before anything reads the settings: the addon addresses are in there.
+    crate::addon_vault::keep_addons_secret(&mut store, secrets.clone());
     let settings = store.load_settings();
     let default_torrent_dir = root.join("torrents");
     let custom_dir = settings
@@ -158,13 +168,6 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
             (default_torrent_dir, eng)
         }
     };
-    // Account API keys come from the OS keychain (set in Settings → Accounts)
-    // with optional build-time defaults from secrets.json / CI env vars.
-    let secrets = playback_secret_store(
-        &data_root,
-        std::env::var_os("PHOENIX_DATA_DIR"),
-        open_secret_store,
-    );
     let catalog_cache_dir = root.join("catalog_cache");
     // The metadata source chosen in Settings (a 1.x custom catalog addon is
     // no longer used).
@@ -575,7 +578,9 @@ fn take_over_macos_keychain(store: &phoenix_secrets::FileSecretStore) {
 /// iOS Keychain).
 #[cfg(not(any(target_os = "android", target_os = "macos")))]
 fn open_secret_store(_data_root: &Path) -> Arc<dyn SecretStore> {
-    Arc::new(phoenix_secrets::KeyringSecretStore::new(KEYCHAIN_SERVICE))
+    Arc::new(phoenix_secrets::SplitSecretStore::for_keyring(
+        phoenix_secrets::KeyringSecretStore::new(KEYCHAIN_SERVICE),
+    ))
 }
 
 #[cfg(test)]

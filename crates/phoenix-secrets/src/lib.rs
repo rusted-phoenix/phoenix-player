@@ -1,4 +1,5 @@
-//! Secret storage for account credentials (Trakt tokens, OpenSubtitles login).
+//! Secret storage for account credentials (Trakt tokens, OpenSubtitles login) and
+//! addon addresses, which can carry a personal key.
 //!
 //! Secrets never go into `phoenix_state.json`: [`KeyringSecretStore`] keeps
 //! them in the OS keychain (Windows Credential Manager, iOS Keychain).
@@ -6,7 +7,12 @@
 //! sandbox: on Android, which `keyring` has no backend for, and on macOS, where
 //! the ad-hoc signed app would otherwise be asked for keychain access after
 //! every update (ADR 0031; [`move_secrets`] takes old keychain items over once).
+//! [`SplitSecretStore`] keeps values that are too long for one keychain entry.
 //! [`MemorySecretStore`] is for tests.
+
+mod split;
+
+pub use split::SplitSecretStore;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -35,6 +41,10 @@ pub trait SecretStore: Send + Sync {
     fn set(&self, key: &str, value: &str) -> Result<(), SecretError>;
     /// Deletes the secret for `key` (no error if absent).
     fn delete(&self, key: &str) -> Result<(), SecretError>;
+    /// Whether secrets are still there at the next start of the app.
+    fn is_persistent(&self) -> bool {
+        true
+    }
 }
 
 /// OS keychain store. Each key becomes one credential under `service`.
@@ -221,7 +231,7 @@ pub fn move_secrets(from: &dyn SecretStore, to: &dyn SecretStore, keys: &[&str])
     moved
 }
 
-/// In-memory store (tests).
+/// In-memory store: tests, and when the real one can't be opened.
 #[derive(Debug, Default)]
 pub struct MemorySecretStore {
     map: Mutex<HashMap<String, String>>,
@@ -248,6 +258,10 @@ impl SecretStore for MemorySecretStore {
     fn delete(&self, key: &str) -> Result<(), SecretError> {
         self.map.lock().map_err(|_| SecretError::Lock)?.remove(key);
         Ok(())
+    }
+
+    fn is_persistent(&self) -> bool {
+        false
     }
 }
 

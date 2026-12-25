@@ -12,6 +12,7 @@ also its release notes on GitHub.
 - Long movies in MP4 format start a little sooner.
 - Some videos took ten seconds longer to open than others, because Phoenix first waited for people who had long gone offline. They now open just as fast.
 - Continue Watching opens right where you stopped. The opening of the video no longer shows up for a moment first.
+- The addresses of your addons, which can contain a personal key, are now stored where your sign-ins are: in Windows Credential Manager, the iOS Keychain, or private app storage on Android and macOS. Your addons move over by themselves. On Android they are no longer part of the phone's backup, so on a new phone add them again or import them.
 
 ### Fixed
 

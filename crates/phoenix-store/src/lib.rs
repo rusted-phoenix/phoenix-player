@@ -4,8 +4,10 @@
 //! positions behind the [`AppStore`] trait, plus disk cache inspection and
 //! cleanup helpers.
 
+mod addons;
 mod recommendations;
 
+pub use addons::{AddonLists, AddonVault};
 pub use recommendations::{
     CrossKind, HistoryAction, Level, MAX_ACTIONS, MAX_PINS_PER_KIND, PreferenceError,
     RECOMMENDATION_SCHEMA, RecommendationPreferences, Shift, Weights,
@@ -16,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Cap on persisted completions per movie or episode (`replays = plays - 1`).
@@ -46,6 +48,9 @@ pub enum StoreError {
     /// Recommendation preferences were refused (nothing was written).
     #[error(transparent)]
     Preferences(#[from] PreferenceError),
+    /// The [`AddonVault`] couldn't read or save the addon addresses.
+    #[error("addon addresses: {0}")]
+    Addons(String),
 }
 
 /// Default keyless Stremio subtitle addon enabled out of the box (removable in Settings).
@@ -658,6 +663,10 @@ impl PickDays {
 #[serde(default)]
 struct StoreData {
     settings: StoredSettings,
+    /// The addon addresses are in the [`AddonVault`]; the lists in the file only
+    /// stand in for them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    addons_moved: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     series_tracks: BTreeMap<String, SeriesTracks>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
@@ -719,6 +728,8 @@ pub struct JsonFileStore {
     io_lock: Mutex<()>,
     play_sessions: Mutex<VecDeque<PlaySession>>,
     history_revision: AtomicU64,
+    /// Where the addon addresses are saved; `None` keeps them in the file.
+    vault: Option<Arc<dyn AddonVault>>,
 }
 
 /// Extra attempts at replacing the store file on Windows (15, 30, … ms apart,
@@ -816,6 +827,7 @@ impl JsonFileStore {
             io_lock: Mutex::new(()),
             play_sessions: Mutex::new(VecDeque::new()),
             history_revision: AtomicU64::new(0),
+            vault: None,
         })
     }
 
@@ -872,7 +884,7 @@ impl JsonFileStore {
         let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
         let (result, dirty) = mutate(&mut next);
         if dirty {
-            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            self.persist_bytes(&addons::file_bytes(&mut next)?)?;
             *self.state.write().map_err(|_| StoreError::Lock)? = next;
         }
         Ok(result)
@@ -888,7 +900,7 @@ impl JsonFileStore {
         let mut next = self.state.read().map_err(|_| StoreError::Lock)?.clone();
         let (result, dirty) = mutate(&mut next);
         if dirty {
-            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            self.persist_bytes(&addons::file_bytes(&mut next)?)?;
             *self.state.write().map_err(|_| StoreError::Lock)? = next;
             self.history_revision.fetch_add(1, Ordering::AcqRel);
         }
@@ -930,13 +942,7 @@ impl AppStore for JsonFileStore {
     }
 
     fn save_settings(&self, settings: StoredSettings) -> Result<(), StoreError> {
-        self.write_and_persist(|g| {
-            if g.settings == settings {
-                return ((), false);
-            }
-            g.settings = settings;
-            ((), true)
-        })
+        self.save_settings_apart(settings)
     }
 
     fn recommendation_preferences(&self) -> RecommendationPreferences {
@@ -1510,7 +1516,7 @@ impl AppStore for JsonFileStore {
             next.play_counts.contains_key(scope) || next.play_counts.len() < MAX_PLAY_COUNT_ENTRIES;
         if can_store && updated > current {
             next.play_counts.insert(scope.to_owned(), updated);
-            self.persist_bytes(&serde_json::to_vec(&next)?)?;
+            self.persist_bytes(&addons::file_bytes(&mut next)?)?;
             *self.state.write().map_err(|_| StoreError::Lock)? = next;
             self.history_revision.fetch_add(1, Ordering::AcqRel);
         }
