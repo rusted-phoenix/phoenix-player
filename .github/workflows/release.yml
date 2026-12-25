@@ -3,7 +3,7 @@ name: Release
 # Runs on a v* tag (builds everything and creates a draft GitHub Release) or by hand from
 # the Actions tab (builds everything, uploads the files to the run, no release).
 #
-# Pull requests: a PR with the `pre-test` label builds every platform (no release), again
+# Pull requests: a PR with the `pre-release` label builds every platform (no release), again
 # on every push while the label stays; the files are on the run for 7 days. A new build
 # cancels the one still running; when its builds finish it posts a PR comment with each
 # platform's result and download link, deletes the previous build's comment and the files
@@ -37,17 +37,17 @@ on:
       - '.github/workflows/pages.yml'
 
 # Tags and hand runs never cancel each other. On a PR, a run that builds (see the `if` on
-# `checks` and `changelog`) or that removes the `pre-test` label shares the PR's group and
+# `checks` and `changelog`) or that removes the `pre-release` label shares the PR's group and
 # cancels the build still running; any other PR event (another label, a push without the
 # label) gets a group of its own, so it can't cancel a build.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.ref }}${{
     (github.event_name == 'pull_request'
-      && !(github.event.action == 'unlabeled' && github.event.label.name == 'pre-test')
+      && !(github.event.action == 'unlabeled' && github.event.label.name == 'pre-release')
       && !(github.event.pull_request.head.repo.full_name == github.repository
-        && contains(github.event.pull_request.labels.*.name, 'pre-test')
-        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test')))
+        && contains(github.event.pull_request.labels.*.name, 'pre-release')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-release')))
     && format('-idle-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -63,7 +63,7 @@ env:
 
 jobs:
   # Rust (Linux + Windows), cargo-deny and Flutter, exactly as on every push.
-  # On a PR, only with the `pre-test` label, from a branch of this repository, and not when
+  # On a PR, only with the `pre-release` label, from a branch of this repository, and not when
   # some other label was added. The builds need this job and `changelog`, so they skip
   # with them. Keep this `if` the same in `changelog` and in the concurrency group above.
   checks:
@@ -71,8 +71,8 @@ jobs:
     if: >-
       github.event_name != 'pull_request'
       || (github.event.pull_request.head.repo.full_name == github.repository
-        && contains(github.event.pull_request.labels.*.name, 'pre-test')
-        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
+        && contains(github.event.pull_request.labels.*.name, 'pre-release')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-release'))
     uses: ./.github/workflows/ci.yml
     # actions: write only for ci.yml's prune-rust-caches job (runs on main only).
     permissions:
@@ -87,8 +87,8 @@ jobs:
     if: >-
       github.event_name != 'pull_request'
       || (github.event.pull_request.head.repo.full_name == github.repository
-        && contains(github.event.pull_request.labels.*.name, 'pre-test')
-        && (github.event.action != 'labeled' || github.event.label.name == 'pre-test'))
+        && contains(github.event.pull_request.labels.*.name, 'pre-release')
+        && (github.event.action != 'labeled' || github.event.label.name == 'pre-release'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -444,7 +444,7 @@ jobs:
           path: Phoenix-ios-unsigned.ipa
           retention-days: 7
 
-  # PR builds (`pre-test` label), once this run's builds are done:
+  # PR builds (`pre-release` label), once this run's builds are done:
   # 1. Post a comment with each platform's result and download link, then delete the
   #    comment of the PR's previous build (found by the marker below), so the PR shows
   #    only the newest one.
@@ -479,8 +479,8 @@ jobs:
           IOS: ${{ needs.build-ios.result }}
         run: |
           set -euo pipefail
-          marker='<!-- phoenix-pre-test-builds -->'
-          builds_marker='<!-- phoenix-pre-test-builds-table -->'
+          marker='<!-- phoenix-pre-release-builds -->'
+          builds_marker='<!-- phoenix-pre-release-builds-table -->'
           old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
           commit=${HEAD_SHA:0:7}
@@ -504,7 +504,7 @@ jobs:
           body="$RUNNER_TEMP/comment.md"
           {
             echo "$marker"
-            echo "### Pre-test builds"
+            echo "### Pre-release builds"
             echo
             if [ "$CHECKS" = success ] && [ "$CHANGELOG" = success ]; then
               echo "$builds_marker"
@@ -567,13 +567,13 @@ jobs:
           done
           echo "Deleted $deleted artifact(s) of older runs."
 
-  # Removing the `pre-test` label cancels a running build (concurrency group above) and
+  # Removing the `pre-release` label cancels a running build (concurrency group above) and
   # deletes the builds comment; the files expire after 7 days.
   pr-label-removed:
     name: Delete the PR builds comment
     if: >-
       github.event_name == 'pull_request' && github.event.action == 'unlabeled'
-      && github.event.label.name == 'pre-test'
+      && github.event.label.name == 'pre-release'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -587,7 +587,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          marker='<!-- phoenix-pre-test-builds -->'
+          marker='<!-- phoenix-pre-release-builds -->'
           old=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
           for id in $old; do
