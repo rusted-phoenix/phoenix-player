@@ -40,15 +40,16 @@ libmpv. There is no server behind it, no account to create and no telemetry.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/player.jpg" alt="Playing Sintel"></td>
-    <td><img src="docs/screenshots/for-you.jpg" alt="Personal picks"></td>
+    <td width="50%"><img src="docs/screenshots/player.jpg" alt="Playing Sintel"></td>
+    <td width="50%"><img src="docs/screenshots/for-you.jpg" alt="Personal picks, each with its reason"></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/show.jpg" alt="Show page with watched episodes"></td>
-    <td valign="middle"><sub>Everything in these screenshots is free to share: the Blender
-    Foundation open movies <a href="https://durian.blender.org/">Sintel</a>, Big Buck Bunny,
-    Elephants Dream and Tears of Steel (CC BY), the series Pioneer One by Josh Bernhard and
-    Bracey Smith (CC BY-NC-SA), and films in the US public domain.</sub></td>
+    <td valign="middle"><sub>The screenshots show version 2.0 with a sample library. Its films are
+    free to share: the Blender Foundation open movies
+    <a href="https://durian.blender.org/">Sintel</a>, Cosmos Laundromat and Tears of Steel
+    (CC BY), the series Pioneer One by Josh Bernhard and Bracey Smith (CC BY-NC-SA), and films
+    in the US public domain.</sub></td>
   </tr>
 </table>
 
