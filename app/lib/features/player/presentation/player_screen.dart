@@ -551,11 +551,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _playingSub = _player.stream.playing.listen((playing) {
       _playingHere = playing;
       _updateKeepAwake();
-      // While casting to a TV, the TV's own play / pause counts (_syncTvCast).
-      if (!_networkCasting && !_closing) {
-        final action = _scrobbles.playingChanged(playing);
-        if (action != null) _scrobble(action);
-      }
+      _scrobblePlaying(playing);
       if (playing) {
         _scheduleHideControls();
       } else if (mounted) {
@@ -1016,7 +1012,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _leaveSyncedSubtitle();
         }
         if (!_disposed && mounted) {
-          if (_mediaOpened && (_fileLoadedSignal || _player.state.duration > Duration.zero)) {
+          if (_mediaOpened &&
+              _resume.trusted &&
+              (_fileLoadedSignal || _player.state.duration > Duration.zero)) {
             _mediaTracksReady = true;
             final audio = _series.pickAudio(_player.state.tracks.audio);
             if (audio != null) unawaited(_player.setAudioTrack(audio));
@@ -1433,22 +1431,39 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
-  /// The stream, opened where playback goes on.
-  Media _mediaToResume(StreamInfo info) {
+  /// Opens the stream where playback goes on.
+  Future<void> _openWhereItGoesOn(StreamInfo info) {
     final at = _resume.open(_pendingLocalSeekSecs ?? _active.resumePositionSecs);
     _pendingLocalSeekSecs = null;
-    return Media(info.url, start: at);
+    return openToResume(_player, info.url, at);
   }
 
   /// Where the player here is; zero while it reports a spot outside the file.
-  Duration get _localPosition {
-    final position = _player.state.position;
-    return _resume.trusts(position) ? position : Duration.zero;
+  Duration get _localPosition => _resume.trusted ? _player.state.position : Duration.zero;
+
+  /// Tells Trakt that the player here plays or stopped.
+  void _scrobblePlaying(bool playing) {
+    // While casting to a TV, the TV's own play / pause counts (_syncTvCast).
+    // Opening the file again at its beginning isn't a pause.
+    if (_networkCasting || _closing || _resume.startingOver) return;
+    final action = _scrobbles.playingChanged(playing);
+    if (action != null) _scrobble(action);
+  }
+
+  /// The saved spot lies behind the end of the file: plays it from the beginning.
+  Future<void> _startOver() async {
+    final info = _info;
+    if (info == null) return;
+    await _resume.startOver(() => openAtStart(_player, info.url));
+    if (_disposed || _closing) return;
+    _scrobblePlaying(_player.state.playing);
+    // Its tracks may have been reported before this was through.
+    await _refreshTrackFacts();
   }
 
   Future<void> _openLocal(StreamInfo info) async {
     _mediaOpened = true;
-    await _player.open(_mediaToResume(info));
+    await _openWhereItGoesOn(info);
     if (!_disposed && !_closing && _playbackRate != 1.0) {
       unawaited(_player.setRate(_playbackRate));
     }
@@ -1649,7 +1664,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         if (_player.state.duration == Duration.zero) {
           if (resumeAt != null && resumeAt >= kMinResumeSecs) _pendingLocalSeekSecs = resumeAt;
           _mediaOpened = true;
-          await _player.open(_mediaToResume(info));
+          await _openWhereItGoesOn(info);
           if (_playbackRate != 1.0) {
             unawaited(_player.setRate(_playbackRate));
           }
@@ -1705,17 +1720,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         stream.setStreamDuration(id: streamId, durationSecs: dur.inMilliseconds / 1000.0);
       } catch (_) {}
     }
-    if (_mediaOpened && !_mediaTracksReady) {
+    final at = _resume.openedAt;
+    final resumed = _resume.check(dur);
+    // Subtitles picked now would be gone when the file is opened again.
+    if (_mediaOpened && !_mediaTracksReady && resumed != ResumeCheck.startOver) {
       unawaited(_refreshTrackFacts(fileLoaded: true));
     }
-    final at = _resume.openedAt;
-    switch (_resume.check(dur)) {
+    switch (resumed) {
       case ResumeCheck.nothing:
         break;
       case ResumeCheck.resumed:
+        unawaited(pauseAtEnd(_player, true));
         _showOsd(currentL10n.osdResumedAt(formatTimestamp(at.inSeconds)));
       case ResumeCheck.startOver:
-        unawaited(_player.seek(Duration.zero));
+        unawaited(_startOver());
     }
   }
 
@@ -1834,7 +1852,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onCompleted(bool completed) {
     if (_disposed || _closing) return;
-    if (completed && !_resume.trusts(_player.state.position)) return;
+    if (completed && !_resume.trusted) return;
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
     _scrobble(_scrobbles.completed(), progress: 100);
