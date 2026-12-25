@@ -10,6 +10,7 @@ import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/features/browse/application/library_providers.dart'
     show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider;
 import 'package:phoenix/features/browse/application/pick_activity.dart';
+import 'package:phoenix/features/browse/application/release.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/features/recommendations/data/recommendation_api.dart';
 import 'package:phoenix/features/recommendations/presentation/recommendations_section.dart';
@@ -17,7 +18,7 @@ import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/discover.dart' show LibraryProgress;
 import 'package:phoenix/src/rust/api/recommendations.dart';
-import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem;
+import 'package:phoenix/src/rust/api/types.dart' show CacheStatsItem, MovieItem, ReleaseItem;
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
 import 'package:phoenix/ui/theme/phoenix_image.dart';
@@ -523,6 +524,39 @@ void main() {
     s = c.read(recommendationEditorProvider);
     expect(s.draft!.shared.cast, 0);
     expect(s.dirty, isFalse);
+  });
+
+  test('ranks again, once, when a shown movie turns out not to be out yet', () async {
+    for (final loading in [false, true]) {
+      final api = _FakeApi();
+      if (loading) api.heldBegins[1] = Completer();
+      final (c, _) = _container(api);
+      addTearDown(c.dispose);
+      await Future<void>.delayed(Duration.zero);
+      void learn(String id, int year) => c.read(freshReleasesProvider.notifier).note(
+        MovieItem(
+          imdbId: id,
+          title: id,
+          release: ReleaseItem(inTheMaking: false, outFrom: calendarDay(DateTime(year)), revision: year),
+          synopsis: '',
+          genres: const [],
+          directors: const [],
+          cast: const [],
+          sources: const [],
+        ),
+      );
+      learn('tt9000002', 2098);
+      learn('tt9000001', 2098);
+      api.heldBegins[1]?.complete();
+      await _settle();
+      expect(api.previews, hasLength(1), reason: 'loading: $loading');
+      // The fake keeps it: that's the end of it, whatever else is heard.
+      learn('tt9000001', 2099);
+      await _settle();
+      expect(api.previews, hasLength(1), reason: 'loading: $loading');
+      expect(c.read(recommendationEditorProvider).preview!.picks, hasLength(1));
+      expect(api.begins, [(false, false)], reason: 'nothing is looked up');
+    }
   });
 
   test('closing the editor ends its preview', () async {

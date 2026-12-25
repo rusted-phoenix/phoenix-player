@@ -10,6 +10,7 @@ import '../../browse/application/library_providers.dart'
     show libraryLearnedProvider, recommendationFeedbackProvider, recommendedMoviesProvider, recommendedShowsProvider;
 import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
 import '../../browse/application/pick_activity.dart';
+import '../../browse/application/release.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../data/recommendation_api.dart';
 
@@ -275,6 +276,9 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   bool _retryingExpired = false;
   bool _disposed = false;
 
+  /// Movies the open preview was ranked again for ([_leaveOutUpcoming]).
+  final _turnedUpcoming = <String>{};
+
   void _syncLifecycleFlags({required bool dirty, required bool applying}) {
     _dirtyFlag.setDirty(dirty);
     _applyingFlag.setApplying(applying);
@@ -302,6 +306,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     ref.listen(libraryLearnedProvider, (_, _) {
       if (!_disposed) unawaited(_openPreview(state.previewShows, allowNetwork: false));
     });
+    ref.listen(freshReleasesProvider, (_, _) => _leaveOutUpcoming());
     if (RustLib.instance.initialized) {
       ref.listen(recommendationFeedbackProvider, (_, _) => invalidatePreview());
       ref.listen(usesTmdbProvider, (_, _) => invalidatePreview());
@@ -518,6 +523,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     _timer?.cancel();
     _timer = null;
     _rerankQueued = false;
+    _turnedUpcoming.clear();
     final old = _handle;
     _handle = null;
     if (old != null) _api.end(old);
@@ -538,12 +544,29 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       final baseline = [for (final pick in p.picks) previewPickId(pick)];
       state = state.copyWith(preview: () => p, baselineIds: baseline, previewBusy: false);
       if (state.dirty) _schedulePreview(now: true);
+      _leaveOutUpcoming();
     } catch (e) {
       logError('recommendation_preview', e);
       if (!_disposed && epoch == _openEpoch) {
         state = state.copyWith(previewBusy: false, notice: () => 'error');
       }
     }
+  }
+
+  /// A shown movie turned out not to be out yet, maybe while the preview was on
+  /// its way: Rust leaves it out when it ranks again. Once per movie.
+  void _leaveOutUpcoming() {
+    final picks = _disposed ? null : state.preview?.picks;
+    if (picks == null || _handle == null) return;
+    final fresh = ref.read(freshReleasesProvider.notifier);
+    final today = ref.read(todayProvider);
+    final upcoming = {
+      for (final pick in picks)
+        if (pick.movie case final movie? when isUpcoming(fresh.of(movie), today)) movie.imdbId,
+    };
+    if (upcoming.difference(_turnedUpcoming).isEmpty) return;
+    _turnedUpcoming.addAll(upcoming);
+    _triggerPreview();
   }
 
   void _schedulePreview({bool now = false}) {
@@ -590,6 +613,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
         previewBusy: false,
         notice: p.status == 'invalid' ? () => p.code : null,
       );
+      _leaveOutUpcoming();
     } catch (e) {
       logError('recommendation_preview', e);
       if (!_disposed && epoch == _openEpoch && handle == _handle && request == _request) {

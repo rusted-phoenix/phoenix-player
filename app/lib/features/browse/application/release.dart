@@ -227,15 +227,47 @@ ReleaseItem? watchRelease(WidgetRef ref, MovieRelease movie) {
   return ref.watch(freshReleasesProvider.select((known) => fresh.resolve(movie.id, movie.listed, known[movie.id])));
 }
 
+/// How often a row is asked for in one go before it goes without the movies
+/// that aren't out yet.
+const _rowAttempts = 3;
+
+/// Loads a row of suggestions, in which every movie is out ([movieOf] an entry).
+///
+/// A release date can be learned while the row is on its way: Rust put it
+/// together without knowing. It is asked for again then, before anyone sees it,
+/// and later on whenever one of its movies turns out to be upcoming
+/// ([refillWhenUpcoming]). The lists it needs are still there, so neither is a
+/// new search.
+Future<List<T>> loadReleased<T>(Ref ref, Future<List<T>> Function() load, MovieItem Function(T) movieOf) async {
+  var row = await load();
+  if (!ref.mounted) return row;
+  final fresh = ref.read(freshReleasesProvider.notifier);
+  final today = ref.read(todayProvider);
+  List<T> released() => [for (final entry in row) if (!isUpcoming(fresh.of(movieOf(entry)), today)) entry];
+  for (var attempt = 1; attempt < _rowAttempts && released().length < row.length; attempt++) {
+    try {
+      row = await load();
+    } catch (_) {
+      break; // What came first will do.
+    }
+    if (!ref.mounted) return row;
+  }
+  final shown = released();
+  refillWhenUpcoming(ref, shown.map(movieOf));
+  return shown;
+}
+
 /// Works a row of suggestions out again when one of its [movies] turns out not
 /// to be out yet: Rust leaves it out then and the next one takes its place. The
 /// lists it needs are still there, so this is no new search. Once per movie: if
 /// Rust knows better and keeps it, that's the end of it.
 void refillWhenUpcoming(Ref ref, Iterable<MovieItem> movies) {
-  final ids = {for (final m in movies) m.imdbId};
+  final listed = {for (final m in movies) m.imdbId: m.release};
   final today = ref.read(todayProvider);
+  final fresh = ref.read(freshReleasesProvider.notifier);
   Set<String> upcoming(Map<String, ReleaseItem> known) => {
-    for (final id in ids) if (isUpcoming(known[id], today)) id,
+    for (final MapEntry(key: id, value: own) in listed.entries)
+      if (known[id] case final news? when isUpcoming(fresh.resolve(id, own, news), today)) id,
   };
   final before = upcoming(ref.read(freshReleasesProvider));
   ref.listen(freshReleasesProvider.select((known) => upcoming(known).difference(before).isNotEmpty), (_, more) {

@@ -30,15 +30,184 @@ MovieItem _movie(String id, {ReleaseItem? release, int? year = 2026}) => MovieIt
   sources: const [],
 );
 
+/// Suggestions as Rust gives them: the first [length] films that are out by what
+/// it knows ([news]) at the moment it is asked, each with that knowledge. An
+/// answer can take until [hold] is completed.
+class _Rust {
+  _Rust(this.films, {this.length = 3});
+
+  final List<String> films;
+  final int length;
+  final news = <String, ReleaseItem>{};
+  var asked = 0;
+  Completer<void>? hold;
+
+  Future<List<MovieItem>> row() async {
+    asked++;
+    final today = calendarDay(_today);
+    final out = films.where((id) => !isUpcoming(news[id], today)).take(length);
+    final answer = [for (final id in out) _movie(id, release: news[id] ?? _in(2026, revision: 1))];
+    await hold?.future;
+    return answer;
+  }
+}
+
 void main() {
   late ProviderContainer container;
   late FreshReleases fresh;
+  late _Rust rust;
+  final row = FutureProvider<List<MovieItem>>((ref) => loadReleased(ref, rust.row, (m) => m));
 
   setUp(() {
     container = ProviderContainer(overrides: [clockProvider.overrideWithValue(() => _today)]);
     fresh = container.read(freshReleasesProvider.notifier);
+    rust = _Rust([for (var i = 1; i <= 9; i++) 'tt$i']);
   });
   tearDown(() => container.dispose());
+
+  List<String> ids(List<MovieItem> movies) => [for (final m in movies) m.imdbId];
+
+  /// Rust hears about [id] and the page or list that asked tells the app.
+  void learn(String id, ReleaseItem release) {
+    rust.news[id] = release;
+    fresh.note(_movie(id, release: release));
+  }
+
+  Future<List<String>> settled() async {
+    for (var i = 0; i < 4; i++) {
+      await container.pump();
+    }
+    return ids(await container.read(row.future));
+  }
+
+  group('a row of suggestions', () {
+    test('has no upcoming movie, whenever its date is learned', () async {
+      for (final when in ['before', 'during', 'just before the end', 'after']) {
+        container.invalidate(freshReleasesProvider);
+        rust = _Rust(rust.films)..hold = Completer();
+        final seen = <List<String>>[];
+        final sub = container.listen(row, (_, next) {
+          if (next is AsyncData<List<MovieItem>>) seen.add(ids(next.value));
+        });
+        container.invalidate(row);
+        if (when == 'before') learn('tt1', _on(2027, 3, 5, revision: 2));
+        final first = container.read(row.future);
+        await Future<void>.value();
+        if (when == 'during') learn('tt1', _on(2027, 3, 5, revision: 2));
+        await Future<void>.delayed(Duration.zero);
+        if (when == 'just before the end') learn('tt1', _on(2027, 3, 5, revision: 2));
+        rust.hold!.complete();
+        await first;
+        if (when == 'after') learn('tt1', _on(2027, 3, 5, revision: 2));
+        expect(await settled(), ['tt2', 'tt3', 'tt4'], reason: when);
+        expect(rust.asked, lessThanOrEqualTo(2), reason: when);
+        if (when != 'after') {
+          expect(seen, everyElement(isNot(contains('tt1'))), reason: '$when: never shown');
+        }
+        expect(seen, everyElement(isNotEmpty), reason: when);
+        sub.close();
+      }
+    });
+
+    test('takes several news at once, and those that come while it asks again', () async {
+      container.listen(row, (_, _) {});
+      rust.hold = Completer();
+      final first = container.read(row.future);
+      learn('tt1', _on(2027, 3, 5, revision: 2));
+      learn('tt3', _on(2027, 1, 14, revision: 3));
+      final again = Completer<void>();
+      final held = rust.hold!;
+      rust.hold = again;
+      held.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(rust.asked, 2);
+      learn('tt4', _in(2028, revision: 4));
+      rust.hold = null;
+      again.complete();
+      expect(ids(await first), ['tt2', 'tt5', 'tt6']);
+      expect(rust.asked, 3);
+      expect(await settled(), ['tt2', 'tt5', 'tt6']);
+      expect(rust.asked, 3, reason: 'nothing left to ask');
+    });
+
+    test('goes without a movie that stays, and is not asked for on and on', () async {
+      container.listen(row, (_, _) {});
+      // Rust never hears of it.
+      fresh.note(_movie('tt1', release: _on(2027, 3, 5, revision: 7)));
+      expect(await settled(), ['tt2', 'tt3']);
+      expect(rust.asked, 3);
+      await settled();
+      expect(rust.asked, 3);
+    });
+
+    test('keeps what it has when asking again fails', () async {
+      var asked = 0;
+      final failing = FutureProvider<List<MovieItem>>(
+        (ref) => loadReleased(ref, () async {
+          if (++asked > 1) throw StateError('offline');
+          return [_movie('tt1'), _movie('tt2')];
+        }, (m) => m),
+      );
+      fresh.note(_movie('tt1', release: _on(2027, 3, 5, revision: 2)));
+      container.listen(failing, (_, _) {});
+      expect(ids(await container.read(failing.future)), ['tt2']);
+      expect(asked, 2);
+    });
+
+    test('is empty when nothing is out, without asking on and on', () async {
+      rust = _Rust(['tt1', 'tt2'], length: 2);
+      container.listen(row, (_, _) {});
+      await container.read(row.future);
+      learn('tt1', _on(2027, 3, 5, revision: 2));
+      learn('tt2', _on(2027, 3, 5, revision: 3));
+      expect(await settled(), isEmpty);
+      expect(rust.asked, 2);
+    });
+
+    test('gets a movie back once Rust hears that it is out after all', () async {
+      container.listen(row, (_, _) {});
+      learn('tt1', _in(2027, revision: 2));
+      expect(await settled(), ['tt2', 'tt3', 'tt4']);
+      learn('tt1', _on(2026, 12, 18, revision: 3));
+      container.invalidate(row);
+      expect(await settled(), ['tt1', 'tt2', 'tt3']);
+      // A poster built from an old answer takes nothing back.
+      fresh.hear((id: 'tt1', listed: _in(2027, revision: 2)), calendarDay(_today));
+      expect(await settled(), ['tt1', 'tt2', 'tt3']);
+    });
+
+    test('that nobody waits for any more changes nothing', () async {
+      final page = FutureProvider.autoDispose<List<MovieItem>>((ref) => loadReleased(ref, rust.row, (m) => m));
+      rust.hold = Completer();
+      final sub = container.listen(page, (_, _) {});
+      learn('tt1', _on(2027, 3, 5, revision: 2));
+      sub.close();
+      await container.pump();
+      rust.hold!.complete();
+      for (var i = 0; i < 4; i++) {
+        await container.pump();
+      }
+      expect(rust.asked, 1);
+      // Opened again.
+      container.listen(page, (_, _) {});
+      expect(ids(await container.read(page.future)), ['tt2', 'tt3', 'tt4']);
+      expect(rust.asked, 2);
+    });
+
+    test('that started earlier never replaces a newer one', () async {
+      container.listen(row, (_, _) {});
+      final slow = rust.hold = Completer();
+      unawaited(container.read(row.future));
+      await Future<void>.value();
+      learn('tt1', _on(2027, 3, 5, revision: 2));
+      rust.hold = null;
+      container.invalidate(row);
+      expect(await settled(), ['tt2', 'tt3', 'tt4']);
+      slow.complete();
+      expect(await settled(), ['tt2', 'tt3', 'tt4']);
+      expect(rust.asked, 2);
+    });
+  });
 
   group('the newest answer counts', () {
     const id = 'tt1';
@@ -171,6 +340,20 @@ void main() {
       expect(seen, [0, 7, 9, 11, 12], reason: 'it goes on from what it knows');
       await tester.pumpWidget(const SizedBox());
       c.dispose();
+    });
+
+    test('makes a row leave the movie out, once', () async {
+      final c = listening();
+      c.listen(row, (_, _) {});
+      expect(ids(await c.read(row.future)), ['tt1', 'tt2', 'tt3']);
+      rust.news['tt2'] = _on(2027, 3, 5, revision: 7);
+      await tell(rust.news, 7);
+      expect(ids(await c.read(row.future)), ['tt1', 'tt3', 'tt4']);
+      expect(rust.asked, 2);
+      rust.news['tt2'] = _on(2027, 6, 4, revision: 8);
+      await tell(rust.news, 8);
+      expect(ids(await c.read(row.future)), ['tt1', 'tt3', 'tt4']);
+      expect(rust.asked, 2, reason: 'it is not in the row any more');
     });
 
     test('ends with the app, and with an error', () async {
