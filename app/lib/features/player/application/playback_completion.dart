@@ -1,7 +1,8 @@
 import '../../../src/rust/api/types.dart' show StoredMediaItem, WatchProgressItem;
 
-/// Captured completion payload ready to be persisted for one playback session.
-typedef CompletionPayload = ({String scopeKey, String sessionKey, int watchedSecs});
+/// Captured completion payload ready to be persisted for one playback session. Unless it
+/// [counts], it only makes the session known, see [PlaybackCompletionTracker.toAnnounce].
+typedef CompletionPayload = ({String scopeKey, String sessionKey, int watchedSecs, bool counts});
 
 /// Immutable progress + optional completion snapshot built synchronously from a
 /// single playback request before any asynchronous boundary.
@@ -54,6 +55,7 @@ class PlaybackCompletionTracker {
   String? _sessionKey;
   int _watchedSecs = 0;
   int? _lastPos;
+  bool _announced = false;
   bool _recorded = false;
   String? _inFlightSessionKey;
 
@@ -73,6 +75,7 @@ class PlaybackCompletionTracker {
       _sessionKey = null;
       _watchedSecs = 0;
       _lastPos = null;
+      _announced = false;
       _recorded = false;
       _inFlightSessionKey = null;
       return;
@@ -86,6 +89,7 @@ class PlaybackCompletionTracker {
     _sessionKey = _nextSessionId();
     _watchedSecs = 0;
     _lastPos = null;
+    _announced = false;
     _recorded = false;
     _inFlightSessionKey = null;
   }
@@ -135,15 +139,32 @@ class PlaybackCompletionTracker {
     required int durationSecs,
     bool forceCompleted = false,
   }) {
+    final payload = _atEnd(positionSecs, durationSecs, forceCompleted);
+    return payload != null && payload.counts ? payload : null;
+  }
+
+  /// Returns a payload once per session when playback reaches >= 90% before enough was
+  /// viewed to count. Saving that progress marks the title watched, and the store would take
+  /// it for an earlier viewing if this one counts later on, unless it knows the session.
+  CompletionPayload? toAnnounce({
+    required int positionSecs,
+    required int durationSecs,
+    bool forceCompleted = false,
+  }) {
+    if (_announced) return null;
+    final payload = _atEnd(positionSecs, durationSecs, forceCompleted);
+    return payload != null && !payload.counts ? payload : null;
+  }
+
+  CompletionPayload? _atEnd(int positionSecs, int durationSecs, bool forceCompleted) {
     final scope = _scopeKey;
     final session = _sessionKey;
     if (_recorded || scope == null || session == null) return null;
     if (_inFlightSessionKey == session) return null;
     if (durationSecs < minDurationSecs) return null;
-    final reachedEnd = forceCompleted || positionSecs * 100 >= durationSecs * 90;
-    if (!reachedEnd) return null;
-    if (_watchedSecs * 100 < durationSecs * minWatchedPct) return null;
-    return (scopeKey: scope, sessionKey: session, watchedSecs: _watchedSecs);
+    if (!forceCompleted && positionSecs * 100 < durationSecs * 90) return null;
+    final counts = _watchedSecs * 100 >= durationSecs * minWatchedPct;
+    return (scopeKey: scope, sessionKey: session, watchedSecs: _watchedSecs, counts: counts);
   }
 
   /// Marks [sessionKey] as having a completion write in flight so concurrent
@@ -154,15 +175,16 @@ class PlaybackCompletionTracker {
     }
   }
 
-  /// Finishes an in-flight completion write for [sessionKey]. On failure,
-  /// leaves the session unrecorded so a later progress save can retry cleanly.
-  void finishRecording(String sessionKey, {required bool succeeded}) {
-    if (_sessionKey != sessionKey) return;
-    if (_inFlightSessionKey == sessionKey) {
+  /// Finishes the in-flight write of [completion]. On failure, leaves the session
+  /// unrecorded so a later progress save can retry cleanly.
+  void finishRecording(CompletionPayload completion, {required bool succeeded}) {
+    if (_sessionKey != completion.sessionKey) return;
+    if (_inFlightSessionKey == completion.sessionKey) {
       _inFlightSessionKey = null;
     }
     if (succeeded) {
-      _recorded = true;
+      _announced = true;
+      _recorded = completion.counts;
     }
   }
 
@@ -201,10 +223,15 @@ PlaybackProgressSnapshot<T>? buildPlaybackProgressSnapshot<T>({
   if (pos < minResumeSecs && !forceCompleted) return null;
   final signature = '$progressKey|$pos|$durationSecs|$fileIndex|$magnet';
   final completion = completionTracker.readyToRecord(
-    positionSecs: pos,
-    durationSecs: durationSecs,
-    forceCompleted: forceCompleted,
-  );
+        positionSecs: pos,
+        durationSecs: durationSecs,
+        forceCompleted: forceCompleted,
+      ) ??
+      completionTracker.toAnnounce(
+        positionSecs: pos,
+        durationSecs: durationSecs,
+        forceCompleted: forceCompleted,
+      );
   // Skip redundant writes only when both progress and completion are already persisted.
   if (signature == lastSavedSignature && completion == null) return null;
   final item = WatchProgressItem(
@@ -247,7 +274,7 @@ Future<PersistProgressResult<T>> persistPlaybackProgress<T>({
     } catch (_) {
       succeeded = false;
     } finally {
-      completionTracker.finishRecording(completion.sessionKey, succeeded: succeeded);
+      completionTracker.finishRecording(completion, succeeded: succeeded);
     }
   }
   final saved = await saveProgress(snapshot.item);

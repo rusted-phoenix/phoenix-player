@@ -107,6 +107,46 @@ void main() {
     expect(credits.readyToRecord(positionSecs: 100, durationSecs: 100, forceCompleted: true), isNull);
   });
 
+  test('a viewing is made known before it marks the title watched, and counts later', () async {
+    final tracker = PlaybackCompletionTracker(nextSessionId: () => 's1');
+    final request = _episodeRequest(season: 1, episode: 1, hash: 'a' * 40, quality: '1080p');
+    tracker.beginOrContinue('tt0000200:S01E01');
+    final calls = <String>[];
+    Future<void> watchTo(int from, int to) async {
+      for (var pos = from; pos <= to; pos++) {
+        tracker.onPositionSample(positionSecs: pos, playing: true);
+      }
+      final snapshot = _snapshotFor(request, rawPositionSecs: to, durationSecs: 100, tracker: tracker);
+      await persistPlaybackProgress(
+        snapshot: snapshot!,
+        completionTracker: tracker,
+        recordCompletion: (completion, _) async {
+          calls.add('${completion.sessionKey} viewed ${completion.watchedSecs}');
+          return completion.watchedSecs >= 35;
+        },
+        saveProgress: (item) async {
+          calls.add('saved ${item.positionSecs}');
+          return true;
+        },
+      );
+    }
+
+    await watchTo(0, 20);
+    await watchTo(80, 91); // The save marks the title watched.
+    await watchTo(92, 93);
+    expect(tracker.recorded, isFalse);
+    await watchTo(94, 98);
+    expect(tracker.recorded, isTrue);
+    await watchTo(99, 100);
+    expect(calls, [
+      'saved 20',
+      's1 viewed 31', 'saved 91',
+      'saved 93',
+      's1 viewed 38', 'saved 98',
+      'saved 100',
+    ]);
+  });
+
   test('source switch and cast handoff keep the same session; next episode starts a new one', () {
     var seq = 0;
     final tracker = PlaybackCompletionTracker(nextSessionId: () => 's${++seq}');

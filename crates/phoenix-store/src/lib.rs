@@ -544,6 +544,8 @@ pub trait AppStore: Send + Sync {
     /// or `tt...:S01E02` episode key) under an idempotent `session_key`.
     /// Returns `true` when the counter advanced; returns `false` for repeated
     /// calls in the same session or non-credible viewing (e.g. seek-to-end).
+    /// Call it with whatever was viewed before saving progress marks the title
+    /// watched: a session known by then doesn't take that for an earlier viewing.
     fn record_playback_completion(
         &self,
         scope_key: &str,
@@ -699,8 +701,9 @@ impl StoreData {
 struct PlaySession {
     scope: String,
     key: String,
-    // Progress can mark the title watched between a failed write and its retry.
-    // Only a watch that predates the first attempt counts as a prior viewing.
+    // Progress can mark the title watched between a failed write and its retry, or before
+    // enough was viewed. Only a watch that predates the first attempt counts as a prior
+    // viewing.
     previously_watched: bool,
     committed: bool,
 }
@@ -1458,11 +1461,11 @@ impl AppStore for JsonFileStore {
             || session.is_empty()
             || session.len() > 128
             || duration_secs < MIN_COMPLETION_DURATION_SECS
-            || watched_secs.saturating_mul(100)
-                < duration_secs.saturating_mul(MIN_REPLAY_WATCHED_PCT)
         {
             return Ok(false);
         }
+        let credible = watched_secs.saturating_mul(100)
+            >= duration_secs.saturating_mul(MIN_REPLAY_WATCHED_PCT);
         let _io = self.io_lock.lock().map_err(|_| StoreError::Lock)?;
         let mut sessions = self.play_sessions.lock().map_err(|_| StoreError::Lock)?;
         let previous = sessions
@@ -1493,6 +1496,9 @@ impl AppStore for JsonFileStore {
             });
             sessions.back_mut().ok_or(StoreError::Lock)?
         };
+        if !credible {
+            return Ok(false);
+        }
         let current = next.play_counts.get(scope).copied().unwrap_or(0);
         let baseline = if attempt.previously_watched && already_watched {
             current.max(1)
@@ -3195,6 +3201,46 @@ mod tests {
                     .unwrap()
             );
             assert_eq!(store.list_play_counts()[&key], 1 + u16::from(prior));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The viewer jumps far ahead: the title is marked watched at 90 % although too little
+    /// was viewed to count, and counts further on. That is one viewing, not a second one.
+    #[test]
+    fn a_viewing_that_marked_the_title_watched_before_it_counted_counts_once() {
+        let dir = temp_path("early-watched");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        for (id, prior) in [("tt0000001", false), ("tt0000002", true)] {
+            if prior {
+                store.mark_watched(sample_movie(id)).unwrap();
+            }
+            let viewed = |session, secs| {
+                store
+                    .record_playback_completion(id, session, secs, 100)
+                    .unwrap()
+            };
+            assert!(!viewed("a", 30), "too little");
+            assert_eq!(store.list_play_counts().get(id), None);
+            store
+                .save_progress(WatchProgress {
+                    key: id.to_owned(),
+                    media: sample_movie(id),
+                    season: None,
+                    episode: None,
+                    info_hash: None,
+                    magnet: None,
+                    file_index: None,
+                    source_label: None,
+                    position_secs: 91,
+                    duration_secs: 100,
+                    updated_at: 123,
+                })
+                .unwrap();
+            assert!(viewed("a", 36));
+            assert_eq!(store.list_play_counts()[id], 1 + u16::from(prior));
+            assert!(viewed("b", 80), "the next viewing counts on its own");
+            assert_eq!(store.list_play_counts()[id], 2 + u16::from(prior));
         }
         let _ = std::fs::remove_dir_all(dir);
     }
