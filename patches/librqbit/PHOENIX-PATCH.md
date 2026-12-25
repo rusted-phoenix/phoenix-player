@@ -64,11 +64,30 @@ workspace's tests; from this folder:
 
 ```
 cp ../../Cargo.lock .
-cargo test --target-dir ../../target --lib --config 'patch.crates-io.librqbit-utp.path="../librqbit-utp"' --config 'patch.crates-io.librqbit-dualstack-sockets.path="../librqbit-dualstack-sockets"' -- piece_tracker pace streaming chunk_tracker
+cargo test --target-dir ../../target --lib --config 'patch.crates-io.librqbit-utp.path="../librqbit-utp"' --config 'patch.crates-io.librqbit-dualstack-sockets.path="../librqbit-dualstack-sockets"' -- piece_tracker pace streaming chunk_tracker dial_slots dead_addresses
 ```
 
 `tools/check.ps1` and CI run them. The same against real connections:
 `crates/phoenix-torrent/tests/playback_swarm.rs`.
+
+## Peers that answer don't wait for those that don't
+
+Problem: at most 128 peers are called at once, and a call without an answer kept its place
+for 10 seconds. Trackers hand out hundreds of addresses nobody answers at, often many ports
+of the same few machines. When those came first, a torrent did nothing for exactly
+10 seconds: first while its details were fetched from a magnet link, then again when the
+download started.
+
+Change: `src/dial_slots.rs` decides who is called next, for both. Machines without a call go
+first, more ports of the same machine after them. A call without an answer (up to the
+handshake) makes room after 2 seconds when a new address waits; while details are fetched it
+is tried again later, during the download the usual retry applies. There are never more
+calls and connections at once than before. The peers seen while fetching the details are
+passed on in a useful order: first the one that sent them, at the end those without an
+answer.
+
+Tests: in `src/dial_slots.rs`, and `src/tests/e2e_dead_peers.rs` with two real sessions and
+200 addresses that never answer.
 
 ## Left out of the copy
 

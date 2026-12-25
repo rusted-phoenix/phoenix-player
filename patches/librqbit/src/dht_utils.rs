@@ -7,6 +7,7 @@ use librqbit_core::torrent_metainfo::TorrentMetaV1Info;
 use tracing::{Instrument, debug, debug_span};
 
 use crate::{
+    dial_slots::{DialQueue, DialSlots},
     peer_connection::PeerConnectionOptions, peer_info_reader, spawn_utils::BlockingSpawner,
     stream_connect::StreamConnector,
 };
@@ -19,7 +20,9 @@ pub enum ReadMetainfoResult<Rx> {
         info: TorrentMetaV1Info<ByteBufOwned>,
         info_bytes: ByteBufOwned,
         rx: Rx,
-        seen: HashSet<SocketAddr>,
+        /// PHOENIX PATCH: the best first: who sent the details, who may still answer, and
+        /// at the end who did not.
+        seen: Vec<SocketAddr>,
     },
     ChannelClosed {
         #[allow(dead_code)]
@@ -39,14 +42,17 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
     let mut seen = HashSet::<SocketAddr>::new();
     let mut addrs = addrs_stream;
 
-    let semaphore = tokio::sync::Semaphore::new(128);
+    // PHOENIX PATCH: `DialSlots` instead of a plain limit, see there.
+    let slots = DialSlots::new(128);
+    let mut queue = DialQueue::default();
+    let mut order = Vec::new();
+    let mut silent = HashSet::<SocketAddr>::new();
 
-    let read_info_guarded = |addr| {
-        let semaphore = &semaphore;
+    let read_info_guarded = |addr, place| {
+        let slots = &slots;
         let connector = connector.clone();
         let client_name_and_version = client_name_and_version.clone();
         async move {
-            let token = semaphore.acquire().await?;
             let ret = peer_info_reader::read_metainfo_from_peer(
                 addr,
                 peer_id,
@@ -57,35 +63,55 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
                 BlockingSpawner::new(1),
                 connector,
                 client_name_and_version,
+                slots,
             )
             .instrument(debug_span!("read_metainfo_from_peer", ?addr))
             .await
             .with_context(|| format!("error reading metainfo from {addr}"));
-            drop(token);
-            ret
+            drop(place);
+            (addr, ret)
         }
     };
 
     let mut unordered = FuturesUnordered::new();
 
     for a in initial_addrs {
-        seen.insert(a);
-        unordered.push(read_info_guarded(a));
+        if seen.insert(a) {
+            order.push(a);
+            queue.push(a);
+        }
     }
 
     let mut addrs_completed = false;
 
     loop {
-        if addrs_completed && unordered.is_empty() {
+        if addrs_completed && unordered.is_empty() && queue.is_empty() {
             return ReadMetainfoResult::ChannelClosed { seen };
         }
 
         tokio::select! {
+            permit = slots.free_place(&queue), if !queue.is_empty() => {
+                // Never closed.
+                if let Ok(permit) = permit
+                    && let Some((addr, place)) = slots.next(&mut queue, permit)
+                {
+                    unordered.push(read_info_guarded(addr, place));
+                }
+            }
+
             done = unordered.next(), if !unordered.is_empty() => {
                 match done {
-                    Some(Ok((info, info_bytes))) => return ReadMetainfoResult::Found { info, info_bytes, seen, rx: addrs },
-                    Some(Err(e)) => {
+                    Some((addr, Ok((info, info_bytes)))) => {
+                        silent.remove(&addr);
+                        order.sort_by_key(|a| (*a != addr, silent.contains(a)));
+                        return ReadMetainfoResult::Found { info, info_bytes, seen: order, rx: addrs };
+                    }
+                    Some((addr, Err(e))) => {
                         debug!("{:#}", e);
+                        silent.insert(addr);
+                        if matches!(e.downcast_ref(), Some(crate::Error::GaveWay)) {
+                            queue.push_again(addr);
+                        }
                     },
                     None => unreachable!()
                 }
@@ -95,7 +121,8 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
                 match next_addr {
                     Some(addr) => {
                         if seen.insert(addr) {
-                            unordered.push(read_info_guarded(addr));
+                            order.push(addr);
+                            queue.push(addr);
                         }
                         continue;
                     },

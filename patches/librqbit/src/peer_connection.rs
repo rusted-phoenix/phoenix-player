@@ -27,6 +27,7 @@ use tokio::time::timeout;
 use tracing::{Instrument, debug, trace, trace_span};
 
 use crate::{
+    dial_slots::DialSlots,
     read_buf::ReadBuf,
     spawn_utils::BlockingSpawner,
     stream_connect::StreamConnector,
@@ -211,6 +212,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         &self,
         outgoing_chan: tokio::sync::mpsc::UnboundedReceiver<WriterRequest>,
         have_broadcast: tokio::sync::broadcast::Receiver<ValidPieceIndex>,
+        slots: &DialSlots,
     ) -> Result<()> {
         use tokio::io::AsyncWriteExt;
         let rwtimeout = self
@@ -224,14 +226,16 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             .unwrap_or_else(|| Duration::from_secs(10));
 
         let now = Instant::now();
-        let (ckind, mut read, mut write) = with_timeout(
-            "connecting",
-            connect_timeout,
-            self.connector.connect(self.addr),
-        )
-        .await?;
-
-        async move {
+        // PHOENIX PATCH: until it answers, a peer keeps its place only while nobody else waits.
+        // The wait for a sign to give way has to end with the handshake: a connected peer
+        // would take a sign meant for another one.
+        let answer = async {
+            let (ckind, mut read, mut write) = with_timeout(
+                "connecting",
+                connect_timeout,
+                self.connector.connect(self.addr),
+            )
+            .await?;
             self.handler.on_connected(now.elapsed());
 
             let mut write_buf = Box::new([0u8; MAX_MSG_LEN]);
@@ -248,6 +252,14 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
             let mut read_buf = ReadBuf::new();
             let h = read_buf.read_handshake(&mut read, rwtimeout).await?;
+            Ok::<_, Error>((ckind, read, write, write_buf, read_buf, h))
+        };
+        let (ckind, read, write, write_buf, read_buf, h) = tokio::select! {
+            answer = answer => answer?,
+            () = slots.gives_way() => return Err(Error::GaveWay),
+        };
+
+        async move {
             let handshake_supports_extended = h.supports_extended();
             trace!(
                 peer_id=?h.peer_id,

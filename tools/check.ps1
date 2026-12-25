@@ -83,7 +83,7 @@ try {
                 cargo test --target-dir ../../target --lib `
                     --config "patch.crates-io.librqbit-utp.path='../librqbit-utp'" `
                     --config "patch.crates-io.librqbit-dualstack-sockets.path='../librqbit-dualstack-sockets'" `
-                    -- piece_tracker pace streaming chunk_tracker
+                    -- piece_tracker pace streaming chunk_tracker dial_slots dead_addresses
             } finally {
                 Pop-Location
             }

@@ -77,7 +77,7 @@ use peer_binary_protocol::{
     },
 };
 use tokio::sync::{
-    Notify, OwnedSemaphorePermit, Semaphore,
+    Notify,
     mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
 use tokio_util::sync::CancellationToken;
@@ -86,6 +86,7 @@ use tracing::{Instrument, debug, debug_span, error, info, trace, warn};
 use crate::{
     Error,
     chunk_tracker::{ChunkTracker, HaveNeededSelected},
+    dial_slots::{DialQueue, DialSlots, Place},
     file_ops::FileOps,
     limits::Limits,
     peer_connection::{
@@ -233,7 +234,8 @@ pub struct TorrentStateLive {
     lengths: Lengths,
 
     // Limits how many active (occupying network resources) peers there are at a moment in time.
-    peer_semaphore: Arc<Semaphore>,
+    // PHOENIX PATCH: `DialSlots` instead of a plain limit, see there.
+    peer_slots: DialSlots,
 
     // The queue for peer manager to connect to them.
     peer_queue_tx: UnboundedSender<SocketAddr>,
@@ -429,9 +431,7 @@ impl TorrentStateLive {
                 ..Default::default()
             },
             lengths,
-            peer_semaphore: Arc::new(Semaphore::new(
-                paused.shared.options.peer_limit.unwrap_or(128),
-            )),
+            peer_slots: DialSlots::new(paused.shared.options.peer_limit.unwrap_or(128)),
             peer_queue_tx,
             finished_notify: Notify::new(),
             down_speed_estimator,
@@ -523,9 +523,9 @@ impl TorrentStateLive {
     ) -> anyhow::Result<AddIncomingPeerResult> {
         use dashmap::mapref::entry::Entry;
         let (tx, rx) = unbounded_channel();
-        let permit = match self.peer_semaphore.clone().try_acquire_owned() {
-            Ok(permit) => permit,
-            Err(_) => {
+        let permit = match self.peer_slots.try_take(checked_peer.addr) {
+            Some(permit) => permit,
+            None => {
                 debug!("limit of live peers reached, dropping incoming peer");
                 self.peers.with_peer(checked_peer.addr, |p| {
                     atomic_inc(&p.stats.counters.incoming_connections);
@@ -627,7 +627,7 @@ impl TorrentStateLive {
         counters: Arc<AtomicPeerCounters>,
         tx: PeerTx,
         rx: PeerRx,
-        permit: OwnedSemaphorePermit,
+        permit: Place,
     ) -> crate::Result<()> {
         let (connection, wake) = self.link_peer(checked_peer.addr, &tx)?;
         let handler = PeerHandler {
@@ -686,7 +686,7 @@ impl TorrentStateLive {
     async fn task_manage_outgoing_peer(
         self: Arc<Self>,
         addr: SocketAddr,
-        permit: OwnedSemaphorePermit,
+        permit: Place,
     ) -> crate::Result<()> {
         let state = self;
         let (rx, tx) = state.peers.mark_peer_connecting(addr)?;
@@ -732,7 +732,7 @@ impl TorrentStateLive {
         );
         let conn_manager = aframe!(
             peer_connection
-                .manage_peer_outgoing(rx, state.have_broadcast_tx.subscribe())
+                .manage_peer_outgoing(rx, state.have_broadcast_tx.subscribe(), &state.peer_slots)
                 .instrument(debug_span!("peer_connection"))
         );
 
@@ -764,8 +764,23 @@ impl TorrentStateLive {
         mut peer_queue_rx: UnboundedReceiver<SocketAddr>,
     ) -> crate::Result<()> {
         let state = self;
+        let mut queue = DialQueue::default();
         loop {
-            let addr = peer_queue_rx.recv().await.ok_or(Error::TorrentIsNotLive)?;
+            // PHOENIX PATCH: who is next is decided when a place is free, among everybody
+            // who has arrived by then.
+            let (addr, permit) = loop {
+                tokio::select! {
+                    biased;
+                    addr = peer_queue_rx.recv() => {
+                        queue.push(addr.ok_or(Error::TorrentIsNotLive)?);
+                    }
+                    permit = state.peer_slots.free_place(&queue), if !queue.is_empty() => {
+                        if let Some(next) = state.peer_slots.next(&mut queue, permit?) {
+                            break next;
+                        }
+                    }
+                }
+            };
             if state.shared.options.disable_upload() && state.is_finished_and_no_active_streams() {
                 debug!(?addr, "ignoring peer as we are finished");
                 state.peers.mark_peer_not_needed(addr);
@@ -812,7 +827,6 @@ impl TorrentStateLive {
                 continue;
             }
 
-            let permit = state.peer_semaphore.clone().acquire_owned().await?;
             state.spawn(
                 debug_span!(parent: state.shared.span.clone(), "manage_peer", peer = ?addr),
                 format!("[{}][addr={addr}]manage_peer", state.shared.id),

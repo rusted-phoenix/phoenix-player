@@ -44,6 +44,10 @@ pub enum Error {
     #[error("timeout {0}")]
     Timeout(&'static str),
 
+    // PHOENIX PATCH
+    #[error("no answer yet, made room for another peer")]
+    GaveWay,
+
     #[error("peer disconnected while reading handshake")]
     PeerDisconnectedReadingHandshake,
     #[error("peer disconnected")]
